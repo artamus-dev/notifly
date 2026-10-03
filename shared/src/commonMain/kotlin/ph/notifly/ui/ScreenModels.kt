@@ -267,14 +267,14 @@ data class EditorState(
     val dirty get() = loaded && baseline != fields()
     internal fun withBaseline() = copy(baseline = fields())
     /**
-     * The fields' instant, or null while they don't parse. A new entry still at its opening minute keeps the
-     * opening seconds, so one saved right after a reconcile lands after the account's `balanceAsOf`.
+     * The fields' instant, or null while they don't parse. A new entry still at its opening minute means "now", so it
+     * lands after a reconcile or an account created moments ago (both stamp `balanceAsOf` with the save time).
      */
-    fun occurredAt(): Instant? {
+    fun occurredAt(now: Instant = Clock.System.now()): Instant? {
         val d = runCatching { LocalDate.parse(date) }.getOrNull() ?: return null
         val t = runCatching { LocalTime.parse(time) }.getOrNull() ?: return null
         val at = d.atTime(t).toInstant(TimeZone.currentSystemDefault())
-        return opened?.takeIf { it.epochSeconds / 60 == at.epochSeconds / 60 } ?: at
+        return if (opened != null && opened.epochSeconds / 60 == at.epochSeconds / 60) maxOf(now, opened) else at
     }
     /** The chosen account's balance was set at or after this entry, so saving won't move it. */
     val beforeBalanceDate: Boolean get() {

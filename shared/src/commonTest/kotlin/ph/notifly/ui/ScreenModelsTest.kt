@@ -258,6 +258,32 @@ class ScreenModelsTest {
             editor.viewModelScope.cancel()
         } finally { Dispatchers.resetMain() }
     }
+
+    @Test fun entryForAnAccountCreatedAfterOpeningTheEditorMovesItsBalance() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val repository = DemoTransactions(emptyList())
+            val ledger = DemoLedger(repository)
+            val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList())
+            runCurrent()
+            val opened = editor.state.value.opened!!
+            // The account form stamps a new account's balance date when it saves, after the editor opened.
+            var asOf = kotlin.time.Clock.System.now()
+            while (asOf <= opened) asOf = kotlin.time.Clock.System.now()
+            val id = ledger.saveAccount(Account(0, "[TEST] Wallet", AccountType.WALLET, balanceMinor = 10_000, balanceAsOf = asOf))
+            runCurrent()
+            assertEquals(id, editor.state.value.accountId)
+            while (kotlin.time.Clock.System.now() <= asOf) Unit
+            assertFalse(editor.state.value.beforeBalanceDate)
+            editor.edit(title = "[TEST] Coffee", amount = "5")
+            editor.save()
+            runCurrent()
+            val saved = repository.observeAll().first().single()
+            val account = ledger.observeAccounts().first().first { it.id == id }
+            assertEquals(9_500L, accountBalances(listOf(account), listOf(saved)).single().estimate)
+            editor.viewModelScope.cancel()
+        } finally { Dispatchers.resetMain() }
+    }
     @Test fun allowListPinsListeningAppsAtTopAndKeepsOrderStableAfterToggle() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {

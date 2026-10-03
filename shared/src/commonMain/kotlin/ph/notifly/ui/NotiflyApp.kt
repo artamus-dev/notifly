@@ -219,19 +219,20 @@ fun NotiflyApp(
                 composable("transactions?filter={filter}", arguments = listOf(navArgument("filter") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                     val filter = if (it.arguments?.read { if (contains("filter")) getStringOrNull("filter") else null } == "review") TransactionFilter.NEEDS_REVIEW else TransactionFilter.ALL
                     val m = viewModel { TransactionsModel(transactions, ledger, bills, filter) }; Events(m, handle)
-                    if (!wide) TransactionsScreen(m, appLabels, snackbar, demo)
+                    val paneEditor: @Composable (Long) -> Unit = { id -> key(id) {
+                        val em = viewModel(key = "pane-$id") { EditorModel(transactions, id, captures, ledger = ledger, apps = apps) }; Events(em, handle)
+                        EditorDestination(if (id == 0L) "Add transaction" else "Edit transaction", snackbar, em, appLabels, paneBack = true) { paneId = null }
+                    } }
+                    // Folding to one pane keeps an open draft on screen rather than hiding it behind the list.
+                    if (!wide) paneId?.let { paneEditor(it) } ?: TransactionsScreen(m, appLabels, snackbar, demo)
                     else {
                         val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
                         ListDetailPaneScaffold(directive,
                             calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(), null),
                             listPane = { AnimatedPane { TransactionsScreen(m, appLabels, if (paneId == null) snackbar else null, demo) } },
                             detailPane = { AnimatedPane {
-                                val id = paneId
-                                if (id == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                paneId?.let { paneEditor(it) } ?: Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     Text("Select a transaction", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                } else key(id) {
-                                    val em = viewModel(key = "pane-$id") { EditorModel(transactions, id, captures, ledger = ledger, apps = apps) }; Events(em, handle)
-                                    EditorDestination(if (id == 0L) "Add transaction" else "Edit transaction", snackbar, em, appLabels, paneBack = true) { paneId = null }
                                 }
                             } })
                     }
