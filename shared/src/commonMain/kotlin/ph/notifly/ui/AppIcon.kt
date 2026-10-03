@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -12,16 +13,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import notifly.shared.generated.resources.Res
+import notifly.shared.generated.resources.symbol_account_balance_wallet
+import org.jetbrains.compose.resources.painterResource
 
 /** Launcher icon for [packageName], or a letter avatar when there is no installed app to show. */
 @Composable
 expect fun AppIcon(packageName: String?, label: String, modifier: Modifier = Modifier, size: Dp = 40.dp)
 
+/** Decorative: the row beside it names the account, so TalkBack never reads the initial. */
 @Composable
 internal fun LetterAvatar(label: String, modifier: Modifier = Modifier, size: Dp = 40.dp) {
-    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = modifier.size(size)) {
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = modifier.size(size).clearAndSetSemantics {}) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(label.take(1), style = if (size < 32.dp) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleMedium)
+            val initial = label.firstOrNull { it.isLetterOrDigit() }
+            if (initial != null) Text(initial.uppercase(), style = if (size < 32.dp) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleMedium)
+            else Icon(painterResource(Res.drawable.symbol_account_balance_wallet), null, Modifier.size(size * 0.55f))
         }
     }
 }

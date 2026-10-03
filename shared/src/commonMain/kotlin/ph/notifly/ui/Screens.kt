@@ -81,6 +81,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlin.math.abs
 import kotlin.time.Instant
 import kotlinx.coroutines.delay
@@ -136,8 +137,17 @@ fun TransactionRow(
     val supportingText = listOfNotNull(
         transaction.toAccountId?.let { "$accountName → ${accountNames[it].orEmpty()}" } ?: transaction.category.takeIf { it.isNotBlank() },
         sourceApp?.let { "via $it" }, "Needs review".takeIf { needsReview }).joinToString(" · ")
+    // One readout in a fixed order; the slots below are cleared so TalkBack doesn't read them a second time.
+    val description = listOfNotNull(
+        transaction.title,
+        if (hideAmount) "Amount hidden" else money(transaction.amountMinor) + " " + transaction.type.name.lowercase(),
+        transaction.toAccountId?.let { "$accountName to ${accountNames[it].orEmpty()}" } ?: accountName.takeIf { it.isNotBlank() },
+        transaction.category.takeIf { it.isNotBlank() && transaction.toAccountId == null },
+        shortDate(occurredOn),
+        if (needsReview) "Needs review" else "Confirmed",
+    ).joinToString(", ")
     val leading: @Composable () -> Unit = {
-        Crossfade(selected, label = "avatar") { checked ->
+        Crossfade(selected, Modifier.clearAndSetSemantics {}, label = "avatar") { checked ->
             if (checked) Icon(painterResource(Res.drawable.symbol_check_circle), contentDescription = null,
                 Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
             else AppIcon(accountIcons[transaction.accountId] ?: transaction.sourceApp, accountName.ifBlank { sourceApp ?: transaction.title })
@@ -150,14 +160,17 @@ fun TransactionRow(
     val colors = ListItemDefaults.colors(containerColor = container, selectedContainerColor = container)
     val supporting: @Composable () -> Unit = {
             Text(supportingText, style = MaterialTheme.typography.bodySmall,
-                color = if (needsReview) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
+                color = if (needsReview) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.clearAndSetSemantics {})
     }
     val trailing: @Composable () -> Unit = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text((if (transaction.type == TransactionType.INCOME) "+" else if (transaction.type == TransactionType.EXPENSE) "−" else "") + money(transaction.amountMinor),
-                    style = MaterialTheme.typography.titleMedium.tabular(), color = color, modifier = hiddenMoneyModifier(hideAmount))
+                    style = MaterialTheme.typography.titleMedium.tabular(), color = color,
+                    modifier = Modifier.clearAndSetSemantics {}.then(hiddenMoneyModifier(hideAmount)))
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(shortDate(occurredOn), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(shortDate(occurredOn), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.clearAndSetSemantics {})
                     if (!selectionMode && needsReview && confirm != null) {
                         IconTooltip("Confirm ${transaction.title}") {
                             IconButton(onClick = confirm, modifier = Modifier.size(48.dp).semantics { contentDescription = "Confirm ${transaction.title}" }) {
@@ -169,18 +182,15 @@ fun TransactionRow(
             }
     }
     val rowModifier = modifier.fillMaxWidth()
-        .semantics {
-            contentDescription = listOfNotNull(transaction.title, money(transaction.amountMinor).takeIf { !hideAmount },
-                accountName.takeIf { it.isNotBlank() }, shortDate(occurredOn), "needs review".takeIf { needsReview }).joinToString(", ")
-        }
+        .semantics { contentDescription = description }
     if (selectionMode) {
         ListItem(checked = selected, onCheckedChange = { onToggleSelection() }, modifier = rowModifier, colors = colors,
             leadingContent = leading, supportingContent = supporting, trailingContent = trailing,
-            content = { Text(transaction.title, style = MaterialTheme.typography.titleMedium) })
+            content = { Text(transaction.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.clearAndSetSemantics {}) })
     } else {
         ListItem(onClick = open, onLongClick = onLongClick, onLongClickLabel = "Select transaction",
             modifier = rowModifier, colors = colors, leadingContent = leading, supportingContent = supporting,
-            trailingContent = trailing, content = { Text(transaction.title, style = MaterialTheme.typography.titleMedium) })
+            trailingContent = trailing, content = { Text(transaction.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.clearAndSetSemantics {}) })
     }
 }
 
@@ -389,9 +399,13 @@ private fun AccountTile(account: AccountBalance, hidden: Boolean, reordering: Bo
         val on = shortDate(it.setAt.toLocalDateTime(TimeZone.currentSystemDefault()).date)
         if (hidden) "Set on $on" else "Set to ${money(it.minor)} on $on"
     } ?: "From captured transactions"
+    val description = listOfNotNull(account.account.name, if (hidden) "Amount hidden" else money(account.estimate),
+        "Debt owed".takeIf { account.account.type == AccountType.CARD }, "Archived".takeIf { account.account.archived }, source)
+        .joinToString(", ")
+    val quiet = Modifier.clearAndSetSemantics {}
     Surface(modifier = modifier.fillMaxWidth()
         .then(if (reordering) Modifier else Modifier.clickable(onClickLabel = "Edit ${account.account.name} balance", onClick = edit))
-        .semantics(mergeDescendants = true) {},
+        .semantics(mergeDescendants = true) { contentDescription = description },
         shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -402,14 +416,14 @@ private fun AccountTile(account: AccountBalance, hidden: Boolean, reordering: Bo
                         tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Text(account.account.name, style = MaterialTheme.typography.titleMedium)
+            Text(account.account.name, style = MaterialTheme.typography.titleMedium, modifier = quiet)
             Text(splitMoney(account.estimate, LocalContentColor.current.copy(alpha = 0.55f)),
-                style = MaterialTheme.typography.titleMedium.tabular(), modifier = hiddenMoneyModifier(hidden))
+                style = MaterialTheme.typography.titleMedium.tabular(), modifier = quiet.then(hiddenMoneyModifier(hidden)))
             if (account.account.type == AccountType.CARD) Text("Debt owed", style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = quiet)
             if (account.account.archived) Text("Archived", style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(source, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = quiet)
+            Text(source, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = quiet)
         }
     }
 }
@@ -1396,7 +1410,7 @@ private fun SampleSlip() {
     val amount = money(125_000)
     val scheme = MaterialTheme.colorScheme
     Surface(shape = MaterialTheme.shapes.medium, color = scheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+        modifier = Modifier.fillMaxWidth().clearAndSetSemantics {
             contentDescription = "Example: a GCash alert for $amount becomes a Puregold draft that counts once you confirm it."
         }) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
