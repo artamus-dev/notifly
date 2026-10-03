@@ -433,13 +433,9 @@ private fun AccountTile(account: AccountBalance, hidden: Boolean, reordering: Bo
         val on = shortDate(it.setAt.toLocalDateTime(TimeZone.currentSystemDefault()).date)
         if (hidden) "Set on $on" else "Set to ${money(it.minor)} on $on"
     } ?: "From captured transactions"
-    val description = listOfNotNull(account.account.name, if (hidden) "Amount hidden" else money(account.estimate),
-        "Debt owed".takeIf { account.account.type == AccountType.CARD }, "Archived".takeIf { account.account.archived }, source)
-        .joinToString(", ")
-    val quiet = Modifier.clearAndSetSemantics {}
     Surface(modifier = modifier.fillMaxWidth()
         .then(if (reordering) Modifier else Modifier.clickable(onClickLabel = "Edit ${account.account.name} balance", onClick = edit))
-        .semantics(mergeDescendants = true) { contentDescription = description },
+        .semantics(mergeDescendants = true) {},
         shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -450,14 +446,14 @@ private fun AccountTile(account: AccountBalance, hidden: Boolean, reordering: Bo
                         tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Text(account.account.name, style = MaterialTheme.typography.titleMedium, modifier = quiet)
+            Text(account.account.name, style = MaterialTheme.typography.titleMedium)
             Text(splitMoney(account.estimate, LocalContentColor.current.copy(alpha = 0.55f)),
-                style = MaterialTheme.typography.titleMedium.tabular(), modifier = quiet.then(hiddenMoneyModifier(hidden)))
+                style = MaterialTheme.typography.titleMedium.tabular(), modifier = hiddenMoneyModifier(hidden))
             if (account.account.type == AccountType.CARD) Text("Debt owed", style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = quiet)
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (account.account.archived) Text("Archived", style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = quiet)
-            Text(source, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = quiet)
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(source, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
