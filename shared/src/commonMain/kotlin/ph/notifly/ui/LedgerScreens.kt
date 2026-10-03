@@ -130,11 +130,13 @@ fun AccountsScreen(model: LedgerSettingsModel) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         item { Button(onClick = { model.navigate("account/0") }, Modifier.fillMaxWidth()) { Text("Add account") } }
         if (s.loaded && s.accounts.isEmpty()) item { Text("Add a bank, card or wallet account before creating transactions.") }
-        items(s.accounts, key = { it.id }) { account ->
-            SettingsRow(account.name, account.type.name.lowercase().replaceFirstChar { it.uppercase() } +
-                (account.lastFour?.let { " · Ending $it" } ?: "") + if (account.archived) " · Archived" else "",
-                onClick = { model.navigate("account/${account.id}") })
-        }
+        if (s.accounts.isNotEmpty()) item { SettingsGroup {
+            s.accounts.forEach { account ->
+                SettingsRow(account.name, account.type.name.lowercase().replaceFirstChar { it.uppercase() } +
+                    (account.lastFour?.let { " · Ending $it" } ?: "") + if (account.archived) " · Archived" else "",
+                    onClick = { model.navigate("account/${account.id}") })
+            }
+        } }
     }
 }
 
@@ -205,18 +207,23 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
                 label = { Text(if (type == AccountType.CARD) "Debt owed (PHP)" else "Balance (PHP)") },
                 supportingText = { Text(if (type == AccountType.CARD) "Negative debt represents credit." else "Enter the balance at your last reconciliation.") },
                 signed = true, modifier = Modifier.fillMaxWidth()) }
-            item { SettingsRow("Reconcile balance now", "Only later confirmed transactions will change this balance",
-                checked = reconcile, onCheckedChange = { reconcile = it }) }
-            item { SettingsRow("Free transfers", "Otherwise, a transfer fee is required when recording transfers", checked = free, onCheckedChange = { free = it }) }
+            item { SettingsGroup {
+                SettingsRow("Reconcile balance now", "Only later confirmed transactions will change this balance",
+                    checked = reconcile, onCheckedChange = { reconcile = it })
+                SettingsRow("Free transfers", "Otherwise, a transfer fee is required when recording transfers", checked = free, onCheckedChange = { free = it })
+            } }
             item { Text("Linked finance apps", style = MaterialTheme.typography.titleMedium) }
             if (s.apps.none { it.finance || it.packageName in links }) item {
                 TextButton(onClick = { model.navigate("finance-apps") }) { Text("Choose finance apps") }
             }
-            items(s.apps.filter { it.finance || it.packageName in links }, key = { it.packageName }) { app ->
-                SettingsRow(app.label, "Linking does not enable notification access",
-                    checked = app.packageName in links, onCheckedChange = { checked -> links = if (checked) links + app.packageName else links - app.packageName })
-            }
-            if (original != null) item { SettingsRow("Archived", "Keep history; hide from new transactions", checked = archived, onCheckedChange = { archived = it }) }
+            val linkable = s.apps.filter { it.finance || it.packageName in links }
+            if (linkable.isNotEmpty()) item { SettingsGroup {
+                linkable.forEach { app ->
+                    SettingsRow(app.label, "Linking does not enable notification access",
+                        checked = app.packageName in links, onCheckedChange = { checked -> links = if (checked) links + app.packageName else links - app.packageName })
+                }
+            } }
+            if (original != null) item { SettingsGroup { SettingsRow("Archived", "Keep history; hide from new transactions", checked = archived, onCheckedChange = { archived = it }) } }
             error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
             if (original != null) item { TextButton(onClick = { deleting = true }, enabled = !busy) { Text("Delete unused account") } }
         }
@@ -277,8 +284,8 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
             item { OutlinedTextField(name, { name = it }, enabled = original?.name != "Other", label = { Text("Name") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
             if (type == TransactionType.EXPENSE) item { MoneyField(budget, { budget = it }, label = { Text("Monthly budget (PHP, optional)") },
                 modifier = Modifier.fillMaxWidth()) }
-            if (original != null) item { SettingsRow("Archived", "Preserve history and budgets; hide from new entries",
-                checked = archived, onCheckedChange = if (original.name != "Other") { { archived = it } } else null) }
+            if (original != null) item { SettingsGroup { SettingsRow("Archived", "Preserve history and budgets; hide from new entries",
+                checked = archived, onCheckedChange = if (original.name != "Other") { { archived = it } } else null) } }
             error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
         }
     }

@@ -29,6 +29,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
@@ -144,7 +147,7 @@ fun TransactionRow(
     // The avatar is the account, so only a transfer's destination needs naming in text.
     val supportingText = listOfNotNull(
         transaction.toAccountId?.let { "$accountName → ${accountNames[it].orEmpty()}" } ?: transaction.category.takeIf { it.isNotBlank() },
-        sourceApp?.let { "via $it" }, "Needs review".takeIf { needsReview }).joinToString(" · ")
+        sourceApp?.let { "via $it" }).joinToString(" · ")
     // One readout in a fixed order; the slots below are cleared so TalkBack doesn't read them a second time.
     val description = listOfNotNull(
         transaction.title,
@@ -167,8 +170,14 @@ fun TransactionRow(
     )
     val colors = ListItemDefaults.colors(containerColor = container, selectedContainerColor = container)
     val supporting: @Composable () -> Unit = {
-            Text(supportingText, style = MaterialTheme.typography.bodySmall,
-                color = if (needsReview) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+            val tertiary = MaterialTheme.colorScheme.tertiary
+            Text(buildAnnotatedString {
+                append(supportingText)
+                if (needsReview) {
+                    if (supportingText.isNotEmpty()) append(" · ")
+                    withStyle(SpanStyle(color = tertiary)) { append("Needs review") }
+                }
+            }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.clearAndSetSemantics {})
     }
     val trailing: @Composable () -> Unit = {
@@ -1278,8 +1287,9 @@ fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
     var focused by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val picker: @Composable (Modifier) -> Unit = { contentModifier ->
-    Column(contentModifier.padding(horizontal = 16.dp)) {
-        if (onFinish != null) Box(Modifier.padding(top = 8.dp, bottom = 4.dp)) { StepTrail(3) }
+    // As a first-run step it keeps the other steps' 24dp gutter and has no top bar.
+    Column(contentModifier.padding(horizontal = if (onFinish != null) 24.dp else 16.dp)) {
+        if (onFinish != null) Box(Modifier.padding(top = 16.dp, bottom = 4.dp)) { StepTrail(3) }
         Text(if (onFinish != null) "Only apps you select are read. Pick the bank and e-wallet apps that send you payment alerts."
             else if (s.finance) "Pick the bank and wallet apps you move money between. Matching in and out alerts become one transfer."
             else "Only apps you explicitly enable can create captures.", Modifier.padding(vertical = Space.sm))

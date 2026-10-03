@@ -245,7 +245,9 @@ fun NotiflyApp(
                     AppDestination("Allowed apps", snackbar, onBack = { if (!nav.popBackStack()) navigate("home") }) { AllowListScreen(m) } }
                 composable("choose-apps") { val m = viewModel { AllowListModel(apps) }; Events(m, handle)
                     val finish = viewModel { OnboardingModel(preferences) }; Events(finish, handle)
-                    AppDestination("Choose apps", snackbar, maxWidth = FormWidth, sticky = true, onBack = { if (!nav.popBackStack()) navigate("home") }) { AllowListScreen(m, onFinish = finish::finish) } }
+                    Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) { Box(Modifier.widthIn(max = FormWidth).fillMaxSize()) {
+                        AllowListScreen(m, onFinish = finish::finish)
+                    } } }
                 composable("finance-apps") { val m = viewModel { AllowListModel(apps, finance = true) }; Events(m, handle)
                     AppDestination("Finance apps", snackbar, onBack = { if (!nav.popBackStack()) navigate("home") }) { AllowListScreen(m) } }
                 composable("edit/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
@@ -293,7 +295,12 @@ fun NotiflyApp(
             Triple("settings", "Settings", Res.drawable.symbol_settings),
         )
         val compact = navigationSuiteType == NavigationSuiteType.NavigationBar
-        val railType = if (compact) NavigationSuiteType.None else navigationSuiteType
+        // The wide rail's collapsed form is 96dp, so "Transactions" no longer touches the rail edge.
+        val railType = when (navigationSuiteType) {
+            NavigationSuiteType.NavigationBar -> NavigationSuiteType.None
+            NavigationSuiteType.NavigationRail -> NavigationSuiteType.WideNavigationRailCollapsed
+            else -> navigationSuiteType
+        }
         // The rail carries the add action, so Home and Transactions drop their own FAB beside it.
         val fabInRail = railType != NavigationSuiteType.None && route in listOf("home", "transactions", "bills")
         Box(Modifier.fillMaxSize()) {
@@ -307,9 +314,12 @@ fun NotiflyApp(
                 },
                 navigationSuiteType = railType,
                 primaryActionContent = {
-                    if (fabInRail) FloatingActionButton(onClick = { handle(UiEvent.Navigate("edit/0")) },
-                        containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
-                        Icon(painterResource(Res.drawable.symbol_add), "Add transaction")
+                    // The collapsed wide rail (96dp) starts its header flush left; center the action over the items.
+                    if (fabInRail) Box(Modifier.width(96.dp), contentAlignment = Alignment.Center) {
+                        FloatingActionButton(onClick = { handle(UiEvent.Navigate("edit/0")) },
+                            containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
+                            Icon(painterResource(Res.drawable.symbol_add), "Add transaction")
+                        }
                     }
                 },
             ) {
