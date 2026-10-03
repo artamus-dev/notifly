@@ -6,6 +6,8 @@ import androidx.room.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.json.JSONArray
@@ -23,10 +25,13 @@ import kotlin.test.*
 @RunWith(RobolectricTestRunner::class)
 class ModelNotificationParserTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
-    private val classifier = NotificationClassifier(
-        context.assets.open("notification_model.json").bufferedReader().use { it.readText() },
-    )
+    private val classifier by lazy {
+        NotificationClassifier(context.assets.open(MODEL_ASSET).bufferedReader().use { it.readText() })
+    }
     private val parser = ModelNotificationParser(context, NotificationParser())
+
+    // CI without the private model secret (forks, Dependabot) skips instead of failing.
+    @Before fun requireModel() = assumeTrue(MODEL_ASSET in context.assets.list("").orEmpty())
 
     @Test fun feedbackRegressionDataPassesBothRulesAndBundledModel() {
         val cases = JSONArray(javaClass.getResource("/notifications.regression.json")!!.readText())
