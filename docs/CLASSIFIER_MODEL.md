@@ -10,7 +10,8 @@ The asset is not committed. `tools/fetch_model.sh` downloads it from a release
 of the private `kryoware/notifly-model` repo and checks its SHA-256. CI uses the
 `NOTIFLY_MODEL_TOKEN` secret, a fine-grained PAT with read-only contents access
 to that repo. Builds without the asset (forks, Dependabot) use the rules alone
-and skip `ModelNotificationParserTest`. Release builds fail without it.
+and skip only the two model-dependent tests in `ModelNotificationParserTest`.
+Release builds fail without it.
 
 The asset is a 124,898-byte, format-version-2 export from the `notifly-model`
 training project: character 3–5 gram TF-IDF and logistic regression with int8

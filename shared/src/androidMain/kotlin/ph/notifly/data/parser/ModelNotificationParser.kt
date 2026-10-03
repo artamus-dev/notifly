@@ -7,11 +7,15 @@ import ph.notifly.domain.model.TransactionType
 const val MODEL_ASSET = "notification_model.json"
 
 /** Bundled inference stays on the notification service's IO dispatcher. */
-class ModelNotificationParser(context: Context, private val rules: NotificationParser) {
+class ModelNotificationParser(
+    context: Context,
+    private val rules: NotificationParser,
+    asset: String = MODEL_ASSET,
+) {
     // The asset is fetched from a private release; builds without it fall back to rules only.
     private val classifier by lazy {
         try {
-            context.assets.open(MODEL_ASSET)
+            context.assets.open(asset)
         } catch (_: FileNotFoundException) {
             null
         }?.bufferedReader()?.use { NotificationClassifier(it.readText()) }
