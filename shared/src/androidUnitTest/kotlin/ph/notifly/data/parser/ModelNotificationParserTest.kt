@@ -50,8 +50,17 @@ class ModelNotificationParserTest {
                     if (case.has("amount_high")) assertEquals(case.getBoolean("amount_high"), draft.amountConfidence == Confidence.HIGH, id)
                 }
             }
-            if (hasModel && case.has("model_direction")) assertEquals(case.getString("model_direction"),
-                classifier.classify(case.getString("source"), body).direction, id)
+        }
+    }
+
+    @Test fun bundledModelPredictsRegressionDirections() {
+        requireModel()
+        val cases = JSONArray(javaClass.getResource("/notifications.regression.json")!!.readText())
+        for (index in 0 until cases.length()) {
+            val case = cases.getJSONObject(index)
+            if (!case.has("model_direction")) continue
+            assertEquals(case.getString("model_direction"),
+                classifier.classify(case.getString("source"), case.getString("text")).direction, case.getString("id"))
         }
     }
 
