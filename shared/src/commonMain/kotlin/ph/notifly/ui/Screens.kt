@@ -398,7 +398,8 @@ private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, hidden: Boo
                 StatusMark(confirmed = false, size = 16.dp)
                 Column(Modifier.weight(1f)) {
                     Text("$pending to review", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
-                    Row {
+                    // Wraps " · not counted" as a whole when large text leaves no room beside the amount.
+                    FlowRow {
                         Text(signedMoney(pendingTotal), style = MaterialTheme.typography.bodySmall.tabular(), color = muted,
                             modifier = hiddenMoneyModifier(hidden))
                         Text(" · not counted", style = MaterialTheme.typography.bodySmall, color = muted)

@@ -20,6 +20,8 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.*
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -309,7 +311,9 @@ fun NotiflyApp(
                 navigationItems = {
                     navItems.forEach { (target, label, icon) ->
                         NavigationSuiteItem(selected = route == target, onClick = { navigate(target) },
-                            icon = { Icon(painterResource(icon), label) }, label = { Text(label) }, navigationSuiteType = railType)
+                            icon = { Icon(painterResource(icon), label) }, navigationSuiteType = railType,
+                            // One line that shrinks at large font scales, instead of breaking "Transactions" mid-word.
+                            label = { Text(label, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = MaterialTheme.typography.labelMedium.fontSize)) })
                     }
                 },
                 navigationSuiteType = railType,
