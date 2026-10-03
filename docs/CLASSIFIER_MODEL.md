@@ -9,7 +9,8 @@ observed input; derived amounts, categories and transaction types are not featur
 The asset is not committed. `tools/fetch_model.sh` downloads it from a release
 of the private `kryoware/notifly-model` repo and checks its SHA-256. CI uses the
 `NOTIFLY_MODEL_TOKEN` secret, a fine-grained PAT with read-only contents access
-to that repo. Builds without the asset (forks, Dependabot) use the rules alone
+to that repo. Same-repo PR workflows can read that token, so only collaborators
+with push access are trusted with it; fork PRs never receive it. Builds without the asset (forks, Dependabot) use the rules alone
 and skip only the two model-dependent tests in `ModelNotificationParserTest`.
 Release builds fail without it.
 
