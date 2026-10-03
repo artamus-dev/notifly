@@ -641,7 +641,7 @@ internal fun CategoryField(value: String, categories: List<String>, onValueChang
 @Composable
 internal fun DateTimeFields(date: String, time: String, onDate: (String) -> Unit, onTime: (String) -> Unit,
                            dateError: String? = null, timeError: String? = null,
-                           focusDateError: Boolean = false, focusTimeError: Boolean = false) {
+                           focusDateError: Boolean = false, focusTimeError: Boolean = false, note: String? = null) {
     var showDate by rememberSaveable { mutableStateOf(false) }
     var showTime by rememberSaveable { mutableStateOf(false) }
     val is24Hour = is24HourClock()
@@ -656,7 +656,7 @@ internal fun DateTimeFields(date: String, time: String, onDate: (String) -> Unit
     Row(Modifier.horizontalScroll(rememberScrollState()).width(fieldWidth), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedTextField(
             value = date, onValueChange = {}, readOnly = true, label = { Text("Date") },
-            isError = dateError != null, supportingText = dateError?.let { { Text(it) } },
+            isError = dateError != null, supportingText = (dateError ?: note)?.let { { Text(it) } },
             trailingIcon = { IconTooltip("Choose date") { IconButton(onClick = { showDate = true }) {
                 Icon(painterResource(Res.drawable.symbol_calendar_today), contentDescription = "Choose date")
             } } },
@@ -839,7 +839,8 @@ fun EditorScreen(model: EditorModel, appLabels: Map<String, String> = emptyMap()
         item { DateTimeFields(s.date, s.time, onDate = { model.edit(date = it) }, onTime = { model.edit(time = it) },
             dateError = s.dateError, timeError = s.timeError,
             focusDateError = s.titleError == null && s.amountError == null && s.feeError == null && s.dateError != null,
-            focusTimeError = s.titleError == null && s.amountError == null && s.feeError == null && s.dateError == null && s.timeError != null) }
+            focusTimeError = s.titleError == null && s.amountError == null && s.feeError == null && s.dateError == null && s.timeError != null,
+            note = "Before this account's balance date — won't change its balance.".takeIf { s.beforeBalanceDate }) }
         item {
             val sourceLabel = s.sourceApp?.let { appLabels[it] ?: it } ?: "Manual"
             Column {

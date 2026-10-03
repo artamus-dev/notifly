@@ -17,6 +17,7 @@ import ph.notifly.domain.repository.*
 import ph.notifly.ui.theme.NotiflyPalette
 import ph.notifly.ui.theme.ThemeMode
 import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -252,6 +253,8 @@ data class EditorState(
     val sourceText: String? = null, val sourceApp: String? = null, val captureId: Long? = null,
     val date: String = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date.toString(),
     val time: String = "00:00",
+    /** When a new entry's editor opened; null when editing or reviewing an existing one. */
+    val opened: Instant? = null,
     val accountId: Long? = null, val toAccountId: Long? = null, val categoryId: Long? = null,
     val accounts: List<Account> = emptyList(), val categories: List<Category> = emptyList(), val apps: List<AllowedApp> = emptyList(),
     val fromDraft: Boolean = false, val accountError: String? = null, val toAccountError: String? = null,
@@ -263,6 +266,22 @@ data class EditorState(
     val loaded get() = baseline != null
     val dirty get() = loaded && baseline != fields()
     internal fun withBaseline() = copy(baseline = fields())
+    /**
+     * The fields' instant, or null while they don't parse. A new entry still at its opening minute keeps the
+     * opening seconds, so one saved right after a reconcile lands after the account's `balanceAsOf`.
+     */
+    fun occurredAt(): Instant? {
+        val d = runCatching { LocalDate.parse(date) }.getOrNull() ?: return null
+        val t = runCatching { LocalTime.parse(time) }.getOrNull() ?: return null
+        val at = d.atTime(t).toInstant(TimeZone.currentSystemDefault())
+        return opened?.takeIf { it.epochSeconds / 60 == at.epochSeconds / 60 } ?: at
+    }
+    /** The chosen account's balance was set at or after this entry, so saving won't move it. */
+    val beforeBalanceDate: Boolean get() {
+        val asOf = accounts.find { it.id == accountId }?.balanceAsOf ?: return false
+        val at = occurredAt() ?: return false
+        return asOf.toEpochMilliseconds() != Long.MIN_VALUE && at <= asOf
+    }
     val feeRequired: Boolean get() = type == TransactionType.TRANSFER && accounts.find { it.id == accountId }?.let {
         !it.freeTransfer || (original?.accountId == it.id && original.feeMinor > 0)
     } == true
@@ -283,19 +302,21 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         val t = if (id == 0L) null else repository.byId(id)
         mutableState.value = if (id != 0L && t == null) EditorState(error = "Transaction no longer exists.")
         else {
-            val local = (t?.occurredAt ?: Clock.System.now()).toLocalDateTime(TimeZone.currentSystemDefault())
+            val now = Clock.System.now()
+            val local = (t?.occurredAt ?: now).toLocalDateTime(TimeZone.currentSystemDefault())
             EditorState(t, t?.title.orEmpty(), t?.let { amountText(it.amountMinor) }.orEmpty(),
                 t?.category ?: "Other", t?.type ?: TransactionType.EXPENSE,
                 accountId = t?.accountId, toAccountId = t?.toAccountId, categoryId = t?.categoryId, sourceApp = t?.sourceApp,
                 fee = t?.takeIf { it.type == TransactionType.TRANSFER }?.let { amountText(it.feeMinor) }.orEmpty(),
                 date = local.date.toString(),
-                time = if (t == null) "00:00" else local.hour.toString().padStart(2, '0') + ":" + local.minute.toString().padStart(2, '0'))
+                opened = now.takeIf { t == null },
+                time = local.hour.toString().padStart(2, '0') + ":" + local.minute.toString().padStart(2, '0'))
         }
         val draft = draftId?.let { value -> ledger.observeDrafts().first().find { it.id == value } }
         if (draftId != null && draft == null) { mutableState.value = state.value.copy(ready = false, error = "Draft no longer exists."); return@work }
         if (draft != null) {
             val local = draft.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault())
-            mutableState.value = state.value.copy(fromDraft = true, title = draft.title, amount = amountText(draft.amountMinor),
+            mutableState.value = state.value.copy(fromDraft = true, opened = null, title = draft.title, amount = amountText(draft.amountMinor),
                 type = draft.type, category = if (draft.type == TransactionType.TRANSFER) "Transfer" else "Other",
                 accountId = if (draft.type == TransactionType.TRANSFER && draft.inbound == true) null else draft.accountId,
                 toAccountId = if (draft.type == TransactionType.TRANSFER && draft.inbound == true) draft.accountId else draft.toAccountId,
@@ -385,7 +406,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
             return
         }
         mutableState.value = s.copy(saving = true)
-        val occurredAt = date.atTime(time).toInstant(TimeZone.currentSystemDefault())
+        val occurredAt = s.occurredAt()!!
         work {
             var createdId: Long? = null
             try {
