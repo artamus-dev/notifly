@@ -6,7 +6,14 @@ import notifly.shared.generated.resources.*
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
+import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.layout.AnimatedPane
+import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffold
+import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldDefaults
+import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
+import androidx.compose.material3.adaptive.layout.calculateThreePaneScaffoldValue
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItem
 import androidx.compose.material3.adaptive.navigationsuite.ExperimentalMaterial3AdaptiveNavigationSuiteApi
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
@@ -67,7 +74,7 @@ internal fun rememberDemoData(demo: Boolean): DemoDataModel.Data? {
     return if (demo) model.data(seed) else null
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3AdaptiveNavigationSuiteApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3AdaptiveNavigationSuiteApi::class, ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun NotiflyApp(
     demo: Boolean = false,
@@ -119,7 +126,8 @@ fun NotiflyApp(
     val nav = key(demo) { rememberNavController() }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
-    val wide = LocalWindowInfo.current.containerSize.width >= with(LocalDensity.current) { WideWidth.toPx() }
+    // Two panes when the window (and any separating hinge) allows; the pane scaffolds below split on the same directive.
+    val wide = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo()).maxHorizontalPartitions > 1
     // Transaction shown beside the list on wide windows; 0 is a new one.
     var paneId by rememberSaveable { mutableStateOf<Long?>(null) }
     val snackbar = remember { SnackbarHostState() }
@@ -202,18 +210,20 @@ fun NotiflyApp(
                     EditorDestination("Record payment", snackbar, m, appLabels) { if (!nav.popBackStack()) navigate("bills") } }
                 composable("transactions") { val m = viewModel { TransactionsModel(transactions, ledger, bills) }; Events(m, handle)
                     if (!wide) TransactionsScreen(m, appLabels, snackbar, demo)
-                    else Row(Modifier.fillMaxSize()) {
-                        Box(Modifier.weight(0.45f)) { TransactionsScreen(m, appLabels, if (paneId == null) snackbar else null, demo) }
-                        VerticalDivider()
-                        Box(Modifier.weight(0.55f)) {
-                            val id = paneId
-                            if (id == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("Select a transaction", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            } else key(id) {
-                                val em = viewModel(key = "pane-$id") { EditorModel(transactions, id, captures, ledger = ledger, apps = apps) }; Events(em, handle)
-                                EditorDestination(if (id == 0L) "Add transaction" else "Edit transaction", snackbar, em, appLabels, paneBack = true) { paneId = null }
-                            }
-                        }
+                    else {
+                        val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
+                        ListDetailPaneScaffold(directive,
+                            calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(), null),
+                            listPane = { AnimatedPane { TransactionsScreen(m, appLabels, if (paneId == null) snackbar else null, demo) } },
+                            detailPane = { AnimatedPane {
+                                val id = paneId
+                                if (id == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text("Select a transaction", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else key(id) {
+                                    val em = viewModel(key = "pane-$id") { EditorModel(transactions, id, captures, ledger = ledger, apps = apps) }; Events(em, handle)
+                                    EditorDestination(if (id == 0L) "Add transaction" else "Edit transaction", snackbar, em, appLabels, paneBack = true) { paneId = null }
+                                }
+                            } })
                     }
                 }
                 composable("settings") { val m = viewModel { SettingsModel(preferences, database.transactionDao().observePendingCount()) }; Events(m, handle)
@@ -275,17 +285,27 @@ fun NotiflyApp(
             Triple("settings", "Settings", Res.drawable.symbol_settings),
         )
         val compact = navigationSuiteType == NavigationSuiteType.NavigationBar
+        val railType = if (compact) NavigationSuiteType.None else navigationSuiteType
+        // The rail carries the add action, so Home and Transactions drop their own FAB beside it.
+        val fabInRail = railType != NavigationSuiteType.None && route in listOf("home", "transactions", "bills")
         Box(Modifier.fillMaxSize()) {
             NavigationSuiteScaffold(
                 modifier = if (locked || launchAnimation?.complete == false) Modifier.clearAndSetSemantics {} else Modifier,
-                navigationSuiteItems = {
+                navigationItems = {
                     navItems.forEach { (target, label, icon) ->
-                        item(selected = route == target, onClick = { navigate(target) },
-                            icon = { Icon(painterResource(icon), label) }, label = { Text(label) })
+                        NavigationSuiteItem(selected = route == target, onClick = { navigate(target) },
+                            icon = { Icon(painterResource(icon), label) }, label = { Text(label) }, navigationSuiteType = railType)
                     }
                 },
-                layoutType = if (compact) NavigationSuiteType.None else navigationSuiteType,
+                navigationSuiteType = railType,
+                primaryActionContent = {
+                    if (fabInRail) FloatingActionButton(onClick = { handle(UiEvent.Navigate("edit/0")) },
+                        containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
+                        Icon(painterResource(Res.drawable.symbol_add), "Add transaction")
+                    }
+                },
             ) {
+              CompositionLocalProvider(LocalFabInRail provides fabInRail) {
                 Scaffold(contentWindowInsets = WindowInsets(0), bottomBar = {
                     if (compact) Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
                         Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -298,6 +318,7 @@ fun NotiflyApp(
                         }
                     }
                 }) { padding -> destinations(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) }
+              }
             }
             // Overlay rather than replace, so the NavHost and its back stack survive a lock.
             if (locked) LockScreen({ preferences.verifyPin(it) }, { preferences.lockoutSeconds() }, onUnlock = { session.unlocked = true },
@@ -311,6 +332,8 @@ fun NotiflyApp(
 }
 
 private val FormWidth = 600.dp
+/** True while the navigation rail shows the add-transaction action, so screens hide their own FAB. */
+internal val LocalFabInRail = staticCompositionLocalOf { false }
 internal val WideWidth = 840.dp
 
 @OptIn(ExperimentalMaterial3Api::class)

@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi::class)
 
 package ph.notifly.ui
 
@@ -29,6 +29,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.layout.AnimatedPane
+import androidx.compose.material3.adaptive.layout.SupportingPaneScaffold
+import androidx.compose.material3.adaptive.layout.SupportingPaneScaffoldDefaults
+import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
+import androidx.compose.material3.adaptive.layout.calculateThreePaneScaffoldValue
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -241,9 +248,39 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             })
         },
         snackbarHost = { if (snackbar != null) SnackbarHost(snackbar) },
-        floatingActionButton = { AddTransactionFab(expanded = !gridState.canScrollBackward) { model.navigate("edit/0") } }
+        floatingActionButton = { if (!LocalFabInRail.current) AddTransactionFab(expanded = !gridState.canScrollBackward) { model.navigate("edit/0") } }
     ) { padding ->
-      Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), contentAlignment = Alignment.TopCenter) {
+      // On two panes, recent activity moves beside the balance and accounts instead of below them.
+      val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
+      val twoPane = directive.maxHorizontalPartitions > 1
+      val recent: LazyGridScope.() -> Unit = {
+            item(key = "recent-heading", span = { GridItemSpan(maxLineSpan) }) {
+                SectionHeader("Recent") {
+                    if (s.rows.size > 5) TextButton(onClick = { model.navigate("transactions") }) { Text("See all") }
+                }
+            }
+            items(s.rows.take(5), key = { "transaction:${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { t ->
+                TransactionRow(t, appLabels, { model.navigate("edit/${t.id}") },
+                    accountNames = accounts.associate { it.account.id to it.account.name },
+                    accountIcons = accountIcons(accounts.map { it.account }), hideAmount = s.hideAmounts,
+                    confirm = if (t.status == TransactionStatus.NEEDS_REVIEW) { { model.confirm(t) } } else null)
+            }
+            if (s.rows.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                when {
+                    !accessOn -> EmptyState("Nothing counts until you do.",
+                        "Notification access is off, so payment alerts can't become drafts yet. You can still add transactions manually.") {
+                        FilledTonalButton(onClick = requestAccess) { Text("Turn on access") }
+                    }
+                    listeningApps.isEmpty() -> EmptyState("Nothing counts until you do.",
+                        "No apps chosen yet. Pick the bank and wallet apps whose payment alerts should become drafts.") {
+                        FilledTonalButton(onClick = { model.navigate("allow-list") }) { Text("Choose apps") }
+                    }
+                    else -> EmptyState("Listening for your first ping.",
+                        "Your next payment alert from ${spokenList(listeningApps)} lands here as a draft. Confirm it and it counts.")
+                }
+            }
+      }
+      val main: @Composable () -> Unit = {
         LazyVerticalGrid(columns = GridCells.Fixed(2),
             modifier = Modifier.widthIn(max = WideWidth).fillMaxSize().padding(horizontal = Space.lg)
                 .onGloballyPositioned { drag.coordinates = it }
@@ -298,32 +335,18 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                     DisposableEffect(id) { onDispose { drag.handles.remove(id) } }
                 }
             }
-            item(key = "recent-heading", span = { GridItemSpan(maxLineSpan) }) {
-                SectionHeader("Recent") {
-                    if (s.rows.size > 5) TextButton(onClick = { model.navigate("transactions") }) { Text("See all") }
-                }
-            }
-            items(s.rows.take(5), key = { "transaction:${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { t ->
-                TransactionRow(t, appLabels, { model.navigate("edit/${t.id}") },
-                    accountNames = accounts.associate { it.account.id to it.account.name },
-                    accountIcons = accountIcons(accounts.map { it.account }), hideAmount = s.hideAmounts,
-                    confirm = if (t.status == TransactionStatus.NEEDS_REVIEW) { { model.confirm(t) } } else null)
-            }
-            if (s.rows.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
-                when {
-                    !accessOn -> EmptyState("Nothing counts until you do.",
-                        "Notification access is off, so payment alerts can't become drafts yet. You can still add transactions manually.") {
-                        FilledTonalButton(onClick = requestAccess) { Text("Turn on access") }
-                    }
-                    listeningApps.isEmpty() -> EmptyState("Nothing counts until you do.",
-                        "No apps chosen yet. Pick the bank and wallet apps whose payment alerts should become drafts.") {
-                        FilledTonalButton(onClick = { model.navigate("allow-list") }) { Text("Choose apps") }
-                    }
-                    else -> EmptyState("Listening for your first ping.",
-                        "Your next payment alert from ${spokenList(listeningApps)} lands here as a draft. Confirm it and it counts.")
-                }
-            }
+            if (!twoPane) recent()
         }
+      }
+      Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), contentAlignment = Alignment.TopCenter) {
+        if (!twoPane) main()
+        else SupportingPaneScaffold(directive,
+            calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, SupportingPaneScaffoldDefaults.adaptStrategies(), null),
+            mainPane = { AnimatedPane { main() } },
+            supportingPane = { AnimatedPane {
+                LazyVerticalGrid(GridCells.Fixed(1), Modifier.fillMaxSize().padding(horizontal = Space.lg),
+                    contentPadding = PaddingValues(bottom = FAB_CLEARANCE)) { recent() }
+            } })
       }
     }
 }
@@ -539,7 +562,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
             })
         } },
         snackbarHost = { if (snackbar != null) SnackbarHost(snackbar) },
-        floatingActionButton = { if (!selectionMode) AddTransactionFab(expanded = !listState.canScrollBackward) { model.navigate("edit/0") } }
+        floatingActionButton = { if (!selectionMode && !LocalFabInRail.current) AddTransactionFab(expanded = !listState.canScrollBackward) { model.navigate("edit/0") } }
     ) { padding ->
     Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Space.lg, vertical = Space.sm),
