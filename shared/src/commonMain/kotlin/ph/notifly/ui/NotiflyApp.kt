@@ -45,6 +45,28 @@ class AppSessionModel : ViewModel() {
     var unlocked by mutableStateOf(false)
 }
 
+/** Demo repositories outlive Activity recreation (theme switch, fold, resize), so confirms aren't reseeded away. */
+class DemoDataModel : ViewModel() {
+    class Data(val seed: Int) {
+        val captures = DemoCaptures()
+        val transactions = DemoTransactions(demoRows(kotlin.random.Random(seed)))
+        val ledger = DemoLedger(transactions)
+        val bills = DemoBills(demoRows(kotlin.random.Random(seed)))
+        val apps = DemoAllowList()
+    }
+    private var data: Data? = null
+    fun data(seed: Int): Data = data?.takeIf { it.seed == seed } ?: Data(seed).also { data = it }
+    fun clear() { data = null }
+}
+
+/** The activity's demo data while [demo] is on; the seed is saved so the same rows come back after process death. */
+@Composable
+internal fun rememberDemoData(demo: Boolean): DemoDataModel.Data? {
+    val seed = rememberSaveable { kotlin.random.Random.nextInt() }
+    val model = viewModel { DemoDataModel() }
+    return if (demo) model.data(seed) else null
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3AdaptiveNavigationSuiteApi::class)
 @Composable
 fun NotiflyApp(
@@ -78,12 +100,13 @@ fun NotiflyApp(
     val realCaptures = koinInject<CaptureRepository>()
     val realBills = koinInject<BillRepository>()
     var demo by rememberSaveable { mutableStateOf(demo) }
-    val captures = remember(demo) { if (demo) DemoCaptures() else realCaptures }
-    val demoSeed = rememberSaveable { kotlin.random.Random.nextInt() }
-    val transactions = remember(demo) { if (demo) DemoTransactions(demoRows(kotlin.random.Random(demoSeed))) else realTransactions }
-    val ledger = remember(demo) { if (demo) DemoLedger(transactions) else realLedger }
-    val bills = remember(demo) { if (demo) DemoBills(demoRows(kotlin.random.Random(demoSeed))) else realBills }
-    val apps = remember(demo) { if (demo) DemoAllowList() else realApps }
+    val demoModel = viewModel { DemoDataModel() }
+    val demoData = rememberDemoData(demo)
+    val captures = demoData?.captures ?: realCaptures
+    val transactions = demoData?.transactions ?: realTransactions
+    val ledger = demoData?.ledger ?: realLedger
+    val bills = demoData?.bills ?: realBills
+    val apps = demoData?.apps ?: realApps
     val allowed by apps.observeAll().collectAsState(emptyList())
     val appLabels = remember(allowed) { allowed.associate { it.packageName to it.label } }
     val appearance by preferences.appearance.collectAsState(null)
@@ -196,7 +219,7 @@ fun NotiflyApp(
                 composable("settings") { val m = viewModel { SettingsModel(preferences, database.transactionDao().observePendingCount()) }; Events(m, handle)
                     AppDestination(if (demo) "Settings · Demo" else "Settings", snackbar, maxWidth = FormWidth) {
                         SettingsScreen(m, permissionAvailable, requestPermission, versionName, isDebugBuild, biometricAvailable, authenticateBiometric,
-                            buildLabel = buildLabel, ledger = ledger, demo = demo, onDemo = { demo = it }, transactions = transactions, allowDataTransfer = !demo, notificationsAllowed = notificationsAllowed, requestNotifications = requestNotifications,
+                            buildLabel = buildLabel, ledger = ledger, demo = demo, onDemo = { if (!it) demoModel.clear(); demo = it }, transactions = transactions, allowDataTransfer = !demo, notificationsAllowed = notificationsAllowed, requestNotifications = requestNotifications,
                             onDataMessage = { snackbar.showSnackbar(it) }) } }
                 composable("budgets") { val m = viewModel { BudgetsModel(preferences, ledger) }; Events(m, handle)
                     AppDestination("Budgets", snackbar, maxWidth = FormWidth, sticky = true, onBack = { if (!nav.popBackStack()) navigate("home") }) { BudgetsScreen(m) } }
