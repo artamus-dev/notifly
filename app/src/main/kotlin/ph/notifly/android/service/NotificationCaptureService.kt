@@ -45,7 +45,10 @@ class NotificationCaptureService : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         (source as NotificationTransactionSource).connected(false)
-        requestRebind(ComponentName(this, NotificationCaptureService::class.java))
+        // The binding drops on app update; MainActivity.onResume is only the fallback.
+        if (source.isAvailable()) runCatching {
+            requestRebind(ComponentName(this, NotificationCaptureService::class.java))
+        }
         super.onListenerDisconnected()
     }
 
@@ -67,8 +70,10 @@ class NotificationCaptureService : NotificationListenerService() {
                     title = extras?.getCharSequence("android.title")?.toString().orEmpty(),
                     text = (extras?.getCharSequence("android.bigText")
                         ?: extras?.getCharSequence("android.text"))?.toString().orEmpty(),
+                    extras = emptyMap(),
                 )
             },
         )
     }
+
 }
