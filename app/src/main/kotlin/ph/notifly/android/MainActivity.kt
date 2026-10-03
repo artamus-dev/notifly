@@ -25,6 +25,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.receiveAsFlow
 import org.koin.android.ext.android.inject
 import ph.notifly.android.service.NotificationCaptureService
 import ph.notifly.domain.source.TransactionSource
@@ -49,6 +50,9 @@ class MainActivity : ComponentActivity() {
     private val launchRoute = mutableStateOf<String?>(null)
     private val launchRouteKey = mutableIntStateOf(0)
     private val notificationsAllowed = mutableStateOf(true)
+    /** Messages shown in the app's snackbar; buffered until the UI is there to show them. */
+    private val messages = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.BUFFERED)
+    private val messageFlow = messages.receiveAsFlow()
     private val notificationPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
         notificationsAllowed.value = it
     }
@@ -76,7 +80,7 @@ class MainActivity : ComponentActivity() {
     private fun openSystemSettings(action: String) {
         try { startActivity(Intent(action)) }
         catch (_: ActivityNotFoundException) {
-            android.widget.Toast.makeText(this, "This device has no such settings screen.", android.widget.Toast.LENGTH_LONG).show()
+            messages.trySend("This device has no such settings screen.")
         }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -151,6 +155,7 @@ class MainActivity : ComponentActivity() {
                 },
                 launchRoute = launchRoute.value,
                 launchRouteKey = launchRouteKey.intValue,
+                messages = messageFlow,
                 onDarkChanged = { dark -> WindowCompat.getInsetsController(window, window.decorView).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark } },
             )
         }
@@ -191,7 +196,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             try { installedApps.refresh() }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) { android.widget.Toast.makeText(this@MainActivity, "Couldn't refresh installed apps. Reopen Settings to retry.", android.widget.Toast.LENGTH_LONG).show() }
+            catch (_: Exception) { messages.trySend("Couldn't refresh installed apps. Reopen Settings to retry.") }
         }
     }
     override fun onDestroy() {

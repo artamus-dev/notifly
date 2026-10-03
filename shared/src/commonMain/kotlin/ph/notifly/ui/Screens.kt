@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
@@ -288,7 +289,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             state = gridState, horizontalArrangement = Arrangement.spacedBy(Space.md),
             contentPadding = PaddingValues(bottom = FAB_CLEARANCE)) {
             item(key = "balance", span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.padding(bottom = Space.sm)) { BalanceHero(s.net, pendingRows.size, pendingTotal, s.hideAmounts) { model.navigate("transactions") } }
+                Box(Modifier.padding(bottom = Space.sm)) { BalanceHero(s.net, pendingRows.size, pendingTotal, s.hideAmounts) { model.navigate("transactions?filter=review") } }
             }
             if (s.drafts > 0) item(key = "drafts", span = { GridItemSpan(maxLineSpan) }) {
                 FilledTonalButton(onClick = { model.navigate("account-review") }, modifier = Modifier.fillMaxWidth()) {
@@ -851,7 +852,7 @@ fun EditorScreen(model: EditorModel, appLabels: Map<String, String> = emptyMap()
                         s.accounts.filter { (!it.archived || it.id == s.original?.toAccountId) && it.id != s.accountId }, s.toAccountError) { model.edit(toAccountId = it) }
                 }
                 if (s.accounts.none { !it.archived }) {
-                    TextButton(onClick = { model.navigate("accounts") }) { Text("Create an account") }
+                    TextButton(onClick = { model.navigate("account/0") }) { Text("Create an account") }
                 }
             }
         }
@@ -1028,10 +1029,11 @@ fun SettingsScreen(
         item { SettingsSection("Account & sync") }
         item {
             SettingsGroup {
-                SettingsRow("Account", "Sign in or keep using Notifly offline", onClick = { model.navigate("auth") })
+                SettingsRow("Sign-in & sync", "Sign in or keep using Notifly offline", onClick = { model.navigate("auth") })
                 SettingsRow(
                     "Offline mode",
-                    "Cloud sync is not configured yet." + if (s.pending > 0) " ${s.pending} changes waiting to sync." else "",
+                    "Cloud sync isn't set up yet, so everything stays on this device either way." +
+                        when (s.pending) { 0 -> ""; 1 -> " 1 change waiting to sync."; else -> " ${s.pending} changes waiting to sync." },
                     checked = s.offline,
                     onCheckedChange = model::offline,
                 )
@@ -1307,12 +1309,12 @@ fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
         }
         items(s.apps, key = { it.packageName }, contentType = { "app" }) { app ->
             val checked = with(model) { app.isChecked() }
+            // A Switch is drawn, so TalkBack must announce a switch rather than the checked ListItem's checkbox.
             ListItem(
-                checked = checked,
-                onCheckedChange = { model.toggle(app) },
+                headlineContent = { Text(app.label) },
+                modifier = Modifier.toggleable(checked, role = androidx.compose.ui.semantics.Role.Switch) { model.toggle(app) },
                 colors = plain,
                 leadingContent = { AppIcon(app.packageName, app.label) },
-                content = { Text(app.label) },
                 supportingContent = { Text("${app.kind} · ${app.capturedCount} captures") },
                 trailingContent = { Switch(checked, onCheckedChange = null) },
             )

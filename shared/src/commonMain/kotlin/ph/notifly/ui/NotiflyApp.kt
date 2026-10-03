@@ -98,6 +98,7 @@ fun NotiflyApp(
     launchRoute: String? = null,
     launchRouteKey: Int = 0,
     onDarkChanged: (Boolean) -> Unit = {},
+    messages: kotlinx.coroutines.flow.Flow<String> = kotlinx.coroutines.flow.emptyFlow(),
 ) {
     val preferences = koinInject<AppPreferences>()
     val database = koinInject<ph.notifly.data.local.AppDatabase>()
@@ -125,22 +126,27 @@ fun NotiflyApp(
     // A new controller per mode, so no screen keeps a ViewModel bound to the other mode's repositories.
     val nav = key(demo) { rememberNavController() }
     val entry by nav.currentBackStackEntryAsState()
-    val route = entry?.destination?.route
+    // Query arguments dropped, so "transactions?filter={filter}" still compares as "transactions".
+    val route = entry?.destination?.route?.substringBefore('?')
     // Two panes when the window (and any separating hinge) allows; the pane scaffolds below split on the same directive.
     val wide = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo()).maxHorizontalPartitions > 1
     // Transaction shown beside the list on wide windows; 0 is a new one.
     var paneId by rememberSaveable { mutableStateOf<Long?>(null) }
     val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(messages) { messages.collect { snackbar.showSnackbar(it) } }
     val scope = rememberCoroutineScope()
     fun navigate(target: String) {
         if (route == target) return
         if ((target == "accounts" && route == "account/{id}") ||
             (target == "categories" && route == "category/{id}/{type}")) {
             if (nav.popBackStack(target, inclusive = false)) return
+            // Opened from a transaction editor's "Create an account": return there so it picks up the new account.
+            if (target == "accounts" && nav.previousBackStackEntry?.destination?.route?.substringBefore('?') in
+                listOf("edit/{id}", "transactions", "draft/{id}", "from-log/{captureId}", "pay-bill/{id}") && nav.popBackStack()) return
         }
         nav.navigate(target) {
             launchSingleTop = true
-            if (target in listOf("home", "transactions", "bills", "insights", "settings")) popUpTo(nav.graph.id) { inclusive = false }
+            if (target.substringBefore('?') in listOf("home", "transactions", "bills", "insights", "settings")) popUpTo(nav.graph.id) { inclusive = false }
         }
     }
     val handle: (UiEvent) -> Unit = { event -> when (event) {
@@ -208,7 +214,9 @@ fun NotiflyApp(
                     val due = it.arguments?.read { if (contains("due")) getStringOrNull("due") else null }?.let { date -> runCatching { kotlinx.datetime.LocalDate.parse(date) }.getOrNull() }
                     val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, bills = bills, billId = id, billDueOn = due) }; Events(m, handle)
                     EditorDestination("Record payment", snackbar, m, appLabels) { if (!nav.popBackStack()) navigate("bills") } }
-                composable("transactions") { val m = viewModel { TransactionsModel(transactions, ledger, bills) }; Events(m, handle)
+                composable("transactions?filter={filter}", arguments = listOf(navArgument("filter") { type = NavType.StringType; nullable = true; defaultValue = null })) {
+                    val filter = if (it.arguments?.read { if (contains("filter")) getStringOrNull("filter") else null } == "review") TransactionFilter.NEEDS_REVIEW else TransactionFilter.ALL
+                    val m = viewModel { TransactionsModel(transactions, ledger, bills, filter) }; Events(m, handle)
                     if (!wide) TransactionsScreen(m, appLabels, snackbar, demo)
                     else {
                         val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())

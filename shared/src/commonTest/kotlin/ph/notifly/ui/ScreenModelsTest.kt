@@ -224,6 +224,40 @@ class ScreenModelsTest {
             advanceUntilIdle()
         } finally { Dispatchers.resetMain() }
     }
+
+    @Test fun reviewButtonOpensTheNeedsReviewFilter() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val repository = DemoTransactions()
+            val model = TransactionsModel(repository, DemoLedger(repository), initialFilter = TransactionFilter.NEEDS_REVIEW)
+            val states = mutableListOf<TransactionsState>()
+            val job = launch { model.state.collect { states.add(it) } }
+            runCurrent()
+            assertEquals(TransactionFilter.NEEDS_REVIEW, states.last().filter)
+            assertTrue(states.last().rows.isNotEmpty())
+            assertTrue(states.last().rows.all { it.status == TransactionStatus.NEEDS_REVIEW })
+            job.cancelAndJoin()
+            model.viewModelScope.cancel()
+            advanceUntilIdle()
+        } finally { Dispatchers.resetMain() }
+    }
+    @Test fun accountCreatedFromTheEditorIsPicked() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val repository = DemoTransactions(emptyList())
+            val ledger = DemoLedger(repository)
+            val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList())
+            runCurrent()
+            editor.edit(title = "[TEST] Coffee", amount = "5")
+            editor.save()
+            assertEquals("Choose an account.", editor.state.value.accountError)
+            val id = ledger.saveAccount(Account(0, "[TEST] Wallet", AccountType.WALLET))
+            runCurrent()
+            assertEquals(id, editor.state.value.accountId)
+            assertNull(editor.state.value.accountError)
+            editor.viewModelScope.cancel()
+        } finally { Dispatchers.resetMain() }
+    }
     @Test fun allowListPinsListeningAppsAtTopAndKeepsOrderStableAfterToggle() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {

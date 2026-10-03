@@ -186,8 +186,8 @@ enum class TransactionFilter { ALL, NEEDS_REVIEW, INCOME, EXPENSE, TRANSFER }
 data class TransactionsState(val rows: List<Transaction> = emptyList(), val filter: TransactionFilter = TransactionFilter.ALL,
     val accountNames: Map<Long, String> = emptyMap(), val query: String = "", val accountIcons: Map<Long, String> = emptyMap())
 class TransactionsModel(private val repository: TransactionRepository, ledger: LedgerRepository,
-                        private val bills: BillRepository? = null) : ScreenModel() {
-    private val filter = MutableStateFlow(TransactionFilter.ALL)
+                        private val bills: BillRepository? = null, initialFilter: TransactionFilter = TransactionFilter.ALL) : ScreenModel() {
+    private val filter = MutableStateFlow(initialFilter)
     private val query = MutableStateFlow("")
     private val appLabels = MutableStateFlow(emptyMap<String, String>())
     val state = combine(repository.observeAll(), filter, ledger.observeAccounts(), query, appLabels) { rows, f, accounts, q, labels ->
@@ -340,12 +340,18 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         }
         mutableState.value = state.value.withBaseline()
         val found = id == 0L || t != null
+        var known: Set<Long>? = null
         viewModelScope.launch {
             combine(ledger.observeAccounts(), ledger.observeCategories(), apps.observeAll()) { accounts, categories, allowed ->
                 Triple(accounts, categories, allowed)
             }.collect { (accounts, categories, allowed) ->
                 // Saving waits for accounts, since validation and the transfer fee depend on them.
-                mutableState.value = state.value.copy(accounts = accounts, categories = categories, apps = allowed, ready = found)
+                var next = state.value.copy(accounts = accounts, categories = categories, apps = allowed, ready = found)
+                // An account created from this editor's "Create an account" link is picked for it.
+                val added = known?.let { ids -> accounts.filter { it.id !in ids && !it.archived } }.orEmpty()
+                known = accounts.map { it.id }.toSet()
+                if (next.accountId == null && added.size == 1) next = next.copy(accountId = added.single().id, accountError = null)
+                mutableState.value = next
             }
         }
     } }
