@@ -467,10 +467,10 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
 
 data class SettingsState(val palette: NotiflyPalette = NotiflyPalette.Ube, val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val crashReporting: Boolean = false,
-    val pinSet: Boolean = false, val biometric: Boolean = false, val billReminderDays: Int? = null, val pendingCount: Int = 0)
-class SettingsModel(private val preferences: AppPreferences, pending: Flow<Int>) : ScreenModel() {
-    val state = combine(preferences.palette, preferences.themeMode, preferences.crashReporting, pending) { palette, mode, crash, pendingCount ->
-        SettingsState(palette, mode, crashReporting = crash, pendingCount = pendingCount)
+    val pinSet: Boolean = false, val biometric: Boolean = false, val billReminderDays: Int? = null)
+class SettingsModel(private val preferences: AppPreferences) : ScreenModel() {
+    val state = combine(preferences.palette, preferences.themeMode, preferences.crashReporting) { palette, mode, crash ->
+        SettingsState(palette, mode, crashReporting = crash)
     }
         .combine(preferences.pinSet) { s, pin -> s.copy(pinSet = pin) }
         .combine(preferences.biometricUnlock) { s, bio -> s.copy(biometric = bio) }
