@@ -1,5 +1,9 @@
 package ph.notifly.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -146,6 +150,10 @@ data class BudgetsState(val monthly: Long?, val categories: List<Category>)
 class BudgetsModel(private val preferences: AppPreferences, private val ledger: LedgerRepository) : ScreenModel() {
     private val mutableBusy = MutableStateFlow(false)
     val busy = mutableBusy.asStateFlow()
+    /** Unsaved edits live here rather than in the screen so folding between one and two panes keeps them. */
+    var monthlyDraft by mutableStateOf<String?>(null)
+    val categoryDrafts = mutableStateMapOf<Long, String>()
+    fun discardDrafts() { monthlyDraft = null; categoryDrafts.clear() }
     val state = combine(preferences.monthlyBudget, ledger.observeCategories()) { monthly, categories ->
         BudgetsState(monthly, categories.filter { it.type == TransactionType.EXPENSE })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -177,6 +185,7 @@ class BudgetsModel(private val preferences: AppPreferences, private val ledger: 
                 throw failure
             }
         }
+        discardDrafts()
         mutableEvents.emit(UiEvent.Message("Budgets saved"))
         } finally { mutableBusy.value = false }
         }

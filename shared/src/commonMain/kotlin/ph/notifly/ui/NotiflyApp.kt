@@ -39,6 +39,8 @@ import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.billsNeedingAttention
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
@@ -145,8 +147,10 @@ fun NotiflyApp(
     var paneId by rememberSaveable { mutableStateOf<Long?>(null) }
     var billPane by rememberSaveable(demo) { mutableStateOf<String?>(null) }
     var billSession by rememberSaveable { mutableIntStateOf(0) }
+    val billEditors = viewModel(key = "bill-editors") { BillEditors() }
+    fun closeBill() { billEditors.release(); billPane = null }
     var settingsPane by rememberSaveable(demo) { mutableStateOf<String?>(null) }
-    val closePane = if (route == "bills" && billPane != null) { { billPane = null } }
+    val closePane = if (route == "bills" && billPane != null) { { closeBill() } }
         else if (route == "settings" && settingsPane != null) { { settingsPane = null } } else null
     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = closePane != null, onBackCompleted = { closePane?.invoke() })
     val snackbar = remember { SnackbarHostState() }
@@ -175,8 +179,8 @@ fun NotiflyApp(
         is UiEvent.Navigate -> when {
             wide && route == "transactions" && event.route.startsWith("edit/") -> paneId = event.route.removePrefix("edit/").toLongOrNull()
             route == "transactions" && event.route == "transactions" -> paneId = null
-            wide && route == "bills" && event.route.startsWith("bill/") -> { billSession++; billPane = event.route }
-            route == "bills" && event.route == "bills" -> billPane = null
+            wide && route == "bills" && event.route.startsWith("bill/") -> { billEditors.release(); billSession++; billPane = event.route }
+            route == "bills" && event.route == "bills" -> closeBill()
             wide && route == "settings" && event.route in settingsPaneRoutes -> settingsPane = event.route
             route == "settings" && event.route == "settings" -> settingsPane = null
             else -> navigate(event.route)
@@ -217,7 +221,7 @@ fun NotiflyApp(
             },
             "budgets" to { onBack ->
                 val m = viewModel(key = "settings-pane-budgets") { BudgetsModel(preferences, ledger) }; Events(m, handle)
-                AppDestination("Budgets", snackbar, onBack = onBack, sticky = true, maxWidth = FormWidth) { BudgetsScreen(m) }
+                AppDestination("Budgets", snackbar, onBack = { m.discardDrafts(); onBack() }, sticky = true, maxWidth = FormWidth) { BudgetsScreen(m) }
             },
             "account-review" to { onBack ->
                 val m = viewModel(key = "settings-pane-account-review") { LedgerSettingsModel(ledger, apps) }; Events(m, handle)
@@ -265,10 +269,10 @@ fun NotiflyApp(
                         val id = args.substringBefore('?').removePrefix("bill/").toLongOrNull() ?: 0L
                         val due = args.substringAfter("?due=", "").takeIf { it.isNotEmpty() }
                             ?.let { runCatching { kotlinx.datetime.LocalDate.parse(it) }.getOrNull() }
-                        val editor = viewModel(key = "bill-pane-$billSession-$args") { BillEditorModel(bills, ledger, id, due) }; Events(editor, handle)
+                        val editor = viewModel(viewModelStoreOwner = billEditors.owner, key = "bill-pane-$billSession-$args") { BillEditorModel(bills, ledger, id, due) }; Events(editor, handle)
                         val detected = editor.state.collectAsState().value.reviewing
                         AppDestination(if (detected) "Review bill" else if (id == 0L) "Add bill" else "Edit bill", snackbar,
-                            maxWidth = FormWidth, sticky = true, onBack = { billPane = null }) { BillEditorScreen(editor, appLabels) }
+                            maxWidth = FormWidth, sticky = true, onBack = ::closeBill) { BillEditorScreen(editor, appLabels) }
                     } }
                     when {
                         !wide && billPane != null -> paneEditor(billPane!!)
@@ -393,6 +397,7 @@ fun NotiflyApp(
         val compact = navigationSuiteType == NavigationSuiteType.NavigationBar
         val showRail = !compact && navigationSuiteType != NavigationSuiteType.None
         val railState = rememberWideNavigationRailState()
+        LaunchedEffect(locked) { if (locked) railState.collapse() }
         val railExpanded = railState.targetValue == WideNavigationRailValue.Expanded
         // The rail carries the add action, so Home and Transactions drop their own FAB beside it.
         val fabInRail = showRail && route in listOf("home", "transactions", "bills")
@@ -417,7 +422,8 @@ fun NotiflyApp(
             color = NavigationSuiteScaffoldDefaults.containerColor, contentColor = NavigationSuiteScaffoldDefaults.contentColor,
           ) { Row(Modifier.fillMaxSize()) {
             // Modal when expanded, so the panes keep the width they were laid out for instead of being squeezed.
-            if (showRail) ModalWideNavigationRail(state = railState, header = {
+            // The expanded rail is its own window above the lock overlay, so it is dropped while locked.
+            if (showRail && !locked) ModalWideNavigationRail(state = railState, header = {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                     val toggleLabel = if (railExpanded) "Collapse navigation" else "Expand navigation"
                     // 24dp and 20dp starts line the 48dp button and 56dp FAB up with the item icons in both rail widths.
@@ -488,6 +494,12 @@ private fun NavBadge(attention: NavAttention) {
 }
 
 private val FormWidth = 600.dp
+/** Owns the open bill editor so closing the pane releases it (and its ledger collectors); layout switches keep it. */
+private class BillEditors : ViewModel() {
+    val owner = object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
+    fun release() = owner.viewModelStore.clear()
+    override fun onCleared() = release()
+}
 private val settingsPaneRoutes = setOf("accounts", "categories", "budgets", "account-review", "allow-list", "finance-apps", "log", "licenses")
 /** True while the navigation rail shows the add-transaction action, so screens hide their own FAB. */
 internal val LocalFabInRail = staticCompositionLocalOf { false }

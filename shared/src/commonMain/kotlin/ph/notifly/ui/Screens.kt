@@ -534,7 +534,11 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
     val searchField = rememberTextFieldState(s.query)
     val searchBar = rememberSearchBarState()
     val scope = rememberCoroutineScope()
-    LaunchedEffect(searchField) { snapshotFlow { searchField.text.toString() }.collect { model.search(it) } }
+    // A restored field can differ from the fresh model's query (process death), so only skip text the model already has.
+    LaunchedEffect(searchField) {
+        var sent = s.query
+        snapshotFlow { searchField.text.toString() }.collect { if (it != sent) { sent = it; model.search(it) } }
+    }
     // The expanded view handles its own Back; collapsed, Back first drops a query still filtering the list.
     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None),
         isBackEnabled = s.query.isNotEmpty() && !selectionMode && searchBar.currentValue == SearchBarValue.Collapsed,
@@ -1251,8 +1255,8 @@ fun BudgetsScreen(model: BudgetsModel) {
     val s = model.state.collectAsState().value ?: run { CircularProgressIndicator(); return }
     // Archived categories stay listed while they hold a budget, since it still counts toward the cap.
     val categories = s.categories.filter { !it.archived || it.budgetMinor != null }
-    var monthly by remember { mutableStateOf(s.monthly?.let(::amountText).orEmpty()) }
-    val edits = remember { mutableStateMapOf<Long, String>() }
+    val monthly = model.monthlyDraft ?: s.monthly?.let(::amountText).orEmpty()
+    val edits = model.categoryDrafts
     fun text(category: Category) = edits[category.id] ?: category.budgetMinor?.let(::amountText).orEmpty()
     fun invalid(text: String) = text.isNotBlank() && parseAmountMinor(text) == null
     var attempted by remember { mutableStateOf(false) }
@@ -1283,7 +1287,7 @@ fun BudgetsScreen(model: BudgetsModel) {
                         Modifier.padding(vertical = 8.dp))
                 }
                 item {
-                    MoneyField(monthly, { monthly = it; attempted = false }, label = { Text("Monthly budget") }, Modifier.fillMaxWidth(),
+                    MoneyField(monthly, { model.monthlyDraft = it; attempted = false }, label = { Text("Monthly budget") }, Modifier.fillMaxWidth(),
                         prefix = { Text("₱") }, isError = attempted && (invalid(monthly) || over),
                         supportingText = when {
                             attempted && invalid(monthly) -> { { Text(AMOUNT_ERROR) } }
@@ -1341,11 +1345,14 @@ fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
     val searchField = rememberTextFieldState(s.query)
     val searchBar = rememberSearchBarState()
     val scope = rememberCoroutineScope()
-    // The model outlives the screen (pane recreation); the seeded first value must not clear its selected suggestion.
+    // The model outlives the screen (pane recreation), so the seeded text must not clear its selected suggestion.
+    // A restored field can differ from a fresh model's query (process death), so only skip text the model already has.
     LaunchedEffect(searchField) {
-        var seeded = true
-        snapshotFlow { searchField.text.toString() }.collect { if (seeded) seeded = false else model.search(it) }
+        var sent = s.query
+        snapshotFlow { searchField.text.toString() }.collect { if (it != sent) { sent = it; model.search(it) } }
     }
+    val locked = LocalAppLocked.current
+    LaunchedEffect(locked) { if (locked) searchBar.animateToCollapsed() }
     val searchInput = @Composable {
         SearchBarDefaults.InputField(searchField, searchBar,
             modifier = Modifier.fillMaxWidth(),
@@ -1374,7 +1381,7 @@ fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
         var barWidth by remember { mutableIntStateOf(0) }
         SearchBar(searchBar, searchInput, Modifier.fillMaxWidth().padding(bottom = 16.dp).onSizeChanged { barWidth = it.width })
         // Suggestions narrow the page to one app; submitting keeps every match on the page.
-        ExpandedDockedSearchBar(searchBar, searchInput, Modifier.width(with(LocalDensity.current) { barWidth.toDp() })) { Column(Modifier.verticalScroll(rememberScrollState())) {
+        if (!locked) ExpandedDockedSearchBar(searchBar, searchInput, Modifier.width(with(LocalDensity.current) { barWidth.toDp() })) { Column(Modifier.verticalScroll(rememberScrollState())) {
             val settled = searchField.text.toString().let { it.isNotBlank() && it == s.query }
             s.suggestions.takeIf { settled }.orEmpty().forEach { app ->
                 ListItem(onClick = { model.selectSuggestion(app.packageName); scope.launch { searchBar.animateToCollapsed() } },
