@@ -1,9 +1,9 @@
 name: Android Release
 
 on:
-  push:
-    tags:
-      - 'v*.*.*'
+  release:
+    types:
+      - published
 
 env:
   NOTIFLY_SOURCE_REF: ${{ github.head_ref || github.ref_name }}
