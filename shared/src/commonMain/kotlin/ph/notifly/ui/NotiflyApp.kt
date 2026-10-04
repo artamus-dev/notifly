@@ -13,9 +13,7 @@ import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffold
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldDefaults
 import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
 import androidx.compose.material3.adaptive.layout.calculateThreePaneScaffoldValue
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItem
 import androidx.compose.material3.adaptive.navigationsuite.ExperimentalMaterial3AdaptiveNavigationSuiteApi
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.*
@@ -34,6 +32,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import kotlinx.coroutines.flow.combine
+import ph.notifly.domain.model.TransactionStatus
+import ph.notifly.domain.model.billsNeedingAttention
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -250,7 +253,7 @@ fun NotiflyApp(
                 composable("home") { val m = viewModel { HomeModel(transactions, apps, preferences, ledger, bills) }; Events(m, handle); HomeScreen(m, appLabels, snackbar, demo,
                     allowed.filter { it.listening }.map { it.label }, permissionAvailable, requestPermission) }
                 composable("insights") { val m = viewModel { InsightsModel(transactions, preferences, ledger) }; Events(m, handle)
-                    AppDestination(if (demo) "Insights · Demo" else "Insights", snackbar) { InsightsScreen(m, appLabels) } }
+                    AppDestination("Insights", snackbar, flexible = true, subtitle = if (demo) "Demo" else null) { InsightsScreen(m, appLabels) } }
                 composable("bills") { val m = viewModel { BillsModel(bills, transactions, ledger, preferences) }; Events(m, handle)
                     val paneEditor: @Composable (String) -> Unit = { args -> key(args) {
                         val id = args.substringBefore('?').removePrefix("bill/").toLongOrNull() ?: 0L
@@ -382,36 +385,52 @@ fun NotiflyApp(
             Triple("settings", "Settings", Res.drawable.symbol_settings),
         )
         val compact = navigationSuiteType == NavigationSuiteType.NavigationBar
-        // The wide rail's collapsed form is 96dp, so "Transactions" no longer touches the rail edge.
-        val railType = when (navigationSuiteType) {
-            NavigationSuiteType.NavigationBar -> NavigationSuiteType.None
-            NavigationSuiteType.NavigationRail -> NavigationSuiteType.WideNavigationRailCollapsed
-            else -> navigationSuiteType
-        }
+        val showRail = !compact && navigationSuiteType != NavigationSuiteType.None
+        val railState = rememberWideNavigationRailState()
+        val railExpanded = railState.targetValue == WideNavigationRailValue.Expanded
         // The rail carries the add action, so Home and Transactions drop their own FAB beside it.
-        val fabInRail = railType != NavigationSuiteType.None && route in listOf("home", "transactions", "bills")
+        val fabInRail = showRail && route in listOf("home", "transactions", "bills")
+        val reviewCount by remember(transactions) { transactions.observeByStatus(TransactionStatus.NEEDS_REVIEW).map { it.size } }.collectAsState(0)
+        val draftCount by remember(ledger) { ledger.observeDrafts().map { it.size } }.collectAsState(0)
+        val billCount by remember(bills) { bills.observeBills().combine(localToday(), ::billsNeedingAttention) }.collectAsState(0)
+        // Each tab flags only its own work, so one pending item never badges two tabs.
+        fun attention(target: String): NavAttention? = when (target) {
+            "home" -> if (draftCount > 0) NavAttention(draftCount, "$draftCount to assign an account")
+                else if (!permissionAvailable) NavAttention(0, "Notification access is off") else null
+            "transactions" -> reviewCount.takeIf { it > 0 }?.let { NavAttention(it, "$it to review") }
+            "bills" -> billCount.takeIf { it > 0 }?.let { NavAttention(it, "$it need attention") }
+            else -> null
+        }
         Box(Modifier.fillMaxSize()) {
-            NavigationSuiteScaffold(
-                modifier = if (locked || launchAnimation?.complete == false) Modifier.clearAndSetSemantics {} else Modifier,
-                navigationItems = {
-                    navItems.forEach { (target, label, icon) ->
-                        NavigationSuiteItem(selected = route == target, onClick = { navigate(target) },
-                            icon = { Icon(painterResource(icon), label) }, navigationSuiteType = railType,
-                            // One line that shrinks at large font scales, instead of breaking "Transactions" mid-word.
-                            label = { Text(label, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = MaterialTheme.typography.labelMedium.fontSize)) })
-                    }
-                },
-                navigationSuiteType = railType,
-                primaryActionContent = {
-                    // The collapsed wide rail (96dp) starts its header flush left; center the action over the items.
-                    if (fabInRail) Box(Modifier.width(96.dp), contentAlignment = Alignment.Center) {
-                        FloatingActionButton(onClick = { handle(UiEvent.Navigate("edit/0")) },
-                            containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
-                            Icon(painterResource(Res.drawable.symbol_add), "Add transaction")
+          Surface(
+            modifier = if (locked || launchAnimation?.complete == false) Modifier.clearAndSetSemantics {} else Modifier,
+            color = NavigationSuiteScaffoldDefaults.containerColor, contentColor = NavigationSuiteScaffoldDefaults.contentColor,
+          ) { Row(Modifier.fillMaxSize()) {
+            // Modal when expanded, so the panes keep the width they were laid out for instead of being squeezed.
+            if (showRail) ModalWideNavigationRail(state = railState, header = {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    val toggleLabel = if (railExpanded) "Collapse navigation" else "Expand navigation"
+                    // 24dp and 20dp starts line the 48dp button and 56dp FAB up with the item icons in both rail widths.
+                    Box(Modifier.padding(start = 24.dp)) { IconTooltip(toggleLabel) {
+                        IconButton(onClick = { scope.launch { railState.toggle() } }) {
+                            Icon(painterResource(if (railExpanded) Res.drawable.symbol_menu_open else Res.drawable.symbol_menu), toggleLabel)
                         }
-                    }
-                },
-            ) {
+                    } }
+                    if (fabInRail) ExtendedFloatingActionButton(onClick = { scope.launch { railState.collapse() }; handle(UiEvent.Navigate("edit/0")) }, expanded = railExpanded,
+                        icon = { Icon(painterResource(Res.drawable.symbol_add), if (railExpanded) null else "Add transaction") },
+                        text = { Text("Add transaction") }, modifier = Modifier.padding(start = 20.dp),
+                        containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
+                }
+            }) {
+                navItems.forEach { (target, label, icon) ->
+                    WideNavigationRailItem(selected = route == target, onClick = { scope.launch { railState.collapse() }; navigate(target) }, railExpanded = railExpanded,
+                        // The visible label names the item, so the icon stays silent.
+                        icon = { BadgedBox(badge = { attention(target)?.let { NavBadge(it) } }) { Icon(painterResource(icon), null) } },
+                        // One line that shrinks at large font scales, instead of breaking "Transactions" mid-word.
+                        label = { Text(label, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = MaterialTheme.typography.labelMedium.fontSize)) })
+                }
+            }
+            Box(Modifier.weight(1f).then(if (showRail) Modifier.consumeWindowInsets(WideNavigationRailDefaults.windowInsets.only(WindowInsetsSides.Start)) else Modifier)) {
               CompositionLocalProvider(LocalFabInRail provides fabInRail) {
                 Scaffold(contentWindowInsets = WindowInsets(0), bottomBar = {
                     if (compact) Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
@@ -419,7 +438,8 @@ fun NotiflyApp(
                             NavigationBar(windowInsets = WindowInsets(0), containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                                 navItems.forEach { (target, label, icon) ->
                                     NavigationBarItem(selected = route == target, onClick = { navigate(target) },
-                                        icon = { Icon(painterResource(icon), label) }, alwaysShowLabel = false)
+                                        icon = { BadgedBox(badge = { attention(target)?.let { NavBadge(it) } }) { Icon(painterResource(icon), label) } },
+                                        alwaysShowLabel = false)
                                 }
                             }
                         }
@@ -427,6 +447,7 @@ fun NotiflyApp(
                 }) { padding -> destinations(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) }
               }
             }
+          } }
             // Overlay rather than replace, so the NavHost and its back stack survive a lock.
             if (locked) LockScreen({ preferences.verifyPin(it) }, { preferences.lockoutSeconds() }, onUnlock = { session.unlocked = true },
                 biometric = biometricAvailable && biometricUnlock, authenticateBiometric = authenticateBiometric)
@@ -435,6 +456,21 @@ fun NotiflyApp(
             }
         }
     }
+    }
+}
+
+/** A [count] of 0 draws a dot; [description] is what TalkBack reads in place of the number. */
+private class NavAttention(val count: Int, val description: String)
+
+/** Tertiary, like the pending ring: attention is a review to do, not an error. */
+@Composable
+private fun NavBadge(attention: NavAttention) {
+    val modifier = Modifier.clearAndSetSemantics { contentDescription = attention.description }
+    val container = MaterialTheme.colorScheme.tertiary
+    val content = MaterialTheme.colorScheme.onTertiary
+    if (attention.count == 0) Badge(modifier, containerColor = container, contentColor = content)
+    else Badge(modifier, containerColor = container, contentColor = content) {
+        Text(if (attention.count > 999) "999+" else attention.count.toString())
     }
 }
 
@@ -453,16 +489,25 @@ private fun AppDestination(
     actions: @Composable RowScope.() -> Unit = {},
     sticky: Boolean = false,
     maxWidth: Dp = WideWidth,
+    /** A medium flexible bar that collapses as the content scrolls; for top-level screens with no back arrow. */
+    flexible: Boolean = false,
+    subtitle: String? = null,
     content: @Composable () -> Unit,
 ) {
     val actionSlot = remember { DestinationActionSlot() }
+    val scrollBehavior = if (flexible) TopAppBarDefaults.exitUntilCollapsedScrollBehavior() else null
     CompositionLocalProvider(LocalDestinationActionSlot provides actionSlot) {
         Scaffold(
-            topBar = { TopAppBar(title = { Text(title) }, navigationIcon = {
-                if (onBack != null) IconTooltip("Back") { IconButton(onClick = onBack) {
-                    Icon(painterResource(Res.drawable.symbol_arrow_back), "Back", modifier = mirroredIconModifier())
-                } }
-            }, actions = { actions(); actionSlot.action?.invoke(this) }) },
+            modifier = if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier,
+            topBar = {
+                if (scrollBehavior != null) MediumFlexibleTopAppBar(title = { Text(title) },
+                    subtitle = subtitle?.let { { Text(it) } }, actions = { actions(); actionSlot.action?.invoke(this) }, scrollBehavior = scrollBehavior)
+                else TopAppBar(title = { Text(title) }, navigationIcon = {
+                    if (onBack != null) IconTooltip("Back") { IconButton(onClick = onBack) {
+                        Icon(painterResource(Res.drawable.symbol_arrow_back), "Back", modifier = mirroredIconModifier())
+                    } }
+                }, actions = { actions(); actionSlot.action?.invoke(this) })
+            },
             snackbarHost = { if (!sticky && snackbar != null) SnackbarHost(snackbar) },
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), contentAlignment = Alignment.TopCenter) {

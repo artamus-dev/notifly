@@ -98,6 +98,18 @@ class BillsTest {
         assertEquals(listOf("Later"), result.later.map { it.bill.name })
     }
 
+    @Test fun attentionCountsOverdueAndDetectedOnly() {
+        val today = day("2026-10-10")
+        val bills = listOf(
+            bill("2026-10-08", BillRepeat.ONCE, id = 1, name = "Overdue"),
+            bill("2026-10-10", BillRepeat.ONCE, id = 2, name = "Today"),
+            bill("2026-10-05", BillRepeat.ONCE, id = 3, name = "Paid late", settled = 1),
+            bill("2026-10-01", BillRepeat.ONCE, id = 4, name = "Draft", status = TransactionStatus.NEEDS_REVIEW),
+        )
+        assertEquals(2, billsNeedingAttention(bills, today))
+        assertEquals(0, billsNeedingAttention(emptyList(), today))
+    }
+
     @Test fun candidatesRespectWindowAmountAndLinks() {
         val b = bill("2026-10-15", BillRepeat.MONTHLY)
         val due = day("2026-10-15")

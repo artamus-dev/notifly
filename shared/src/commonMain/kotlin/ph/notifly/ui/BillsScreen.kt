@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -92,8 +93,11 @@ fun BillsScreen(model: BillsModel, appLabels: Map<String, String> = emptyMap(), 
         (payingDueOn?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: b.nextDue)?.let { BillDue(b, it) }
     } }
     val openPaySheet: (BillDue) -> Unit = { due -> payingId = due.bill.id; payingDueOn = due.dueOn.toString() }
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
-        topBar = { TopAppBar(title = { Text(if (demo) "Bills · Demo" else "Bills") }) },
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = { MediumFlexibleTopAppBar(title = { Text("Bills") }, subtitle = if (demo) { { Text("Demo") } } else null,
+            scrollBehavior = scrollBehavior) },
         snackbarHost = { if (snackbar != null) SnackbarHost(snackbar) },
         floatingActionButton = {
             AddTransactionFab("Add bill", expanded = tab == 1 || !listState.canScrollBackward) {

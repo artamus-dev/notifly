@@ -121,7 +121,7 @@ class HomeModel(
     }
 }
 /** Today's local date, re-emitted when the day changes. */
-private fun localToday() = flow {
+internal fun localToday() = flow {
     while (true) {
         val zone = TimeZone.currentSystemDefault()
         val now = Clock.System.now()
