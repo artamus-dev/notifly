@@ -144,13 +144,17 @@ fun NotiflyApp(
     // Two panes when the window (and any separating hinge) allows; the pane scaffolds below split on the same directive.
     val wide = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo()).maxHorizontalPartitions > 1
     // Transaction shown beside the list on wide windows; 0 is a new one.
-    var paneId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var paneId by rememberSaveable(demo) { mutableStateOf<Long?>(null) }
     var billPane by rememberSaveable(demo) { mutableStateOf<String?>(null) }
     var billSession by rememberSaveable { mutableIntStateOf(0) }
-    val billEditors = viewModel(key = "bill-editors") { PaneEditors() }
-    fun closeBill() { billEditors.release(); billPane = null }
-    val transactionEditors = viewModel(key = "transaction-editors") { PaneEditors() }
-    fun showTransaction(id: Long?) { if (id != paneId) transactionEditors.release(); paneId = id }
+    // Keyed by mode so a demo switch never reuses an editor bound to the other mode's repositories.
+    val billEditors = viewModel(key = "bill-editors-$demo") { PaneEditors() }
+    val transactionEditors = viewModel(key = "transaction-editors-$demo") { PaneEditors() }
+    fun closeBill() { billPane = null }
+    fun showTransaction(id: Long?) { if (id != null && id != paneId) transactionEditors.release(); paneId = id }
+    // Released only after the pane has left composition, so the editor's closing events (completion message, Undo) still arrive.
+    LaunchedEffect(billPane, billEditors) { if (billPane == null) billEditors.release() }
+    LaunchedEffect(paneId, transactionEditors) { if (paneId == null) transactionEditors.release() }
     var settingsPane by rememberSaveable(demo) { mutableStateOf<String?>(null) }
     val closePane = if (route == "bills" && billPane != null) { { closeBill() } }
         else if (route == "settings" && settingsPane != null) { { settingsPane = null } } else null
@@ -328,6 +332,9 @@ fun NotiflyApp(
                     }
                 }
                 composable("settings") { val m = viewModel { SettingsModel(preferences, database.transactionDao().observePendingCount()) }; Events(m, handle)
+                    // Drafts live in the retained model, so any way of leaving Budgets (system Back included) must discard them.
+                    val budgets = viewModel(key = "settings-pane-budgets") { BudgetsModel(preferences, ledger) }
+                    LaunchedEffect(settingsPane) { if (settingsPane != "budgets") budgets.discardDrafts() }
                     val title = if (demo) "Settings · Demo" else "Settings"
                     val settingsList: @Composable () -> Unit = {
                         SettingsScreen(m, permissionAvailable, requestPermission, versionName, isDebugBuild, biometricAvailable, authenticateBiometric,
