@@ -4,6 +4,7 @@ on:
   release:
     types:
       - published
+      - created
 
 env:
   NOTIFLY_SOURCE_REF: ${{ github.head_ref || github.ref_name }}
