@@ -112,6 +112,10 @@ fun upcoming(bills: List<Bill>, today: LocalDate): UpcomingBills {
     )
 }
 
+/** Overdue confirmed bills plus detections awaiting review: what the Bills tab badges. */
+fun billsNeedingAttention(bills: List<Bill>, today: LocalDate): Int =
+    upcoming(bills, today).overdue.size + bills.count { it.status == TransactionStatus.NEEDS_REVIEW }
+
 /** The next 30 days of unpaid bills, plus what is already late. Overdue is kept out of the 30-day total. */
 data class BillSummary(val dueSoonMinor: Long, val dueSoonCount: Int, val next: BillDue?, val overdueMinor: Long, val overdueCount: Int)
 

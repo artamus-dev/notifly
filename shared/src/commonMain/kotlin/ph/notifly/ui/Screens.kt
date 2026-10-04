@@ -63,8 +63,9 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.foundation.text.input.clearText
+import androidx.window.core.layout.WindowSizeClass
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -519,13 +520,31 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
     val selectedRows = s.rows.filter { it.id in selectedIds }
     LaunchedEffect(s.rows) { selectedIds = selectedIds.intersect(s.rows.map { it.id }.toSet()) }
     LaunchedEffect(appLabels) { model.appLabels(appLabels) }
-    var searching by remember { mutableStateOf(s.query.isNotEmpty()) }
-    val searchFocus = remember { FocusRequester() }
-    var queryField by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(s.query, TextRange(s.query.length))) }
-    // Only an external clear needs syncing; echoing every query back would race with fast typing.
-    LaunchedEffect(s.query) { if (s.query.isEmpty() && queryField.text.isNotEmpty()) queryField = TextFieldValue() }
-    fun closeSearch() { searching = false; model.search("") }
-    NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = searching && !selectionMode, onBackCompleted = ::closeSearch)
+    // Seeded from the model, which outlives a fold that recreates this screen in the other pane layout.
+    val searchField = rememberTextFieldState(s.query)
+    val searchBar = rememberSearchBarState()
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(searchField) { snapshotFlow { searchField.text.toString() }.collect { model.search(it) } }
+    // The expanded view handles its own Back; collapsed, Back first drops a query still filtering the list.
+    NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = s.query.isNotEmpty() && !selectionMode && searchBar.currentValue == SearchBarValue.Collapsed,
+        onBackCompleted = { searchField.clearText() })
+    val searchInput = @Composable {
+        SearchBarDefaults.InputField(searchField, searchBar,
+            onSearch = { scope.launch { searchBar.animateToCollapsed() } },
+            placeholder = { Text(if (demo) "Search demo transactions" else "Search transactions") },
+            leadingIcon = {
+                if (searchBar.currentValue == SearchBarValue.Expanded) IconTooltip("Close search") {
+                    IconButton(onClick = { scope.launch { searchBar.animateToCollapsed() } }) {
+                        Icon(painterResource(Res.drawable.symbol_arrow_back), "Close search", modifier = mirroredIconModifier())
+                    }
+                } else Icon(painterResource(Res.drawable.symbol_search), null)
+            },
+            trailingIcon = { if (searchField.text.isNotEmpty()) IconTooltip("Clear search") { IconButton(onClick = { searchField.clearText() }) {
+                Icon(painterResource(Res.drawable.symbol_clear), "Clear search")
+            } } },
+        )
+    }
     // Selected rows separate into individual slips so the tint reads per row, not as one block.
     val rowGap by animateDpAsState(if (selectionMode) 2.dp else 0.dp, label = "selectionGap")
     val rowCorner by animateDpAsState(if (selectionMode) 16.dp else 0.dp, label = "selectionCorner")
@@ -546,28 +565,21 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                     } }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-            ) else if (searching) TopAppBar(
-                title = {
-                    TextField(queryField,
-                        { queryField = it; model.search(it.text) }, Modifier.fillMaxWidth().focusRequester(searchFocus),
-                        placeholder = { Text("Search transactions") }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        colors = MaterialTheme.colorScheme.surface.let { bar -> TextFieldDefaults.colors(focusedContainerColor = bar,
-                            unfocusedContainerColor = bar, focusedIndicatorColor = bar, unfocusedIndicatorColor = bar) })
-                    LaunchedEffect(Unit) { searchFocus.requestFocus() }
-                },
-                navigationIcon = { IconTooltip("Close search") { IconButton(onClick = ::closeSearch) {
-                    Icon(painterResource(Res.drawable.symbol_arrow_back), "Close search", modifier = mirroredIconModifier())
-                } } },
-                actions = { if (s.query.isNotEmpty()) IconTooltip("Clear search") { IconButton(onClick = { model.search("") }) {
-                    Icon(painterResource(Res.drawable.symbol_clear), "Clear search")
-                } } },
-            ) else TopAppBar(title = { Text(if (demo) "Transactions · Demo" else "Transactions") }, actions = {
-                IconTooltip("Search transactions") { IconButton(onClick = { searching = true }) {
-                    Icon(painterResource(Res.drawable.symbol_search), "Search transactions")
-                } }
-            })
-        } },
+            ) else AppBarWithSearch(searchBar, searchInput)
+        }
+            if (!selectionMode) {
+                val results: @Composable ColumnScope.() -> Unit = {
+                    TransactionSearchResults(s, appLabels) { t ->
+                        scope.launch { searchBar.animateToCollapsed() }
+                        model.navigate("edit/${t.id}")
+                    }
+                }
+                // Full screen on phones, a dropdown under the bar once the window is medium or wider.
+                if (currentWindowAdaptiveInfo().windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND))
+                    ExpandedDockedSearchBar(searchBar, searchInput, content = results)
+                else ExpandedFullScreenSearchBar(searchBar, searchInput, content = results)
+            }
+        },
         snackbarHost = { if (snackbar != null) SnackbarHost(snackbar) },
         floatingActionButton = { if (!selectionMode && !LocalFabInRail.current) AddTransactionFab(expanded = !listState.canScrollBackward) { model.navigate("edit/0") } }
     ) { padding ->
@@ -585,7 +597,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
         }
         if (s.rows.isEmpty() && s.query.isNotBlank()) {
             EmptyState("No matches for “${s.query.trim()}”", "Try a description, amount, category, account or app name.", Modifier.fillMaxSize()) {
-                FilledTonalButton(onClick = { model.search("") }) { Text("Clear search") }
+                FilledTonalButton(onClick = { searchField.clearText() }) { Text("Clear search") }
             }
         } else if (s.rows.isEmpty()) {
             EmptyState("Nothing here yet", "Transactions parsed from your allowed apps will show up here.", Modifier.fillMaxSize())
@@ -669,6 +681,25 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
         }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { confirmBulkDelete = false }) { Text("Cancel") } },
     )
+}
+
+/** Live matches inside the expanded search view; the list behind stays filtered once it collapses. */
+@Composable
+private fun TransactionSearchResults(s: TransactionsState, appLabels: Map<String, String>, open: (Transaction) -> Unit) {
+    when {
+        s.query.isBlank() -> Text("Search by description, amount, category, account or app.",
+            Modifier.padding(Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        s.rows.isEmpty() -> Text("No matches for “${s.query.trim()}”.",
+            Modifier.padding(Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // Rows paint `surface`; mapping it to the search view's container keeps them from reading as slabs on the tint.
+        else -> MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(surface = SearchBarDefaults.colors().containerColor)) {
+            LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.sm)) {
+                items(s.rows, key = { it.id }) { t ->
+                    TransactionRow(t, appLabels, { open(t) }, accountNames = s.accountNames, accountIcons = s.accountIcons)
+                }
+            }
+        }
+    }
 }
 
 /** Offers the supplied categories plus the current value if absent; selecting one calls [onValueChange]. */
@@ -1280,9 +1311,26 @@ fun LicensesScreen() {
 @Composable
 fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
     val s by model.state.collectAsState()
-    var searchText by remember { mutableStateOf("") }
-    var focused by remember { mutableStateOf(false) }
-    val focus = LocalFocusManager.current
+    val searchField = rememberTextFieldState()
+    val searchBar = rememberSearchBarState()
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(searchField) { snapshotFlow { searchField.text.toString() }.collect { model.search(it) } }
+    val searchInput = @Composable {
+        SearchBarDefaults.InputField(searchField, searchBar,
+            onSearch = { scope.launch { searchBar.animateToCollapsed() } },
+            placeholder = { Text("Search apps") },
+            leadingIcon = {
+                if (searchBar.currentValue == SearchBarValue.Expanded) IconTooltip("Close search") {
+                    IconButton(onClick = { scope.launch { searchBar.animateToCollapsed() } }) {
+                        Icon(painterResource(Res.drawable.symbol_arrow_back), "Close search", modifier = mirroredIconModifier())
+                    }
+                } else Icon(painterResource(Res.drawable.symbol_search), null)
+            },
+            trailingIcon = { if (searchField.text.isNotEmpty()) IconTooltip("Clear search") { IconButton(onClick = { searchField.clearText() }) {
+                Icon(painterResource(Res.drawable.symbol_clear), "Clear search")
+            } } },
+        )
+    }
     val picker: @Composable (Modifier) -> Unit = { contentModifier ->
     // As a first-run step it keeps the other steps' 24dp gutter and has no top bar.
     Column(contentModifier.padding(horizontal = if (onFinish != null) 24.dp else 16.dp)) {
@@ -1290,30 +1338,23 @@ fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
         Text(if (onFinish != null) "Only apps you select are read. Pick the bank and e-wallet apps that send you payment alerts."
             else if (s.finance) "Pick the bank and wallet apps you move money between. Matching in and out alerts become one transfer."
             else "Only apps you explicitly enable can create captures.", Modifier.padding(vertical = Space.sm))
-        OutlinedTextField(
-            value = searchText,
-            onValueChange = { searchText = it; model.search(it) },
-            modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp).onFocusChanged { focused = it.isFocused },
-            placeholder = { Text("Search apps") },
-            singleLine = true,
-            leadingIcon = { Icon(painterResource(Res.drawable.symbol_search), contentDescription = null) },
-            trailingIcon = {
-                if (searchText.isNotEmpty()) IconTooltip("Clear search") { IconButton(onClick = { searchText = ""; model.search("") }) {
-                    Icon(painterResource(Res.drawable.symbol_clear), contentDescription = "Clear search")
-                } }
-            },
-        )
+        SearchBar(searchBar, searchInput, Modifier.fillMaxWidth().padding(bottom = 16.dp))
+        // Suggestions narrow the page to one app; submitting keeps every match on the page.
+        ExpandedDockedSearchBar(searchBar, searchInput) {
+            val settled = searchField.text.toString().let { it.isNotBlank() && it == s.query }
+            s.suggestions.takeIf { settled }.orEmpty().forEach { app ->
+                ListItem(onClick = { model.selectSuggestion(app.packageName); scope.launch { searchBar.animateToCollapsed() } },
+                    content = { Text(app.label) }, supportingContent = { Text(app.packageName) },
+                    leadingContent = { AppIcon(app.packageName, app.label) },
+                    colors = ListItemDefaults.colors(containerColor = SearchBarDefaults.colors().containerColor))
+            }
+            if (settled && s.suggestions.isEmpty()) Text("No apps match \"${s.query}\".", Modifier.padding(Space.lg),
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     val plain = ListItemDefaults.colors().let {
         ListItemDefaults.colors(selectedContainerColor = it.containerColor, selectedContentColor = it.contentColor)
     }
     LazyColumn(Modifier.weight(1f)) {
-        if (focused && searchText == s.query && searchText.isNotBlank()) {
-            items(s.suggestions, key = { "suggestion:${it.packageName}" }) { app ->
-                ListItem(onClick = { model.selectSuggestion(app.packageName); focus.clearFocus() },
-                    content = { Text(app.label) }, supportingContent = { Text(app.packageName) },
-                    leadingContent = { Icon(painterResource(Res.drawable.symbol_search), null) })
-            }
-        }
         items(s.apps, key = { it.packageName }, contentType = { "app" }) { app ->
             val checked = with(model) { app.isChecked() }
             // A Switch is drawn, so TalkBack must announce a switch rather than the checked ListItem's checkbox.
