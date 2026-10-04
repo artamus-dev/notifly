@@ -62,6 +62,24 @@ class InsightsTest {
         assertEquals(2_142L, w.dailyAverage)
     }
 
+    @Test fun windowTracksIncomePerDayCategoryAndLargest() {
+        val extra = listOf(
+            row("2026-09-22", 100_000, TransactionType.INCOME, "Gift"),
+            row("2026-09-22", 40_000, TransactionType.INCOME, "Gift"),
+            row("2026-09-15", 200_000, TransactionType.INCOME, "Income"),
+            row("2026-09-21", 9_000, TransactionType.INCOME, "Income", TransactionStatus.NEEDS_REVIEW),
+        )
+        val w = windowInsights(rows + extra, today, 7, zone)
+        assertEquals(listOf(0L, 0, 140_000, 0, 0, 300_000, 0), w.dailyIncome)
+        assertEquals(listOf(CategorySpend("Income", 300_000, 200_000), CategorySpend("Gift", 140_000, 0)), w.incomeCategories)
+        assertEquals(listOf(300_000L, 100_000, 40_000), w.largestIncome.map { it.amountMinor })
+        assertEquals(440_000L / 7, w.dailyIncomeAverage)
+        val none = windowInsights(emptyList(), today, 7, zone)
+        assertEquals(List(7) { 0L }, none.dailyIncome)
+        assertEquals(emptyList(), none.incomeCategories)
+        assertEquals(0L, none.dailyIncomeAverage)
+    }
+
     @Test fun monthProjectsSpendingAndSplitsRemainingBudget() {
         val m = monthInsights(rows, today, zone)
         assertEquals(CashFlow(income = 300_000, spent = 134_999), m.flow)

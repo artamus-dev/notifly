@@ -86,4 +86,30 @@ class TransferFeeTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test fun blankDescriptionDefaultsForTransfersOnly() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repository = DemoTransactions()
+        val ledger = DemoLedger(repository)
+        val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList())
+        try {
+            runCurrent()
+            val accounts = ledger.observeAccounts().first()
+            ledger.saveAccount(accounts.first { it.id == 1L }.copy(freeTransfer = true))
+            runCurrent()
+            editor.edit(title = "  ", amount = "100", type = TransactionType.TRANSFER, accountId = 1, toAccountId = 2)
+            editor.save()
+            runCurrent()
+            val from = accounts.first { it.id == 1L }.name
+            val to = accounts.first { it.id == 2L }.name
+            assertNull(editor.state.value.titleError)
+            assertTrue(repository.observeAll().first().any { it.title == "$from → $to" })
+            editor.edit(type = TransactionType.EXPENSE)
+            editor.save()
+            assertEquals("Add a description.", editor.state.value.titleError)
+        } finally {
+            editor.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
 }

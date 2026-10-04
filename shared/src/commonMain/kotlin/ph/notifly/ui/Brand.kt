@@ -4,8 +4,18 @@ import org.jetbrains.compose.resources.painterResource
 import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.*
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
@@ -84,11 +94,48 @@ internal fun BrandFooter(modifier: Modifier = Modifier) {
 internal fun brandCardColors() = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
 
 /** Amount with the centavos dimmed, as the brand sets money. */
-internal fun splitMoney(minor: Long, cents: Color) = buildAnnotatedString {
-    val text = money(minor)
+internal fun splitMoney(minor: Long, cents: Color) = splitMoney(money(minor), cents)
+
+/** Dims everything from the last '.' of already formatted [text]. */
+internal fun splitMoney(text: String, cents: Color) = buildAnnotatedString {
     val dot = text.lastIndexOf('.')
     append(text.substring(0, dot))
     withStyle(SpanStyle(color = cents)) { append(text.substring(dot)) }
+}
+
+/** M3 emphasized-decelerate: fast start that settles gently. */
+internal val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+
+/** Keys already counted up since process start, so each balance rolls once per app launch. */
+private val countedUp = mutableSetOf<String>()
+
+/**
+ * Progress 0..1 for a one-time entrance of the figure named [key]. Plays when [ready] first turns true,
+ * unless [hidden] then or the key already played this launch; unhiding later does not play it.
+ */
+@Composable
+internal fun rememberCountUp(key: String, ready: Boolean, hidden: Boolean): () -> Float {
+    val play = remember(key, ready) { ready && countedUp.add(key) && !hidden }
+    val progress = remember(key, play) { Animatable(if (play) 0f else 1f) }
+    LaunchedEffect(progress) { if (play) progress.animateTo(1f, tween(800, easing = EmphasizedDecelerate)) }
+    return { progress.value }
+}
+
+/** Swaps each digit for floor(digit × [progress]); length, separators and sign stay put so width never shifts. */
+internal fun rollDigits(text: String, progress: Float): String =
+    if (progress >= 1f) text else text.map { if (it in '0'..'9') '0' + ((it - '0') * progress).toInt() else it }.joinToString("")
+
+/** [minor] as money whose digits roll up once per launch; TalkBack reads only the final figure. */
+@Composable
+internal fun CountUpMoney(
+    minor: Long, key: String, ready: Boolean, hidden: Boolean, cents: Color, style: TextStyle, modifier: Modifier = Modifier,
+    prefix: String = "", color: Color = Color.Unspecified, maxLines: Int = Int.MAX_VALUE, autoSize: TextAutoSize? = null,
+) {
+    val progress = rememberCountUp(key, ready, hidden)
+    val final = money(minor)
+    Text(AnnotatedString(prefix) + splitMoney(rollDigits(final, progress()), cents), color = color, style = style,
+        maxLines = maxLines, autoSize = autoSize,
+        modifier = modifier.then(hiddenMoneyModifier(hidden)).semantics { contentDescription = prefix + final })
 }
 
 /** Sign in front of the currency, with a true minus: −₱1,529.00. */

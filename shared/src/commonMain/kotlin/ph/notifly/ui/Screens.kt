@@ -304,7 +304,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             state = gridState, horizontalArrangement = Arrangement.spacedBy(Space.md),
             contentPadding = PaddingValues(bottom = FAB_CLEARANCE)) {
             item(key = "balance", span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.padding(bottom = Space.sm)) { BalanceHero(s.net, pendingRows.size, pendingTotal, s.hideAmounts) { model.navigate("transactions?filter=review") } }
+                Box(Modifier.padding(bottom = Space.sm)) { BalanceHero(s.net, pendingRows.size, pendingTotal, s.hideAmounts, s.loaded) { model.navigate("transactions?filter=review") } }
             }
             if (s.drafts > 0) item(key = "drafts", span = { GridItemSpan(maxLineSpan) }) {
                 FilledTonalButton(onClick = { model.navigate("account-review") }, modifier = Modifier.fillMaxWidth()) {
@@ -316,7 +316,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             }
             if (accounts.isNotEmpty()) {
                 item(key = "accounts-heading", span = { GridItemSpan(maxLineSpan) }) {
-                    AccountsHeader(accounts.sumOf { it.netValue }, s.hideAmounts, accounts.size >= 2, reordering) {
+                    AccountsHeader(accounts.sumOf { it.netValue }, s.hideAmounts, s.loaded, accounts.size >= 2, reordering) {
                         if (reordering) finishReordering() else { editingAccountId = null; reordering = true }
                     }
                 }
@@ -345,7 +345,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                                 }
                             }
                         }
-                    AccountTile(account, s.hideAmounts, reordering, tileModifier,
+                    AccountTile(account, s.hideAmounts, s.loaded, reordering, tileModifier,
                         handleModifier = Modifier.onGloballyPositioned { drag.handles[id] = it },
                         edit = { editingAccountId = account.account.id })
                     DisposableEffect(id) { onDispose { drag.handles.remove(id) } }
@@ -384,17 +384,17 @@ internal fun AddTransactionFab(label: String = "Add transaction", expanded: Bool
 
 /** Only confirmed money moves the headline; review items sit in their own line below it. */
 @Composable
-private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, hidden: Boolean, review: () -> Unit) {
+private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, hidden: Boolean, loaded: Boolean, review: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxWidth().animateContentSize(), shape = MaterialTheme.shapes.extraLarge,
         color = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer) {
         Column(Modifier.padding(20.dp)) {
             val muted = LocalContentColor.current.copy(alpha = 0.7f)
             Text("Confirmed balance", style = MaterialTheme.typography.labelLarge)
-            Text(splitMoney(net, LocalContentColor.current.copy(alpha = 0.55f)),
+            CountUpMoney(net, "home-net", loaded, hidden, LocalContentColor.current.copy(alpha = 0.55f),
                 style = MaterialTheme.typography.balance,
                 maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = 44.sp),
-                modifier = Modifier.padding(top = Space.md, bottom = Space.xs).then(hiddenMoneyModifier(hidden)))
+                modifier = Modifier.padding(top = Space.md, bottom = Space.xs))
             Text("Transfer amounts aren't counted; fees count as spending.", style = MaterialTheme.typography.bodySmall, color = muted)
             if (pending > 0) Row(
                 Modifier.padding(top = Space.lg).fillMaxWidth().background(scheme.surface.copy(alpha = 0.35f), MaterialTheme.shapes.tray)
@@ -418,13 +418,13 @@ private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, hidden: Boo
 }
 
 @Composable
-private fun AccountsHeader(total: Long, hidden: Boolean, canReorder: Boolean, reordering: Boolean, reorder: () -> Unit) {
+private fun AccountsHeader(total: Long, hidden: Boolean, loaded: Boolean, canReorder: Boolean, reordering: Boolean, reorder: () -> Unit) {
     Column {
         SectionHeader("Accounts") {
             if (canReorder || reordering) TextButton(onClick = reorder) { Text(if (reordering) "Done" else "Reorder") }
         }
-        Text(splitMoney(total, LocalContentColor.current.copy(alpha = 0.55f)), style = MaterialTheme.typography.titleMedium.tabular(),
-            modifier = Modifier.padding(horizontal = 4.dp).then(hiddenMoneyModifier(hidden)))
+        CountUpMoney(total, "home-accounts", loaded, hidden, LocalContentColor.current.copy(alpha = 0.55f),
+            style = MaterialTheme.typography.titleMedium.tabular(), modifier = Modifier.padding(horizontal = 4.dp))
         Text(if (reordering) "Drag a handle to move an account. Moves are saved on this device."
             else "Estimated from confirmed transactions. Tap an account to enter its actual balance.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -433,7 +433,7 @@ private fun AccountsHeader(total: Long, hidden: Boolean, canReorder: Boolean, re
 }
 
 @Composable
-private fun AccountTile(account: AccountBalance, hidden: Boolean, reordering: Boolean, modifier: Modifier,
+private fun AccountTile(account: AccountBalance, hidden: Boolean, loaded: Boolean, reordering: Boolean, modifier: Modifier,
                         handleModifier: Modifier, edit: () -> Unit) {
     val source = account.manual?.let {
         val on = shortDate(it.setAt.toLocalDateTime(TimeZone.currentSystemDefault()).date)
@@ -453,8 +453,8 @@ private fun AccountTile(account: AccountBalance, hidden: Boolean, reordering: Bo
                 }
             }
             Text(account.account.name, style = MaterialTheme.typography.titleMedium)
-            Text(splitMoney(account.estimate, LocalContentColor.current.copy(alpha = 0.55f)),
-                style = MaterialTheme.typography.titleMedium.tabular(), modifier = hiddenMoneyModifier(hidden))
+            CountUpMoney(account.estimate, "account-${account.account.id}", loaded, hidden, LocalContentColor.current.copy(alpha = 0.55f),
+                style = MaterialTheme.typography.titleMedium.tabular())
             if (account.account.type == AccountType.CARD) Text("Debt owed", style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (account.account.archived) Text("Archived", style = MaterialTheme.typography.labelMedium,
@@ -603,7 +603,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
     val imeVisible = WindowInsets.ime.getBottom(density) > 0
     val searching = searchBar.currentValue == SearchBarValue.Expanded
     Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-        if (!(searching && imeVisible)) {
+        if (!(searchBar.currentValue == SearchBarValue.Expanded && imeVisible)) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Space.lg, vertical = Space.sm),
                 horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 TransactionFilter.entries.forEach { f ->
@@ -879,7 +879,7 @@ fun EditorScreen(model: EditorModel, appLabels: Map<String, String> = emptyMap()
             }
         }
         item {
-            OutlinedTextField(s.title, { model.edit(title = it) }, label = { Text("Description") },
+            OutlinedTextField(s.title, { model.edit(title = it) }, label = { Text(if (s.type == TransactionType.TRANSFER) "Description (optional)" else "Description") },
                 isError = s.titleError != null, supportingText = s.titleError?.let { { Text(it) } },
                 modifier = Modifier.fillMaxWidth().focusRequester(titleFocus), singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
@@ -1203,7 +1203,7 @@ fun SettingsScreen(
             SettingsGroup {
                 SettingsRow("Version", versionName)
                 SettingsRow("Build", buildLabel)
-                SettingsRow("Release notes", "What changed in each version", onClick = { uriHandler.openUri(RELEASE_NOTES_URL) }, external = true)
+                SettingsRow("Release notes", "What changed in this version", onClick = { uriHandler.openUri("$RELEASE_NOTES_URL/tag/v${versionName.removePrefix("v")}") }, external = true)
                 SettingsRow("Open source licenses", "Libraries Notifly is built with", onClick = { model.navigate("licenses") })
             }
         }

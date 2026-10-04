@@ -338,12 +338,12 @@ fun NotiflyApp(
                             onDataMessage = { snackbar.showSnackbar(it) })
                     }
                     if (!wide) settingsPane?.let { settingsPaneBodies[it] }?.invoke { settingsPane = null }
-                        ?: AppDestination(title, snackbar, maxWidth = FormWidth, content = settingsList)
+                        ?: AppDestination(title, snackbar, maxWidth = FormWidth, flexible = true, content = settingsList)
                     else {
                         val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
                         ListDetailPaneScaffold(directive,
                             calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(), null),
-                            listPane = { AnimatedPane { AppDestination(title, if (settingsPane == null) snackbar else null, maxWidth = FormWidth, content = settingsList) } },
+                            listPane = { AnimatedPane { AppDestination(title, if (settingsPane == null) snackbar else null, maxWidth = FormWidth, flexible = true, content = settingsList) } },
                             detailPane = { AnimatedPane {
                                 val selectedSetting = settingsPane
                                 if (selectedSetting == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -540,13 +540,14 @@ private fun AppDestination(
         Scaffold(
             modifier = if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier,
             topBar = {
+                val barActions: @Composable RowScope.() -> Unit = { actions(); actionSlot.action?.invoke(this) }
                 if (scrollBehavior != null) MediumFlexibleTopAppBar(title = { Text(title) },
-                    subtitle = subtitle?.let { { Text(it) } }, actions = { actions(); actionSlot.action?.invoke(this) }, scrollBehavior = scrollBehavior)
+                    subtitle = subtitle?.let { { Text(it) } }, actions = barActions, scrollBehavior = scrollBehavior)
                 else TopAppBar(title = { Text(title) }, navigationIcon = {
                     if (onBack != null) IconTooltip("Back") { IconButton(onClick = onBack) {
                         Icon(painterResource(Res.drawable.symbol_arrow_back), "Back", modifier = mirroredIconModifier())
                     } }
-                }, actions = { actions(); actionSlot.action?.invoke(this) })
+                }, actions = barActions)
             },
             snackbarHost = { if (!sticky && snackbar != null) SnackbarHost(snackbar) },
         ) { padding ->

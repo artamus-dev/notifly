@@ -7,6 +7,7 @@ captures/
 .externalNativeBuild
 .cxx
 .kotlin/
+__pycache__/
 .browser-check/
 xcuserdata/
 

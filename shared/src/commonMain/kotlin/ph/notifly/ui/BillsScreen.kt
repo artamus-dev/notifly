@@ -137,6 +137,17 @@ private fun UpcomingTab(model: BillsModel, s: BillsState, appLabels: Map<String,
         return
     }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), state = listState, contentPadding = PaddingValues(top = 12.dp, bottom = FAB_CLEARANCE)) {
+        if (showPrompt) item {
+            Card(Modifier.padding(bottom = 16.dp).fillMaxWidth(), colors = brandCardColors()) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Get reminded before bills are due", style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { if (!notificationsAllowed) requestNotifications(); model.turnOnReminders() }) { Text("Turn on") }
+                        TextButton(onClick = model::dismissPrompt) { Text("Not now") }
+                    }
+                }
+            }
+        }
         if (active.isNotEmpty()) item { SummaryCard(s) }
         if (s.detected.isNotEmpty()) {
             item { SectionHeader("Detected · Needs review") }
@@ -151,17 +162,6 @@ private fun UpcomingTab(model: BillsModel, s: BillsState, appLabels: Map<String,
                     val row = rows[i]
                     BillRow(row.bill.name, row.bill.amountMinor, row.dueOn, s.today, row.bill.repeat, s.hideAmounts,
                         open = { model.navigate("bill/${row.bill.id}") }, pay = { pay(row) })
-                }
-            }
-        }
-        if (showPrompt) item {
-            Card(Modifier.padding(top = 16.dp).fillMaxWidth(), colors = brandCardColors()) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Get reminded before bills are due", style = MaterialTheme.typography.titleMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { if (!notificationsAllowed) requestNotifications(); model.turnOnReminders() }) { Text("Turn on") }
-                        TextButton(onClick = model::dismissPrompt) { Text("Not now") }
-                    }
                 }
             }
         }
