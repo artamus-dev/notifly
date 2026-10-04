@@ -44,23 +44,25 @@ IDs are `KI-NNN`, assigned in order and never reused.
 
 ## Open
 
-### KI-005: Transactions docked search popup shows collapsed bar edge on medium+ widths
+### KI-005: Transactions docked search shows the collapsed bar edge on medium+ widths
 
 - **Status:** Open
 - **Severity:** Low
 - **Area:** ui
-- **Affects:** Tablet layouts (medium+ widths)
+- **Affects:** Windows at least `WIDTH_DP_MEDIUM_LOWER_BOUND` wide (tablets, foldables, landscape)
 - **Found:** 2026-10-04
-- **Tracking:** none
+- **Tracking:** #30 (Allowed apps fix only)
 
-**Symptoms:** On medium+ width screens, when the Transactions search popup is
-open, the edge of the collapsed search bar is visible behind the popup content.
+**Symptoms:** Open search on Transactions in a medium or wider window. The
+edge of the collapsed search bar can show behind the expanded popup.
 
-**Cause:** Same root cause as the Allowed apps docked search width issue, but the
-fix was only applied to Allowed apps. Search bar z-order or layout depth needs
-to be handled consistently across both screens.
+**Cause:** `ExpandedDockedSearchBar` does not size itself to the collapsed bar.
+Allowed apps was fixed in `cbe0f30` (#30) by measuring the bar with
+`onSizeChanged` and passing that width to the popup. The Transactions call site
+(`shared/src/commonMain/kotlin/ph/notifly/ui/Screens.kt`, in
+`TransactionsScreen`) still passes no width.
 
-**Workaround:** None. Dismiss the search popup or use a narrower viewport.
+**Workaround:** None.
 
 ## Limitations
 
