@@ -50,7 +50,6 @@ import androidx.savedstate.read
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
 import org.koin.compose.koinInject
-import ph.notifly.data.local.AppDatabase
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.repository.*
 import ph.notifly.ui.theme.*
@@ -120,7 +119,6 @@ fun NotiflyApp(
     val realLedger = koinInject<LedgerRepository>()
     val realCaptures = koinInject<CaptureRepository>()
     val realBills = koinInject<BillRepository>()
-    val database = koinInject<AppDatabase>()
     var demo by rememberSaveable { mutableStateOf(demo) }
     val demoModel = viewModel { DemoDataModel() }
     val demoData = rememberDemoData(demo)
@@ -330,23 +328,23 @@ fun NotiflyApp(
                             } })
                     }
                 }
-                composable("settings") { val m = viewModel { SettingsModel(preferences, database.transactionDao().observePendingCount()) }; Events(m, handle)
+                composable("settings") { val m = viewModel { SettingsModel(preferences) }; Events(m, handle)
                     // Drafts live in the retained model, so any way of leaving Budgets (system Back included) must discard them.
                     val budgets = viewModel(key = "settings-pane-budgets") { BudgetsModel(preferences, ledger) }
                     LaunchedEffect(settingsPane) { if (settingsPane != "budgets") budgets.discardDrafts() }
-                    val title = if (demo) "Settings · Demo" else "Settings"
+                    val subtitle = if (demo) "Demo" else null
                     val settingsList: @Composable () -> Unit = {
                         SettingsScreen(m, permissionAvailable, requestPermission, versionName, isDebugBuild, biometricAvailable, authenticateBiometric,
                             buildLabel = buildLabel, ledger = ledger, demo = demo, onDemo = { if (!it) demoModel.clear(); demo = it }, transactions = transactions, allowDataTransfer = !demo, notificationsAllowed = notificationsAllowed, requestNotifications = requestNotifications,
                             onDataMessage = { snackbar.showSnackbar(it) })
                     }
                     if (!wide) settingsPane?.let { settingsPaneBodies[it] }?.invoke { settingsPane = null }
-                        ?: AppDestination(title, snackbar, maxWidth = FormWidth, flexible = true, content = settingsList)
+                        ?: AppDestination("Settings", snackbar, maxWidth = FormWidth, flexible = true, subtitle = subtitle, content = settingsList)
                     else {
                         val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
                         ListDetailPaneScaffold(directive,
                             calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(), null),
-                            listPane = { AnimatedPane { AppDestination(title, if (settingsPane == null) snackbar else null, maxWidth = FormWidth, flexible = true, content = settingsList) } },
+                            listPane = { AnimatedPane { AppDestination("Settings", if (settingsPane == null) snackbar else null, maxWidth = FormWidth, flexible = true, subtitle = subtitle, content = settingsList) } },
                             detailPane = { AnimatedPane {
                                 val selectedSetting = settingsPane
                                 if (selectedSetting == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -418,10 +416,10 @@ fun NotiflyApp(
          * Home shows a missing-access dot only when there are no drafts to assign.
          */
         fun attention(target: String): NavAttention? = when (target) {
-            "home" -> if (draftCount > 0) NavAttention(draftCount, "$draftCount to assign an account")
-                else if (!permissionAvailable) NavAttention(0, "Notification access is off") else null
-            "transactions" -> reviewCount.takeIf { it > 0 }?.let { NavAttention(it, "$it to review") }
-            "bills" -> billCount.takeIf { it > 0 }?.let { NavAttention(it, "$it need attention") }
+            "home" -> if (draftCount > 0) NavAttention("$draftCount to assign an account")
+                else if (!permissionAvailable) NavAttention("Notification access is off") else null
+            "transactions" -> reviewCount.takeIf { it > 0 }?.let { NavAttention("$it to review") }
+            "bills" -> billCount.takeIf { it > 0 }?.let { NavAttention("$it need attention") }
             else -> null
         }
         Box(Modifier.fillMaxSize()) {
@@ -483,22 +481,14 @@ fun NotiflyApp(
     }
 }
 
-/** A [count] of 0 draws a dot; [description] is what TalkBack reads in place of the number. */
-private class NavAttention(val count: Int, val description: String)
+/** The badge is a dot; [description] carries the count for TalkBack. */
+private class NavAttention(val description: String)
 
-/**
- * Shows a tertiary attention badge: a dot for zero, a number otherwise, capped visually at 999+.
- * Announces [NavAttention.description] instead of the displayed count.
- */
+/** Tertiary, like the pending ring: attention is a review to do, not an error. */
 @Composable
 private fun NavBadge(attention: NavAttention) {
-    val modifier = Modifier.clearAndSetSemantics { contentDescription = attention.description }
-    val container = MaterialTheme.colorScheme.tertiary
-    val content = MaterialTheme.colorScheme.onTertiary
-    if (attention.count == 0) Badge(modifier, containerColor = container, contentColor = content)
-    else Badge(modifier, containerColor = container, contentColor = content) {
-        Text(if (attention.count > 999) "999+" else attention.count.toString())
-    }
+    Badge(Modifier.clearAndSetSemantics { contentDescription = attention.description },
+        containerColor = MaterialTheme.colorScheme.tertiary, contentColor = MaterialTheme.colorScheme.onTertiary)
 }
 
 private val FormWidth = 600.dp
