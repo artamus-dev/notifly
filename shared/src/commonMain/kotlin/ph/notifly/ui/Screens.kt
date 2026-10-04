@@ -1333,6 +1333,7 @@ fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
     LaunchedEffect(searchField) { snapshotFlow { searchField.text.toString() }.collect { model.search(it) } }
     val searchInput = @Composable {
         SearchBarDefaults.InputField(searchField, searchBar,
+            modifier = Modifier.fillMaxWidth(),
             onSearch = { scope.launch { searchBar.animateToCollapsed() } },
             placeholder = { Text("Search apps") },
             leadingIcon = {
@@ -1354,9 +1355,11 @@ fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
         Text(if (onFinish != null) "Only apps you select are read. Pick the bank and e-wallet apps that send you payment alerts."
             else if (s.finance) "Pick the bank and wallet apps you move money between. Matching in and out alerts become one transfer."
             else "Only apps you explicitly enable can create captures.", Modifier.padding(vertical = Space.sm))
-        SearchBar(searchBar, searchInput, Modifier.fillMaxWidth().padding(bottom = 16.dp))
+        // The docked popup defaults to 360dp; match it to the bar so the bar doesn't show through.
+        var barWidth by remember { mutableIntStateOf(0) }
+        SearchBar(searchBar, searchInput, Modifier.fillMaxWidth().padding(bottom = 16.dp).onSizeChanged { barWidth = it.width })
         // Suggestions narrow the page to one app; submitting keeps every match on the page.
-        ExpandedDockedSearchBar(searchBar, searchInput) { Column(Modifier.verticalScroll(rememberScrollState())) {
+        ExpandedDockedSearchBar(searchBar, searchInput, Modifier.width(with(LocalDensity.current) { barWidth.toDp() })) { Column(Modifier.verticalScroll(rememberScrollState())) {
             val settled = searchField.text.toString().let { it.isNotBlank() && it == s.query }
             s.suggestions.takeIf { settled }.orEmpty().forEach { app ->
                 ListItem(onClick = { model.selectSuggestion(app.packageName); scope.launch { searchBar.animateToCollapsed() } },
