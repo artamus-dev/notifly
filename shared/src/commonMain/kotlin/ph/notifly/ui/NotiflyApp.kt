@@ -431,7 +431,7 @@ fun NotiflyApp(
                 }
             }
             Box(Modifier.weight(1f).then(if (showRail) Modifier.consumeWindowInsets(WideNavigationRailDefaults.windowInsets.only(WindowInsetsSides.Start)) else Modifier)) {
-              CompositionLocalProvider(LocalFabInRail provides fabInRail) {
+              CompositionLocalProvider(LocalFabInRail provides fabInRail, LocalAppLocked provides locked) {
                 Scaffold(contentWindowInsets = WindowInsets(0), bottomBar = {
                     if (compact) Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
                         Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -478,6 +478,8 @@ private val FormWidth = 600.dp
 private val settingsPaneRoutes = setOf("accounts", "categories", "budgets", "account-review", "allow-list", "finance-apps", "log", "licenses")
 /** True while the navigation rail shows the add-transaction action, so screens hide their own FAB. */
 internal val LocalFabInRail = staticCompositionLocalOf { false }
+/** Expanded search lives in its own window above the lock overlay, so screens must drop it while locked. */
+internal val LocalAppLocked = staticCompositionLocalOf { false }
 internal val WideWidth = 840.dp
 
 @OptIn(ExperimentalMaterial3Api::class)

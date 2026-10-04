@@ -572,7 +572,9 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
             ) else AppBarWithSearch(searchBar, searchInput)
         }
-            if (!selectionMode) {
+            val locked = LocalAppLocked.current
+            LaunchedEffect(locked) { if (locked) searchBar.animateToCollapsed() }
+            if (!selectionMode && !locked) {
                 val results: @Composable ColumnScope.() -> Unit = {
                     TransactionSearchResults(s, appLabels) { t ->
                         scope.launch { searchBar.animateToCollapsed() }
@@ -1354,7 +1356,7 @@ fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
             else "Only apps you explicitly enable can create captures.", Modifier.padding(vertical = Space.sm))
         SearchBar(searchBar, searchInput, Modifier.fillMaxWidth().padding(bottom = 16.dp))
         // Suggestions narrow the page to one app; submitting keeps every match on the page.
-        ExpandedDockedSearchBar(searchBar, searchInput) {
+        ExpandedDockedSearchBar(searchBar, searchInput) { Column(Modifier.verticalScroll(rememberScrollState())) {
             val settled = searchField.text.toString().let { it.isNotBlank() && it == s.query }
             s.suggestions.takeIf { settled }.orEmpty().forEach { app ->
                 ListItem(onClick = { model.selectSuggestion(app.packageName); scope.launch { searchBar.animateToCollapsed() } },
@@ -1364,7 +1366,7 @@ fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
             }
             if (settled && s.suggestions.isEmpty()) Text("No apps match \"${s.query}\".", Modifier.padding(Space.lg),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        } }
     val plain = ListItemDefaults.colors().let {
         ListItemDefaults.colors(selectedContainerColor = it.containerColor, selectedContentColor = it.contentColor)
     }
