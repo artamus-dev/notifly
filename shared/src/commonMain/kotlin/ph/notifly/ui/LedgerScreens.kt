@@ -206,7 +206,7 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
             if (type == AccountType.CARD) {
                 item { MoneyField(creditLimit, { creditLimit = it; creditLimitError = false },
                     label = { Text("Credit limit (PHP, optional)") }, isError = creditLimitError,
-                    supportingText = { Text(if (creditLimitError) "Enter a credit limit above zero."
+                    supportingText = { Text(if (creditLimitError) "Enter a credit limit above zero with at most two decimal places."
                         else "Used to show how much of your limit is used on Home.") },
                     modifier = Modifier.fillMaxWidth()) }
                 item { OutlinedTextField(cardType, { cardType = it }, label = { Text("Card network (optional)") },

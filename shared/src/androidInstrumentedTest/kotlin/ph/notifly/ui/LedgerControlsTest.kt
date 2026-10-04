@@ -36,7 +36,10 @@ class LedgerControlsTest {
         val limit = compose.onNodeWithText("Credit limit (PHP, optional)")
         limit.performScrollTo().performTextInput("0")
         compose.onNodeWithText("Save account").performClick()
-        compose.onNodeWithText("Enter a credit limit above zero.").performScrollTo().assertExists()
+        compose.onNodeWithText("Enter a credit limit above zero with at most two decimal places.").performScrollTo().assertExists()
+        limit.performTextReplacement("1.234")
+        compose.onNodeWithText("Save account").performClick()
+        compose.onNodeWithText("Enter a credit limit above zero with at most two decimal places.").performScrollTo().assertExists()
         limit.performTextReplacement("50000.50")
         compose.onNodeWithText("Save account").performClick()
         compose.waitUntil { runBlocking { ledger.observeAccounts().first().first { it.id == id }.creditLimitMinor == 5000050L } }

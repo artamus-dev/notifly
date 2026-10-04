@@ -240,6 +240,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
     val accounts = drag.order?.let { preview ->
         homeAccountOrder(s.accounts, preview.map { it.account.id })
     } ?: s.accounts
+    val balances = remember(accounts) { accounts.map { it.estimate } }
     val density = LocalDensity.current
     val edge = with(density) { 64.dp.toPx() }
     val scrollStep = with(density) { 12.dp.toPx() }
@@ -323,7 +324,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                                 }
                             }
                         }
-                    AccountTile(account, accounts.map { it.estimate }, s.hideAmounts, s.loaded, reordering, tileModifier,
+                    AccountTile(account, balances, s.hideAmounts, s.loaded, reordering, tileModifier,
                         handleModifier = Modifier.onGloballyPositioned { drag.handles[id] = it },
                         edit = { editingAccountId = account.account.id })
                     DisposableEffect(id) { onDispose { drag.handles.remove(id) } }
@@ -475,10 +476,12 @@ private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: B
         BoxWithConstraints(Modifier.fillMaxWidth().padding(Space.md)) {
         val balanceStyle = MaterialTheme.typography.titleMedium.tabular()
         val measurer = rememberTextMeasurer()
-        val balanceLines = balances.maxOfOrNull { value ->
-            measurer.measure(money(value), style = balanceStyle,
-                constraints = androidx.compose.ui.unit.Constraints(maxWidth = constraints.maxWidth)).lineCount
-        } ?: 1
+        val balanceLines = remember(balances, constraints.maxWidth, balanceStyle) {
+            balances.maxOfOrNull { value ->
+                measurer.measure(money(value), style = balanceStyle,
+                    constraints = androidx.compose.ui.unit.Constraints(maxWidth = constraints.maxWidth)).lineCount
+            } ?: 1
+        }
         Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
