@@ -25,6 +25,12 @@ val sourceRef = (providers.environmentVariable("NOTIFLY_SOURCE_REF")
         if (gitValue("rev-parse", "--verify", "HEAD").isNotBlank()) "detached" else "unknown"
     }).ifBlank { "unknown" }.removePrefix("refs/heads/")
 val sourceSha = gitValue("rev-parse", "--verify", "HEAD").take(7).ifBlank { "unknown" }
+val releaseVersion = providers.environmentVariable("NOTIFLY_VERSION").orNull
+    ?: gitValue("describe", "--tags", "--exact-match", "--match", "v[0-9]*", "HEAD")
+        .ifBlank { rootProject.file("VERSION").readText().trim() }
+require(Regex("v?\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?").matches(releaseVersion)) {
+    "Invalid release version: $releaseVersion"
+}
 fun buildStringLiteral(value: String) = "\"${value.replace("\\", "\\\\").replace("\"", "\\\"")}\""
 
 android {
@@ -38,7 +44,7 @@ android {
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = releaseVersion.removePrefix("v")
         buildConfigField("String", "SOURCE_REF", buildStringLiteral(sourceRef))
         buildConfigField("String", "SOURCE_SHA", buildStringLiteral(sourceSha))
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
