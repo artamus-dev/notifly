@@ -185,3 +185,134 @@ baseline. [Release](https://github.com/JetBrains/compose-multiplatform/releases/
 - [ ] Review every screen at narrow phone, landscape, and tablet sizes; 100%/200% fonts; light/dark; RTL; keyboard open; gesture/three-button navigation.
 - [ ] Verify TalkBack labels, state announcements, keyboard focus, and minimum 48dp targets on a device.
 - [x] Final source review: interaction modifiers and extended Material Icons are absent; controls use Material components and application slot content.
+
+---
+
+## Foldable audit fixes (2026-10-03)
+
+Source: `/impeccable audit` of `98d2055` on a Pixel 9 Pro Fold emulator
+(`notifly_fold`, API 37, inner display 2076×2152, light and dark). Score 13/20.
+The cover screen, tabletop posture, 1.3 font scale and live TalkBack were not
+verified. Do those in the final step.
+
+**Before starting:** `t3code/tablet-p2` and `canary` already have work on
+large screens: a Bills tab, a list-detail pane, and a discard dialog seen on a
+newer build. Compare against them first. Tick any item already fixed there and
+don't build it twice.
+
+### P1 — must fix
+
+- [x] **Same-day manual entries silently skip the balance.** New manual entries
+  default to 00:00 (`ScreenModels.kt:189`). "Reconcile balance now" is on by
+  default and stamps `balanceAsOf = now` (`LedgerScreens.kt:150`).
+  `accountBalances` only counts `occurredAt > balanceAsOf` (`Accounts.kt:14`).
+  So anything entered today, after creating or reconciling an account, does not
+  move the headline balance.
+  - Default a new entry's time to the current local time, not `"00:00"`.
+  - In the editor, when the chosen account's `balanceAsOf` is on or after the
+    entry's date and time, show supporting text on the Date/Time field: "Before
+    this account's balance date — won't change its balance."
+  - `commonTest`: an entry saved with the editor's defaults right after a
+    reconcile changes `accountBalances`. Keep the strict `>` and test the
+    boundary.
+- [x] **One stretched column across the hinge on expanded width.** Only the nav
+  rail adapts. The cards, 1800px buttons and fields, and list rows all cross the
+  hinge.
+  - Add `material3-adaptive-layout`; only `navigation-suite` is on the classpath
+    today.
+  - Transactions: `ListDetailPaneScaffold`, with the list in one pane and the
+    editor in the other. It respects the hinge from `currentWindowAdaptiveInfo()`.
+  - Home: two panes on expanded width. Hero, review tray and accounts on the
+    left; recent on the right.
+  - Forms, onboarding and settings: cap content at about 600dp and center it.
+  - Move the FAB into the rail header on expanded width.
+- [x] **Demo data regenerates whenever the activity is recreated.**
+  `NotiflyApp.kt:52-55` holds the demo repositories in `remember(demo)`, and
+  `MainActivity` declares no `configChanges`. Theme switches, folding and
+  resizing all reseed the data and drop the user's confirms. This was observed
+  on a theme switch.
+  - Hold the demo repositories (and the `demo` flag) in an activity-scoped
+    `ViewModel`.
+  - Compose test: recreate with `StateRestorationTester`; the demo balance and a
+    confirmed row survive.
+- [x] **TalkBack hears each transaction row twice, and confirmed rows have no
+  status word.** The row sets a custom `contentDescription`, and its merged
+  children are read as well, e.g. "Lazada refund, ₱837.02, needs review, M,
+  Lazada refund, GCash wallet · Income · …, +₱837.02". Confirmed rows never say
+  "Confirmed", which breaks the PRODUCT.md rule that state is never conveyed by
+  colour or icon alone.
+  - Change `TransactionRow` to set one description in this order: title, signed
+    amount with "income/expense", account, category, date, status ("Confirmed"
+    / "Needs review").
+  - Remove the semantics of the avatar, title, supporting text and amount slots
+    with `clearAndSetSemantics {}`. The confirm `IconButton` must stay
+    separately focusable.
+  - Apply the same pattern to `AccountRow` and to the onboarding `SampleSlip`
+    card.
+  - Compose test: assert the row's description, including "Confirmed" and
+    "Amount hidden" when amounts are hidden.
+
+### P2
+
+- [x] **Unsaved edits are lost on Back.** Already on master (`EditorDestination`). The editor exits without asking. Add
+  a `BackHandler` with a dirty check against the initial `EditorState`, and a
+  "Discard changes?" dialog.
+- [x] **The Review button opens the "All" filter.** Make it navigate to
+  `transactions?filter=review`, with `TransactionsModel` taking an initial
+  filter.
+- [ ] **Onboarding creates accounts.** In progress on another branch; not in this change. Step 5 "Accounts" (`onboarding-accounts`)
+  comes after the app picker. It reuses the account editor, and saving
+  returns to that step. The step is optional ("Skip for now").
+- [x] **The editor's "Create an account" link.** Return the new id through
+  `savedStateHandle`, auto-select it, and clear "Choose an account.".
+  Done without `savedStateHandle`: the link opens `account/0`, saving pops back
+  to the editor, and the editor picks the one newly added account.
+- [x] **Toasts instead of snackbars** at `MainActivity.kt:51`,
+  `MainActivity.kt:81` and `CsvExport.android.kt:18`. Send these messages to
+  the destination's `SnackbarHostState`. `TransactionDataControls` already has
+  an `onMessage` to reuse.
+- [x] **The avatar initial is the raw first character.** "[TEST] Wallet" shows
+  "[", and TalkBack reads it aloud. Use the first letter or digit, fall back to
+  a symbol, and make the avatar decorative.
+- [x] **Settings copy.**
+  - "1 changes waiting to sync" → pluralize it.
+  - The "Account" row (sign-in) sits next to "Accounts" (bank accounts). Rename
+    the first to "Sign-in & sync".
+  - Explain what turning "Offline mode" off does while sync isn't configured,
+    or disable the switch.
+- [x] **App picker rows announce "checkbox" but draw a Switch.** Give the
+  toggleable row `Role.Switch`.
+
+### P3
+
+- [x] Square-cornered tinted slabs on the account form toggles and the Accounts
+  list rows. Use grouped list shapes (DESIGN.md: nothing sharp).
+- [x] Pending rows tint the whole supporting line tertiary. Tint only the
+  "Needs review" words (DESIGN.md, Transaction Row).
+- [ ] Right edges don't line up between section totals, row amounts and "See
+  all". Not done: needs a call on whether text buttons, row trailing and
+  totals align to the text edge or the container edge.
+- [x] Onboarding step 4 is the only step with a top app bar, and its gutter
+  drops from 24dp to 16dp. Match steps 1–3.
+- [x] The "Transactions" rail label touches the rail edge. The rail is now the
+  96dp collapsed wide rail; labels stay on one line and shrink at large text.
+
+### Verify
+
+- [x] `:shared:allTests`, `:shared:testDebugUnitTest`, `:app:assembleDebug`.
+  The `ModelNotificationParserTest` cases need the gitignored local
+  `notification_model.json` and fail without it.
+- [x] Emulator `notifly_fold`: run unfolded, then cover
+  (`adb shell svc power stayon true`, `cmd device_state state 0`, capture with
+  `screencap -d <cover display id>`), then tabletop (`state 1`), then
+  `state reset`.
+  - Don't use `adb emu fold`; it crashed qemu on this host.
+- [x] Fold and unfold with a half-filled `[TEST]` form and in Demo mode. Both
+  survive. The first attempt lost the form once; four later attempts (keyboard
+  open, closed, mid-word) kept it and it did not reproduce.
+- [x] `font_scale 1.3` and dark mode on Home, Transactions and the editor, then
+  restore `1.0`. Long single-word titles still break mid-word in the 360dp
+  panes at 1.3.
+- [ ] TalkBack on a device: row readouts, confirm action, filter chips, app
+  picker.
+- [ ] Re-run `/impeccable audit` and record the new score here.

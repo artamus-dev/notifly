@@ -62,7 +62,8 @@ class HomeAccountsTest {
         compose.onNodeWithText("Reorder").performScrollTo().performClick()
     }
 
-    private fun grid() = compose.onNode(hasScrollAction())
+    // Expanded windows add the recent-activity pane as a second scrollable; the grid comes first.
+    private fun grid() = compose.onAllNodes(hasScrollAction()).onFirst()
     private fun show(text: String) { grid().performScrollToNode(hasText(text)) }
     private fun handles() = compose.onAllNodesWithContentDescription("Drag to reorder", useUnmergedTree = true)
     private fun waitOrder(vararg ids: Long) = compose.waitUntil {

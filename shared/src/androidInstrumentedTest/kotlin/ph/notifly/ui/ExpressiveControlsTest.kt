@@ -62,7 +62,8 @@ class ExpressiveControlsTest {
         compose.setContent { NotiflyTheme { HomeScreen(model) } }
         compose.waitUntil { model.state.value.rows.isNotEmpty() }
         compose.onNodeWithContentDescription("Add transaction").assertExists()
-        compose.onNode(hasScrollAction()).performScrollToIndex(3)
+        // Two panes on expanded windows; the first scrollable is the balance and accounts.
+        compose.onAllNodes(hasScrollAction()).onFirst().performScrollToIndex(3)
         compose.onNodeWithContentDescription("Add transaction").assertExists()
     }
 
@@ -77,12 +78,13 @@ class ExpressiveControlsTest {
         compose.setContent { NotiflyTheme { HomeScreen(model) } }
         val full = hasContentDescription("SM Supermarket", substring = true) and hasContentDescription("₱2,450.50", substring = true)
         compose.waitUntil { model.state.value.rows.isNotEmpty() }
-        compose.onNode(hasScrollAction()).performScrollToNode(full)
+        // Recent rows are in the last scrollable: the only one on phones, the side pane on expanded windows.
+        compose.onAllNodes(hasScrollAction()).onLast().performScrollToNode(full)
         compose.onNode(full).assertExists()
         compose.onNodeWithContentDescription("Hide amounts").performClick()
         compose.waitUntil { model.state.value.hideAmounts }
         compose.onNode(full).assertDoesNotExist()
-        compose.onNode(hasContentDescription("SM Supermarket", substring = true) and hasContentDescription("needs review", substring = true)).assertExists()
+        compose.onNode(hasContentDescription("SM Supermarket", substring = true) and hasContentDescription("Needs review", substring = true)).assertExists()
         compose.onAllNodesWithContentDescription("Amount hidden").onFirst().assertExists()
         compose.onNodeWithContentDescription("Hide amounts").performClick()
         compose.waitUntil { !model.state.value.hideAmounts }
@@ -136,7 +138,7 @@ class ExpressiveControlsTest {
         compose.onNodeWithContentDescription("Delete selected transactions").performClick()
         compose.onNodeWithText("Delete 1 transactions?").assertExists()
         compose.onNodeWithText("Cancel").performClick()
-        compose.onNodeWithText("SM Supermarket").assertExists()
+        compose.onNode(hasContentDescription("SM Supermarket", substring = true)).assertExists()
     }
 
     @Test fun logCardAnnouncesExpandedState() {

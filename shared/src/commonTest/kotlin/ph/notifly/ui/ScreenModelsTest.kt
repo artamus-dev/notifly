@@ -95,20 +95,45 @@ class ScreenModelsTest {
             assertEquals(30, local.minute)
         } finally { Dispatchers.resetMain() }
     }
-    @Test fun newTransactionDefaultsToMidnightWhenTimeNotSupplied() = runTest {
+    @Test fun newEntryRightAfterReconcileMovesTheBalance() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
-            val repository = DemoTransactions()
-            val editor = EditorModel(repository, 0, ledger = DemoLedger(repository), apps = DemoAllowList())
+            val repository = DemoTransactions(emptyList())
+            val ledger = DemoLedger(repository)
+            val wallet = ledger.observeAccounts().first().first { it.id == 1L }
+            // A reconcile a moment ago; Windows' clock can hand two consecutive reads the same instant.
+            ledger.saveAccount(wallet.copy(balanceMinor = 10_000, balanceAsOf = kotlin.time.Clock.System.now() - kotlin.time.Duration.parse("1ms")))
+            val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList())
             runCurrent()
-            assertEquals("00:00", editor.state.value.time)
-            editor.edit(title = "Coffee", amount = "5", accountId = 1)
+            val now = kotlin.time.Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+            assertEquals(now.hour.toString().padStart(2, '0') + ":" + now.minute.toString().padStart(2, '0'), editor.state.value.time)
+            editor.edit(title = "[TEST] Coffee", amount = "5", accountId = 1)
+            assertFalse(editor.state.value.beforeBalanceDate)
             editor.save()
             runCurrent()
-            val saved = repository.observeAll().first().first { it.title == "Coffee" }
-            val local = saved.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault())
-            assertEquals(0, local.hour)
-            assertEquals(0, local.minute)
+            val saved = repository.observeAll().first().first { it.title == "[TEST] Coffee" }
+            val reconciled = ledger.observeAccounts().first().first { it.id == 1L }
+            assertTrue(saved.occurredAt > reconciled.balanceAsOf)
+            assertEquals(9_500L, accountBalances(listOf(reconciled), listOf(saved)).single().estimate)
+            // Strict boundary: a row stamped exactly at the reconcile is excluded, one millisecond later counts.
+            assertEquals(10_000L, accountBalances(listOf(reconciled), listOf(saved.copy(occurredAt = reconciled.balanceAsOf))).single().estimate)
+            assertEquals(9_500L, accountBalances(listOf(reconciled),
+                listOf(saved.copy(occurredAt = reconciled.balanceAsOf + kotlin.time.Duration.parse("1ms")))).single().estimate)
+        } finally { Dispatchers.resetMain() }
+    }
+    @Test fun earlierEntryIsFlaggedAsBeforeTheBalanceDate() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val repository = DemoTransactions(emptyList())
+            val ledger = DemoLedger(repository)
+            val wallet = ledger.observeAccounts().first().first { it.id == 1L }
+            ledger.saveAccount(wallet.copy(balanceMinor = 10_000, balanceAsOf = kotlin.time.Clock.System.now()))
+            val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList())
+            runCurrent()
+            editor.edit(accountId = 1, date = "2020-01-01")
+            assertTrue(editor.state.value.beforeBalanceDate)
+            editor.edit(accountId = 2)
+            assertFalse(editor.state.value.beforeBalanceDate)
         } finally { Dispatchers.resetMain() }
     }
     @Test fun confirmSetsConfirmedAndUndoRestoresNeedsReview() = runTest {
@@ -197,6 +222,66 @@ class ScreenModelsTest {
             job.cancelAndJoin()
             model.viewModelScope.cancel()
             advanceUntilIdle()
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun reviewButtonOpensTheNeedsReviewFilter() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val repository = DemoTransactions()
+            val model = TransactionsModel(repository, DemoLedger(repository), initialFilter = TransactionFilter.NEEDS_REVIEW)
+            val states = mutableListOf<TransactionsState>()
+            val job = launch { model.state.collect { states.add(it) } }
+            runCurrent()
+            assertEquals(TransactionFilter.NEEDS_REVIEW, states.last().filter)
+            assertTrue(states.last().rows.isNotEmpty())
+            assertTrue(states.last().rows.all { it.status == TransactionStatus.NEEDS_REVIEW })
+            job.cancelAndJoin()
+            model.viewModelScope.cancel()
+            advanceUntilIdle()
+        } finally { Dispatchers.resetMain() }
+    }
+    @Test fun accountCreatedFromTheEditorIsPicked() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val repository = DemoTransactions(emptyList())
+            val ledger = DemoLedger(repository)
+            val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList())
+            runCurrent()
+            editor.edit(title = "[TEST] Coffee", amount = "5")
+            editor.save()
+            assertEquals("Choose an account.", editor.state.value.accountError)
+            val id = ledger.saveAccount(Account(0, "[TEST] Wallet", AccountType.WALLET))
+            runCurrent()
+            assertEquals(id, editor.state.value.accountId)
+            assertNull(editor.state.value.accountError)
+            editor.viewModelScope.cancel()
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun entryForAnAccountCreatedAfterOpeningTheEditorMovesItsBalance() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val repository = DemoTransactions(emptyList())
+            val ledger = DemoLedger(repository)
+            val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList())
+            runCurrent()
+            val opened = editor.state.value.opened!!
+            // The account form stamps a new account's balance date when it saves, after the editor opened.
+            var asOf = kotlin.time.Clock.System.now()
+            while (asOf <= opened) asOf = kotlin.time.Clock.System.now()
+            val id = ledger.saveAccount(Account(0, "[TEST] Wallet", AccountType.WALLET, balanceMinor = 10_000, balanceAsOf = asOf))
+            runCurrent()
+            assertEquals(id, editor.state.value.accountId)
+            while (kotlin.time.Clock.System.now() <= asOf) Unit
+            assertFalse(editor.state.value.beforeBalanceDate)
+            editor.edit(title = "[TEST] Coffee", amount = "5")
+            editor.save()
+            runCurrent()
+            val saved = repository.observeAll().first().single()
+            val account = ledger.observeAccounts().first().first { it.id == id }
+            assertEquals(9_500L, accountBalances(listOf(account), listOf(saved)).single().estimate)
+            editor.viewModelScope.cancel()
         } finally { Dispatchers.resetMain() }
     }
     @Test fun allowListPinsListeningAppsAtTopAndKeepsOrderStableAfterToggle() = runTest {
