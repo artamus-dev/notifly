@@ -514,6 +514,11 @@ private fun TransactionFilter.icon() = when (this) {
     TransactionFilter.TRANSFER -> Res.drawable.symbol_swap_horiz
 }
 
+/**
+ * Shows searchable transactions with status/type filters, editing, confirmation, and deletion actions.
+ * Expanded search fills compact windows and docks on medium or wider windows; collapsing keeps the query.
+ * Outside selection mode, Back clears a query when search is collapsed. [appLabels] also supplies search names.
+ */
 @Composable
 fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> = emptyMap(),
                        snackbar: SnackbarHostState? = null, demo: Boolean = false) {
@@ -1325,6 +1330,11 @@ fun LicensesScreen() {
     LibrariesContainer(libraries, Modifier.fillMaxSize())
 }
 
+/**
+ * Shows app search and toggles for capture access or finance classification, as selected by [model].
+ * Choosing a suggestion narrows the list without toggling the app; editing the query resets that selection.
+ * A non-null [onFinish] adds the final onboarding step and a finish button, enabled even with no apps selected.
+ */
 @Composable
 fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
     val s by model.state.collectAsState()

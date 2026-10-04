@@ -79,6 +79,12 @@ internal fun rememberDemoData(demo: Boolean): DemoDataModel.Data? {
     return if (demo) model.data(seed) else null
 }
 
+/**
+ * Hosts onboarding, adaptive navigation with attention badges, and the lock and launch overlays.
+ * [demo] selects the initial data mode. [permissionAvailable] reports notification-listener access;
+ * [notificationsAllowed] reports permission to post reminders. Request callbacks let the host obtain access.
+ * A non-null [launchRoute] requests navigation only after onboarding; [launchRouteKey] can repeat the request.
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3AdaptiveNavigationSuiteApi::class, ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun NotiflyApp(
@@ -394,6 +400,10 @@ fun NotiflyApp(
         val draftCount by remember(ledger) { ledger.observeDrafts().map { it.size } }.collectAsState(0)
         val billCount by remember(bills) { bills.observeBills().combine(localToday(), ::billsNeedingAttention) }.collectAsState(0)
         // Each tab flags only its own work, so one pending item never badges two tabs.
+        /**
+         * Returns badge data for [target], or null when no badge is needed.
+         * Home shows a missing-access dot only when there are no drafts to assign.
+         */
         fun attention(target: String): NavAttention? = when (target) {
             "home" -> if (draftCount > 0) NavAttention(draftCount, "$draftCount to assign an account")
                 else if (!permissionAvailable) NavAttention(0, "Notification access is off") else null
@@ -462,7 +472,10 @@ fun NotiflyApp(
 /** A [count] of 0 draws a dot; [description] is what TalkBack reads in place of the number. */
 private class NavAttention(val count: Int, val description: String)
 
-/** Tertiary, like the pending ring: attention is a review to do, not an error. */
+/**
+ * Shows a tertiary attention badge: a dot for zero, a number otherwise, capped visually at 999+.
+ * Announces [NavAttention.description] instead of the displayed count.
+ */
 @Composable
 private fun NavBadge(attention: NavAttention) {
     val modifier = Modifier.clearAndSetSemantics { contentDescription = attention.description }
@@ -482,6 +495,11 @@ internal val LocalFabInRail = staticCompositionLocalOf { false }
 internal val LocalAppLocked = staticCompositionLocalOf { false }
 internal val WideWidth = 840.dp
 
+/**
+ * Wraps centered, width-limited content with a top bar and destination actions.
+ * [flexible] enables a collapsing bar without a back arrow; [subtitle] is used only in that mode.
+ * Otherwise, [onBack] supplies the top-bar back action. [sticky] suppresses this wrapper's snackbar host.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AppDestination(
