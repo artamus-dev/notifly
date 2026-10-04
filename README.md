@@ -152,6 +152,17 @@ Release builds read each value from a Gradle property (for example in `~/.gradle
 | | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | Optional mapping upload |
 
 If the signing variables aren't set, the local release build is unsigned. Pushing a `v*.*.*` tag runs [`release.yml`](.github/workflows/release.yml), which builds a signed AAB and publishes a GitHub Release.
+
+Tagged builds use the tag as their displayed version. Other source builds read
+[`VERSION`](VERSION). After publishing, the release workflow commits the newest
+published version and [`CHANGELOG.md`](CHANGELOG.md) to `master`, so pulling
+`master` also updates the version shown in Settings. Release notes opens the
+GitHub release for that version. With protected `master`, configure the
+`RELEASE_METADATA_TOKEN` Actions secret with a token that has Contents write
+permission and can bypass the required PR review (for example, a repository
+admin token when admin enforcement is disabled). Otherwise the workflow uses
+`GITHUB_TOKEN`, which requires branch rules to allow the Actions bot to push.
+Commits made with `GITHUB_TOKEN` do not trigger another CI run.
 </details>
 
 ## Tech stack

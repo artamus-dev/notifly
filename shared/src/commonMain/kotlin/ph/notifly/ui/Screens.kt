@@ -1160,7 +1160,7 @@ fun SettingsScreen(
             SettingsGroup {
                 SettingsRow("Version", versionName)
                 SettingsRow("Build", buildLabel)
-                SettingsRow("Release notes", "What changed in each version", onClick = { uriHandler.openUri(RELEASE_NOTES_URL) }, external = true)
+                SettingsRow("Release notes", "What changed in this version", onClick = { uriHandler.openUri("$RELEASE_NOTES_URL/tag/v${versionName.removePrefix("v")}") }, external = true)
                 SettingsRow("Open source licenses", "Libraries Notifly is built with", onClick = { model.navigate("licenses") })
             }
         }
