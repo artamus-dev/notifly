@@ -134,8 +134,12 @@ fun NotiflyApp(
     val wide = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo()).maxHorizontalPartitions > 1
     // Transaction shown beside the list on wide windows; 0 is a new one.
     var paneId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var billPane by rememberSaveable { mutableStateOf<String?>(null) }
-    var settingsPane by rememberSaveable { mutableStateOf<String?>(null) }
+    var billPane by rememberSaveable(demo) { mutableStateOf<String?>(null) }
+    var billSession by rememberSaveable { mutableIntStateOf(0) }
+    var settingsPane by rememberSaveable(demo) { mutableStateOf<String?>(null) }
+    val closePane = if (route == "bills" && billPane != null) { { billPane = null } }
+        else if (route == "settings" && settingsPane != null) { { settingsPane = null } } else null
+    NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = closePane != null, onBackCompleted = { closePane?.invoke() })
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(messages) { messages.collect { snackbar.showSnackbar(it) } }
     val scope = rememberCoroutineScope()
@@ -162,7 +166,7 @@ fun NotiflyApp(
         is UiEvent.Navigate -> when {
             wide && route == "transactions" && event.route.startsWith("edit/") -> paneId = event.route.removePrefix("edit/").toLongOrNull()
             route == "transactions" && event.route == "transactions" -> paneId = null
-            wide && route == "bills" && event.route.startsWith("bill/") -> billPane = event.route
+            wide && route == "bills" && event.route.startsWith("bill/") -> { billSession++; billPane = event.route }
             route == "bills" && event.route == "bills" -> billPane = null
             wide && route == "settings" && event.route in settingsPaneRoutes -> settingsPane = event.route
             route == "settings" && event.route == "settings" -> settingsPane = null
@@ -252,7 +256,7 @@ fun NotiflyApp(
                         val id = args.substringBefore('?').removePrefix("bill/").toLongOrNull() ?: 0L
                         val due = args.substringAfter("?due=", "").takeIf { it.isNotEmpty() }
                             ?.let { runCatching { kotlinx.datetime.LocalDate.parse(it) }.getOrNull() }
-                        val editor = viewModel(key = "bill-pane-$args") { BillEditorModel(bills, ledger, id, due) }; Events(editor, handle)
+                        val editor = viewModel(key = "bill-pane-$billSession-$args") { BillEditorModel(bills, ledger, id, due) }; Events(editor, handle)
                         val detected = editor.state.collectAsState().value.reviewing
                         AppDestination(if (detected) "Review bill" else if (id == 0L) "Add bill" else "Edit bill", snackbar,
                             maxWidth = FormWidth, sticky = true, onBack = { billPane = null }) { BillEditorScreen(editor, appLabels) }
@@ -315,7 +319,8 @@ fun NotiflyApp(
                             buildLabel = buildLabel, ledger = ledger, demo = demo, onDemo = { if (!it) demoModel.clear(); demo = it }, transactions = transactions, allowDataTransfer = !demo, notificationsAllowed = notificationsAllowed, requestNotifications = requestNotifications,
                             onDataMessage = { snackbar.showSnackbar(it) })
                     }
-                    if (!wide) AppDestination(title, snackbar, maxWidth = FormWidth, content = settingsList)
+                    if (!wide) settingsPane?.let { settingsPaneBodies[it] }?.invoke { settingsPane = null }
+                        ?: AppDestination(title, snackbar, maxWidth = FormWidth, content = settingsList)
                     else {
                         val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
                         ListDetailPaneScaffold(directive,

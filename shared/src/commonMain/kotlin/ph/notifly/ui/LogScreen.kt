@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
@@ -180,7 +181,7 @@ fun LogScreen(model: LogModel, appLabels: Map<String, String> = emptyMap(), isDe
                 val capture = s.captures.find { it.id == selectedCaptureId }
                 if (capture != null) {
                     val label = appLabels[capture.sourceApp] ?: capture.sourceApp
-                    Column(Modifier.fillMaxSize().padding(Space.lg)) {
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.lg)) {
                         Text("$label · ${capture.result.label()}", style = MaterialTheme.typography.titleLarge)
                         CaptureDetail(capture, label, parser, expanded = true) { model.navigate("from-log/${capture.id}") }
                     }
