@@ -50,11 +50,13 @@ android {
     }
 
     val signingValues = listOf(
-        providers.environmentVariable("KEYSTORE_FILE").orNull,
-        providers.environmentVariable("KEYSTORE_PASSWORD").orNull,
-        providers.environmentVariable("KEY_ALIAS").orNull,
-        providers.environmentVariable("KEY_PASSWORD").orNull,
-    )
+        "notiflyKeystoreFile" to "KEYSTORE_FILE",
+        "notiflyKeystorePassword" to "KEYSTORE_PASSWORD",
+        "notiflyKeyAlias" to "KEY_ALIAS",
+        "notiflyKeyPassword" to "KEY_PASSWORD",
+    ).map { (property, env) ->
+        providers.gradleProperty(property).orElse(providers.environmentVariable(env)).orNull
+    }
     if (signingValues.all { it != null }) {
         signingConfigs.create("release") {
             storeFile = file(signingValues[0]!!)
