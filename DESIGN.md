@@ -203,7 +203,7 @@ These map to `MaterialTheme.shapes`: `small` = chip (10), `medium` = card (24), 
 - **Internal Padding:** 18dp to 22dp.
 
 ### Inputs / Fields
-- **Style:** Material 3 defaults, themed through colour roles. Validation rejects empty description and non-positive amount with inline error text.
+- **Style:** Material 3 defaults, themed through colour roles. Validation rejects empty description (except transfers, which default to 'From → To') and non-positive amount with inline error text.
 
 ### Navigation
 - **Style:** Material navigation bar on Plum; active item uses a Halaya pill with Lilac icon and Gata label. Contextual top app bar for selection: close X, count, actions, `surfaceVariant` container.

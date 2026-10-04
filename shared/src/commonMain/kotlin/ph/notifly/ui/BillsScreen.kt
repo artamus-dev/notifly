@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -92,8 +93,11 @@ fun BillsScreen(model: BillsModel, appLabels: Map<String, String> = emptyMap(), 
         (payingDueOn?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: b.nextDue)?.let { BillDue(b, it) }
     } }
     val openPaySheet: (BillDue) -> Unit = { due -> payingId = due.bill.id; payingDueOn = due.dueOn.toString() }
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
-        topBar = { TopAppBar(title = { Text(if (demo) "Bills · Demo" else "Bills") }) },
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = { MediumFlexibleTopAppBar(title = { Text("Bills") }, subtitle = if (demo) { { Text("Demo") } } else null,
+            scrollBehavior = scrollBehavior) },
         snackbarHost = { if (snackbar != null) SnackbarHost(snackbar) },
         floatingActionButton = {
             AddTransactionFab("Add bill", expanded = tab == 1 || !listState.canScrollBackward) {
@@ -133,6 +137,17 @@ private fun UpcomingTab(model: BillsModel, s: BillsState, appLabels: Map<String,
         return
     }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), state = listState, contentPadding = PaddingValues(top = 12.dp, bottom = FAB_CLEARANCE)) {
+        if (showPrompt) item {
+            Card(Modifier.padding(bottom = 16.dp).fillMaxWidth(), colors = brandCardColors()) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Get reminded before bills are due", style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { if (!notificationsAllowed) requestNotifications(); model.turnOnReminders() }) { Text("Turn on") }
+                        TextButton(onClick = model::dismissPrompt) { Text("Not now") }
+                    }
+                }
+            }
+        }
         if (active.isNotEmpty()) item { SummaryCard(s) }
         if (s.detected.isNotEmpty()) {
             item { SectionHeader("Detected · Needs review") }
@@ -147,17 +162,6 @@ private fun UpcomingTab(model: BillsModel, s: BillsState, appLabels: Map<String,
                     val row = rows[i]
                     BillRow(row.bill.name, row.bill.amountMinor, row.dueOn, s.today, row.bill.repeat, s.hideAmounts,
                         open = { model.navigate("bill/${row.bill.id}") }, pay = { pay(row) })
-                }
-            }
-        }
-        if (showPrompt) item {
-            Card(Modifier.padding(top = 16.dp).fillMaxWidth(), colors = brandCardColors()) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Get reminded before bills are due", style = MaterialTheme.typography.titleMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { if (!notificationsAllowed) requestNotifications(); model.turnOnReminders() }) { Text("Turn on") }
-                        TextButton(onClick = model::dismissPrompt) { Text("Not now") }
-                    }
                 }
             }
         }

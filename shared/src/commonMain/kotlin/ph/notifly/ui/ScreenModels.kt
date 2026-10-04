@@ -70,6 +70,9 @@ data class InsightsState(
     val pending: Int = 0,
     val categoryBudgets: Map<String, Long> = emptyMap(),
     val accounts: List<AccountBalance> = emptyList(),
+    /** True until the first real emission so the placeholder frame never shows figures. */
+    val hideAmounts: Boolean = true,
+    val loaded: Boolean = false,
 ) {
     val selected get() = windows.firstOrNull { it.days == days }
 }
@@ -121,7 +124,7 @@ class HomeModel(
     }
 }
 /** Today's local date, re-emitted when the day changes. */
-private fun localToday() = flow {
+internal fun localToday() = flow {
     while (true) {
         val zone = TimeZone.currentSystemDefault()
         val now = Clock.System.now()
@@ -134,10 +137,10 @@ private fun localToday() = flow {
 
 class InsightsModel(repository: TransactionRepository, private val preferences: AppPreferences, ledger: LedgerRepository) : ScreenModel() {
     private val days = MutableStateFlow(INSIGHT_WINDOWS.first())
-    val state = combine(repository.observeAll().combine(ledger.observeAccounts(), ::Pair), days, preferences.monthlyBudget, ledger.observeCategories().map { categories -> categories.filter { it.type == TransactionType.EXPENSE && it.budgetMinor != null }.associate { it.name to it.budgetMinor!! } }, localToday()) { (rows, accounts), d, budget, categoryBudgets, today ->
+    val state = combine(repository.observeAll().combine(ledger.observeAccounts(), ::Pair), days, preferences.monthlyBudget.combine(preferences.hideAmounts, ::Pair), ledger.observeCategories().map { categories -> categories.filter { it.type == TransactionType.EXPENSE && it.budgetMinor != null }.associate { it.name to it.budgetMinor!! } }, localToday()) { (rows, accounts), d, (budget, hide), categoryBudgets, today ->
         val zone = TimeZone.currentSystemDefault()
         InsightsState(d, INSIGHT_WINDOWS.map { windowInsights(rows, today, it, zone) }, monthInsights(rows, today, zone),
-            budget, rows.count { it.status == TransactionStatus.NEEDS_REVIEW }, categoryBudgets, accountBalances(accounts, rows))
+            budget, rows.count { it.status == TransactionStatus.NEEDS_REVIEW }, categoryBudgets, accountBalances(accounts, rows), hide, loaded = true)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), InsightsState())
     fun days(value: Int) { days.value = value }
 }
@@ -387,10 +390,11 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         val amount = parseAmountMinor(s.amount)
         val date = runCatching { LocalDate.parse(s.date) }.getOrNull()
         val time = runCatching { LocalTime.parse(s.time) }.getOrNull()
-        if (date == null || time == null || s.title.isBlank() || amount == null) {
+        val titleMissing = s.title.isBlank() && s.type != TransactionType.TRANSFER
+        if (date == null || time == null || titleMissing || amount == null) {
             mutableState.value = s.copy(
                 error = "Correct the highlighted fields.",
-                titleError = if (s.title.isBlank()) "Add a description." else null,
+                titleError = if (titleMissing) "Add a description." else null,
                 amountError = if (amount == null) "Enter an amount above zero, with at most two decimal places." else null,
                 dateError = if (date == null) "Enter a valid date as YYYY-MM-DD." else null,
                 timeError = if (time == null) "Enter a valid time as HH:MM." else null,
@@ -413,14 +417,15 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         }
         mutableState.value = s.copy(saving = true)
         val occurredAt = s.occurredAt()!!
+        val title = s.title.trim().ifBlank { "${account.name} → ${destination?.name}" }
         work {
             var createdId: Long? = null
             try {
-                val transaction = s.original?.copy(title = s.title.trim(), amountMinor = amount,
+                val transaction = s.original?.copy(title = title, amountMinor = amount,
                     category = s.category, categoryId = s.categoryId, type = s.type, status = TransactionStatus.CONFIRMED,
                     occurredAt = occurredAt, accountId = account.id, toAccountId = s.toAccountId,
                     sourceApp = s.sourceApp, feeMinor = fee)
-                    ?: Transaction(title = s.title.trim(), amountMinor = amount, type = s.type,
+                    ?: Transaction(title = title, amountMinor = amount, type = s.type,
                         status = TransactionStatus.CONFIRMED, category = s.category, categoryId = s.categoryId,
                         occurredAt = occurredAt, createdAt = Clock.System.now(), sourceApp = s.sourceApp,
                         captureId = s.captureId, accountId = account.id, toAccountId = s.toAccountId, feeMinor = fee)

@@ -32,8 +32,13 @@ data class WindowInsights(
     val daily: List<Long>,
     val categories: List<CategorySpend>,
     val largest: List<Transaction>,
+    /** Income per day, oldest first; always [days] entries. */
+    val dailyIncome: List<Long> = List(days) { 0L },
+    val incomeCategories: List<CategorySpend> = emptyList(),
+    val largestIncome: List<Transaction> = emptyList(),
 ) {
     val dailyAverage get() = current.spent / days
+    val dailyIncomeAverage get() = current.income / days
 }
 
 data class MonthInsights(val flow: CashFlow, val day: Int, val length: Int, val categories: Map<String, Long> = emptyMap()) {
@@ -85,6 +90,10 @@ fun windowInsights(rows: List<Transaction>, today: LocalDate, days: Int, zone: T
     val byDay = expenses.groupBy({ it.first }, { it.second.amountMinor }).mapValues { it.value.sum() }
     val previousByCategory = previous.filter { it.type == TransactionType.EXPENSE }
         .groupBy { it.category }.mapValues { (_, rows) -> rows.sumOf { it.amountMinor } }
+    val income = current.filter { it.second.type == TransactionType.INCOME }
+    val incomeByDay = income.groupBy({ it.first }, { it.second.amountMinor }).mapValues { it.value.sum() }
+    val previousIncomeByCategory = previous.filter { it.type == TransactionType.INCOME }
+        .groupBy { it.category }.mapValues { (_, rows) -> rows.sumOf { it.amountMinor } }
     return WindowInsights(
         days = days,
         start = start,
@@ -99,6 +108,11 @@ fun windowInsights(rows: List<Transaction>, today: LocalDate, days: Int, zone: T
             .filter { it.spent > 0 }
             .sortedByDescending { it.spent },
         largest = expenses.map { it.second }.sortedByDescending { it.amountMinor }.take(3),
+        dailyIncome = (0 until days).map { incomeByDay[start.plus(it, DateTimeUnit.DAY)] ?: 0L },
+        incomeCategories = income.groupBy { it.second.category }
+            .map { (category, rows) -> CategorySpend(category, rows.sumOf { it.second.amountMinor }, previousIncomeByCategory[category] ?: 0L) }
+            .sortedByDescending { it.spent },
+        largestIncome = income.map { it.second }.sortedByDescending { it.amountMinor }.take(3),
     )
 }
 
