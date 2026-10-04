@@ -311,10 +311,10 @@ fun NotiflyApp(
         val billCount by remember(bills) { bills.observeBills().combine(localToday(), ::billsNeedingAttention) }.collectAsState(0)
         // Each tab flags only its own work, so one pending item never badges two tabs.
         fun attention(target: String): NavAttention? = when (target) {
-            "home" -> if (draftCount > 0) NavAttention(draftCount, "$draftCount to assign an account")
-                else if (!permissionAvailable) NavAttention(0, "Notification access is off") else null
-            "transactions" -> reviewCount.takeIf { it > 0 }?.let { NavAttention(it, "$it to review") }
-            "bills" -> billCount.takeIf { it > 0 }?.let { NavAttention(it, "$it need attention") }
+            "home" -> if (draftCount > 0) NavAttention("$draftCount to assign an account")
+                else if (!permissionAvailable) NavAttention("Notification access is off") else null
+            "transactions" -> reviewCount.takeIf { it > 0 }?.let { NavAttention("$it to review") }
+            "bills" -> billCount.takeIf { it > 0 }?.let { NavAttention("$it need attention") }
             else -> null
         }
         Box(Modifier.fillMaxSize()) {
@@ -375,19 +375,14 @@ fun NotiflyApp(
     }
 }
 
-/** A [count] of 0 draws a dot; [description] is what TalkBack reads in place of the number. */
-private class NavAttention(val count: Int, val description: String)
+/** The badge is a dot; [description] carries the count for TalkBack. */
+private class NavAttention(val description: String)
 
 /** Tertiary, like the pending ring: attention is a review to do, not an error. */
 @Composable
 private fun NavBadge(attention: NavAttention) {
-    val modifier = Modifier.clearAndSetSemantics { contentDescription = attention.description }
-    val container = MaterialTheme.colorScheme.tertiary
-    val content = MaterialTheme.colorScheme.onTertiary
-    if (attention.count == 0) Badge(modifier, containerColor = container, contentColor = content)
-    else Badge(modifier, containerColor = container, contentColor = content) {
-        Text(if (attention.count > 999) "999+" else attention.count.toString())
-    }
+    Badge(Modifier.clearAndSetSemantics { contentDescription = attention.description },
+        containerColor = MaterialTheme.colorScheme.tertiary, contentColor = MaterialTheme.colorScheme.onTertiary)
 }
 
 private val FormWidth = 600.dp
