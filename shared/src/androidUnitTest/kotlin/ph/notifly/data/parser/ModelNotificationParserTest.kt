@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.json.JSONArray
@@ -23,10 +24,14 @@ import kotlin.test.*
 @RunWith(RobolectricTestRunner::class)
 class ModelNotificationParserTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
-    private val classifier = NotificationClassifier(
-        context.assets.open("notification_model.json").bufferedReader().use { it.readText() },
-    )
+    private val classifier by lazy {
+        NotificationClassifier(context.assets.open(MODEL_ASSET).bufferedReader().use { it.readText() })
+    }
     private val parser = ModelNotificationParser(context, NotificationParser())
+    private val hasModel = MODEL_ASSET in context.assets.list("").orEmpty()
+
+    // Builds without the private model (forks, Dependabot) still run every rules-only check.
+    private fun requireModel() = assumeTrue("$MODEL_ASSET not bundled", hasModel)
 
     @Test fun feedbackRegressionDataPassesBothRulesAndBundledModel() {
         val cases = JSONArray(javaClass.getResource("/notifications.regression.json")!!.readText())
@@ -45,8 +50,17 @@ class ModelNotificationParserTest {
                     if (case.has("amount_high")) assertEquals(case.getBoolean("amount_high"), draft.amountConfidence == Confidence.HIGH, id)
                 }
             }
-            if (case.has("model_direction")) assertEquals(case.getString("model_direction"),
-                classifier.classify(case.getString("source"), body).direction, id)
+        }
+    }
+
+    @Test fun bundledModelPredictsRegressionDirections() {
+        requireModel()
+        val cases = JSONArray(javaClass.getResource("/notifications.regression.json")!!.readText())
+        for (index in 0 until cases.length()) {
+            val case = cases.getJSONObject(index)
+            if (!case.has("model_direction")) continue
+            assertEquals(case.getString("model_direction"),
+                classifier.classify(case.getString("source"), case.getString("text")).direction, case.getString("id"))
         }
     }
 
@@ -64,6 +78,7 @@ class ModelNotificationParserTest {
     }
 
     @Test fun bundledClassifierMatchesPythonAndIgnoresChangingNumbers() {
+        requireModel()
         val original = classifier.classify("GCash", "You received PHP 1200.00 from Juan. Ref 1234.")
         val changed = classifier.classify("GCash", "You received PHP 98765.43 from Juan. Ref 998877.")
         assertEquals(original, changed)
@@ -78,6 +93,7 @@ class ModelNotificationParserTest {
     }
 
     @Test fun classifierAddsDirectionWhereRulesHaveNoVerbAndExtractsRawAmount() {
+        requireModel()
         val result = assertIs<ParseOutcome.Parsed>(parser.parse(
             "GCash", "PHP 800.00 added to your wallet from ACME CORP.",
         ))
@@ -103,6 +119,16 @@ class ModelNotificationParserTest {
         assertEquals(Confidence.LOW, uncertain.draft.directionConfidence)
         assertTrue(uncertain.draft.needsReview)
         assertTrue(uncertain.reason.contains("Model confidence is low"))
+    }
+
+    @Test fun missingModelFallsBackToRulesAndNeedsReview() {
+        val rulesOnly = ModelNotificationParser(context, NotificationParser(), asset = "absent_model.json")
+        val result = assertIs<ParseOutcome.Parsed>(rulesOnly.parse("Grab", "Paid one two three four PHP569 to GRAB."))
+        assertEquals(56_900L, result.draft.amountMinor)
+        assertEquals(Confidence.LOW, result.draft.directionConfidence)
+        assertTrue(result.draft.needsReview)
+        assertTrue(result.reason.contains("Model confidence is low"))
+        assertIs<ParseOutcome.Unrecognized>(rulesOnly.parse("Messages", "Your OTP is 123456. Do not share it."))
     }
 
     @Test fun likelySelfTransfersStillNeedOwnershipReview() {

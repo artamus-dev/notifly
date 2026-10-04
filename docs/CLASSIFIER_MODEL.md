@@ -6,6 +6,14 @@ then classifies the installed app's display label plus notification title/text.
 Package names are the fallback when Android cannot resolve a label. Both are
 observed input; derived amounts, categories and transaction types are not features.
 
+The asset is not committed. `tools/fetch_model.sh` downloads it from a release
+of the private `kryoware/notifly-model` repo and checks its SHA-256. CI uses the
+`NOTIFLY_MODEL_TOKEN` secret, a fine-grained PAT with read-only contents access
+to that repo. Same-repo PR workflows can read that token, so only collaborators
+with push access are trusted with it; fork PRs never receive it. Builds without the asset (forks, Dependabot) use the rules alone
+and skip only the three model-dependent tests in `ModelNotificationParserTest`.
+Release builds fail without it.
+
 The asset is a 124,898-byte, format-version-2 export from the `notifly-model`
 training project: character 3–5 gram TF-IDF and logistic regression with int8
 weights. Kotlin performs inference using Android's built-in JSON support and
@@ -55,7 +63,8 @@ small manually verified sample. Its threshold is not a guarantee of accuracy;
 held-out prototype scores do not establish performance on other apps or wording.
 Ownership and custom categories still require user configuration or review.
 
-To update, retrain/export in `notifly-model`, copy the JSON asset and port any
+To update, retrain/export in `notifly-model`, publish the JSON as a new release
+asset there, bump `VERSION` and `SHA256` in `tools/fetch_model.sh` and port any
 runtime format changes to `NotificationClassifier.kt`. Keep the Kotlin runtime
 and shared `AmountContext.kt` helper in agreement with `classifier.py` and
 `amount_context.py`; the Android tests include Python reference
