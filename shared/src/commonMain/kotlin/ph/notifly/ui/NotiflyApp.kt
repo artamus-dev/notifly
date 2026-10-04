@@ -146,19 +146,8 @@ fun NotiflyApp(
     // Transaction shown beside the list on wide windows; 0 is a new one.
     var paneId by rememberSaveable(demo) { mutableStateOf<Long?>(null) }
     var billPane by rememberSaveable(demo) { mutableStateOf<String?>(null) }
-    var billSession by rememberSaveable { mutableIntStateOf(0) }
-    // Keyed by mode so a demo switch never reuses an editor bound to the other mode's repositories.
-    val billEditors = viewModel(key = "bill-editors-$demo") { PaneEditors() }
-    val transactionEditors = viewModel(key = "transaction-editors-$demo") { PaneEditors() }
-    fun closeBill() { billPane = null }
-    fun showTransaction(id: Long?) { if (id != null && id != paneId) transactionEditors.release(); paneId = id }
-    // Released only after the pane has left composition, so the editor's closing events (completion message, Undo) still arrive.
-    LaunchedEffect(billPane, billEditors) { if (billPane == null) billEditors.release() }
-    LaunchedEffect(paneId, transactionEditors) { if (paneId == null) transactionEditors.release() }
-    // Leaving the owning tab removes its destination, so a stale editor snapshot must not be reused on return.
-    LaunchedEffect(route) { if (route != "transactions") transactionEditors.release(); if (route != "bills") billEditors.release() }
     var settingsPane by rememberSaveable(demo) { mutableStateOf<String?>(null) }
-    val closePane = if (route == "bills" && billPane != null) { { closeBill() } }
+    val closePane = if (route == "bills" && billPane != null) { { billPane = null } }
         else if (route == "settings" && settingsPane != null) { { settingsPane = null } } else null
     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = closePane != null, onBackCompleted = { closePane?.invoke() })
     val snackbar = remember { SnackbarHostState() }
@@ -185,15 +174,15 @@ fun NotiflyApp(
     }
     val handle: (UiEvent) -> Unit = { event -> when (event) {
         is UiEvent.Navigate -> when {
-            wide && route == "transactions" && event.route.startsWith("edit/") -> showTransaction(event.route.removePrefix("edit/").toLongOrNull())
-            route == "transactions" && event.route == "transactions" -> showTransaction(null)
-            wide && route == "bills" && event.route.startsWith("bill/") -> { billEditors.release(); billSession++; billPane = event.route }
-            route == "bills" && event.route == "bills" -> closeBill()
+            wide && route == "transactions" && event.route.startsWith("edit/") -> paneId = event.route.removePrefix("edit/").toLongOrNull()
+            route == "transactions" && event.route == "transactions" -> paneId = null
+            wide && route == "bills" && event.route.startsWith("bill/") -> billPane = event.route
+            route == "bills" && event.route == "bills" -> billPane = null
             wide && route == "settings" && event.route in settingsPaneRoutes -> settingsPane = event.route
             route == "settings" && event.route == "settings" -> settingsPane = null
             else -> navigate(event.route)
         }
-        is UiEvent.Message -> { if (event.undo != null) { showTransaction(null); navigate("transactions") }; scope.launch {
+        is UiEvent.Message -> { if (event.undo != null) { paneId = null; navigate("transactions") }; scope.launch {
             val undoable = event.undo != null || event.onUndo != null
             if (snackbar.showSnackbar(event.text, actionLabel = if (undoable) "Undo" else null, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
                 try { event.undo?.let { transactions.upsert(it) }; event.onUndo?.invoke() }
@@ -273,14 +262,17 @@ fun NotiflyApp(
                 composable("insights") { val m = viewModel { InsightsModel(transactions, preferences, ledger) }; Events(m, handle)
                     AppDestination("Insights", snackbar, flexible = true, subtitle = if (demo) "Demo" else null) { InsightsScreen(m, appLabels) } }
                 composable("bills") { val m = viewModel { BillsModel(bills, transactions, ledger, preferences) }; Events(m, handle)
+                    val editors = viewModel(key = "bill-editors") { PaneEditors() }
                     val paneEditor: @Composable (String) -> Unit = { args -> key(args) {
                         val id = args.substringBefore('?').removePrefix("bill/").toLongOrNull() ?: 0L
                         val due = args.substringAfter("?due=", "").takeIf { it.isNotEmpty() }
                             ?.let { runCatching { kotlinx.datetime.LocalDate.parse(it) }.getOrNull() }
-                        val editor = viewModel(viewModelStoreOwner = billEditors.owner, key = "bill-pane-$billSession-$args") { BillEditorModel(bills, ledger, id, due) }; Events(editor, handle)
+                        val editor = viewModel(viewModelStoreOwner = editors.owner(args)) { BillEditorModel(bills, ledger, id, due) }; Events(editor, handle)
+                        // Released once this pane is gone and no longer selected; a one/two-pane switch disposes it too but keeps it.
+                        DisposableEffect(args) { onDispose { if (billPane != args) editors.release(args) } }
                         val detected = editor.state.collectAsState().value.reviewing
                         AppDestination(if (detected) "Review bill" else if (id == 0L) "Add bill" else "Edit bill", snackbar,
-                            maxWidth = FormWidth, sticky = true, onBack = ::closeBill) { BillEditorScreen(editor, appLabels) }
+                            maxWidth = FormWidth, sticky = true, onBack = { billPane = null }) { BillEditorScreen(editor, appLabels) }
                     } }
                     when {
                         !wide && billPane != null -> paneEditor(billPane!!)
@@ -315,9 +307,11 @@ fun NotiflyApp(
                 composable("transactions?filter={filter}", arguments = listOf(navArgument("filter") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                     val filter = if (it.arguments?.read { if (contains("filter")) getStringOrNull("filter") else null } == "review") TransactionFilter.NEEDS_REVIEW else TransactionFilter.ALL
                     val m = viewModel { TransactionsModel(transactions, ledger, bills, filter) }; Events(m, handle)
+                    val editors = viewModel(key = "transaction-editors") { PaneEditors() }
                     val paneEditor: @Composable (Long) -> Unit = { id -> key(id) {
-                        val em = viewModel(viewModelStoreOwner = transactionEditors.owner, key = "pane-$id") { EditorModel(transactions, id, captures, ledger = ledger, apps = apps) }; Events(em, handle)
-                        EditorDestination(if (id == 0L) "Add transaction" else "Edit transaction", snackbar, em, appLabels, paneBack = true) { showTransaction(null) }
+                        val em = viewModel(viewModelStoreOwner = editors.owner("pane-$id")) { EditorModel(transactions, id, captures, ledger = ledger, apps = apps) }; Events(em, handle)
+                        DisposableEffect(id) { onDispose { if (paneId != id) editors.release("pane-$id") } }
+                        EditorDestination(if (id == 0L) "Add transaction" else "Edit transaction", snackbar, em, appLabels, paneBack = true) { paneId = null }
                     } }
                     // Folding to one pane keeps an open draft on screen rather than hiding it behind the list.
                     if (!wide) paneId?.let { paneEditor(it) } ?: TransactionsScreen(m, appLabels, snackbar, demo)
@@ -505,11 +499,14 @@ private fun NavBadge(attention: NavAttention) {
 }
 
 private val FormWidth = 600.dp
-/** Owns an open pane editor so closing the pane releases it (and its ledger collectors); layout switches keep it. */
+/** Per-pane editor stores owned by their destination: released on close, retained across layout switches and child screens. */
 private class PaneEditors : ViewModel() {
-    val owner = object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
-    fun release() = owner.viewModelStore.clear()
-    override fun onCleared() = release()
+    private val owners = mutableMapOf<String, ViewModelStoreOwner>()
+    fun owner(key: String): ViewModelStoreOwner = owners.getOrPut(key) {
+        object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
+    }
+    fun release(key: String) { owners.remove(key)?.viewModelStore?.clear() }
+    override fun onCleared() { owners.values.forEach { it.viewModelStore.clear() }; owners.clear() }
 }
 private val settingsPaneRoutes = setOf("accounts", "categories", "budgets", "account-review", "allow-list", "finance-apps", "log", "licenses")
 /** True while the navigation rail shows the add-transaction action, so screens hide their own FAB. */
