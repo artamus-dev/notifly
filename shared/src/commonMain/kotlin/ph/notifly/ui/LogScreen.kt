@@ -13,7 +13,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
+import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.layout.AnimatedPane
+import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffold
+import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldDefaults
+import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
+import androidx.compose.material3.adaptive.layout.calculateThreePaneScaffoldValue
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -74,13 +82,17 @@ private fun CaptureResult?.icon() = when (this) {
     CaptureResult.BILL -> Res.drawable.symbol_event_upcoming
 }
 
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
-fun LogScreen(model: LogModel, appLabels: Map<String, String> = emptyMap(), isDebugBuild: Boolean = false, onMessage: (String) -> Unit = {}) {
+fun LogScreen(model: LogModel, appLabels: Map<String, String> = emptyMap(), isDebugBuild: Boolean = false,
+              twoPane: Boolean = false, onMessage: (String) -> Unit = {}) {
     val s by model.state.collectAsState()
-    var expanded by remember { mutableStateOf<Long?>(null) }
+    var expanded by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedCaptureId by rememberSaveable { mutableStateOf<Long?>(null) }
     var clear by remember { mutableStateOf(false) }
     val parser = remember { NotificationParser() }
     val saveCsv = rememberCsvSaver(csv = { s.captures.toCsv() }, onMessage = onMessage)
+    val listContent: @Composable () -> Unit = {
     Column(Modifier.fillMaxSize()) {
         val filters = listOf(null) + CaptureResult.entries.filter { it != CaptureResult.IGNORED }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Space.lg, vertical = Space.sm),
@@ -123,13 +135,20 @@ fun LogScreen(model: LogModel, appLabels: Map<String, String> = emptyMap(), isDe
                     CaptureResult.IGNORED -> MaterialTheme.colorScheme.onSurfaceVariant
                     CaptureResult.BILL -> MaterialTheme.colorScheme.tertiary
                 }
-                val isExpanded = expanded == capture.id
+                val isSelected = selectedCaptureId == capture.id
+                val isExpanded = !twoPane && (expanded == capture.id || selectedCaptureId == capture.id)
                 val rotation by animateFloatAsState(if (isExpanded) 180f else 0f)
-                Card(onClick = { expanded = if (isExpanded) null else capture.id }, colors = brandCardColors(),
+                Card(onClick = {
+                    if (twoPane) selectedCaptureId = if (isSelected) null else capture.id
+                    else { expanded = if (isExpanded) null else capture.id; selectedCaptureId = null }
+                }, colors = brandCardColors(),
                     modifier = Modifier.fillMaxWidth().animateItem().semantics {
-                        stateDescription = if (isExpanded) "Expanded" else "Collapsed"
-                        customActions = listOf(CustomAccessibilityAction(if (isExpanded) "Collapse details" else "Expand details") {
-                            expanded = if (isExpanded) null else capture.id
+                        stateDescription = if (twoPane && isSelected) "Selected" else if (isExpanded) "Expanded" else "Collapsed"
+                        customActions = listOf(CustomAccessibilityAction(if (twoPane) {
+                            if (isSelected) "Clear selection" else "Select capture"
+                        } else if (isExpanded) "Collapse details" else "Expand details") {
+                            if (twoPane) selectedCaptureId = if (isSelected) null else capture.id
+                            else { expanded = if (isExpanded) null else capture.id; selectedCaptureId = null }
                             true
                         })
                     }) {
@@ -145,37 +164,61 @@ fun LogScreen(model: LogModel, appLabels: Map<String, String> = emptyMap(), isDe
                                 colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
                             )
                         }
-                        val highlight = MaterialTheme.colorScheme.tertiaryContainer
-                        val onHighlight = MaterialTheme.colorScheme.onTertiaryContainer
-                        Text(buildAnnotatedString {
-                            val body = capture.body ?: "Raw text not retained"
-                            append(body)
-                            listOfNotNull(capture.matchedAmount, capture.matchedDirection).filter { it.isNotEmpty() }.forEach { match ->
-                                val start = body.indexOf(match, ignoreCase = true)
-                                if (start >= 0) addStyle(SpanStyle(background = highlight, color = onHighlight, fontWeight = FontWeight.Bold), start, start + match.length)
-                            }
-                        }, modifier = Modifier.padding(horizontal = Space.lg).animateContentSize(), maxLines = if (isExpanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
-                        AnimatedVisibility(isExpanded) {
-                            val draft = remember(capture.body) { capture.body?.let { (parser.parse(it) as? ParseOutcome.Parsed)?.draft } }
-                            Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                                Text("Amount: ${capture.matchedAmount ?: "Not identified"}")
-                                Text("Direction: ${capture.matchedDirection ?: "Not identified"}")
-                                Text("Merchant: ${draft?.merchant ?: "Not available"}")
-                                Text("Source: $label")
-                                Text("Captured: ${capture.capturedAt}")
-                                Text(capture.reason)
-                                if (capture.result == CaptureResult.UNRECOGNIZED) OutlinedButton(onClick = { model.navigate("from-log/${capture.id}") }) { Text("Create transaction manually") }
-                            }
-                        }
+                        CaptureDetail(capture, label, parser, isExpanded) { model.navigate("from-log/${capture.id}") }
                     }
                 }
             }
         }
     }
+    }
+    if (twoPane) {
+        val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
+        ListDetailPaneScaffold(directive,
+            calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(), null),
+            listPane = { AnimatedPane { listContent() } },
+            detailPane = { AnimatedPane {
+                val capture = s.captures.find { it.id == selectedCaptureId }
+                if (capture != null) {
+                    val label = appLabels[capture.sourceApp] ?: capture.sourceApp
+                    Column(Modifier.fillMaxSize().padding(Space.lg)) {
+                        Text("$label · ${capture.result.label()}", style = MaterialTheme.typography.titleLarge)
+                        CaptureDetail(capture, label, parser, expanded = true) { model.navigate("from-log/${capture.id}") }
+                    }
+                } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("Select a capture", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            } })
+    } else listContent()
     if (clear) AlertDialog(onDismissRequest = { clear = false }, title = { Text("Clear notification log?") },
         text = { Text("This removes the local log. Your transactions remain.") },
         confirmButton = { TextButton(onClick = { clear = false; model.clear() }) { Text("Clear") } },
         dismissButton = { TextButton(onClick = { clear = false }) { Text("Cancel") } })
+}
+
+@Composable
+private fun CaptureDetail(capture: RawCapture, label: String, parser: NotificationParser, expanded: Boolean, onAddTransaction: () -> Unit) {
+    val highlight = MaterialTheme.colorScheme.tertiaryContainer
+    val onHighlight = MaterialTheme.colorScheme.onTertiaryContainer
+    val body = capture.body ?: "Raw text not retained"
+    Text(buildAnnotatedString {
+        append(body)
+        listOfNotNull(capture.matchedAmount, capture.matchedDirection).filter { it.isNotEmpty() }.forEach { match ->
+            val start = body.indexOf(match, ignoreCase = true)
+            if (start >= 0) addStyle(SpanStyle(background = highlight, color = onHighlight, fontWeight = FontWeight.Bold), start, start + match.length)
+        }
+    }, modifier = Modifier.padding(horizontal = Space.lg).animateContentSize(), maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+    AnimatedVisibility(expanded) {
+        val draft = remember(capture.body) { capture.body?.let { (parser.parse(it) as? ParseOutcome.Parsed)?.draft } }
+        Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            Text("Amount: ${capture.matchedAmount ?: "Not identified"}")
+            Text("Direction: ${capture.matchedDirection ?: "Not identified"}")
+            Text("Merchant: ${draft?.merchant ?: "Not available"}")
+            Text("Source: $label")
+            Text("Captured: ${capture.capturedAt}")
+            Text(capture.reason)
+            if (capture.result == CaptureResult.UNRECOGNIZED) OutlinedButton(onClick = onAddTransaction) { Text("Create transaction manually") }
+        }
+    }
 }
 
 private fun CaptureResult.exportName() = when (this) {

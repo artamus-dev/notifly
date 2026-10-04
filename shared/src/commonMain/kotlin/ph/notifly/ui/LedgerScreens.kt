@@ -167,26 +167,28 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
     var reconcile by remember(id) { mutableStateOf(original == null) }
     var error by remember(id) { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf(false) }
+    val save: () -> Unit = {
+        val balance = balanceInput(amount)
+        val dueDay = due.takeIf { it.isNotBlank() }?.toIntOrNull()
+        val statementDay = statement.takeIf { it.isNotBlank() }?.toIntOrNull()
+        error = when {
+            balance == null -> "Enter a balance with at most two decimal places."
+            type == AccountType.CARD && due.isNotBlank() && dueDay !in 1..31 -> "Due day must be 1–31."
+            type == AccountType.CARD && statement.isNotBlank() && statementDay !in 1..31 -> "Statement day must be 1–31."
+            s.accounts.any { it.id != id && it.name.equals(name.trim(), true) } -> "Choose a unique account name."
+            else -> null
+        }
+        if (error == null && balance != null) {
+            val account = Account(id, name, type, cardType.trim().takeIf { type == AccountType.CARD && it.isNotEmpty() },
+                lastFour.trim().takeIf { it.isNotEmpty() }, free, balance,
+                if (reconcile) Clock.System.now() else original?.balanceAsOf ?: Clock.System.now(),
+                dueDay.takeIf { type == AccountType.CARD }, statementDay.takeIf { type == AccountType.CARD }, archived, links)
+            try { account.validate(); model.save(account) } catch (e: IllegalArgumentException) { error = e.message }
+        }
+    }
     StickyActionScaffold(actions = {
-        Button(enabled = !busy, onClick = {
-            val balance = balanceInput(amount)
-            val dueDay = due.takeIf { it.isNotBlank() }?.toIntOrNull()
-            val statementDay = statement.takeIf { it.isNotBlank() }?.toIntOrNull()
-            error = when {
-                balance == null -> "Enter a balance with at most two decimal places."
-                type == AccountType.CARD && due.isNotBlank() && dueDay !in 1..31 -> "Due day must be 1–31."
-                type == AccountType.CARD && statement.isNotBlank() && statementDay !in 1..31 -> "Statement day must be 1–31."
-                s.accounts.any { it.id != id && it.name.equals(name.trim(), true) } -> "Choose a unique account name."
-                else -> null
-            }
-            if (error == null && balance != null) {
-                val account = Account(id, name, type, cardType.trim().takeIf { type == AccountType.CARD && it.isNotEmpty() },
-                    lastFour.trim().takeIf { it.isNotEmpty() }, free, balance,
-                    if (reconcile) Clock.System.now() else original?.balanceAsOf ?: Clock.System.now(),
-                    dueDay.takeIf { type == AccountType.CARD }, statementDay.takeIf { type == AccountType.CARD }, archived, links)
-                try { account.validate(); model.save(account) } catch (e: IllegalArgumentException) { error = e.message }
-            }
-        }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(if (busy) "Saving…" else "Save account") }
+        Button(enabled = !busy, onClick = save, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(if (busy) "Saving…" else "Save account") }
+    }, topBarAction = { TextButton(enabled = !busy, onClick = save) { Text(if (busy) "Saving…" else "Save account") }
     }) { contentModifier ->
         LazyColumn(contentModifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item { OutlinedTextField(name, { name = it }, label = { Text("Name") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
@@ -266,19 +268,21 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
         .fold(0L) { sum, category -> category.budgetMinor?.let { if (sum > Long.MAX_VALUE - it) Long.MAX_VALUE else sum + it } ?: sum }
     val remainingBudget = monthlyBudget?.let { (it - otherBudgets).coerceAtLeast(0L) }
     var error by remember(id) { mutableStateOf<String?>(null) }
+    val save: () -> Unit = {
+        val minor = budget.takeIf { it.isNotBlank() }?.let(::parseAmountMinor)
+        error = when {
+            name.isBlank() -> "Enter a category name."
+            budget.isNotBlank() && minor == null -> "Enter a budget above zero."
+            remainingBudget != null && minor != null && minor > remainingBudget ->
+                "Only ${money(remainingBudget)} of your ${money(monthlyBudget ?: 0L)} monthly budget is unallocated."
+            s.categories.any { it.id != id && it.type == type && it.name.equals(name.trim(), true) } -> "This category already exists."
+            else -> null
+        }
+        if (error == null) model.save(Category(id, name.trim(), type, archived, minor))
+    }
     StickyActionScaffold(actions = {
-        Button(enabled = !busy, onClick = {
-            val minor = budget.takeIf { it.isNotBlank() }?.let(::parseAmountMinor)
-            error = when {
-                name.isBlank() -> "Enter a category name."
-                budget.isNotBlank() && minor == null -> "Enter a budget above zero."
-                remainingBudget != null && minor != null && minor > remainingBudget ->
-                    "Only ${money(remainingBudget)} of your ${money(monthlyBudget ?: 0L)} monthly budget is unallocated."
-                s.categories.any { it.id != id && it.type == type && it.name.equals(name.trim(), true) } -> "This category already exists."
-                else -> null
-            }
-            if (error == null) model.save(Category(id, name.trim(), type, archived, minor))
-        }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(if (busy) "Saving…" else "Save category") }
+        Button(enabled = !busy, onClick = save, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(if (busy) "Saving…" else "Save category") }
+    }, topBarAction = { TextButton(enabled = !busy, onClick = save) { Text(if (busy) "Saving…" else "Save category") }
     }) { contentModifier ->
         LazyColumn(contentModifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item { OutlinedTextField(name, { name = it }, enabled = original?.name != "Other", label = { Text("Name") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }

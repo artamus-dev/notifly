@@ -10,7 +10,6 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material3.VerticalDivider
@@ -22,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -53,7 +54,6 @@ import ph.notifly.ui.theme.accents
 import ph.notifly.ui.theme.tabular
 import kotlin.time.Instant
 
-private val FAB_CLEARANCE = 88.dp
 private val WideButton = Modifier.fillMaxWidth().heightIn(min = 56.dp)
 private const val SWIPE_THRESHOLD = 0.5f
 
@@ -409,14 +409,17 @@ fun BillEditorScreen(model: BillEditorModel, appLabels: Map<String, String> = em
     var showDate by rememberSaveable { mutableStateOf(false) }
     var delete by rememberSaveable { mutableStateOf(false) }
     val reviewing = s.reviewing
+    val saveLabel = if (reviewing) "Confirm bill" else "Save bill"
+    val save: () -> Unit = { if (reviewing) model.confirm() else model.save() }
+    val saveEnabled = s.ready && !s.saving
     StickyActionScaffold(actions = {
-            Button(onClick = { if (reviewing) model.confirm() else model.save() }, enabled = s.ready && !s.saving, modifier = WideButton,
+            Button(onClick = save, enabled = saveEnabled, modifier = WideButton,
                 colors = if (reviewing) ButtonDefaults.buttonColors(containerColor = MaterialTheme.accents.confirmed, contentColor = MaterialTheme.accents.onConfirmed)
                 else ButtonDefaults.buttonColors()) {
                 if (reviewing) Icon(painterResource(Res.drawable.symbol_check), null, Modifier.padding(end = 8.dp).size(18.dp))
-                Text(if (reviewing) "Confirm bill" else "Save bill")
+                Text(saveLabel)
             }
-    }) { contentModifier ->
+    }, topBarAction = { TextButton(onClick = save, enabled = saveEnabled) { Text(saveLabel) } }) { contentModifier ->
         LazyColumn(contentModifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
             contentPadding = PaddingValues(vertical = 12.dp)) {
             if (s.error != null && !s.ready) item { Text(s.error!!, color = MaterialTheme.colorScheme.error) }
@@ -443,10 +446,13 @@ fun BillEditorScreen(model: BillEditorModel, appLabels: Map<String, String> = em
             }
             item {
                 Text("Repeats", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(bottom = 4.dp))
-                SingleChoiceSegmentedButtonRow(Modifier.horizontalScroll(rememberScrollState())) {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     BillRepeat.entries.forEachIndexed { i, r ->
                         SegmentedButton(selected = s.repeat == r, onClick = { model.edit(repeat = r) },
-                            shape = SegmentedButtonDefaults.itemShape(i, BillRepeat.entries.size), label = { Text(if (r == BillRepeat.ONCE) "Once" else r.label()) })
+                            shape = SegmentedButtonDefaults.itemShape(i, BillRepeat.entries.size), label = {
+                                Text(if (r == BillRepeat.ONCE) "Once" else r.label(), maxLines = 1,
+                                    autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = MaterialTheme.typography.labelMedium.fontSize))
+                            })
                     }
                 }
             }
