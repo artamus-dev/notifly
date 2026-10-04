@@ -83,6 +83,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.contentDescription
@@ -110,7 +111,9 @@ import ph.notifly.ui.theme.Space
 import ph.notifly.ui.theme.balance
 import ph.notifly.ui.theme.tray
 
-private val FAB_CLEARANCE = 88.dp
+private val FAB_HEIGHT = 56.dp
+private val FAB_MARGIN = 16.dp
+internal val FAB_CLEARANCE = FAB_HEIGHT + FAB_MARGIN * 2
 private const val SWIPE_THRESHOLD = 0.5f
 // The brand's full-width call to action.
 private val WideButton = Modifier.fillMaxWidth().heightIn(min = 56.dp)
@@ -178,14 +181,14 @@ fun TransactionRow(
                     withStyle(SpanStyle(color = tertiary)) { append("Needs review") }
                 }
             }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.clearAndSetSemantics {})
+                modifier = Modifier.clearAndSetSemantics {}, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
     val trailing: @Composable () -> Unit = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text((if (transaction.type == TransactionType.INCOME) "+" else if (transaction.type == TransactionType.EXPENSE) "−" else "") + money(transaction.amountMinor),
                     style = MaterialTheme.typography.titleMedium.tabular(), color = color,
                     modifier = Modifier.clearAndSetSemantics {}.then(hiddenMoneyModifier(hideAmount)))
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.width(56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(shortDate(occurredOn), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.clearAndSetSemantics {})
                     if (!selectionMode && needsReview && confirm != null) {
@@ -203,11 +206,13 @@ fun TransactionRow(
     if (selectionMode) {
         ListItem(checked = selected, onCheckedChange = { onToggleSelection() }, modifier = rowModifier, colors = colors,
             leadingContent = leading, supportingContent = supporting, trailingContent = trailing,
-            content = { Text(transaction.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.clearAndSetSemantics {}) })
+            content = { Text(transaction.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clearAndSetSemantics {}) })
     } else {
         ListItem(onClick = open, onLongClick = onLongClick, onLongClickLabel = "Select transaction",
             modifier = rowModifier, colors = colors, leadingContent = leading, supportingContent = supporting,
-            trailingContent = trailing, content = { Text(transaction.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.clearAndSetSemantics {}) })
+            trailingContent = trailing, content = { Text(transaction.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clearAndSetSemantics {}) })
     }
 }
 
@@ -571,16 +576,20 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
         snackbarHost = { if (snackbar != null) SnackbarHost(snackbar) },
         floatingActionButton = { if (!selectionMode && !LocalFabInRail.current) AddTransactionFab(expanded = !listState.canScrollBackward) { model.navigate("edit/0") } }
     ) { padding ->
+    val density = LocalDensity.current
+    val imeVisible = WindowInsets.ime.getBottom(density) > 0
     Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Space.lg, vertical = Space.sm),
-            horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            TransactionFilter.entries.forEach { f ->
-                FilterChip(
-                    selected = s.filter == f,
-                    onClick = { model.filter(f) },
-                    label = { Text(f.display()) },
-                    leadingIcon = { Icon(painterResource(f.icon()), contentDescription = null, Modifier.size(FilterChipDefaults.IconSize)) },
-                )
+        if (!(searching && imeVisible)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Space.lg, vertical = Space.sm),
+                horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                TransactionFilter.entries.forEach { f ->
+                    FilterChip(
+                        selected = s.filter == f,
+                        onClick = { model.filter(f) },
+                        label = { Text(f.display()) },
+                        leadingIcon = { Icon(painterResource(f.icon()), contentDescription = null, Modifier.size(FilterChipDefaults.IconSize)) },
+                    )
+                }
             }
         }
         if (s.rows.isEmpty() && s.query.isNotBlank()) {
@@ -787,18 +796,20 @@ fun EditorScreen(model: EditorModel, appLabels: Map<String, String> = emptyMap()
             s.dateError != null || s.timeError != null -> listState.animateScrollToItem(6)
         }
     }
+    val confirming = s.original?.status == TransactionStatus.NEEDS_REVIEW || s.fromDraft
+    val saveLabel = if (s.type == TransactionType.TRANSFER) {
+        if (confirming || s.captureId != null) "Confirm transfer" else "Save transfer"
+    } else if (confirming || s.captureId != null) "Confirm transaction" else "Save transaction"
+    val saveEnabled = s.ready && !s.saving
     StickyActionScaffold(actions = {
-            val confirming = (s.original?.status == TransactionStatus.NEEDS_REVIEW || s.fromDraft)
             // Confirming is the one moment money starts to count, so it takes the confirmed tick's colour.
-            Button(onClick = model::save, enabled = s.ready && !s.saving, modifier = WideButton,
+            Button(onClick = model::save, enabled = saveEnabled, modifier = WideButton,
                 colors = if (confirming) ButtonDefaults.buttonColors(containerColor = MaterialTheme.accents.confirmed,
                     contentColor = MaterialTheme.accents.onConfirmed) else ButtonDefaults.buttonColors()) {
                 if (confirming) Icon(painterResource(Res.drawable.symbol_check), null, Modifier.padding(end = 8.dp).size(18.dp))
-                Text(if (s.type == TransactionType.TRANSFER) {
-                    if (confirming || s.captureId != null) "Confirm transfer" else "Save transfer"
-                } else if (confirming || s.captureId != null) "Confirm transaction" else "Save transaction")
+                Text(saveLabel)
             }
-    }) { contentModifier ->
+    }, topBarAction = { TextButton(onClick = model::save, enabled = saveEnabled) { Text(saveLabel) } }) { contentModifier ->
         LazyColumn(contentModifier.padding(horizontal = Space.lg), state = listState, contentPadding = PaddingValues(bottom = Space.lg), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
             AnimatedVisibility(reviewing) {
@@ -1213,12 +1224,15 @@ fun BudgetsScreen(model: BudgetsModel) {
     val over = cap != null && amounts.fold(cap) { remaining, minor ->
         if (remaining < 0L || minor > remaining) -1L else remaining - minor
     } < 0L
+    val save: () -> Unit = {
+        attempted = true
+        if (!invalid(monthly) && !over && categories.none { invalid(text(it)) })
+            model.save(cap, categories.associate { it.id to parseAmountMinor(text(it)) })
+    }
+    val saveLabel = if (busy) "Saving…" else "Save budgets"
     StickyActionScaffold(actions = {
-        Button(onClick = {
-            attempted = true
-            if (!invalid(monthly) && !over && categories.none { invalid(text(it)) })
-                model.save(cap, categories.associate { it.id to parseAmountMinor(text(it)) })
-        }, enabled = !busy, modifier = WideButton) { Text(if (busy) "Saving…" else "Save budgets") }
+        Button(onClick = save, enabled = !busy, modifier = WideButton) { Text(saveLabel) }
+    }, topBarAction = { TextButton(onClick = save, enabled = !busy) { Text(saveLabel) }
     }) { contentModifier ->
             LazyColumn(
                 contentModifier.padding(horizontal = 16.dp),
