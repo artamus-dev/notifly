@@ -81,10 +81,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.contentDescription
@@ -123,6 +123,7 @@ private val WideButton = Modifier.fillMaxWidth().heightIn(min = 56.dp)
  * Displays a transaction; [selectionMode] routes taps to [onToggleSelection] and hides confirmation.
  * Otherwise taps open the row, long presses call [onLongClick], and review rows can expose [confirm].
  * [appLabels] maps package names to display labels.
+ * [stackAmount] places the amount below the supporting text to leave more room in narrow rows.
  */
 @Composable
 fun TransactionRow(
@@ -138,6 +139,7 @@ fun TransactionRow(
     accountNames: Map<Long, String> = emptyMap(),
     hideAmount: Boolean = false,
     accountIcons: Map<Long, String> = emptyMap(),
+    stackAmount: Boolean = false,
 ) {
     val color = when (transaction.type) {
         TransactionType.INCOME -> MaterialTheme.accents.income
@@ -173,7 +175,12 @@ fun TransactionRow(
         label = "selection",
     )
     val colors = ListItemDefaults.colors(containerColor = container, selectedContainerColor = container)
+    val amount: @Composable () -> Unit = {
+        Text((if (transaction.type == TransactionType.INCOME) "+" else if (transaction.type == TransactionType.EXPENSE) "−" else "") + money(transaction.amountMinor),
+            style = MaterialTheme.typography.titleMedium.tabular(), color = color, modifier = hiddenMoneyModifier(hideAmount).clearAndSetSemantics {})
+    }
     val supporting: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
             val tertiary = MaterialTheme.colorScheme.tertiary
             Text(buildAnnotatedString {
                 append(supportingText)
@@ -183,12 +190,12 @@ fun TransactionRow(
                 }
             }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.clearAndSetSemantics {}, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (stackAmount) amount()
+        }
     }
     val trailing: @Composable () -> Unit = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text((if (transaction.type == TransactionType.INCOME) "+" else if (transaction.type == TransactionType.EXPENSE) "−" else "") + money(transaction.amountMinor),
-                    style = MaterialTheme.typography.titleMedium.tabular(), color = color,
-                    modifier = Modifier.clearAndSetSemantics {}.then(hiddenMoneyModifier(hideAmount)))
+                if (!stackAmount) amount()
                 Column(Modifier.width(56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(shortDate(occurredOn), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.clearAndSetSemantics {})
@@ -217,6 +224,11 @@ fun TransactionRow(
     }
 }
 
+/**
+ * Shows confirmed balances, separate pending amounts, review actions, and editable, reorderable accounts.
+ * Recent activity gets its own scrollable pane when the adaptive layout allows two horizontal panes.
+ * [listeningApps] contains display labels used in the empty state; [requestAccess] opens notification access setup.
+ */
 @Composable
 fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                snackbar: SnackbarHostState? = null, demo: Boolean = false,
@@ -234,6 +246,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
     val accounts = drag.order?.let { preview ->
         homeAccountOrder(s.accounts, preview.map { it.account.id })
     } ?: s.accounts
+    val balances = remember(accounts) { accounts.map { it.estimate } }
     val density = LocalDensity.current
     val edge = with(density) { 64.dp.toPx() }
     val scrollStep = with(density) { 12.dp.toPx() }
@@ -250,7 +263,8 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
     fun finishReordering() { drag.cancel(); reordering = false }
     ReorderBackHandler(reordering, ::finishReordering)
     editingAccount?.let { account ->
-        BalanceDialog(account, hidden = s.hideAmounts, dismiss = { editingAccountId = null }) { model.setBalance(account.account.id, it); editingAccountId = null }
+        BalanceDialog(account, hidden = s.hideAmounts, dismiss = { editingAccountId = null },
+            details = { editingAccountId = null; model.navigate("account/${account.account.id}") }) { model.setBalance(account.account.id, it); editingAccountId = null }
     }
     Scaffold(
         topBar = {
@@ -269,50 +283,21 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
       // On two panes, recent activity moves beside the balance and accounts instead of below them.
       val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
       val twoPane = directive.maxHorizontalPartitions > 1
-      val recent: LazyGridScope.() -> Unit = {
-            item(key = "recent-heading", span = { GridItemSpan(maxLineSpan) }) {
-                SectionHeader("Recent") {
-                    if (s.rows.size > 5) TextButton(onClick = { model.navigate("transactions") }) { Text("See all") }
-                }
-            }
-            items(s.rows.take(5), key = { "transaction:${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { t ->
-                TransactionRow(t, appLabels, { model.navigate("edit/${t.id}") },
-                    accountNames = accounts.associate { it.account.id to it.account.name },
-                    accountIcons = accountIcons(accounts.map { it.account }), hideAmount = s.hideAmounts,
-                    confirm = if (t.status == TransactionStatus.NEEDS_REVIEW) { { model.confirm(t) } } else null)
-            }
-            if (s.rows.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
-                when {
-                    !accessOn -> EmptyState("Nothing counts until you do.",
-                        "Notification access is off, so payment alerts can't become drafts yet. You can still add transactions manually.") {
-                        FilledTonalButton(onClick = requestAccess) { Text("Turn on access") }
-                    }
-                    listeningApps.isEmpty() -> EmptyState("Nothing counts until you do.",
-                        "No apps chosen yet. Pick the bank and wallet apps whose payment alerts should become drafts.") {
-                        FilledTonalButton(onClick = { model.navigate("allow-list") }) { Text("Choose apps") }
-                    }
-                    else -> EmptyState("Listening for your first ping.",
-                        "Your next payment alert from ${spokenList(listeningApps)} lands here as a draft. Confirm it and it counts.")
-                }
-            }
-      }
       val main: @Composable () -> Unit = {
         LazyVerticalGrid(columns = GridCells.Fixed(2),
-            modifier = Modifier.widthIn(max = WideWidth).fillMaxSize().padding(horizontal = Space.lg)
+            modifier = Modifier.fillMaxSize().padding(horizontal = Space.lg)
                 .onGloballyPositioned { drag.coordinates = it }
                 .accountDragGestures(drag, reordering && !saving, { currentAccounts }, model::reorderAccounts),
             state = gridState, horizontalArrangement = Arrangement.spacedBy(Space.md),
             contentPadding = PaddingValues(bottom = FAB_CLEARANCE)) {
             item(key = "balance", span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.padding(bottom = Space.sm)) { BalanceHero(s.net, pendingRows.size, pendingTotal, s.hideAmounts, s.loaded) { model.navigate("transactions?filter=review") } }
+                Box(Modifier.padding(bottom = Space.sm)) { BalanceHero(s.net, pendingRows.size, pendingTotal, s.hideAmounts, s.loaded) }
             }
-            if (s.drafts > 0) item(key = "drafts", span = { GridItemSpan(maxLineSpan) }) {
-                FilledTonalButton(onClick = { model.navigate("account-review") }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Assign accounts · ${s.drafts} to review")
-                }
+            item(key = "reviews", span = { GridItemSpan(maxLineSpan) }) {
+                HomeReviews(pendingRows.size, s.detectedBills, s.drafts, model::navigate)
             }
             item(key = "next-bill", span = { GridItemSpan(maxLineSpan) }) {
-                NextBillLine(s.nextBill, s.detectedBills, s.hideAmounts) { model.navigate("bills") }
+                NextBillLine(s.nextBill, 0, s.hideAmounts) { model.navigate("bills") }
             }
             if (accounts.isNotEmpty()) {
                 item(key = "accounts-heading", span = { GridItemSpan(maxLineSpan) }) {
@@ -345,25 +330,93 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                                 }
                             }
                         }
-                    AccountTile(account, s.hideAmounts, s.loaded, reordering, tileModifier,
+                    AccountTile(account, balances, s.hideAmounts, s.loaded, reordering, tileModifier,
                         handleModifier = Modifier.onGloballyPositioned { drag.handles[id] = it },
                         edit = { editingAccountId = account.account.id })
                     DisposableEffect(id) { onDispose { drag.handles.remove(id) } }
                 }
             }
-            if (!twoPane) recent()
+            if (!twoPane) item(key = "recent", span = { GridItemSpan(maxLineSpan) }) {
+                HomeRecent(s, appLabels, accessOn, listeningApps, requestAccess, model)
+            }
         }
       }
-      Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), contentAlignment = Alignment.TopCenter) {
+      BoxWithConstraints(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+        val paneWidth = (maxWidth - directive.horizontalPartitionSpacerSize) / 2
         if (!twoPane) main()
         else SupportingPaneScaffold(directive,
             calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, SupportingPaneScaffoldDefaults.adaptStrategies(), null),
-            mainPane = { AnimatedPane { main() } },
-            supportingPane = { AnimatedPane {
-                LazyVerticalGrid(GridCells.Fixed(1), Modifier.fillMaxSize().padding(horizontal = Space.lg),
-                    contentPadding = PaddingValues(bottom = FAB_CLEARANCE)) { recent() }
+            mainPane = { AnimatedPane(Modifier.preferredWidth(paneWidth)) { main() } },
+            supportingPane = { AnimatedPane(Modifier.preferredWidth(paneWidth)) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                    .padding(horizontal = Space.lg).padding(bottom = FAB_CLEARANCE)) {
+                    HomeRecent(s, appLabels, accessOn, listeningApps, requestAccess, model)
+                }
             } })
       }
+    }
+}
+
+/** Shows the first five supplied rows, or capture setup guidance when empty; amounts stack below text under 420 dp. */
+@Composable
+private fun HomeRecent(s: LedgerState, appLabels: Map<String, String>, accessOn: Boolean,
+                       listeningApps: List<String>, requestAccess: () -> Unit, model: HomeModel) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val stackAmount = maxWidth < 420.dp
+    Column {
+        SectionHeader("Recent") {
+            if (s.rows.isNotEmpty()) TextButton(onClick = { model.navigate("transactions") }) { Text("See all") }
+        }
+        s.rows.take(5).forEach { t ->
+            key(t.id) {
+                TransactionRow(t, appLabels, { model.navigate("edit/${t.id}") },
+                    accountNames = s.accounts.associate { it.account.id to it.account.name },
+                    accountIcons = accountIcons(s.accounts.map { it.account }), hideAmount = s.hideAmounts,
+                    stackAmount = stackAmount,
+                    confirm = if (t.status == TransactionStatus.NEEDS_REVIEW) { { model.confirm(t) } } else null)
+            }
+        }
+        if (s.rows.isEmpty()) when {
+            !accessOn -> EmptyState("Nothing counts until you do.",
+                "Notification access is off, so payment alerts can't become drafts yet. You can still add transactions manually.") {
+                FilledTonalButton(onClick = requestAccess) { Text("Turn on access") }
+            }
+            listeningApps.isEmpty() -> EmptyState("Nothing counts until you do.",
+                "No apps chosen yet. Pick the bank and wallet apps whose payment alerts should become drafts.") {
+                FilledTonalButton(onClick = { model.navigate("allow-list") }) { Text("Choose apps") }
+            }
+            else -> EmptyState("Listening for your first ping.",
+                "Your next payment alert from ${spokenList(listeningApps)} lands here as a draft. Confirm it and it counts.")
+        }
+    }
+}
+}
+
+/** Shows review counts with navigation always enabled; [accounts] counts drafts awaiting account assignment. */
+@Composable
+private fun HomeReviews(transactions: Int, bills: Int, accounts: Int, navigate: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = Space.xs, bottom = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+        listOf(Triple("Transactions", transactions, "transactions?filter=review"),
+            Triple("Bills", bills, "bills"), Triple("Accounts", accounts, "account-review")).forEach { (label, count, route) ->
+            val active = count > 0
+            Surface(onClick = { navigate(route) }, modifier = Modifier.weight(1f).semantics {
+                contentDescription = "$label, $count to review"
+                stateDescription = if (active) "Needs review" else "All clear"
+            }, shape = MaterialTheme.shapes.tray,
+                color = if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                contentColor = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) {
+                Column(Modifier.padding(horizontal = Space.sm, vertical = Space.md), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                        if (active) StatusMark(confirmed = false, size = 16.dp)
+                        else Icon(painterResource(Res.drawable.symbol_check_circle), null, Modifier.size(16.dp))
+                        Text(count.toString(), style = MaterialTheme.typography.titleMedium.tabular())
+                    }
+                    Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 12.sp))
+                    Text(if (active) "To review" else "All clear", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
     }
 }
 
@@ -384,47 +437,33 @@ internal fun AddTransactionFab(label: String = "Add transaction", expanded: Bool
 
 /** Only confirmed money moves the headline; review items sit in their own line below it. */
 @Composable
-private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, hidden: Boolean, loaded: Boolean, review: () -> Unit) {
+private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, hidden: Boolean, loaded: Boolean) {
     val scheme = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxWidth().animateContentSize(), shape = MaterialTheme.shapes.extraLarge,
         color = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer) {
-        Column(Modifier.padding(20.dp)) {
-            val muted = LocalContentColor.current.copy(alpha = 0.7f)
+        Column(Modifier.padding(Space.xl)) {
             Text("Confirmed balance", style = MaterialTheme.typography.labelLarge)
-            CountUpMoney(net, "home-net", loaded, hidden, LocalContentColor.current.copy(alpha = 0.55f),
-                style = MaterialTheme.typography.balance,
-                maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = 44.sp),
-                modifier = Modifier.padding(top = Space.md, bottom = Space.xs))
-            Text("Transfer amounts aren't counted; fees count as spending.", style = MaterialTheme.typography.bodySmall, color = muted)
-            if (pending > 0) Row(
-                Modifier.padding(top = Space.lg).fillMaxWidth().background(scheme.surface.copy(alpha = 0.35f), MaterialTheme.shapes.tray)
-                    .padding(start = 14.dp, top = Space.sm, end = Space.sm, bottom = Space.sm),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                StatusMark(confirmed = false, size = 16.dp)
-                Column(Modifier.weight(1f)) {
-                    Text("$pending to review", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
-                    // Wraps " · not counted" as a whole when large text leaves no room beside the amount.
-                    FlowRow {
-                        Text(signedMoney(pendingTotal), style = MaterialTheme.typography.bodySmall.tabular(), color = muted,
-                            modifier = hiddenMoneyModifier(hidden))
-                        Text(" · not counted", style = MaterialTheme.typography.bodySmall, color = muted)
-                    }
-                }
-                Button(onClick = review, contentPadding = PaddingValues(horizontal = Space.lg)) { Text("Review") }
+            AnimatedMoney(net, hidden, "home-net", loaded, style = MaterialTheme.typography.balance,
+                autoSize = TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = 44.sp),
+                modifier = Modifier.fillMaxWidth().padding(top = Space.md, bottom = Space.xs))
+            if (pending > 0) Row(Modifier.padding(top = Space.sm), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                AnimatedMoney(pendingTotal, hidden, "home-pending", loaded, style = MaterialTheme.typography.bodySmall.tabular())
+                Text("pending · not counted", style = MaterialTheme.typography.bodySmall)
             }
         }
     }
 }
 
+/** Displays the net account [total] in centavos and offers [reorder] when reordering is available or already active. */
 @Composable
 private fun AccountsHeader(total: Long, hidden: Boolean, loaded: Boolean, canReorder: Boolean, reordering: Boolean, reorder: () -> Unit) {
     Column {
         SectionHeader("Accounts") {
             if (canReorder || reordering) TextButton(onClick = reorder) { Text(if (reordering) "Done" else "Reorder") }
         }
-        CountUpMoney(total, "home-accounts", loaded, hidden, LocalContentColor.current.copy(alpha = 0.55f),
-            style = MaterialTheme.typography.titleMedium.tabular(), modifier = Modifier.padding(horizontal = 4.dp))
+        AnimatedMoney(total, hidden, "home-accounts", loaded, style = MaterialTheme.typography.titleMedium.tabular(),
+            modifier = Modifier.padding(horizontal = Space.xs), maxLines = Int.MAX_VALUE)
         Text(if (reordering) "Drag a handle to move an account. Moves are saved on this device."
             else "Estimated from confirmed transactions. Tap an account to enter its actual balance.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -432,19 +471,33 @@ private fun AccountsHeader(total: Long, hidden: Boolean, loaded: Boolean, canReo
     }
 }
 
+/**
+ * Shows an account estimate and card utilization, obscuring both when [hidden].
+ * [balances] contains all displayed estimates in centavos so tiles reserve the same number of balance lines.
+ * Reordering replaces the [edit] tap action with a drag handle using [handleModifier].
+ */
 @Composable
-private fun AccountTile(account: AccountBalance, hidden: Boolean, loaded: Boolean, reordering: Boolean, modifier: Modifier,
+private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: Boolean, loaded: Boolean, reordering: Boolean, modifier: Modifier,
                         handleModifier: Modifier, edit: () -> Unit) {
-    val source = account.manual?.let {
-        val on = shortDate(it.setAt.toLocalDateTime(TimeZone.currentSystemDefault()).date)
-        if (hidden) "Set on $on" else "Set to ${money(it.minor)} on $on"
-    } ?: "From captured transactions"
+    val card = account.account.type == AccountType.CARD
+    val percent = account.creditUtilizationPercent
+    val source = account.manual?.let { "Updated ${shortDate(it.setAt.toLocalDateTime(TimeZone.currentSystemDefault()).date)}" }
+        ?: "From confirmed transactions"
     Surface(modifier = modifier.fillMaxWidth()
         .then(if (reordering) Modifier else Modifier.clickable(onClickLabel = "Edit ${account.account.name} balance", onClick = edit))
         .semantics(mergeDescendants = true) {},
         shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(Space.md)) {
+        val balanceStyle = MaterialTheme.typography.titleMedium.tabular()
+        val measurer = rememberTextMeasurer()
+        val balanceLines = remember(balances, constraints.maxWidth, balanceStyle) {
+            balances.maxOfOrNull { value ->
+                measurer.measure(money(value), style = balanceStyle,
+                    constraints = androidx.compose.ui.unit.Constraints(maxWidth = constraints.maxWidth)).lineCount
+            } ?: 1
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
                 AppIcon(account.account.linkedApps.firstOrNull().orEmpty(), account.account.name)
                 if (reordering) Box(handleModifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -452,21 +505,35 @@ private fun AccountTile(account: AccountBalance, hidden: Boolean, loaded: Boolea
                         tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Text(account.account.name, style = MaterialTheme.typography.titleMedium)
-            CountUpMoney(account.estimate, "account-${account.account.id}", loaded, hidden, LocalContentColor.current.copy(alpha = 0.55f),
-                style = MaterialTheme.typography.titleMedium.tabular())
-            if (account.account.type == AccountType.CARD) Text("Debt owed", style = MaterialTheme.typography.labelMedium,
+            Text(account.account.name, style = MaterialTheme.typography.titleMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            AnimatedMoney(account.estimate, hidden, "account-${account.account.id}", loaded, style = balanceStyle,
+                modifier = Modifier.fillMaxWidth(), minLines = balanceLines, maxLines = Int.MAX_VALUE)
+            Text(if (account.account.archived) "Archived" else if (card) "Debt owed" else "Balance",
+                style = MaterialTheme.typography.labelMedium, maxLines = 1,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (account.account.archived) Text("Archived", style = MaterialTheme.typography.labelMedium,
+            Text(if (card && percent != null) {
+                if (hidden) "Utilization hidden" else "${if (percent >= 1000) "999+" else percent}% of limit used"
+            } else if (card) "Add a credit limit" else source,
+                style = MaterialTheme.typography.bodySmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(source, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (card && percent != null && !hidden) LinearProgressIndicator(
+                progress = { percent.coerceAtMost(100) / 100f }, modifier = Modifier.fillMaxWidth().height(4.dp),
+                color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                drawStopIndicator = {})
+            else Spacer(Modifier.height(4.dp))
+        }
         }
     }
 }
 
-/** Edits a nonnegative balance in minor units; reset passes null to [save]. The caller dismisses after saving. */
+/**
+ * Edits a signed PHP balance, including zero, and passes centavos to [save]; reset passes null.
+ * Starts blank when [hidden]. Invalid input stays in the dialog; the caller dismisses after saving
+ * and handles [details] to open the account editor.
+ */
 @Composable
-private fun BalanceDialog(account: AccountBalance, hidden: Boolean, dismiss: () -> Unit, save: (Long?) -> Unit) {
+private fun BalanceDialog(account: AccountBalance, hidden: Boolean, dismiss: () -> Unit, details: () -> Unit, save: (Long?) -> Unit) {
     // Left blank while amounts are hidden so opening the editor can't reveal the estimate.
     var text by remember { mutableStateOf(if (hidden) "" else amountText(account.estimate)) }
     var invalid by remember { mutableStateOf(false) }
@@ -478,9 +545,10 @@ private fun BalanceDialog(account: AccountBalance, hidden: Boolean, dismiss: () 
                 Text("Enter what the app shows now. Confirmed transactions from here on are added to it.")
                 MoneyField(
                     value = text, onValueChange = { text = it; invalid = false },
-                    label = { Text("Balance") }, prefix = { Text("₱") }, signed = true, isError = invalid,
+                    label = { Text(if (account.account.type == AccountType.CARD) "Debt owed" else "Balance") }, prefix = { Text("₱") }, signed = true, isError = invalid,
                     supportingText = if (invalid) { { Text("Enter an amount with at most two decimal places.") } } else null,
                 )
+                TextButton(onClick = details) { Text(if (account.account.type == AccountType.CARD) "Edit account & credit limit" else "Edit account details") }
             }
         },
         confirmButton = { TextButton(onClick = {
@@ -1057,6 +1125,11 @@ internal fun SettingsRow(
     }
 }
 
+/**
+ * Shows local preferences, capture permissions, security, and ledger management actions.
+ * Data controls appear only with [transactions] and are disabled in [demo] or when [allowDataTransfer] is false.
+ * [isDebugBuild] exposes the action to replay onboarding.
+ */
 @Composable
 fun SettingsScreen(
     model: SettingsModel,
@@ -1086,20 +1159,6 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(Space.xs),
         contentPadding = PaddingValues(bottom = Space.xxl),
     ) {
-        item { SettingsSection("Account & sync") }
-        item {
-            SettingsGroup {
-                SettingsRow("Sign-in & sync", "Sign in or keep using Notifly offline", onClick = { model.navigate("auth") })
-                SettingsRow(
-                    "Offline mode",
-                    "Cloud sync isn't set up yet, so everything stays on this device either way." +
-                        when (s.pending) { 0 -> ""; 1 -> " 1 change waiting to sync."; else -> " ${s.pending} changes waiting to sync." },
-                    checked = s.offline,
-                    onCheckedChange = model::offline,
-                )
-            }
-        }
-
         item { SettingsSection("General") }
         item {
             SettingsGroup {
@@ -1571,38 +1630,6 @@ internal fun spokenList(names: List<String>): String = when (names.size) {
     1 -> names[0]
     2 -> "${names[0]} and ${names[1]}"
     else -> "${names[0]}, ${names[1]} and ${names.size - 2} more"
-}
-
-@Composable
-fun AuthScreen(model: AuthModel, demo: Boolean) {
-    val s by model.state.collectAsState()
-    val password = rememberTextFieldState(s.password)
-    val emailFocus = remember { FocusRequester() }
-    val passwordFocus = remember { FocusRequester() }
-    LaunchedEffect(s.emailError, s.passwordError) {
-        when {
-            s.emailError != null -> emailFocus.requestFocus()
-            s.passwordError != null -> passwordFocus.requestFocus()
-        }
-    }
-    LaunchedEffect(password) {
-        snapshotFlow { password.text.toString() }.collect { model.edit(password = it) }
-    }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(Space.xxl), verticalArrangement = Arrangement.spacedBy(Space.lg)) {
-        Text(if (s.signup) "Create account" else "Welcome back", style = MaterialTheme.typography.headlineMedium)
-        if (demo) Text("Demo account flow — no account will be created.")
-        OutlinedTextField(s.email, { model.edit(email = it) }, label = { Text("Email") }, singleLine = true,
-            isError = s.emailError != null, supportingText = s.emailError?.let { { Text(it) } },
-            modifier = Modifier.fillMaxWidth().focusRequester(emailFocus), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
-        OutlinedSecureTextField(password, label = { Text("Password") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            isError = s.passwordError != null, supportingText = s.passwordError?.let { { Text(it) } },
-            modifier = Modifier.fillMaxWidth().focusRequester(passwordFocus))
-        s.error?.let { Text(it, color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
-        Button(onClick = { model.submit() }, modifier = WideButton) { Text(if (s.signup) "Create account" else "Sign in") }
-        TextButton(onClick = { model.edit(signup = !s.signup) }) { Text(if (s.signup) "I already have an account" else "Create account") }
-        OutlinedButton(onClick = { model.startOffline() }, modifier = WideButton) { Text("Continue offline") }
-    }
 }
 
 @Composable

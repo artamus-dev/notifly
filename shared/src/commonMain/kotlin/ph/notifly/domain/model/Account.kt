@@ -21,13 +21,21 @@ data class Account(
     val statementDate: Int? = null,
     val archived: Boolean = false,
     val linkedApps: Set<String> = emptySet(),
+    val creditLimitMinor: Long? = null,
 ) {
+    /**
+     * Checks account fields without changing them.
+     * @throws IllegalArgumentException if the name is blank, a supplied last-four value is not four ASCII
+     * digits, a supplied billing day is outside 1–31, or a supplied credit limit in centavos is not positive.
+     * Card type, billing days, and credit limit must all be null for non-card accounts.
+     */
     fun validate() {
         require(name.isNotBlank()) { "Enter an account name." }
         require(lastFour == null || lastFour.matches(Regex("[0-9]{4}"))) { "Enter exactly four digits." }
         require(dueDate == null || dueDate in 1..31) { "Due day must be 1–31." }
         require(statementDate == null || statementDate in 1..31) { "Statement day must be 1–31." }
-        require(type == AccountType.CARD || (cardType == null && dueDate == null && statementDate == null))
+        require(creditLimitMinor == null || creditLimitMinor > 0) { "Enter a credit limit above zero." }
+        require(type == AccountType.CARD || (cardType == null && dueDate == null && statementDate == null && creditLimitMinor == null))
     }
 }
 

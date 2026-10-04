@@ -92,6 +92,43 @@ class HomeAccountsTest {
         }
     }
 
+    @Test fun reviewCountsRemainVisibleWhenClearedAndCardsStayUniform() {
+        accountRows.value = listOf(
+            Account(1, "An exceptionally long wallet name that must truncate", AccountType.WALLET, balanceMinor = 9_000_000_000L),
+            Account(2, "Card", AccountType.CARD, balanceMinor = 35000, creditLimitMinor = 100000))
+        compose.setContent {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides
+                androidx.compose.ui.unit.Density(density.density, 1.5f)) { NotiflyTheme { HomeScreen(model) } }
+        }
+        compose.waitUntil { model.state.value.loaded }
+        compose.onNodeWithContentDescription("Bills, 0 to review").assertExists().assertHasClickAction()
+        compose.onNodeWithContentDescription("Accounts, 0 to review").assertExists().assertHasClickAction()
+        val count = model.state.value.rows.count { it.status == TransactionStatus.NEEDS_REVIEW }
+        compose.onNodeWithContentDescription("Transactions, $count to review").assertExists()
+        compose.runOnIdle { runBlocking { transactions.observeAll().first().forEach { transactions.delete(it.id) } } }
+        compose.waitUntil { model.state.value.rows.isEmpty() }
+        compose.onNodeWithContentDescription("Transactions, 0 to review").assertExists().assertHasClickAction()
+        compose.onNodeWithText("Card").performScrollTo()
+        val wallet = compose.onNodeWithText("An exceptionally long wallet name that must truncate").fetchSemanticsNode().boundsInRoot
+        val card = compose.onNodeWithText("Card").fetchSemanticsNode().boundsInRoot
+        Assert.assertEquals(wallet.height, card.height, 1f)
+        var amountLayout: androidx.compose.ui.text.TextLayoutResult? = null
+        compose.onNodeWithText(money(9_000_000_000L), useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action ->
+                val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                Assert.assertTrue(action(layouts))
+                amountLayout = layouts.single()
+            }
+        Assert.assertTrue("Large balances must wrap instead of clipping", amountLayout!!.lineCount > 1)
+        Assert.assertFalse("All balance digits must remain visible", amountLayout!!.hasVisualOverflow)
+        compose.onNodeWithText("35% of limit used").assertExists()
+        compose.runOnIdle { model.hideAmounts(true) }
+        compose.waitUntil { model.state.value.hideAmounts }
+        compose.onNodeWithText("35% of limit used").assertDoesNotExist()
+        compose.onNodeWithText("Utilization hidden").assertExists()
+    }
+
     @Test fun crossColumnRowAccessibleMovesDoneBackAndReopening() {
         start()
         grid().performScrollToIndex(2)
@@ -176,7 +213,7 @@ class HomeAccountsTest {
             }
         }
         compose.waitUntil { model.state.value.loaded }
-        compose.onNodeWithText("Accounts").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Accounts, 0 to review").assertExists()
         compose.runOnIdle { accountRows.value = listOf(Account(1, "One wallet", AccountType.WALLET)) }
         compose.onNodeWithText("One wallet").performScrollTo().assertExists()
         compose.onNodeWithText("Reorder").assertDoesNotExist()
@@ -191,7 +228,7 @@ class HomeAccountsTest {
         screenshot("home-accounts-light.png")
         compose.runOnIdle { dark = true; scale = 1.5f }
         compose.onNodeWithText("Travel card").performScrollTo().assertExists()
-        compose.onNodeWithText("Debt owed").assertExists()
+        compose.onNodeWithText("Add a credit limit").assertExists()
         compose.onNodeWithText("Archived").assertExists()
         screenshot("home-accounts-dark-large.png")
         show("Negative bank balance")

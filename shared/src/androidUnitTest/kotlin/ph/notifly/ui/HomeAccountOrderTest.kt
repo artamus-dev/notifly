@@ -31,6 +31,8 @@ class HomeAccountOrderTest {
         }
         val transactions = DemoTransactions()
         val ledger = DemoLedger(transactions)
+        // Keep this ordering fixture at two accounts; the demo also includes a card and bank.
+        ledger.observeAccounts().first().filter { it.id > 2 }.forEach { ledger.deleteAccount(it.id) }
         val prefs = AppPreferences(store)
         val model = HomeModel(transactions, DemoAllowList(), prefs, ledger)
         val messages = mutableListOf<UiEvent>()

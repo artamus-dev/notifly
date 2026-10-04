@@ -125,16 +125,21 @@ internal fun rememberCountUp(key: String, ready: Boolean, hidden: Boolean): () -
 internal fun rollDigits(text: String, progress: Float): String =
     if (progress >= 1f) text else text.map { if (it in '0'..'9') '0' + ((it - '0') * progress).toInt() else it }.joinToString("")
 
-/** [minor] as money whose digits roll up once per launch; TalkBack reads only the final figure. */
+/**
+ * [minor] in centavos as money whose digits roll up once per [key] per launch when [ready].
+ * [hidden] obscures the figure; an entrance first made ready while hidden is skipped (see [rememberCountUp]).
+ * TalkBack reads the final figure with [prefix], or "Amount hidden" while hidden.
+ * [minLines] reserves vertical space even when the amount fits on fewer lines.
+ */
 @Composable
 internal fun CountUpMoney(
     minor: Long, key: String, ready: Boolean, hidden: Boolean, cents: Color, style: TextStyle, modifier: Modifier = Modifier,
-    prefix: String = "", color: Color = Color.Unspecified, maxLines: Int = Int.MAX_VALUE, autoSize: TextAutoSize? = null,
+    prefix: String = "", color: Color = Color.Unspecified, maxLines: Int = Int.MAX_VALUE, autoSize: TextAutoSize? = null, minLines: Int = 1,
 ) {
     val progress = rememberCountUp(key, ready, hidden)
     val final = money(minor)
     Text(AnnotatedString(prefix) + splitMoney(rollDigits(final, progress()), cents), color = color, style = style,
-        maxLines = maxLines, autoSize = autoSize,
+        maxLines = maxLines, minLines = minLines, autoSize = autoSize,
         modifier = modifier.then(hiddenMoneyModifier(hidden)).semantics { contentDescription = prefix + final })
 }
 

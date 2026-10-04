@@ -466,10 +466,12 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
 }
 
 data class SettingsState(val palette: NotiflyPalette = NotiflyPalette.Ube, val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val offline: Boolean = true, val pending: Int = 0, val crashReporting: Boolean = false,
-    val pinSet: Boolean = false, val biometric: Boolean = false, val billReminderDays: Int? = null)
+    val crashReporting: Boolean = false,
+    val pinSet: Boolean = false, val biometric: Boolean = false, val billReminderDays: Int? = null, val pendingCount: Int = 0)
 class SettingsModel(private val preferences: AppPreferences, pending: Flow<Int>) : ScreenModel() {
-    val state = combine(preferences.palette, preferences.themeMode, preferences.offline, pending, preferences.crashReporting, ::SettingsState)
+    val state = combine(preferences.palette, preferences.themeMode, preferences.crashReporting, pending) { palette, mode, crash, pendingCount ->
+        SettingsState(palette, mode, crashReporting = crash, pendingCount = pendingCount)
+    }
         .combine(preferences.pinSet) { s, pin -> s.copy(pinSet = pin) }
         .combine(preferences.biometricUnlock) { s, bio -> s.copy(biometric = bio) }
         .combine(preferences.billReminderDays) { s, days -> s.copy(billReminderDays = days) }
@@ -478,10 +480,6 @@ class SettingsModel(private val preferences: AppPreferences, pending: Flow<Int>)
     fun billReminders(days: Int?) = work { preferences.setBillReminderDays(days) }
     fun palette(value: NotiflyPalette) = work { preferences.setPalette(value) }
     fun themeMode(value: ThemeMode) = work { preferences.setThemeMode(value) }
-    fun offline(value: Boolean) = work {
-        if (!value) mutableEvents.emit(UiEvent.Message("Cloud sync is not configured yet. Changes remain saved on this device."))
-        else preferences.setOffline(true)
-    }
     fun crashReporting(value: Boolean) = work { preferences.setCrashReporting(value) }
     fun setPin(pin: String) = work { preferences.setPin(pin); mutableEvents.emit(UiEvent.Message("App PIN set.")) }
     /** Verifies [current] before removing the PIN; wrong attempts and lockout are reported as UI messages. */
@@ -699,38 +697,13 @@ class AllowListModel(private val repository: AllowListRepository, private val fi
             search.value = search.value.copy(selectedPackage = packageName)
     }
 }
-/** First run has no account step: finishing starts offline, and Settings keeps sign-in. */
+/** First run finishes directly into the local ledger. */
 class OnboardingModel(private val preferences: AppPreferences) : ScreenModel() {
-    fun finish() = work {
-        preferences.setOffline(true)
-        preferences.completeOnboarding()
-        mutableEvents.emit(UiEvent.Navigate("home"))
-    }
-}
-data class AuthState(val signup: Boolean = false, val email: String = "", val password: String = "",
-    val error: String? = null, val emailError: String? = null, val passwordError: String? = null)
-class AuthModel(private val preferences: AppPreferences, private val demo: Boolean) : ScreenModel() {
-    private val mutableState = MutableStateFlow(AuthState())
-    val state = mutableState.asStateFlow()
-    fun edit(email: String = state.value.email, password: String = state.value.password, signup: Boolean = state.value.signup) {
-        mutableState.value = AuthState(signup, email, password)
-    }
     /**
-     * Checks for an email containing `@` and a password of at least eight characters.
-     * Valid demo submissions complete onboarding in offline mode; other valid submissions report unavailable cloud sign-in.
+     * Returns a job that persists onboarding completion, then emits navigation to Home.
+     * Save failures become UI messages through [work]; cancellation is preserved.
      */
-    fun submit() = work {
-        val s = state.value
-        if (!s.email.contains('@') || s.password.length < 8) {
-            mutableState.value = s.copy(
-                emailError = if (!s.email.contains('@')) "Enter a valid email." else null,
-                passwordError = if (s.password.length < 8) "Use at least 8 characters." else null,
-            )
-        } else if (demo) { startOffline() }
-        else { mutableState.value = s.copy(error = "Cloud sign-in is not configured. You can continue offline.") }
-    }
-    fun startOffline() = work {
-        preferences.setOffline(true)
+    fun finish() = work {
         preferences.completeOnboarding()
         mutableEvents.emit(UiEvent.Navigate("home"))
     }

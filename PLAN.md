@@ -35,10 +35,9 @@ Navigation first, then screens in this order:
 - [x] Settings — allow-list entry, offline switch, theme picker
 - [x] Allow-list — per-app toggles
 - [x] Onboarding + permission slides
-- [x] Auth — login / signup, plus "continue offline"
+- [x] Local-only entry — no login or signup
 
-Implementation checks pass for seeded demo flows. Cloud auth is not yet configured;
-production sign-in reports this explicitly. Full device interaction review remains pending.
+Implementation checks pass for seeded demo flows. Login/signup and their sync settings have been removed. The ledger remains local.
 
 One ViewModel per screen. `StateFlow<UiState>` for state, `SharedFlow<Event>`
 for navigation and snackbars. Never put navigation in `UiState`.

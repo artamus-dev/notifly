@@ -50,6 +50,7 @@ import androidx.savedstate.read
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
 import org.koin.compose.koinInject
+import ph.notifly.data.local.AppDatabase
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.repository.*
 import ph.notifly.ui.theme.*
@@ -82,9 +83,9 @@ internal fun rememberDemoData(demo: Boolean): DemoDataModel.Data? {
 }
 
 /**
- * Hosts onboarding, adaptive navigation with attention badges, and the lock and launch overlays.
- * [demo] selects the initial data mode. [permissionAvailable] reports notification-listener access;
- * [notificationsAllowed] reports permission to post reminders. Request callbacks let the host obtain access.
+ * Hosts themed navigation, onboarding, adaptive detail panes, and the lock and launch overlays.
+ * [demo] selects the initial data mode; demo repositories replace ledger data while preferences remain shared.
+ * [permissionAvailable] reports notification-listener access; [notificationsAllowed] reports permission to post reminders.
  * A non-null [launchRoute] requests navigation only after onboarding; [launchRouteKey] can repeat the request.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3AdaptiveNavigationSuiteApi::class, ExperimentalMaterial3AdaptiveApi::class)
@@ -114,12 +115,12 @@ fun NotiflyApp(
     messages: kotlinx.coroutines.flow.Flow<String> = kotlinx.coroutines.flow.emptyFlow(),
 ) {
     val preferences = koinInject<AppPreferences>()
-    val database = koinInject<ph.notifly.data.local.AppDatabase>()
     val realTransactions = koinInject<TransactionRepository>()
     val realApps = koinInject<AllowListRepository>()
     val realLedger = koinInject<LedgerRepository>()
     val realCaptures = koinInject<CaptureRepository>()
     val realBills = koinInject<BillRepository>()
+    val database = koinInject<AppDatabase>()
     var demo by rememberSaveable { mutableStateOf(demo) }
     val demoModel = viewModel { DemoDataModel() }
     val demoData = rememberDemoData(demo)
@@ -153,6 +154,11 @@ fun NotiflyApp(
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(messages) { messages.collect { snackbar.showSnackbar(it) } }
     val scope = rememberCoroutineScope()
+    /**
+     * Opens [target], reusing the settings or list entry when returning from an editor.
+     * Account saves return to the previous screen if no account list is on the stack.
+     * Top-level destinations clear the earlier destination stack.
+     */
     fun navigate(target: String) {
         if (route == target) return
         if (target in listOf("accounts", "categories") &&
@@ -163,9 +169,8 @@ fun NotiflyApp(
         if ((target == "accounts" && route == "account/{id}") ||
             (target == "categories" && route == "category/{id}/{type}")) {
             if (nav.popBackStack(target, inclusive = false)) return
-            // Opened from a transaction editor's "Create an account": return there so it picks up the new account.
-            if (target == "accounts" && nav.previousBackStackEntry?.destination?.route?.substringBefore('?') in
-                listOf("edit/{id}", "transactions", "draft/{id}", "from-log/{captureId}", "pay-bill/{id}") && nav.popBackStack()) return
+            // Home also opens account details; return there after saving if no account list was opened.
+            if (target == "accounts" && nav.popBackStack()) return
         }
         nav.navigate(target) {
             launchSingleTop = true
@@ -202,7 +207,7 @@ fun NotiflyApp(
         val adaptiveType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
         val navigationSuiteType = when {
             route in topLevel -> adaptiveType
-            route == "auth" || route?.startsWith("onboarding") == true || route == "choose-apps" -> NavigationSuiteType.None
+            route?.startsWith("onboarding") == true || route == "choose-apps" -> NavigationSuiteType.None
             // A rail stays put on read-only secondary screens so it can't skip an editor's discard prompt.
             adaptiveType != NavigationSuiteType.NavigationBar && route in railSecondary -> adaptiveType
             else -> NavigationSuiteType.None
@@ -255,8 +260,6 @@ fun NotiflyApp(
                         OnboardingScreen(m, it.arguments?.read { getInt("page") } ?: 0, requestPermission, permissionAvailable, batteryExempt, requestBatteryExemption)
                     } }
                 }
-                composable("auth") { val m = viewModel { AuthModel(preferences, demo) }; Events(m, handle)
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { Box(Modifier.widthIn(max = FormWidth).fillMaxSize()) { AuthScreen(m, demo) } } }
                 composable("home") { val m = viewModel { HomeModel(transactions, apps, preferences, ledger, bills) }; Events(m, handle); HomeScreen(m, appLabels, snackbar, demo,
                     allowed.filter { it.listening }.map { it.label }, permissionAvailable, requestPermission) }
                 composable("insights") { val m = viewModel { InsightsModel(transactions, preferences, ledger) }; Events(m, handle)

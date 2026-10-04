@@ -6,7 +6,7 @@ items, not unperformed device or Figma verification.
 | Phase | Implemented | Remaining gate |
 | --- | --- | --- |
 | 4 | Four-palette role gallery; DataStore persistence and restart test | Compare rendered palettes with Figma |
-| 5 | Seeded demo repositories, navigation, review/CRUD, filters, insights, date validation, settings and offline onboarding | Full prototype/device walkthrough; real cloud auth configuration |
+| 5 | Seeded demo repositories, navigation, review/CRUD, filters, insights, date validation, settings and offline onboarding | Full prototype/device walkthrough |
 | 6 | Filterable log, highlights, expansion, manual entry, redaction and clear | Device rendering review |
 | 7 | Allow-list before reading bodies, atomic unconfirmed drafts, persistent dedupe, installed apps and connection/permission handling | GCash/Maya delivery and reconnect tests on a real device |
 | 8 | Atomic Room outbox, count, delete tombstones, stale-ack protection, confirmed-only payload | Configured authentication/backend, WorkManager delivery and genuine progress/completion ring |

@@ -25,6 +25,20 @@ class LedgerPersistenceTest {
             status = TransactionStatus.CONFIRMED, category = "Other", occurredAt = Clock.System.now(),
             sourceApp = null, captureId = null, accountId = account, toAccountId = to)
 
+    @Test fun creditLimitRoundTripsAndBalanceReconciliationPreservesIt() = runTest {
+        val db = database()
+        try {
+            val dao = db.ledgerDao()
+            val id = dao.saveAccount(Account(name = "Credit card", type = AccountType.CARD, creditLimitMinor = 5000000))
+            val saved = dao.accountById(id)!!.toDomain(emptyList())
+            assertEquals(5000000L, saved.creditLimitMinor)
+            dao.saveAccount(saved.copy(balanceMinor = 1750000))
+            assertEquals(5000000L, dao.accountById(id)!!.creditLimitMinor)
+            dao.saveAccount(saved.copy(creditLimitMinor = null))
+            assertNull(dao.accountById(id)!!.creditLimitMinor)
+        } finally { db.close() }
+    }
+
     @Test fun validatesReferencesAndRenamesWithoutLosingBudgetsOrHistory() = runTest {
         val db = database()
         try {

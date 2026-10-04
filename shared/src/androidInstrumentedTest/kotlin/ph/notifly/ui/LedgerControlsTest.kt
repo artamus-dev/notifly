@@ -27,6 +27,27 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class LedgerControlsTest {
     @get:Rule val compose = createComposeRule()
+    @Test fun creditLimitValidatesSavesAndCanBeRemoved() {
+        val ledger = DemoLedger(DemoTransactions())
+        val id = runBlocking { ledger.saveAccount(Account(name = "Test credit card", type = AccountType.CARD)) }
+        val model = LedgerSettingsModel(ledger, DemoAllowList())
+        compose.setContent { NotiflyTheme { AccountEditorScreen(model, id) } }
+        compose.waitUntil { model.state.value.loaded }
+        val limit = compose.onNodeWithText("Credit limit (PHP, optional)")
+        limit.performScrollTo().performTextInput("0")
+        compose.onNodeWithText("Save account").performClick()
+        compose.onNodeWithText("Enter a credit limit above zero with at most two decimal places.").performScrollTo().assertExists()
+        limit.performTextReplacement("1.234")
+        compose.onNodeWithText("Save account").performClick()
+        compose.onNodeWithText("Enter a credit limit above zero with at most two decimal places.").performScrollTo().assertExists()
+        limit.performTextReplacement("50000.50")
+        compose.onNodeWithText("Save account").performClick()
+        compose.waitUntil { runBlocking { ledger.observeAccounts().first().first { it.id == id }.creditLimitMinor == 5000050L } }
+        limit.performScrollTo().performTextClearance()
+        compose.onNodeWithText("Save account").performClick()
+        compose.waitUntil { runBlocking { ledger.observeAccounts().first().first { it.id == id }.creditLimitMinor == null } }
+    }
+
     @Test fun categoryEditorWaitsForCapAndThenChecksIt() {
         val ledger = DemoLedger(DemoTransactions())
         val model = LedgerSettingsModel(ledger, DemoAllowList())

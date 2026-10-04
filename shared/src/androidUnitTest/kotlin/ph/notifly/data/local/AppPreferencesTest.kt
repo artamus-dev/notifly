@@ -73,7 +73,6 @@ class AppPreferencesTest {
 
         assertEquals(NotiflyPalette.Ube, preferences.palette.first())
         assertEquals(false, preferences.onboardingComplete.first())
-        assertEquals(true, preferences.offline.first())
         assertEquals(false, preferences.keepRawText.first())
         assertEquals(false, preferences.crashReporting.first())
         assertEquals(emptyList(), preferences.homeAccountOrder.first())
