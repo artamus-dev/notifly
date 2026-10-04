@@ -112,6 +112,17 @@ listener that only fires when a real notification arrives.
   `NotificationCaptureService` dedupes on key + content hash.
 - `QUERY_ALL_PACKAGES` needs a declared Play Store justification.
 
+## Known issues
+
+`KNOWN_ISSUES.md` tracks open bugs and accepted limitations; its header defines
+the entry format. Check it before investigating odd behaviour.
+
+- Add an entry when you find a bug you are not fixing in the current change, or
+  ship a deliberate user-visible limitation. Use the next unused `KI-NNN` ID.
+- When a change fixes an entry, move it to **Resolved** with the release version
+  in the same PR. Never delete entries or reuse IDs.
+- No real notification text, amounts or account data in entries.
+
 ## Design source
 
 Figma file key `BTqrcTY3MPDY5WeDng5dzi` remains a visual reference.
