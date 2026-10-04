@@ -154,6 +154,13 @@ class BudgetsModel(private val preferences: AppPreferences, private val ledger: 
     var monthlyDraft by mutableStateOf<String?>(null)
     val categoryDrafts = mutableStateMapOf<Long, String>()
     fun discardDrafts() { monthlyDraft = null; categoryDrafts.clear() }
+    /** Edits made while a save was in flight differ from what was written, so they stay. */
+    private fun clearSubmittedDrafts(monthly: Long?, budgets: Map<Long, Long?>) {
+        if (monthlyDraft != null && parseAmountMinor(monthlyDraft!!) == monthly) monthlyDraft = null
+        categoryDrafts.keys.toList().forEach { id ->
+            if (id in budgets && parseAmountMinor(categoryDrafts.getValue(id)) == budgets[id]) categoryDrafts.remove(id)
+        }
+    }
     val state = combine(preferences.monthlyBudget, ledger.observeCategories()) { monthly, categories ->
         BudgetsState(monthly, categories.filter { it.type == TransactionType.EXPENSE })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -185,7 +192,7 @@ class BudgetsModel(private val preferences: AppPreferences, private val ledger: 
                 throw failure
             }
         }
-        discardDrafts()
+        clearSubmittedDrafts(monthly, budgets)
         mutableEvents.emit(UiEvent.Message("Budgets saved"))
         } finally { mutableBusy.value = false }
         }
