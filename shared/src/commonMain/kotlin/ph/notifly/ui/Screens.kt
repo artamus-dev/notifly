@@ -1328,10 +1328,14 @@ fun LicensesScreen() {
 @Composable
 fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
     val s by model.state.collectAsState()
-    val searchField = rememberTextFieldState()
+    val searchField = rememberTextFieldState(s.query)
     val searchBar = rememberSearchBarState()
     val scope = rememberCoroutineScope()
-    LaunchedEffect(searchField) { snapshotFlow { searchField.text.toString() }.collect { model.search(it) } }
+    // The model outlives the screen (pane recreation); the seeded first value must not clear its selected suggestion.
+    LaunchedEffect(searchField) {
+        var seeded = true
+        snapshotFlow { searchField.text.toString() }.collect { if (seeded) seeded = false else model.search(it) }
+    }
     val searchInput = @Composable {
         SearchBarDefaults.InputField(searchField, searchBar,
             modifier = Modifier.fillMaxWidth(),
