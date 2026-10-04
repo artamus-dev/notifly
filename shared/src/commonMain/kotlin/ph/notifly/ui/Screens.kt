@@ -123,6 +123,7 @@ private val WideButton = Modifier.fillMaxWidth().heightIn(min = 56.dp)
  * Displays a transaction; [selectionMode] routes taps to [onToggleSelection] and hides confirmation.
  * Otherwise taps open the row, long presses call [onLongClick], and review rows can expose [confirm].
  * [appLabels] maps package names to display labels.
+ * [stackAmount] places the amount below the supporting text to leave more room in narrow rows.
  */
 @Composable
 fun TransactionRow(
@@ -223,6 +224,11 @@ fun TransactionRow(
     }
 }
 
+/**
+ * Shows confirmed balances, separate pending amounts, review actions, and editable, reorderable accounts.
+ * Recent activity gets its own scrollable pane when the adaptive layout allows two horizontal panes.
+ * [listeningApps] contains display labels used in the empty state; [requestAccess] opens notification access setup.
+ */
 @Composable
 fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                snackbar: SnackbarHostState? = null, demo: Boolean = false,
@@ -351,6 +357,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
     }
 }
 
+/** Shows the first five supplied rows, or capture setup guidance when empty; amounts stack below text under 420 dp. */
 @Composable
 private fun HomeRecent(s: LedgerState, appLabels: Map<String, String>, accessOn: Boolean,
                        listeningApps: List<String>, requestAccess: () -> Unit, model: HomeModel) {
@@ -385,6 +392,7 @@ private fun HomeRecent(s: LedgerState, appLabels: Map<String, String>, accessOn:
 }
 }
 
+/** Shows review counts with navigation always enabled; [accounts] counts drafts awaiting account assignment. */
 @Composable
 private fun HomeReviews(transactions: Int, bills: Int, accounts: Int, navigate: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = Space.xs, bottom = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -447,6 +455,7 @@ private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, hidden: Boo
     }
 }
 
+/** Displays the net account [total] in centavos and offers [reorder] when reordering is available or already active. */
 @Composable
 private fun AccountsHeader(total: Long, hidden: Boolean, loaded: Boolean, canReorder: Boolean, reordering: Boolean, reorder: () -> Unit) {
     Column {
@@ -462,6 +471,11 @@ private fun AccountsHeader(total: Long, hidden: Boolean, loaded: Boolean, canReo
     }
 }
 
+/**
+ * Shows an account estimate and card utilization, obscuring both when [hidden].
+ * [balances] contains all displayed estimates in centavos so tiles reserve the same number of balance lines.
+ * Reordering replaces the [edit] tap action with a drag handle using [handleModifier].
+ */
 @Composable
 private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: Boolean, loaded: Boolean, reordering: Boolean, modifier: Modifier,
                         handleModifier: Modifier, edit: () -> Unit) {
@@ -513,7 +527,11 @@ private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: B
     }
 }
 
-/** Edits a nonnegative balance in minor units; reset passes null to [save]. The caller dismisses after saving. */
+/**
+ * Edits a signed PHP balance, including zero, and passes centavos to [save]; reset passes null.
+ * Starts blank when [hidden]. Invalid input stays in the dialog; the caller dismisses after saving
+ * and handles [details] to open the account editor.
+ */
 @Composable
 private fun BalanceDialog(account: AccountBalance, hidden: Boolean, dismiss: () -> Unit, details: () -> Unit, save: (Long?) -> Unit) {
     // Left blank while amounts are hidden so opening the editor can't reveal the estimate.
@@ -1095,6 +1113,11 @@ internal fun SettingsRow(
     }
 }
 
+/**
+ * Shows local preferences, capture permissions, security, and ledger management actions.
+ * Data controls appear only with [transactions] and are disabled in [demo] or when [allowDataTransfer] is false.
+ * [isDebugBuild] exposes the action to replay onboarding.
+ */
 @Composable
 fun SettingsScreen(
     model: SettingsModel,

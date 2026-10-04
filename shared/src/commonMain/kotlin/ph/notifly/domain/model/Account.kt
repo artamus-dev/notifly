@@ -23,6 +23,12 @@ data class Account(
     val linkedApps: Set<String> = emptySet(),
     val creditLimitMinor: Long? = null,
 ) {
+    /**
+     * Checks account fields without changing them.
+     * @throws IllegalArgumentException if the name is blank, a supplied last-four value is not four ASCII
+     * digits, a supplied billing day is outside 1–31, or a supplied credit limit in centavos is not positive.
+     * Card type, billing days, and credit limit must all be null for non-card accounts.
+     */
     fun validate() {
         require(name.isNotBlank()) { "Enter an account name." }
         require(lastFour == null || lastFour.matches(Regex("[0-9]{4}"))) { "Enter exactly four digits." }

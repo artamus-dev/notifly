@@ -29,6 +29,7 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
 
 val databaseMigrations = arrayOf(
     object : androidx.room.migration.Migration(12, 13) {
+        /** Adds optional credit limits in centavos; existing accounts receive null. Database errors propagate. */
         override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
             connection.prepare("ALTER TABLE accounts ADD COLUMN creditLimitMinor INTEGER").use { it.step() }
         }

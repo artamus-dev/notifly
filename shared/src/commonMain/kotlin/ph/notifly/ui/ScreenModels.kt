@@ -691,6 +691,10 @@ class AllowListModel(private val repository: AllowListRepository, private val fi
 }
 /** First run finishes directly into the local ledger. */
 class OnboardingModel(private val preferences: AppPreferences) : ScreenModel() {
+    /**
+     * Returns a job that persists onboarding completion, then emits navigation to Home.
+     * Save failures become UI messages through [work]; cancellation is preserved.
+     */
     fun finish() = work {
         preferences.completeOnboarding()
         mutableEvents.emit(UiEvent.Navigate("home"))

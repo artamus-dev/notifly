@@ -8,7 +8,11 @@ data class AccountBalance(val account: Account, val estimate: Long) {
         ?.let { ManualBalance(account.balanceMinor, it) }
     val netValue get() = if (account.type == AccountType.CARD) -estimate else estimate
 
-    /** Whole percent, capped at 1000 for a "999+%" label. All money arithmetic stays in Long. */
+    /**
+     * Estimated debt as a percentage of the credit limit, rounded down and capped at 1000 for a "999+%" label.
+     * Negative estimates count as zero; returns null for non-card accounts or absent/nonpositive limits.
+     * All money arithmetic stays in Long.
+     */
     val creditUtilizationPercent: Int? get() {
         val limit = account.creditLimitMinor?.takeIf { it > 0 && account.type == AccountType.CARD } ?: return null
         val debt = estimate.coerceAtLeast(0L)

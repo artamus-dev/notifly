@@ -125,7 +125,12 @@ internal fun rememberCountUp(key: String, ready: Boolean, hidden: Boolean): () -
 internal fun rollDigits(text: String, progress: Float): String =
     if (progress >= 1f) text else text.map { if (it in '0'..'9') '0' + ((it - '0') * progress).toInt() else it }.joinToString("")
 
-/** [minor] as money whose digits roll up once per launch; TalkBack reads only the final figure. */
+/**
+ * [minor] in centavos as money whose digits roll up once per [key] per launch when [ready].
+ * [hidden] obscures the figure; an entrance first made ready while hidden is skipped (see [rememberCountUp]).
+ * TalkBack reads the final figure with [prefix], or "Amount hidden" while hidden.
+ * [minLines] reserves vertical space even when the amount fits on fewer lines.
+ */
 @Composable
 internal fun CountUpMoney(
     minor: Long, key: String, ready: Boolean, hidden: Boolean, cents: Color, style: TextStyle, modifier: Modifier = Modifier,

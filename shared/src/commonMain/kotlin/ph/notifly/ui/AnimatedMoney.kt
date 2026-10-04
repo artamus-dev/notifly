@@ -15,7 +15,11 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 
-/** Animate between exact centavo values; Compose honours the system animator duration scale. */
+/**
+ * Animates changes between exact centavo values; Compose honors the system animator duration scale.
+ * [key] identifies the once-per-launch count-up entrance, enabled by [ready]; see [rememberCountUp].
+ * Screen readers receive the target amount, or "Amount hidden" when [hidden] obscures the figure.
+ */
 @Composable
 internal fun AnimatedMoney(amount: Long, hidden: Boolean, key: String, ready: Boolean, style: TextStyle,
                            modifier: Modifier = Modifier, autoSize: TextAutoSize? = null, minLines: Int = 1, maxLines: Int = 1) {

@@ -148,6 +148,11 @@ internal fun balanceInput(text: String): Long? {
     return if (clean.startsWith("-")) -minor else minor
 }
 
+/**
+ * Edits an account, or creates one when [id] is zero; a missing nonzero ID shows an unavailable message.
+ * Balances accept signed PHP amounts. Card credit limits must be positive, or blank to remove the limit.
+ * Invalid input stays in the form; an invalid credit limit scrolls into view. Valid saves go through [model].
+ */
 @Composable
 fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
     val s by model.state.collectAsState()

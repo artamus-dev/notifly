@@ -79,6 +79,11 @@ internal fun rememberDemoData(demo: Boolean): DemoDataModel.Data? {
     return if (demo) model.data(seed) else null
 }
 
+/**
+ * Hosts themed navigation, onboarding, and the PIN lock using repositories supplied by Koin.
+ * [demo] selects the initial data mode; demo repositories replace ledger data while preferences remain shared.
+ * [launchRoute] is opened only after onboarding; changing [launchRouteKey] can reopen the same route.
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3AdaptiveNavigationSuiteApi::class, ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun NotiflyApp(
@@ -145,6 +150,11 @@ fun NotiflyApp(
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(messages) { messages.collect { snackbar.showSnackbar(it) } }
     val scope = rememberCoroutineScope()
+    /**
+     * Opens [target], reusing the settings or list entry when returning from an editor.
+     * Account saves return to the previous screen if no account list is on the stack.
+     * Top-level destinations clear the earlier destination stack.
+     */
     fun navigate(target: String) {
         if (route == target) return
         if (target in listOf("accounts", "categories") &&

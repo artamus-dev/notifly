@@ -30,6 +30,10 @@ data class CapturedDraftEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0
     val inbound: Boolean?, val occurredAtMillis: Long, val sourceApp: String,
     val accountId: Long?, val toAccountId: Long?, val accountHint: String?)
 
+/**
+ * Restores an account using only [links] with its ID, collapsing duplicate package names.
+ * @throws IllegalArgumentException if the stored type is not an [AccountType] name.
+ */
 fun AccountEntity.toDomain(links: List<AccountAppEntity>) = Account(id, name, AccountType.valueOf(type),
     cardType, lastFour, freeTransfer, balanceMinor, Instant.fromEpochMilliseconds(balanceAsOfMillis),
     dueDate, statementDate, archived, links.filter { it.accountId == id }.map { it.packageName }.toSet(), creditLimitMinor)
@@ -65,6 +69,14 @@ interface LedgerDao : TransactionDao {
     @Query("INSERT OR REPLACE INTO pending_changes(transactionId, operation) SELECT id, 'UPSERT' FROM transactions WHERE categoryId = :id AND status = 'CONFIRMED' AND currency = 'PHP'")
     suspend fun enqueueCategoryRename(id: Long)
 
+    /**
+     * Saves account details and replaces app links in one transaction, returning the account ID.
+     * An ID of zero creates an account. Names and card networks are trimmed; a null credit limit clears it.
+     * Database errors, including duplicate normalized names, propagate.
+     *
+     * @throws IllegalArgumentException if [Account.validate] fails, an account with transactions changes
+     * between assets and card debt, or a new app link is not a finance app. Existing links may be retained.
+     */
     @androidx.room.Transaction
     suspend fun saveAccount(account: Account): Long {
         account.validate()
