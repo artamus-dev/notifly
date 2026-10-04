@@ -514,6 +514,11 @@ private fun TransactionFilter.icon() = when (this) {
     TransactionFilter.TRANSFER -> Res.drawable.symbol_swap_horiz
 }
 
+/**
+ * Shows searchable transactions with status/type filters, editing, confirmation, and deletion actions.
+ * Expanded search fills compact windows and docks on medium or wider windows; collapsing keeps the query.
+ * Outside selection mode, Back clears a query when search is collapsed. [appLabels] also supplies search names.
+ */
 @Composable
 fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> = emptyMap(),
                        snackbar: SnackbarHostState? = null, demo: Boolean = false) {
@@ -529,7 +534,11 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
     val searchField = rememberTextFieldState(s.query)
     val searchBar = rememberSearchBarState()
     val scope = rememberCoroutineScope()
-    LaunchedEffect(searchField) { snapshotFlow { searchField.text.toString() }.collect { model.search(it) } }
+    // A restored field can differ from the fresh model's query (process death), so only skip text the model already has.
+    LaunchedEffect(searchField) {
+        var sent = s.query
+        snapshotFlow { searchField.text.toString() }.collect { if (it != sent) { sent = it; model.search(it) } }
+    }
     // The expanded view handles its own Back; collapsed, Back first drops a query still filtering the list.
     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None),
         isBackEnabled = s.query.isNotEmpty() && !selectionMode && searchBar.currentValue == SearchBarValue.Collapsed,
@@ -572,7 +581,9 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
             ) else AppBarWithSearch(searchBar, searchInput)
         }
-            if (!selectionMode) {
+            val locked = LocalAppLocked.current
+            LaunchedEffect(locked) { if (locked) searchBar.animateToCollapsed() }
+            if (!selectionMode && !locked) {
                 val results: @Composable ColumnScope.() -> Unit = {
                     TransactionSearchResults(s, appLabels) { t ->
                         scope.launch { searchBar.animateToCollapsed() }
@@ -590,6 +601,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
     ) { padding ->
     val density = LocalDensity.current
     val imeVisible = WindowInsets.ime.getBottom(density) > 0
+    val searching = searchBar.currentValue == SearchBarValue.Expanded
     Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
         if (!(searchBar.currentValue == SearchBarValue.Expanded && imeVisible)) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Space.lg, vertical = Space.sm),
@@ -1243,8 +1255,8 @@ fun BudgetsScreen(model: BudgetsModel) {
     val s = model.state.collectAsState().value ?: run { CircularProgressIndicator(); return }
     // Archived categories stay listed while they hold a budget, since it still counts toward the cap.
     val categories = s.categories.filter { !it.archived || it.budgetMinor != null }
-    var monthly by remember { mutableStateOf(s.monthly?.let(::amountText).orEmpty()) }
-    val edits = remember { mutableStateMapOf<Long, String>() }
+    val monthly = model.monthlyDraft ?: s.monthly?.let(::amountText).orEmpty()
+    val edits = model.categoryDrafts
     fun text(category: Category) = edits[category.id] ?: category.budgetMinor?.let(::amountText).orEmpty()
     fun invalid(text: String) = text.isNotBlank() && parseAmountMinor(text) == null
     var attempted by remember { mutableStateOf(false) }
@@ -1275,7 +1287,7 @@ fun BudgetsScreen(model: BudgetsModel) {
                         Modifier.padding(vertical = 8.dp))
                 }
                 item {
-                    MoneyField(monthly, { monthly = it; attempted = false }, label = { Text("Monthly budget") }, Modifier.fillMaxWidth(),
+                    MoneyField(monthly, { model.monthlyDraft = it; attempted = false }, label = { Text("Monthly budget") }, Modifier.fillMaxWidth(),
                         prefix = { Text("₱") }, isError = attempted && (invalid(monthly) || over),
                         supportingText = when {
                             attempted && invalid(monthly) -> { { Text(AMOUNT_ERROR) } }
@@ -1322,15 +1334,28 @@ fun LicensesScreen() {
     LibrariesContainer(libraries, Modifier.fillMaxSize())
 }
 
+/**
+ * Shows app search and toggles for capture access or finance classification, as selected by [model].
+ * Choosing a suggestion narrows the list without toggling the app; editing the query resets that selection.
+ * A non-null [onFinish] adds the final onboarding step and a finish button, enabled even with no apps selected.
+ */
 @Composable
 fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
     val s by model.state.collectAsState()
-    val searchField = rememberTextFieldState()
+    val searchField = rememberTextFieldState(s.query)
     val searchBar = rememberSearchBarState()
     val scope = rememberCoroutineScope()
-    LaunchedEffect(searchField) { snapshotFlow { searchField.text.toString() }.collect { model.search(it) } }
+    // The model outlives the screen (pane recreation), so the seeded text must not clear its selected suggestion.
+    // A restored field can differ from a fresh model's query (process death), so only skip text the model already has.
+    LaunchedEffect(searchField) {
+        var sent = s.query
+        snapshotFlow { searchField.text.toString() }.collect { if (it != sent) { sent = it; model.search(it) } }
+    }
+    val locked = LocalAppLocked.current
+    LaunchedEffect(locked) { if (locked) searchBar.animateToCollapsed() }
     val searchInput = @Composable {
         SearchBarDefaults.InputField(searchField, searchBar,
+            modifier = Modifier.fillMaxWidth(),
             onSearch = { scope.launch { searchBar.animateToCollapsed() } },
             placeholder = { Text("Search apps") },
             leadingIcon = {
@@ -1352,9 +1377,11 @@ fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
         Text(if (onFinish != null) "Only apps you select are read. Pick the bank and e-wallet apps that send you payment alerts."
             else if (s.finance) "Pick the bank and wallet apps you move money between. Matching in and out alerts become one transfer."
             else "Only apps you explicitly enable can create captures.", Modifier.padding(vertical = Space.sm))
-        SearchBar(searchBar, searchInput, Modifier.fillMaxWidth().padding(bottom = 16.dp))
+        // The docked popup defaults to 360dp; match it to the bar so the bar doesn't show through.
+        var barWidth by remember { mutableIntStateOf(0) }
+        SearchBar(searchBar, searchInput, Modifier.fillMaxWidth().padding(bottom = 16.dp).onSizeChanged { barWidth = it.width })
         // Suggestions narrow the page to one app; submitting keeps every match on the page.
-        ExpandedDockedSearchBar(searchBar, searchInput) {
+        if (!locked) ExpandedDockedSearchBar(searchBar, searchInput, Modifier.width(with(LocalDensity.current) { barWidth.toDp() })) { Column(Modifier.verticalScroll(rememberScrollState())) {
             val settled = searchField.text.toString().let { it.isNotBlank() && it == s.query }
             s.suggestions.takeIf { settled }.orEmpty().forEach { app ->
                 ListItem(onClick = { model.selectSuggestion(app.packageName); scope.launch { searchBar.animateToCollapsed() } },
@@ -1364,7 +1391,7 @@ fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
             }
             if (settled && s.suggestions.isEmpty()) Text("No apps match \"${s.query}\".", Modifier.padding(Space.lg),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        } }
     val plain = ListItemDefaults.colors().let {
         ListItemDefaults.colors(selectedContainerColor = it.containerColor, selectedContentColor = it.contentColor)
     }
