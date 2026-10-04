@@ -94,9 +94,13 @@ class HomeAccountsTest {
 
     @Test fun reviewCountsRemainVisibleWhenClearedAndCardsStayUniform() {
         accountRows.value = listOf(
-            Account(1, "An exceptionally long wallet name that must truncate", AccountType.WALLET),
+            Account(1, "An exceptionally long wallet name that must truncate", AccountType.WALLET, balanceMinor = 9_000_000_000L),
             Account(2, "Card", AccountType.CARD, balanceMinor = 35000, creditLimitMinor = 100000))
-        compose.setContent { NotiflyTheme { HomeScreen(model) } }
+        compose.setContent {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides
+                androidx.compose.ui.unit.Density(density.density, 1.5f)) { NotiflyTheme { HomeScreen(model) } }
+        }
         compose.waitUntil { model.state.value.loaded }
         compose.onNodeWithContentDescription("Bills, 0 to review").assertExists().assertHasClickAction()
         compose.onNodeWithContentDescription("Accounts, 0 to review").assertExists().assertHasClickAction()
@@ -109,6 +113,15 @@ class HomeAccountsTest {
         val wallet = compose.onNodeWithText("An exceptionally long wallet name that must truncate").fetchSemanticsNode().boundsInRoot
         val card = compose.onNodeWithText("Card").fetchSemanticsNode().boundsInRoot
         Assert.assertEquals(wallet.height, card.height, 1f)
+        var amountLayout: androidx.compose.ui.text.TextLayoutResult? = null
+        compose.onNodeWithText(money(9_000_000_000L), useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action ->
+                val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                Assert.assertTrue(action(layouts))
+                amountLayout = layouts.single()
+            }
+        Assert.assertTrue("Large balances must wrap instead of clipping", amountLayout!!.lineCount > 1)
+        Assert.assertFalse("All balance digits must remain visible", amountLayout!!.hasVisualOverflow)
         compose.onNodeWithText("35% of limit used").assertExists()
         compose.runOnIdle { model.hideAmounts(true) }
         compose.waitUntil { model.state.value.hideAmounts }

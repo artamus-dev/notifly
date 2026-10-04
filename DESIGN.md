@@ -217,7 +217,7 @@ Open ring (tertiary, 2dp stroke, 64% of box) when pending; filled `accents.confi
 ### Home balance and review row (signature)
 Halaya container with "Confirmed balance" and an animated split-money headline. Pending money has its own "pending · not counted" line. Below it, three equal review actions stay visible in this order: Transactions, Bills, Accounts. Active counts use secondaryContainer and an open ring; zero counts use surfaceContainer, a check, and "All clear".
 
-Account tiles keep the same line slots, ellipsize names to one line, and animate balance changes. Credit cards show confirmed debt as a percentage of an optional credit limit; hiding amounts also hides utilization. At 720dp of available content width, Home uses equal independently scrolling panes, with Recent on the right.
+Account tiles keep the same line slots, ellipsize names to one line, and animate balance changes. Credit cards show confirmed debt as a percentage of an optional credit limit; hiding amounts also hides utilization. When the adaptive window supports two panes, Home uses equal preferred pane widths and independent scrolling, with Recent on the right. Hinge-aware scaffolding keeps content clear of separating folds.
 
 ### Motion
 Material motion patterns with the system's remove-animations setting honoured. Brand movements are restrained: a pending ring breathes gently, a tick appears only after confirmation, slips settle into the tray with a soft bounce. Never decorative loops on data screens.

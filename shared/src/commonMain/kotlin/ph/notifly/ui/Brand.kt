@@ -129,12 +129,12 @@ internal fun rollDigits(text: String, progress: Float): String =
 @Composable
 internal fun CountUpMoney(
     minor: Long, key: String, ready: Boolean, hidden: Boolean, cents: Color, style: TextStyle, modifier: Modifier = Modifier,
-    prefix: String = "", color: Color = Color.Unspecified, maxLines: Int = Int.MAX_VALUE, autoSize: TextAutoSize? = null,
+    prefix: String = "", color: Color = Color.Unspecified, maxLines: Int = Int.MAX_VALUE, autoSize: TextAutoSize? = null, minLines: Int = 1,
 ) {
     val progress = rememberCountUp(key, ready, hidden)
     val final = money(minor)
     Text(AnnotatedString(prefix) + splitMoney(rollDigits(final, progress()), cents), color = color, style = style,
-        maxLines = maxLines, autoSize = autoSize,
+        maxLines = maxLines, minLines = minLines, autoSize = autoSize,
         modifier = modifier.then(hiddenMoneyModifier(hidden)).semantics { contentDescription = prefix + final })
 }
 

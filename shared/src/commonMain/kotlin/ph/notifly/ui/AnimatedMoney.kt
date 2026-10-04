@@ -18,7 +18,7 @@ import androidx.compose.ui.text.TextStyle
 /** Animate between exact centavo values; Compose honours the system animator duration scale. */
 @Composable
 internal fun AnimatedMoney(amount: Long, hidden: Boolean, key: String, ready: Boolean, style: TextStyle,
-                           modifier: Modifier = Modifier, autoSize: TextAutoSize? = null) {
+                           modifier: Modifier = Modifier, autoSize: TextAutoSize? = null, minLines: Int = 1, maxLines: Int = 1) {
     AnimatedContent(targetState = amount, modifier = modifier.clearAndSetSemantics {
         contentDescription = if (hidden) "Amount hidden" else money(amount)
     }, transitionSpec = {
@@ -26,6 +26,6 @@ internal fun AnimatedMoney(amount: Long, hidden: Boolean, key: String, ready: Bo
             (fadeOut(tween(120)) + slideOutVertically(tween(220)) { -it / 4 })
     }, label = "Balance") { value ->
         CountUpMoney(value, key, ready, hidden, LocalContentColor.current.copy(alpha = 0.55f),
-            style = style, maxLines = 1, autoSize = autoSize)
+            style = style, minLines = minLines, maxLines = maxLines, autoSize = autoSize)
     }
 }

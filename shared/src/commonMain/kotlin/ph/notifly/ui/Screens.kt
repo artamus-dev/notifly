@@ -323,7 +323,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                                 }
                             }
                         }
-                    AccountTile(account, s.hideAmounts, s.loaded, reordering, tileModifier,
+                    AccountTile(account, accounts.map { it.estimate }, s.hideAmounts, s.loaded, reordering, tileModifier,
                         handleModifier = Modifier.onGloballyPositioned { drag.handles[id] = it },
                         edit = { editingAccountId = account.account.id })
                     DisposableEffect(id) { onDispose { drag.handles.remove(id) } }
@@ -453,7 +453,7 @@ private fun AccountsHeader(total: Long, hidden: Boolean, loaded: Boolean, canReo
             if (canReorder || reordering) TextButton(onClick = reorder) { Text(if (reordering) "Done" else "Reorder") }
         }
         AnimatedMoney(total, hidden, "home-accounts", loaded, style = MaterialTheme.typography.titleMedium.tabular(),
-            modifier = Modifier.padding(horizontal = Space.xs))
+            modifier = Modifier.padding(horizontal = Space.xs), maxLines = Int.MAX_VALUE)
         Text(if (reordering) "Drag a handle to move an account. Moves are saved on this device."
             else "Estimated from confirmed transactions. Tap an account to enter its actual balance.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -462,7 +462,7 @@ private fun AccountsHeader(total: Long, hidden: Boolean, loaded: Boolean, canReo
 }
 
 @Composable
-private fun AccountTile(account: AccountBalance, hidden: Boolean, loaded: Boolean, reordering: Boolean, modifier: Modifier,
+private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: Boolean, loaded: Boolean, reordering: Boolean, modifier: Modifier,
                         handleModifier: Modifier, edit: () -> Unit) {
     val card = account.account.type == AccountType.CARD
     val percent = account.creditUtilizationPercent
@@ -472,7 +472,14 @@ private fun AccountTile(account: AccountBalance, hidden: Boolean, loaded: Boolea
         .then(if (reordering) Modifier else Modifier.clickable(onClickLabel = "Edit ${account.account.name} balance", onClick = edit))
         .semantics(mergeDescendants = true) {},
         shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(Modifier.padding(Space.md), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(Space.md)) {
+        val balanceStyle = MaterialTheme.typography.titleMedium.tabular()
+        val measurer = rememberTextMeasurer()
+        val balanceLines = balances.maxOfOrNull { value ->
+            measurer.measure(money(value), style = balanceStyle,
+                constraints = androidx.compose.ui.unit.Constraints(maxWidth = constraints.maxWidth)).lineCount
+        } ?: 1
+        Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
                 AppIcon(account.account.linkedApps.firstOrNull().orEmpty(), account.account.name)
@@ -483,9 +490,8 @@ private fun AccountTile(account: AccountBalance, hidden: Boolean, loaded: Boolea
             }
             Text(account.account.name, style = MaterialTheme.typography.titleMedium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            AnimatedMoney(account.estimate, hidden, "account-${account.account.id}", loaded, style = MaterialTheme.typography.titleMedium.tabular(),
-                modifier = Modifier.fillMaxWidth(),
-                autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 16.sp))
+            AnimatedMoney(account.estimate, hidden, "account-${account.account.id}", loaded, style = balanceStyle,
+                modifier = Modifier.fillMaxWidth(), minLines = balanceLines, maxLines = Int.MAX_VALUE)
             Text(if (account.account.archived) "Archived" else if (card) "Debt owed" else "Balance",
                 style = MaterialTheme.typography.labelMedium, maxLines = 1,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -499,6 +505,7 @@ private fun AccountTile(account: AccountBalance, hidden: Boolean, loaded: Boolea
                 color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 drawStopIndicator = {})
             else Spacer(Modifier.height(4.dp))
+        }
         }
     }
 }
