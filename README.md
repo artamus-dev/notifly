@@ -151,10 +151,10 @@ Release builds read each value from a Gradle property (for example in `~/.gradle
 | `sentryDsn` | `SENTRY_DSN` | Optional crash reporting |
 | | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | Optional mapping upload |
 
-If the signing variables aren't set, the local release build is unsigned. Pushing a `v*.*.*` tag runs [`release.yml`](.github/workflows/release.yml), which builds a signed AAB and publishes a GitHub Release.
+If the signing variables aren't set, the local release build is unsigned. Pushing a `v*.*.*` tag runs [`release.yml`](.github/workflows/release.yml), which builds a signed AAB and creates a draft GitHub Release.
 
 Tagged builds use the tag as their displayed version. Other source builds read
-[`VERSION`](VERSION). After publishing, the release workflow commits the newest
+[`VERSION`](VERSION). When you publish the draft, [`release-metadata.yml`](.github/workflows/release-metadata.yml) commits the newest
 published version and [`CHANGELOG.md`](CHANGELOG.md) to `master`, so pulling
 `master` also updates the version shown in Settings. Release notes opens the
 GitHub release for that version. With protected `master`, configure the
