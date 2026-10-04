@@ -154,11 +154,12 @@ class BudgetsModel(private val preferences: AppPreferences, private val ledger: 
     var monthlyDraft by mutableStateOf<String?>(null)
     val categoryDrafts = mutableStateMapOf<Long, String>()
     fun discardDrafts() { monthlyDraft = null; categoryDrafts.clear() }
-    /** Edits made while a save was in flight differ from what was written, so they stay. */
+    /** Edits made while a save was in flight differ from what was written, so they stay; "1." is not the blank that was saved. */
     private fun clearSubmittedDrafts(monthly: Long?, budgets: Map<Long, Long?>) {
-        if (monthlyDraft != null && parseAmountMinor(monthlyDraft!!) == monthly) monthlyDraft = null
+        fun submitted(text: String, minor: Long?) = if (minor == null) text.isBlank() else parseAmountMinor(text) == minor
+        monthlyDraft?.let { if (submitted(it, monthly)) monthlyDraft = null }
         categoryDrafts.keys.toList().forEach { id ->
-            if (id in budgets && parseAmountMinor(categoryDrafts.getValue(id)) == budgets[id]) categoryDrafts.remove(id)
+            if (id in budgets && submitted(categoryDrafts.getValue(id), budgets[id])) categoryDrafts.remove(id)
         }
     }
     val state = combine(preferences.monthlyBudget, ledger.observeCategories()) { monthly, categories ->
