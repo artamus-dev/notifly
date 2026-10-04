@@ -1,5 +1,9 @@
 package ph.notifly.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -149,6 +153,10 @@ data class BudgetsState(val monthly: Long?, val categories: List<Category>)
 class BudgetsModel(private val preferences: AppPreferences, private val ledger: LedgerRepository) : ScreenModel() {
     private val mutableBusy = MutableStateFlow(false)
     val busy = mutableBusy.asStateFlow()
+    /** Edits live here rather than in the screen so folding between one and two panes keeps them; saved values stay until the pane closes. */
+    var monthlyDraft by mutableStateOf<String?>(null)
+    val categoryDrafts = mutableStateMapOf<Long, String>()
+    fun discardDrafts() { monthlyDraft = null; categoryDrafts.clear() }
     val state = combine(preferences.monthlyBudget, ledger.observeCategories()) { monthly, categories ->
         BudgetsState(monthly, categories.filter { it.type == TransactionType.EXPENSE })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -459,10 +467,10 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
 
 data class SettingsState(val palette: NotiflyPalette = NotiflyPalette.Ube, val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val crashReporting: Boolean = false,
-    val pinSet: Boolean = false, val biometric: Boolean = false, val billReminderDays: Int? = null)
-class SettingsModel(private val preferences: AppPreferences) : ScreenModel() {
-    val state = combine(preferences.palette, preferences.themeMode, preferences.crashReporting) { palette, mode, crash ->
-        SettingsState(palette, mode, crashReporting = crash)
+    val pinSet: Boolean = false, val biometric: Boolean = false, val billReminderDays: Int? = null, val pendingCount: Int = 0)
+class SettingsModel(private val preferences: AppPreferences, pending: Flow<Int>) : ScreenModel() {
+    val state = combine(preferences.palette, preferences.themeMode, preferences.crashReporting, pending) { palette, mode, crash, pendingCount ->
+        SettingsState(palette, mode, crashReporting = crash, pendingCount = pendingCount)
     }
         .combine(preferences.pinSet) { s, pin -> s.copy(pinSet = pin) }
         .combine(preferences.biometricUnlock) { s, bio -> s.copy(biometric = bio) }
