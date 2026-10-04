@@ -152,8 +152,8 @@ A single violet hue family on near-black plum, with one pale lilac light and no 
 - **Display** (Fraunces, Material display scale, −0.025em): Brand lines only: onboarding statements and taglines ("Nothing counts until you do."). Not screen titles: "Welcome back" is Geist `headlineMedium`.
 - **Voice** (`typography.voice`, Fraunces italic 26/32sp): Empty-state titles and single spoken lines.
 - **Balance** (`typography.balance`, Geist SemiBold, −0.035em, tabular, from `headlineLarge`): The confirmed balance and insight totals. On the hero it auto-sizes 24sp to 44sp to fit on one line.
-- **Headline** (Geist, Material scale): Screen and auth titles, keypad digits.
-- **Title** (Geist Medium, −0.015em): Screen titles, row titles, amounts in lists.
+- **Headline** (Geist, Material scale): Screen titles and keypad digits.
+- **Title** (Geist Medium, −0.015em): Row titles, amounts in lists.
 - **Body** (Geist Regular): Descriptions, supporting text, explanations.
 - **Label** (Geist Medium): Buttons, chips, nav labels.
 - **Stamp** (Geist Mono Medium, +0.12em, uppercase): `labelSmall` only; receipt-style metadata and state tags.
@@ -214,8 +214,10 @@ Avatar (40dp, app icon or initial) crossfades to a check-circle when selected. T
 ### Status Mark (signature)
 Open ring (tertiary, 2dp stroke, 64% of box) when pending; filled `accents.confirmed` (Ube) circle with a Gata check when confirmed. Decorative; rows announce status in words.
 
-### Balance Hero with Review Tray (signature)
-Halaya container with "Confirmed balance" label and split-money headline. Below it, only when there are drafts, an inset tray (18dp radius, surface at about 35% alpha) holding the pending ring, "N to review", "−₱X · not counted", and a Review button. The tray grows with `animateContentSize`.
+### Home balance and review row (signature)
+Halaya container with "Confirmed balance" and an animated split-money headline. Pending money has its own "pending · not counted" line. Below it, three equal review actions stay visible in this order: Transactions, Bills, Accounts. Active counts use secondaryContainer and an open ring; zero counts use surfaceContainer, a check, and "All clear".
+
+Account tiles keep the same line slots, ellipsize names to one line, and animate balance changes. Credit cards show confirmed debt as a percentage of an optional credit limit; hiding amounts also hides utilization. At 720dp of available content width, Home uses equal independently scrolling panes, with Recent on the right.
 
 ### Motion
 Material motion patterns with the system's remove-animations setting honoured. Brand movements are restrained: a pending ring breathes gently, a tick appears only after confirmation, slips settle into the tray with a soft bounce. Never decorative loops on data screens.

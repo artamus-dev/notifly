@@ -106,7 +106,6 @@ fun NotiflyApp(
     messages: kotlinx.coroutines.flow.Flow<String> = kotlinx.coroutines.flow.emptyFlow(),
 ) {
     val preferences = koinInject<AppPreferences>()
-    val database = koinInject<ph.notifly.data.local.AppDatabase>()
     val realTransactions = koinInject<TransactionRepository>()
     val realApps = koinInject<AllowListRepository>()
     val realLedger = koinInject<LedgerRepository>()
@@ -156,9 +155,8 @@ fun NotiflyApp(
         if ((target == "accounts" && route == "account/{id}") ||
             (target == "categories" && route == "category/{id}/{type}")) {
             if (nav.popBackStack(target, inclusive = false)) return
-            // Opened from a transaction editor's "Create an account": return there so it picks up the new account.
-            if (target == "accounts" && nav.previousBackStackEntry?.destination?.route?.substringBefore('?') in
-                listOf("edit/{id}", "transactions", "draft/{id}", "from-log/{captureId}", "pay-bill/{id}") && nav.popBackStack()) return
+            // Home also opens account details; return there after saving if no account list was opened.
+            if (target == "accounts" && nav.popBackStack()) return
         }
         nav.navigate(target) {
             launchSingleTop = true
@@ -195,7 +193,7 @@ fun NotiflyApp(
         val adaptiveType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
         val navigationSuiteType = when {
             route in topLevel -> adaptiveType
-            route == "auth" || route?.startsWith("onboarding") == true || route == "choose-apps" -> NavigationSuiteType.None
+            route?.startsWith("onboarding") == true || route == "choose-apps" -> NavigationSuiteType.None
             // A rail stays put on read-only secondary screens so it can't skip an editor's discard prompt.
             adaptiveType != NavigationSuiteType.NavigationBar && route in railSecondary -> adaptiveType
             else -> NavigationSuiteType.None
@@ -248,8 +246,6 @@ fun NotiflyApp(
                         OnboardingScreen(m, it.arguments?.read { getInt("page") } ?: 0, requestPermission, permissionAvailable, batteryExempt, requestBatteryExemption)
                     } }
                 }
-                composable("auth") { val m = viewModel { AuthModel(preferences, demo) }; Events(m, handle)
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { Box(Modifier.widthIn(max = FormWidth).fillMaxSize()) { AuthScreen(m, demo) } } }
                 composable("home") { val m = viewModel { HomeModel(transactions, apps, preferences, ledger, bills) }; Events(m, handle); HomeScreen(m, appLabels, snackbar, demo,
                     allowed.filter { it.listening }.map { it.label }, permissionAvailable, requestPermission) }
                 composable("insights") { val m = viewModel { InsightsModel(transactions, preferences, ledger) }; Events(m, handle)
@@ -315,7 +311,7 @@ fun NotiflyApp(
                             } })
                     }
                 }
-                composable("settings") { val m = viewModel { SettingsModel(preferences, database.transactionDao().observePendingCount()) }; Events(m, handle)
+                composable("settings") { val m = viewModel { SettingsModel(preferences) }; Events(m, handle)
                     val subtitle = if (demo) "Demo" else null
                     val settingsList: @Composable () -> Unit = {
                         SettingsScreen(m, permissionAvailable, requestPermission, versionName, isDebugBuild, biometricAvailable, authenticateBiometric,

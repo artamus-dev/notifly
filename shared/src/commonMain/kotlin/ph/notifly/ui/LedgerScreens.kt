@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.text.TextRange
@@ -157,6 +158,10 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
     var name by remember(id) { mutableStateOf(original?.name.orEmpty()) }
     var type by remember(id) { mutableStateOf(original?.type ?: AccountType.WALLET) }
     var cardType by remember(id) { mutableStateOf(original?.cardType.orEmpty()) }
+    var creditLimit by remember(id) { mutableStateOf(original?.creditLimitMinor?.let(::amountText).orEmpty()) }
+    var creditLimitError by remember(id) { mutableStateOf(false) }
+    val formState = rememberLazyListState()
+    LaunchedEffect(creditLimitError) { if (creditLimitError) formState.animateScrollToItem(3) }
     var lastFour by remember(id) { mutableStateOf(original?.lastFour.orEmpty()) }
     var free by remember(id) { mutableStateOf(original?.freeTransfer ?: false) }
     var amount by remember(id) { mutableStateOf(amountText(original?.balanceMinor ?: 0)) }
@@ -169,6 +174,8 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
     var deleting by remember { mutableStateOf(false) }
     val save: () -> Unit = {
         val balance = balanceInput(amount)
+        val limit = creditLimit.takeIf { type == AccountType.CARD && it.isNotBlank() }?.let(::parseAmountMinor)
+        creditLimitError = type == AccountType.CARD && creditLimit.isNotBlank() && limit == null
         val dueDay = due.takeIf { it.isNotBlank() }?.toIntOrNull()
         val statementDay = statement.takeIf { it.isNotBlank() }?.toIntOrNull()
         error = when {
@@ -178,11 +185,11 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
             s.accounts.any { it.id != id && it.name.equals(name.trim(), true) } -> "Choose a unique account name."
             else -> null
         }
-        if (error == null && balance != null) {
+        if (error == null && !creditLimitError && balance != null) {
             val account = Account(id, name, type, cardType.trim().takeIf { type == AccountType.CARD && it.isNotEmpty() },
                 lastFour.trim().takeIf { it.isNotEmpty() }, free, balance,
                 if (reconcile) Clock.System.now() else original?.balanceAsOf ?: Clock.System.now(),
-                dueDay.takeIf { type == AccountType.CARD }, statementDay.takeIf { type == AccountType.CARD }, archived, links)
+                dueDay.takeIf { type == AccountType.CARD }, statementDay.takeIf { type == AccountType.CARD }, archived, links, creditLimitMinor = limit)
             try { account.validate(); model.save(account) } catch (e: IllegalArgumentException) { error = e.message }
         }
     }
@@ -190,13 +197,18 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
         Button(enabled = !busy, onClick = save, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(if (busy) "Saving…" else "Save account") }
     }, topBarAction = { TextButton(enabled = !busy, onClick = save) { Text(if (busy) "Saving…" else "Save account") }
     }) { contentModifier ->
-        LazyColumn(contentModifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        LazyColumn(contentModifier, state = formState, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item { OutlinedTextField(name, { name = it }, label = { Text("Name") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
             item { ChoiceField("Type", type.name.lowercase().replaceFirstChar { it.uppercase() }, AccountType.entries,
                 label = { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } }) { type = it } }
             item { OutlinedTextField(lastFour, { lastFour = it }, label = { Text("Last four digits (optional)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(), singleLine = true) }
             if (type == AccountType.CARD) {
+                item { MoneyField(creditLimit, { creditLimit = it; creditLimitError = false },
+                    label = { Text("Credit limit (PHP, optional)") }, isError = creditLimitError,
+                    supportingText = { Text(if (creditLimitError) "Enter a credit limit above zero."
+                        else "Used to show how much of your limit is used on Home.") },
+                    modifier = Modifier.fillMaxWidth()) }
                 item { OutlinedTextField(cardType, { cardType = it }, label = { Text("Card network (optional)") },
                     placeholder = { Text("Visa, Mastercard…") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
                 item { OutlinedTextField(due, { due = it }, label = { Text("Monthly due day (1–31, optional)") },

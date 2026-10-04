@@ -43,7 +43,6 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     private val paletteKey = stringPreferencesKey("palette")
     private val themeModeKey = stringPreferencesKey("theme_mode")
     private val onboardingKey = booleanPreferencesKey("onboarding_complete")
-    private val offlineKey = booleanPreferencesKey("offline")
     private val hideAmountsKey = booleanPreferencesKey("hide_amounts")
     private val homeAccountOrderKey = stringPreferencesKey("home_account_order")
     private val retentionKey =booleanPreferencesKey("keep_raw_text")
@@ -66,7 +65,6 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     val palette = appearance.map { it.palette }.distinctUntilChanged()
     val themeMode = appearance.map { it.themeMode }.distinctUntilChanged()
     val onboardingComplete = data.map { it[onboardingKey] ?: false }
-    val offline = data.map { it[offlineKey] ?: true }
     val hideAmounts = data.map { it[hideAmountsKey] ?: false }
     /** Device-local Home order; an empty list preserves repository ordering. */
     val homeAccountOrder = data.map { prefs ->
@@ -105,7 +103,6 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     suspend fun setThemeMode(value: ThemeMode) { store.edit { it[themeModeKey] = value.name } }
     suspend fun completeOnboarding() { store.edit { it[onboardingKey] = true } }
     suspend fun resetOnboarding() { store.edit { it[onboardingKey] = false } }
-    suspend fun setOffline(value: Boolean) { store.edit { it[offlineKey] = value } }
     suspend fun setHideAmounts(value: Boolean) { store.edit { it[hideAmountsKey] = value } }
     suspend fun setHomeAccountOrder(ids: List<Long>) { store.edit { it[homeAccountOrderKey] = ids.distinct().joinToString(",") } }
     suspend fun setKeepRawText(value: Boolean) { store.edit { it[retentionKey] = value } }
