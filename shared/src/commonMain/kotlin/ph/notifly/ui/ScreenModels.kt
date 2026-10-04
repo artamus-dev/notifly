@@ -150,18 +150,10 @@ data class BudgetsState(val monthly: Long?, val categories: List<Category>)
 class BudgetsModel(private val preferences: AppPreferences, private val ledger: LedgerRepository) : ScreenModel() {
     private val mutableBusy = MutableStateFlow(false)
     val busy = mutableBusy.asStateFlow()
-    /** Unsaved edits live here rather than in the screen so folding between one and two panes keeps them. */
+    /** Edits live here rather than in the screen so folding between one and two panes keeps them; saved values stay until the pane closes. */
     var monthlyDraft by mutableStateOf<String?>(null)
     val categoryDrafts = mutableStateMapOf<Long, String>()
     fun discardDrafts() { monthlyDraft = null; categoryDrafts.clear() }
-    /** Edits made while a save was in flight differ from what was written, so they stay; "1." is not the blank that was saved. */
-    private fun clearSubmittedDrafts(monthly: Long?, budgets: Map<Long, Long?>) {
-        fun submitted(text: String, minor: Long?) = if (minor == null) text.isBlank() else parseAmountMinor(text) == minor
-        monthlyDraft?.let { if (submitted(it, monthly)) monthlyDraft = null }
-        categoryDrafts.keys.toList().forEach { id ->
-            if (id in budgets && submitted(categoryDrafts.getValue(id), budgets[id])) categoryDrafts.remove(id)
-        }
-    }
     val state = combine(preferences.monthlyBudget, ledger.observeCategories()) { monthly, categories ->
         BudgetsState(monthly, categories.filter { it.type == TransactionType.EXPENSE })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -193,7 +185,6 @@ class BudgetsModel(private val preferences: AppPreferences, private val ledger: 
                 throw failure
             }
         }
-        clearSubmittedDrafts(monthly, budgets)
         mutableEvents.emit(UiEvent.Message("Budgets saved"))
         } finally { mutableBusy.value = false }
         }

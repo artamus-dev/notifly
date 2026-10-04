@@ -155,6 +155,8 @@ fun NotiflyApp(
     // Released only after the pane has left composition, so the editor's closing events (completion message, Undo) still arrive.
     LaunchedEffect(billPane, billEditors) { if (billPane == null) billEditors.release() }
     LaunchedEffect(paneId, transactionEditors) { if (paneId == null) transactionEditors.release() }
+    // Leaving the owning tab removes its destination, so a stale editor snapshot must not be reused on return.
+    LaunchedEffect(route) { if (route != "transactions") transactionEditors.release(); if (route != "bills") billEditors.release() }
     var settingsPane by rememberSaveable(demo) { mutableStateOf<String?>(null) }
     val closePane = if (route == "bills" && billPane != null) { { closeBill() } }
         else if (route == "settings" && settingsPane != null) { { settingsPane = null } } else null
