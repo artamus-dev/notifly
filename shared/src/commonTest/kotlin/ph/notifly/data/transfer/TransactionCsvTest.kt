@@ -100,13 +100,24 @@ class TransactionCsvTest {
     @Test fun budgeExportsWithUnexpectedShapeAreRejected() {
         for (bad in listOf(budge.replace("1,01-01", "2,01-01"), budge.replace("Is paid", "Paid"),
             budge.replace("Credit Limit", "Limit"), budge.replace("Goal,whatever", "Other,whatever"),
-            budge.replace("-590.80", "-590.801"), budge.replace("-590.80", "0"), budge.replace("-590.80", "abc"),
+            budge.replace("-590.80", "-590.801"), budge.replace("-590.80", "abc"),
             budge.replace("05-01-2026", "31-02-2026"), budge.replace("PHP,Card A", "USD,Card A"),
             budge.replace(",true,", ",yes,"), budge.substringBefore("Date,Payment"),
             budge.substringBefore("Account,Account Balance"))) {
             val error = assertFailsWith<IllegalArgumentException> { TransactionCsv.decodeEntries(bad) }
             assertFalse(error.message.orEmpty().contains("Coffee"))
         }
+    }
+
+    @Test fun budgeZeroAmountRowsAreSkippedWithoutRejectingTheFile() {
+        for (zero in listOf("0", "-0", "0.00", "-0.0")) {
+            val csv = budge.replace("07-01-2026,Planned,false,-100", "07-01-2026,Azuela,true,$zero")
+            assertEquals(3, TransactionCsv.decodeEntries(csv).size, zero)
+        }
+        // Both coffee rows become 0, leaving only the income row; a zero amount never masks a bad currency.
+        val first = budge.replace("-590.80", "0")
+        assertEquals(1, TransactionCsv.decodeEntries(first).size)
+        assertFailsWith<IllegalArgumentException> { TransactionCsv.decodeEntries(first.replace("PHP,Card A", "USD,Card A")) }
     }
 
     @Test fun budgeRowsThatDifferOnlyInIgnoredOrTrimmedFieldsAreAllKept() {

@@ -117,7 +117,10 @@ object TransactionCsv {
                 val (day, month, year) = f[0].split("-").also { require(it.size == 3) }.map { it.toInt() }
                 val amount = requireNotNull(budgeAmount.matchEntire(f[3])).groupValues
                 val minor = amount[2].toLong() * 100 + amount[3].padEnd(2, '0').toLong()
-                require(minor > 0 && f[4] == "PHP")
+                require(f[4] == "PHP")
+                // Budge allows 0-amount placeholders (e.g. a price left blank). No amount means no transaction, so skip
+                // them rather than invent a value or reject the whole file.
+                if (minor == 0L) return@mapIndexedNotNull null
                 val occurred = LocalDate(year, month, day).atStartOfDayIn(zone)
                 val category = f[6].trim().ifEmpty { "Other" }
                 Entry(Transaction(title = f[1].trim().ifEmpty { category }, amountMinor = minor,
