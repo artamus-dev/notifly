@@ -145,8 +145,11 @@ class HomeAccountsTest {
         compose.onNodeWithText("Done").performClick()
         show("Account 1")
         compose.onNodeWithText("Account 1").performClick()
-        compose.onNodeWithText("Account 1 balance").assertExists()
+        compose.onNodeWithText("Adjust balance").assertExists().performClick()
+        compose.onNodeWithText("Adjust Account 1").assertExists()
         compose.onNodeWithText("Cancel").performClick()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil { compose.onAllNodesWithText("Adjust balance").fetchSemanticsNodes().isEmpty() }
         show("Reorder")
         compose.onNodeWithText("Reorder").performClick()
         compose.onNodeWithText("Done").assertExists()

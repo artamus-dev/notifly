@@ -12,6 +12,8 @@ import org.junit.Test
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.model.Account
 import ph.notifly.domain.model.AccountType
+import ph.notifly.domain.model.TransactionStatus
+import ph.notifly.domain.model.TransactionType
 import kotlin.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -73,6 +75,61 @@ class HomeAccountOrderTest {
             runCurrent()
             assertEquals(listOf(2L, 1L, 3L), reopened.state.value.accounts.map { it.account.id })
             reopened.viewModelScope.cancel()
+        } finally {
+            model.viewModelScope.cancel()
+            runCurrent()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun adjustingBalanceRecordsOrSetsAndUndoes() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = object : DataStore<Preferences> {
+            val state = MutableStateFlow(emptyPreferences())
+            override val data = state
+            override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences) = transform(state.value).also { state.value = it }
+        }
+        val transactions = DemoTransactions()
+        val ledger = DemoLedger(transactions)
+        val model = HomeModel(transactions, DemoAllowList(), AppPreferences(store), ledger)
+        val messages = mutableListOf<UiEvent.Message>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.state.collect() }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.events.collect { if (it is UiEvent.Message) messages.add(it) } }
+        fun savings() = model.state.value.accounts.single { it.account.id == 4L }
+        try {
+            runCurrent()
+            val before = transactions.observeAll().first().toSet()
+            val net = model.state.value.net
+            assertEquals(2_500_000L, savings().estimate)
+
+            // Recorded: a confirmed adjustment for the difference, so it counts toward income.
+            model.adjustBalance(4, 2_600_000, record = true)
+            runCurrent()
+            val adjustment = transactions.observeAll().first().single { it !in before }
+            assertEquals(listOf(TransactionType.INCOME, TransactionStatus.CONFIRMED, BALANCE_ADJUSTMENT, 100_000L, 4L),
+                listOf(adjustment.type, adjustment.status, adjustment.category, adjustment.amountMinor, adjustment.accountId))
+            assertEquals(2_600_000L, savings().estimate)
+            assertEquals(net + 100_000, model.state.value.net)
+            messages.last().onUndo!!.invoke()
+            runCurrent()
+            assertEquals(before, transactions.observeAll().first().toSet())
+            assertEquals(2_500_000L, savings().estimate)
+
+            model.adjustBalance(4, 2_500_000, record = true)
+            runCurrent()
+            assertEquals(before, transactions.observeAll().first().toSet())
+            assertNull(messages.last().onUndo)
+
+            // Set only: no transaction, the balance restarts from the entered value.
+            model.adjustBalance(4, 2_000_000, record = false)
+            runCurrent()
+            assertEquals(before, transactions.observeAll().first().toSet())
+            assertEquals(2_000_000L, savings().estimate)
+            assertNotNull(savings().manual)
+            messages.last().onUndo!!.invoke()
+            runCurrent()
+            assertEquals(2_500_000L, savings().estimate)
+            assertNull(savings().manual)
         } finally {
             model.viewModelScope.cancel()
             runCurrent()

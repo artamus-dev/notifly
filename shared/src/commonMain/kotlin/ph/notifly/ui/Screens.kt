@@ -241,8 +241,8 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
     val gridState = rememberLazyGridState()
     val drag = remember(gridState) { HomeAccountDrag(gridState) }
     var reordering by remember { mutableStateOf(false) }
-    var editingAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
-    val editingAccount = editingAccountId?.let { id -> s.accounts.find { it.account.id == id } }
+    var openAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val openAccount = openAccountId?.let { id -> s.accounts.find { it.account.id == id } }
     val accounts = drag.order?.let { preview ->
         homeAccountOrder(s.accounts, preview.map { it.account.id })
     } ?: s.accounts
@@ -262,9 +262,13 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
     }
     fun finishReordering() { drag.cancel(); reordering = false }
     ReorderBackHandler(reordering, ::finishReordering)
-    editingAccount?.let { account ->
-        BalanceDialog(account, hidden = s.hideAmounts, dismiss = { editingAccountId = null },
-            details = { editingAccountId = null; model.navigate("account/${account.account.id}") }) { model.setBalance(account.account.id, it); editingAccountId = null }
+    // Stays open across opening a row, so Back from the editor returns to this account's history.
+    openAccount?.let { account ->
+        val id = account.account.id
+        AccountSheet(account, s.rows, s.accounts.associate { it.account.id to it.account.name }, s.hideAmounts, s.loaded,
+            dismiss = { openAccountId = null }, open = { model.navigate("edit/${it.id}") }, confirm = model::confirmInPlace,
+            details = { openAccountId = null; model.navigate("account/$id") },
+            adjust = { target, record -> model.adjustBalance(id, target, record) }, reset = { model.setBalance(id, null) })
     }
     Scaffold(
         topBar = {
@@ -302,7 +306,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             if (accounts.isNotEmpty()) {
                 item(key = "accounts-heading", span = { GridItemSpan(maxLineSpan) }) {
                     AccountsHeader(accounts.sumOf { it.netValue }, s.hideAmounts, s.loaded, accounts.size >= 2, reordering) {
-                        if (reordering) finishReordering() else { editingAccountId = null; reordering = true }
+                        if (reordering) finishReordering() else { openAccountId = null; reordering = true }
                     }
                 }
                 items(accounts, key = { "account:" + it.account.id }) { account ->
@@ -332,7 +336,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                         }
                     AccountTile(account, balances, s.hideAmounts, s.loaded, reordering, tileModifier,
                         handleModifier = Modifier.onGloballyPositioned { drag.handles[id] = it },
-                        edit = { editingAccountId = account.account.id })
+                        edit = { openAccountId = account.account.id })
                     DisposableEffect(id) { onDispose { drag.handles.remove(id) } }
                 }
             }
@@ -465,7 +469,7 @@ private fun AccountsHeader(total: Long, hidden: Boolean, loaded: Boolean, canReo
         AnimatedMoney(total, hidden, "home-accounts", loaded, style = MaterialTheme.typography.titleMedium.tabular(),
             modifier = Modifier.padding(horizontal = Space.xs), maxLines = Int.MAX_VALUE)
         Text(if (reordering) "Drag a handle to move an account. Moves are saved on this device."
-            else "Estimated from confirmed transactions. Tap an account to enter its actual balance.",
+            else "Estimated from confirmed transactions. Tap an account for its history or to adjust its balance.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = Space.xs))
     }
@@ -484,7 +488,7 @@ private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: B
     val source = account.manual?.let { "Updated ${shortDate(it.setAt.toLocalDateTime(TimeZone.currentSystemDefault()).date)}" }
         ?: "From confirmed transactions"
     Surface(modifier = modifier.fillMaxWidth()
-        .then(if (reordering) Modifier else Modifier.clickable(onClickLabel = "Edit ${account.account.name} balance", onClick = edit))
+        .then(if (reordering) Modifier else Modifier.clickable(onClickLabel = "Show ${account.account.name} transactions", onClick = edit))
         .semantics(mergeDescendants = true) {},
         shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(Space.md)) {
@@ -525,45 +529,6 @@ private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: B
         }
         }
     }
-}
-
-/**
- * Edits a signed PHP balance, including zero, and passes centavos to [save]; reset passes null.
- * Starts blank when [hidden]. Invalid input stays in the dialog; the caller dismisses after saving
- * and handles [details] to open the account editor.
- */
-@Composable
-private fun BalanceDialog(account: AccountBalance, hidden: Boolean, dismiss: () -> Unit, details: () -> Unit, save: (Long?) -> Unit) {
-    // Left blank while amounts are hidden so opening the editor can't reveal the estimate.
-    var text by remember { mutableStateOf(if (hidden) "" else amountText(account.estimate)) }
-    var invalid by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text("${account.account.name} balance") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
-                Text("Enter what the app shows now. Confirmed transactions from here on are added to it.")
-                MoneyField(
-                    value = text, onValueChange = { text = it; invalid = false },
-                    label = { Text(if (account.account.type == AccountType.CARD) "Debt owed" else "Balance") }, prefix = { Text("₱") }, signed = true, isError = invalid,
-                    supportingText = if (invalid) { { Text("Enter an amount with at most two decimal places.") } } else null,
-                )
-                TextButton(onClick = details) { Text(if (account.account.type == AccountType.CARD) "Edit account & credit limit" else "Edit account details") }
-            }
-        },
-        confirmButton = { TextButton(onClick = {
-            // parseAmountMinor rejects zero and negatives, both real balances here.
-            val magnitude = text.trim().removePrefix("-")
-            val minor = parseAmountMinor(magnitude) ?: 0L.takeIf { Regex("""0+(\.0{1,2})?""").matches(magnitude) }
-            if (minor == null) invalid = true else save(if (text.trim().startsWith("-")) -minor else minor)
-        }) { Text("Save") } },
-        dismissButton = {
-            Row {
-                if (account.manual != null) TextButton(onClick = { save(null) }) { Text("Reset") }
-                TextButton(onClick = dismiss) { Text("Cancel") }
-            }
-        },
-    )
 }
 
 private fun TransactionFilter.display(): String = when (this) {

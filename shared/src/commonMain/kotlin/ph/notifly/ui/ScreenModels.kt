@@ -122,9 +122,33 @@ class HomeModel(
         ledger.saveAccount(account.copy(balanceMinor = minor ?: 0L,
             balanceAsOf = if (minor == null) kotlin.time.Instant.fromEpochMilliseconds(Long.MIN_VALUE) else Clock.System.now()))
     }
+    /**
+     * Brings an account's estimate to [targetMinor] centavos, offering Undo.
+     * With [record], a confirmed [BALANCE_ADJUSTMENT] for the difference is saved, so it shows in the account's
+     * history and counts toward income or spending. Without it, the balance is set as of now: earlier rows stop
+     * moving it and income and spending totals are untouched.
+     */
+    fun adjustBalance(id: Long, targetMinor: Long, record: Boolean) = work {
+        val account = ledger.observeAccounts().first().first { it.id == id }
+        if (!record) {
+            ledger.saveAccount(account.copy(balanceMinor = targetMinor, balanceAsOf = Clock.System.now()))
+            mutableEvents.emit(UiEvent.Message("${account.name} balance set", onUndo = { ledger.saveAccount(account) }))
+            return@work
+        }
+        val current = accountBalances(listOf(account), repository.observeAll().first()).single()
+        val adjustment = balanceAdjustment(current, targetMinor, Clock.System.now())
+        if (adjustment == null) { mutableEvents.emit(UiEvent.Message("${account.name} already has that balance")); return@work }
+        val saved = repository.upsert(adjustment)
+        mutableEvents.emit(UiEvent.Message("Balance adjustment recorded", onUndo = { repository.delete(saved) }))
+    }
     fun confirm(t: Transaction) = work {
         repository.upsert(t.copy(status = TransactionStatus.CONFIRMED))
         mutableEvents.emit(UiEvent.Message("Transaction confirmed", undo = t))
+    }
+    /** Like [confirm], but Undo restores the row without leaving Home, so an open account sheet stays put. */
+    fun confirmInPlace(t: Transaction) = work {
+        repository.upsert(t.copy(status = TransactionStatus.CONFIRMED))
+        mutableEvents.emit(UiEvent.Message("Transaction confirmed", onUndo = { repository.upsert(t) }))
     }
 }
 /** Today's local date, re-emitted when the day changes. */
