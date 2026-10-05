@@ -89,7 +89,7 @@ object TransactionCsv {
         "Currency", "Is savings", "Description")
     private val budgeAmount = Regex("""(-?)(\d{1,15})(?:\.(\d{1,2}))?""")
 
-    /** Budge exports are `###`-separated sections: metadata, transactions, accounts, goals. Goals are ignored. */
+    /** Budge exports are `###`-separated sections: metadata, transactions, accounts, goals. Goals are ignored. Transfer row pairs merge. */
     private fun decodeBudge(records: List<List<String>>, zone: TimeZone): List<Entry> {
         val sections = mutableListOf(mutableListOf<List<String>>())
         records.forEach { if (it == listOf("###")) sections.add(mutableListOf()) else sections.last().add(it) }
@@ -108,12 +108,11 @@ object TransactionCsv {
         require(hasAccounts) { HEADER_ERROR }
         val transactionRows = requireNotNull(rows) { HEADER_ERROR }
         require(transactionRows.size <= MAX_ROWS) { TOO_MANY_ROWS }
-        val entries = transactionRows.mapIndexedNotNull { index, f ->
+        val parsed = transactionRows.mapIndexedNotNull { index, f ->
             val message = "Invalid Budge transaction #${index + 1}. Check its fields and try again."
             require(f.size == budgeColumns.size) { message }
             try {
-                // Unpaid rows are planned payments that have not happened yet.
-                if (!f[2].toBooleanStrict()) return@mapIndexedNotNull null
+                val paid = f[2].toBooleanStrict()
                 val (day, month, year) = f[0].split("-").also { require(it.size == 3) }.map { it.toInt() }
                 val amount = requireNotNull(budgeAmount.matchEntire(f[3])).groupValues
                 val minor = amount[2].toLong() * 100 + amount[3].padEnd(2, '0').toLong()
@@ -123,14 +122,18 @@ object TransactionCsv {
                 if (minor == 0L) return@mapIndexedNotNull null
                 val occurred = LocalDate(year, month, day).atStartOfDayIn(zone)
                 val category = f[6].trim().ifEmpty { "Other" }
-                Entry(Transaction(title = f[1].trim().ifEmpty { category }, amountMinor = minor,
+                // Unpaid rows are planned payments; they import for review with a marker in the note.
+                val note = listOfNotNull("Unpaid".takeIf { !paid }, f[7], f[9]).map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" · ")
+                val title = f[1].trim()
+                val link = if (category == "Transfer") budgeTransfer.matchEntire(title)?.destructured else null
+                BudgeRow(Entry(Transaction(title = title.ifEmpty { category }, amountMinor = minor,
                     type = if (amount[1] == "-") TransactionType.EXPENSE else TransactionType.INCOME,
                     status = TransactionStatus.NEEDS_REVIEW, category = category, occurredAt = occurred,
-                    sourceApp = null, captureId = null,
-                    note = listOf(f[7], f[9]).map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" · "),
-                    accountId = 0), accountName = f[5].trim().ifEmpty { null })
+                    sourceApp = null, captureId = null, note = note, accountId = 0),
+                    accountName = f[5].trim().ifEmpty { null }), paid, link?.component1(), link?.component2())
             } catch (_: IllegalArgumentException) { throw IllegalArgumentException(message) }
         }
+        val entries = pairTransfers(parsed)
         // Budge dates have no time, so rows identical after import get distinct createdAt values to survive import dedupe.
         val seen = mutableMapOf<Entry, Int>()
         return entries.map { entry ->
@@ -138,6 +141,50 @@ object TransactionCsv {
             seen[entry] = repeat + 1
             val t = entry.transaction
             entry.copy(transaction = t.copy(createdAt = t.occurredAt + repeat.milliseconds))
+        }
+    }
+
+    private val budgeTransfer = Regex("""Transfer to (.+) \((Out|In)\)""")
+    /** Largest gap between a transfer's Out and In rows that is treated as a fee (PHP 100). */
+    private const val MAX_TRANSFER_FEE = 10_000L
+
+    private class BudgeRow(val entry: Entry, val paid: Boolean, val peer: String?, val side: String?)
+
+    /**
+     * Budge records a transfer as two rows, `Transfer to X (Out)` on the source and `Transfer to X (In)` on X.
+     * Pair them into one TRANSFER; an Out larger than its In by up to [MAX_TRANSFER_FEE] carries the gap as the fee.
+     * Rows with no partner stay as the plain expense or income they were exported as.
+     */
+    private fun pairTransfers(rows: List<BudgeRow>): List<Entry> {
+        fun BudgeRow.amount() = entry.transaction.amountMinor
+        val partner = mutableMapOf<Int, Int>()
+        val taken = mutableSetOf<Int>()
+        for (exact in listOf(true, false)) rows.forEachIndexed { o, out ->
+            if (out.side != "Out" || o in partner) return@forEachIndexed
+            val match = rows.indices.filter { i ->
+                val inn = rows[i]
+                val gap = out.amount() - inn.amount()
+                i !in taken && inn.side == "In" && inn.paid == out.paid && inn.peer.equals(out.peer, true) &&
+                    inn.entry.transaction.occurredAt == out.entry.transaction.occurredAt &&
+                    inn.entry.accountName.equals(out.peer, true) && !out.entry.accountName.equals(inn.entry.accountName, true) &&
+                    if (exact) gap == 0L else gap in 1..MAX_TRANSFER_FEE
+            }.minByOrNull { out.amount() - rows[it].amount() }
+            if (match != null) { partner[o] = match; taken.add(match) }
+        }
+        return rows.indices.mapNotNull { index ->
+            val row = rows[index]
+            val other = partner[index]?.let { rows[it] }
+            when {
+                index in taken -> null
+                other == null -> row.entry
+                else -> {
+                    val t = row.entry.transaction
+                    val note = listOf(t.note, other.entry.transaction.note).flatMap { it.split(" · ") }.filter { it.isNotEmpty() }.distinct().joinToString(" · ")
+                    Entry(t.copy(title = "Transfer to ${other.entry.accountName}", amountMinor = other.amount(), type = TransactionType.TRANSFER,
+                        feeMinor = row.amount() - other.amount(), note = note),
+                        accountName = row.entry.accountName, toAccountName = other.entry.accountName)
+                }
+            }
         }
     }
 

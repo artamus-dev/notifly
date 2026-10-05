@@ -64,28 +64,6 @@ Allowed apps was fixed in `cbe0f30` (#30) by measuring the bar with
 
 **Workaround:** None.
 
-### KI-006: Budge import turns each transfer into a separate expense and income row
-
-- **Status:** Open
-- **Severity:** Medium
-- **Area:** ledger
-- **Affects:** Budge CSV imports containing transfers between accounts
-- **Found:** 2026-10-05
-- **Tracking:** none
-
-**Symptoms:** Budge exports a transfer as two rows (`Transfer to X (Out)` and
-`Transfer to X (In)`, category `Transfer`). Import creates an EXPENSE and an
-INCOME, so income and expense totals are inflated by the transferred amount
-once reviewed. When the source account was charged a fee, the two amounts also
-differ by that fee.
-
-**Cause:** `decodeBudge` (`shared/src/commonMain/kotlin/ph/notifly/data/transfer/TransactionCsv.kt`)
-maps each row independently and does not pair Out/In rows into one TRANSFER with
-`feeMinor`.
-
-**Workaround:** In review, delete one side of each pair and change the other to
-a Transfer, or leave them out of the review totals by not confirming them.
-
 ## Limitations
 
 ### KI-001: iOS cannot capture notifications
@@ -159,4 +137,21 @@ DataStore. See [`docs/PRIVACY.md`](docs/PRIVACY.md).
 
 ## Resolved
 
-_None yet._
+### KI-006: Budge import turns each transfer into a separate expense and income row
+
+- **Status:** Fixed in the next release (unreleased)
+- **Severity:** Medium
+- **Area:** ledger
+- **Affects:** Budge CSV imports containing transfers between accounts
+- **Found:** 2026-10-05
+- **Tracking:** none
+
+**Symptoms:** Budge exports a transfer as two rows (`Transfer to X (Out)` and
+`Transfer to X (In)`). Import created an EXPENSE and an INCOME, inflating both
+totals once reviewed.
+
+**Cause:** `decodeBudge` mapped each row independently.
+
+**Fix:** Out/In rows on the same date and paid state now merge into one
+TRANSFER; an Out larger than its In by up to PHP 100 becomes the fee. Rows with
+no partner stay as plain expense or income.

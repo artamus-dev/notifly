@@ -78,7 +78,7 @@ class TransactionCsvTest {
     @Test fun budgeExportImportsPaidRowsAsReviewDraftsAndIgnoresGoals() {
         val zone = kotlinx.datetime.TimeZone.of("Asia/Manila")
         val rows = TransactionCsv.decodeEntries(budge, zone)
-        assertEquals(3, rows.size)
+        assertEquals(4, rows.size)
         val coffee = rows[0].transaction
         assertEquals(59080, coffee.amountMinor)
         assertEquals(TransactionType.EXPENSE, coffee.type)
@@ -94,7 +94,58 @@ class TransactionCsvTest {
         assertEquals(150050, income.amountMinor)
         assertEquals(TransactionType.INCOME, income.type)
         assertEquals("Other", income.title)
+        val planned = rows[3].transaction
+        assertEquals(TransactionStatus.NEEDS_REVIEW, planned.status)
+        assertEquals("Unpaid", planned.note)
         assertEquals(rows, TransactionCsv.decodeEntries(budge, zone))
+    }
+
+    private fun budgeWith(vararg lines: String) = budge.replace(
+        budge.substringAfter("Date,Payment,Is paid,Amount,Currency,Account,Category,Subcategory,Goal,Description\n")
+            .substringBefore("\n\n###"), lines.joinToString("\n"))
+
+    @Test fun budgeTransferRowsPairIntoOneTransferWithFee() {
+        val csv = budgeWith(
+            "05-01-2026,Transfer to Bank B (In),true,50000,PHP,Bank B,Transfer,,,Rent",
+            "05-01-2026,Transfer to Bank B (Out),true,-50010,PHP,Card A,Transfer,,,Rent",
+            "06-01-2026,Transfer to Cash (Out),true,-500,PHP,Card A,Transfer,,,",
+            "06-01-2026,Transfer to Cash (In),true,500,PHP,Cash,Transfer,,,",
+            "06-01-2026,Transfer to Cash (Out),true,-800,PHP,Bank B,Transfer,,,",
+            "07-01-2026,Transfer to Cash (In),true,300,PHP,Cash,Transfer,,,")
+        val rows = TransactionCsv.decodeEntries(csv)
+        assertEquals(4, rows.size)
+        val fee = rows[0]
+        assertEquals(TransactionType.TRANSFER, fee.transaction.type)
+        assertEquals(5_000_000L, fee.transaction.amountMinor)
+        assertEquals(1_000L, fee.transaction.feeMinor)
+        assertEquals("Card A", fee.accountName)
+        assertEquals("Bank B", fee.toAccountName)
+        assertEquals("Transfer to Bank B", fee.transaction.title)
+        assertEquals("Rent", fee.transaction.note)
+        assertEquals(TransactionStatus.NEEDS_REVIEW, fee.transaction.status)
+        assertEquals(TransactionType.TRANSFER, rows[1].transaction.type)
+        assertEquals(0L, rows[1].transaction.feeMinor)
+        // A different date or an unrelated amount leaves the rows unpaired.
+        assertEquals(listOf(TransactionType.EXPENSE, TransactionType.INCOME), rows.drop(2).map { it.transaction.type })
+    }
+
+    @Test fun budgeTransfersPairOnlyWithinTheSamePaidState() {
+        val csv = budgeWith(
+            "05-01-2026,Transfer to Bank B (Out),false,-100,PHP,Card A,Transfer,,,",
+            "05-01-2026,Transfer to Bank B (In),false,100,PHP,Bank B,Transfer,,,",
+            "06-01-2026,Transfer to Bank B (Out),true,-100,PHP,Card A,Transfer,,,",
+            "06-01-2026,Transfer to Bank B (In),false,100,PHP,Bank B,Transfer,,,")
+        val rows = TransactionCsv.decodeEntries(csv).map { it.transaction }
+        assertEquals(listOf(TransactionType.TRANSFER, TransactionType.EXPENSE, TransactionType.INCOME), rows.map { it.type })
+        assertEquals("Unpaid", rows[0].note)
+    }
+
+    @Test fun budgeDuplicateTransfersStayDistinct() {
+        val pair = arrayOf("05-01-2026,Transfer to Bank B (Out),true,-100,PHP,Card A,Transfer,,,",
+            "05-01-2026,Transfer to Bank B (In),true,100,PHP,Bank B,Transfer,,,")
+        val rows = TransactionCsv.decodeEntries(budgeWith(*pair, *pair))
+        assertEquals(2, rows.size)
+        assertEquals(2, rows.map { it.transaction.createdAt }.toSet().size)
     }
 
     @Test fun budgeExportsWithUnexpectedShapeAreRejected() {
@@ -114,9 +165,9 @@ class TransactionCsvTest {
             val csv = budge.replace("07-01-2026,Planned,false,-100", "07-01-2026,Azuela,true,$zero")
             assertEquals(3, TransactionCsv.decodeEntries(csv).size, zero)
         }
-        // Both coffee rows become 0, leaving only the income row; a zero amount never masks a bad currency.
+        // Both coffee rows become 0, leaving the income and planned rows; a zero amount never masks a bad currency.
         val first = budge.replace("-590.80", "0")
-        assertEquals(1, TransactionCsv.decodeEntries(first).size)
+        assertEquals(2, TransactionCsv.decodeEntries(first).size)
         assertFailsWith<IllegalArgumentException> { TransactionCsv.decodeEntries(first.replace("PHP,Card A", "USD,Card A")) }
     }
 
@@ -124,7 +175,7 @@ class TransactionCsvTest {
         val csv = budge.replace("06-01-2026,,true,1500.5,PHP,Bank B,,,,",
             "05-01-2026,Coffee Shop,true,-590.80,PHP,Card A ,Dining,Delivery,Goal X,late")
         val times = TransactionCsv.decodeEntries(csv).map { it.transaction.createdAt }
-        assertEquals(3, times.toSet().size)
+        assertEquals(4, times.toSet().size)
     }
 
     @Test fun budgeLimitCountsOnlyTransactionRows() {
