@@ -137,4 +137,21 @@ DataStore. See [`docs/PRIVACY.md`](docs/PRIVACY.md).
 
 ## Resolved
 
-_None yet._
+### KI-006: Budge import turns each transfer into a separate expense and income row
+
+- **Status:** Fixed in the next release (unreleased)
+- **Severity:** Medium
+- **Area:** ledger
+- **Affects:** Budge CSV imports containing transfers between accounts
+- **Found:** 2026-10-05
+- **Tracking:** none
+
+**Symptoms:** Budge exports a transfer as two rows (`Transfer to X (Out)` and
+`Transfer to X (In)`). Import created an EXPENSE and an INCOME, inflating both
+totals once reviewed.
+
+**Cause:** `decodeBudge` mapped each row independently.
+
+**Fix:** Out/In rows on the same date and paid state now merge into one
+TRANSFER; an Out larger than its In by up to PHP 100 becomes the fee. Rows with
+no partner stay as plain expense or income.

@@ -92,6 +92,64 @@ class AccountsTest {
             "Sent PHP 10 to your card ending 5678", TransactionType.TRANSFER, false))
     }
 
+    @Test fun historyKeepsTheAccountsRowsWithRunningBalancesAndASetBalanceMarker() {
+        val other = Account(3, "Other bank", AccountType.BANK)
+        // Newest first, as the repository supplies them.
+        val rows = listOf(
+            row(1, 700, TransactionType.EXPENSE, TransactionStatus.NEEDS_REVIEW, time = 5000).copy(id = 6),
+            row(3, 2000, TransactionType.TRANSFER, to = 1, time = 4000).copy(id = 5),
+            row(1, 500, TransactionType.TRANSFER, to = 3, time = 3000).copy(id = 4, feeMinor = 15),
+            row(3, 9999, TransactionType.EXPENSE, time = 2500).copy(id = 3),
+            row(1, 300, TransactionType.INCOME, time = 2000).copy(id = 2),
+            row(1, 4000, TransactionType.EXPENSE, time = 1000).copy(id = 1))
+        val balance = accountBalances(listOf(bank, other), rows).first()
+        assertEquals(10000L + 2000 - 515 + 300, balance.estimate)
+        val history = accountHistory(balance, rows)
+        assertEquals(listOf(
+            AccountHistoryItem.Row(rows[0], -700, null),
+            AccountHistoryItem.Row(rows[1], 2000, 11785),
+            AccountHistoryItem.Row(rows[2], -515, 9785),
+            AccountHistoryItem.Row(rows[4], 300, 10300),
+            AccountHistoryItem.BalanceSet(10000, at),
+            AccountHistoryItem.Row(rows[5], -4000, null)), history)
+        // Without a set balance every confirmed row counts and the oldest walks back to zero.
+        val unset = accountBalances(listOf(Account(1, "Bank", AccountType.BANK)), rows).single()
+        val unsetHistory = accountHistory(unset, rows).filterIsInstance<AccountHistoryItem.Row>()
+        assertEquals(unset.estimate, unsetHistory[1].balanceAfter)
+        assertEquals(-4000L, unsetHistory.last().balanceAfter)
+        assertTrue(accountHistory(unset, rows).none { it is AccountHistoryItem.BalanceSet })
+        // A set balance with nothing before it still shows where it was set.
+        assertEquals(AccountHistoryItem.BalanceSet(10000, at), accountHistory(balance, rows.take(3)).last())
+    }
+    @Test fun cardHistoryRunsAsDebt() {
+        val rows = listOf(row(1, 2000, TransactionType.TRANSFER, to = 2, time = 3000), row(2, 1000, TransactionType.EXPENSE))
+        val history = accountHistory(accountBalances(listOf(card), rows).single(), rows).filterIsInstance<AccountHistoryItem.Row>()
+        assertEquals(listOf(2000L to 4000L, -1000L to 6000L), history.map { it.movement to it.balanceAfter })
+    }
+    @Test fun adjustmentRecordsTheDifferenceInTheRightDirection() {
+        val now = Instant.fromEpochMilliseconds(9000)
+        val up = assertNotNull(balanceAdjustment(AccountBalance(bank, 10000), 12500, now))
+        assertEquals(Triple(TransactionType.INCOME, 2500L, TransactionStatus.CONFIRMED), Triple(up.type, up.amountMinor, up.status))
+        assertEquals(BALANCE_ADJUSTMENT, up.category)
+        assertEquals(1L, up.accountId)
+        assertEquals(12500L, accountBalances(listOf(bank), listOf(up)).single().estimate)
+        val down = assertNotNull(balanceAdjustment(AccountBalance(bank, 10000), -50, now))
+        assertEquals(TransactionType.EXPENSE to 10050L, down.type to down.amountMinor)
+        assertEquals(-50L, accountBalances(listOf(bank), listOf(down)).single().estimate)
+        // More card debt is spending; less is money in.
+        val charge = assertNotNull(balanceAdjustment(AccountBalance(card, 5000), 6000, now))
+        assertEquals(TransactionType.EXPENSE to 1000L, charge.type to charge.amountMinor)
+        assertEquals(6000L, accountBalances(listOf(card), listOf(charge)).single().estimate)
+        val paid = assertNotNull(balanceAdjustment(AccountBalance(card, 5000), 0, now))
+        assertEquals(TransactionType.INCOME to 5000L, paid.type to paid.amountMinor)
+        assertNull(balanceAdjustment(AccountBalance(bank, 10000), 10000, now))
+        // Lands after a set balance stamped in the future, so it still moves the estimate.
+        val later = bank.copy(balanceAsOf = Instant.fromEpochMilliseconds(20000))
+        val stamped = assertNotNull(balanceAdjustment(AccountBalance(later, 10000), 10100, now))
+        assertEquals(10100L, accountBalances(listOf(later), listOf(stamped)).single().estimate)
+        assertFailsWith<IllegalArgumentException> { balanceAdjustment(AccountBalance(bank, -10), Long.MAX_VALUE, now) }
+    }
+
     @Test fun billingDaysAndBalanceInputs() {
         assertEquals("2026-02-28", billingDate(2026, 2, 31).toString())
         assertEquals("2028-02-29", billingDate(2028, 2, 31).toString())

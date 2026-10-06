@@ -2,6 +2,9 @@ package ph.notifly.ui
 
 import ph.notifly.data.local.ManualBalance
 import ph.notifly.domain.model.*
+import kotlin.math.abs
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Instant
 
 data class AccountBalance(val account: Account, val estimate: Long) {
     val manual get() = account.balanceAsOf.takeIf { it.toEpochMilliseconds() != Long.MIN_VALUE }
@@ -38,19 +41,74 @@ internal fun homeAccountOrder(accounts: List<AccountBalance>, ids: List<Long>): 
     return saved + accounts.filter { it.account.id !in known }
 }
 
-fun accountBalances(accounts: List<Account>, rows: List<Transaction>): List<AccountBalance> = accounts.map { account ->
-    val movement = rows.filter { it.status == TransactionStatus.CONFIRMED && it.currency == "PHP" &&
-        it.occurredAt > account.balanceAsOf }.sumOf { row ->
-        when {
-            row.type == TransactionType.TRANSFER && row.toAccountId == account.id -> row.amountMinor
-            row.accountId != account.id -> 0L
-            row.type == TransactionType.INCOME -> row.amountMinor
-            row.type == TransactionType.TRANSFER -> -row.amountMinor - row.feeMinor
-            else -> -row.amountMinor
-        }
-    }
-    AccountBalance(account, account.balanceMinor + if (account.type == AccountType.CARD) -movement else movement)
+/** Money into (+) or out of (−) [account] from [row] in centavos, fees included; zero when the row doesn't touch it. */
+fun accountMovement(row: Transaction, account: Account): Long = when {
+    row.type == TransactionType.TRANSFER && row.toAccountId == account.id -> row.amountMinor
+    row.accountId != account.id -> 0L
+    row.type == TransactionType.INCOME -> row.amountMinor
+    row.type == TransactionType.TRANSFER -> -row.amountMinor - row.feeMinor
+    else -> -row.amountMinor
 }
+
+/** Whether [row] moves [account]'s estimate: confirmed PHP rows after the account's set balance. */
+private fun countsToward(row: Transaction, account: Account) =
+    row.status == TransactionStatus.CONFIRMED && row.currency == "PHP" && row.occurredAt > account.balanceAsOf
+
+/** Change to the displayed figure, which is debt for cards: money in lowers it. */
+private fun Account.balanceDelta(movement: Long) = if (type == AccountType.CARD) -movement else movement
+
+fun accountBalances(accounts: List<Account>, rows: List<Transaction>): List<AccountBalance> = accounts.map { account ->
+    val movement = rows.filter { countsToward(it, account) }.sumOf { accountMovement(it, account) }
+    AccountBalance(account, account.balanceMinor + account.balanceDelta(movement))
+}
+
+sealed interface AccountHistoryItem {
+    /** [balanceAfter] is the estimate right after this row, or null when the row does not move it. */
+    data class Row(val transaction: Transaction, val movement: Long, val balanceAfter: Long?) : AccountHistoryItem
+    /** Where the user set the balance; rows below it no longer move the estimate. */
+    data class BalanceSet(val balanceMinor: Long, val at: Instant) : AccountHistoryItem
+}
+
+/**
+ * [balance]'s rows newest first, as supplied, with a running balance on rows that count toward it and a
+ * marker where its balance was set. Walks back from the current estimate, so it agrees with the tile.
+ */
+fun accountHistory(balance: AccountBalance, rows: List<Transaction>): List<AccountHistoryItem> {
+    val account = balance.account
+    var running = balance.estimate
+    val manual = balance.manual
+    var markerPlaced = manual == null
+    return buildList {
+        rows.filter { it.accountId == account.id || it.toAccountId == account.id }.forEach { row ->
+            if (!markerPlaced && row.occurredAt <= manual!!.setAt) { add(AccountHistoryItem.BalanceSet(manual.minor, manual.setAt)); markerPlaced = true }
+            val movement = accountMovement(row, account)
+            if (countsToward(row, account)) {
+                add(AccountHistoryItem.Row(row, movement, running))
+                running -= account.balanceDelta(movement)
+            } else add(AccountHistoryItem.Row(row, movement, null))
+        }
+        if (!markerPlaced) add(AccountHistoryItem.BalanceSet(manual!!.minor, manual.setAt))
+    }
+}
+
+/**
+ * The transaction that moves [balance]'s estimate to [targetMinor], or null when it already matches.
+ * Cards hold debt, so lowering it is money in. Stamped [at], after any set balance so it counts.
+ * @throws IllegalArgumentException if the difference does not fit in a Long.
+ */
+fun balanceAdjustment(balance: AccountBalance, targetMinor: Long, at: Instant): Transaction? {
+    val current = balance.estimate
+    val delta = targetMinor - current
+    require(((targetMinor xor current) and (targetMinor xor delta)) >= 0 && delta != Long.MIN_VALUE) { "That adjustment is too large." }
+    if (delta == 0L) return null
+    val moneyIn = (balance.account.type == AccountType.CARD) == (delta < 0)
+    return Transaction(title = BALANCE_ADJUSTMENT, amountMinor = abs(delta),
+        type = if (moneyIn) TransactionType.INCOME else TransactionType.EXPENSE, status = TransactionStatus.CONFIRMED,
+        category = BALANCE_ADJUSTMENT, occurredAt = maxOf(at, balance.account.balanceAsOf + 1.milliseconds),
+        sourceApp = null, captureId = null, accountId = balance.account.id)
+}
+
+const val BALANCE_ADJUSTMENT = "Balance adjustment"
 
 internal fun Account.pickerLabel(): String = listOfNotNull(name, cardType?.takeIf { it.isNotBlank() },
     lastFour?.let { "Ending $it" }).joinToString(" · ")
