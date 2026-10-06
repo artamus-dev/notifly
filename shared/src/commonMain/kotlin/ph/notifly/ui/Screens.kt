@@ -6,6 +6,7 @@ import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.*
+import com.mikepenz.aboutlibraries.entity.Library
 import com.mikepenz.aboutlibraries.ui.compose.m3.LibrariesContainer
 import com.mikepenz.aboutlibraries.ui.compose.produceLibraries
 
@@ -1390,8 +1391,18 @@ private fun Allocation(allocated: Long, cap: Long?) {
 @Composable
 fun LicensesScreen() {
     val libraries by produceLibraries { Res.readBytes("files/aboutlibraries.json").decodeToString() }
-    LibrariesContainer(libraries, Modifier.fillMaxSize())
+    val merged = remember(libraries) { libraries?.let { it.copy(libraries = it.libraries.mergeSameProject()) } }
+    LibrariesContainer(merged, Modifier.fillMaxSize())
 }
+
+/**
+ * Collapses artifacts that share a display name and licence set into one row.
+ * The export lists every Maven artifact: one project ships several modules (sentry, sentry-android-core, …)
+ * and Compose appears under both androidx and its JetBrains re-publish. The plugin's duplicate merge only
+ * folds platform variants of one module, so it cannot do this. The shortest coordinate is kept as the root.
+ */
+internal fun List<Library>.mergeSameProject(): List<Library> =
+    groupBy { it.name to it.licenses }.values.map { group -> group.minBy { it.uniqueId.length } }
 
 /**
  * Shows app search and toggles for capture access or finance classification, as selected by [model].
