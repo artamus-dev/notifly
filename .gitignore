@@ -21,3 +21,8 @@ sentry.properties
 /shared/src/main/assets/notification_model.json
 
 HANDOFF.md
+
+# Temporary PR and audit evidence
+/temp/
+
+/docs/audit/*

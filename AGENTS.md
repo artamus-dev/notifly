@@ -13,9 +13,12 @@ Compose Multiplatform.
 - **NEEDS_REVIEW never moves the headline balance.** Show it as a separate pending line.
 - **Never invent a value to avoid an Unrecognized branch.** No amount means no transaction.
 - **Money is `Long` minor units (centavos).** Never `Double`, never `Float`.
+- **Do not modify existing transactions during tests.** The test device holds real
+  data. Create a new transaction clearly marked as test data (e.g. description
+  `[TEST] …`) and delete it afterwards.
 - **All colour comes from `MaterialTheme.colorScheme` or `MaterialTheme.accents`.**
   No hardcoded hex in app sources outside `ui/theme/Color.kt`; the local generator
-  stores the four seed hex values.
+  (`tools/generate_colors.py`) stores the palette seeds and the Ube brand swatches.
 
 Platform-rendered launcher and Android 12 splash assets have a scoped
 exception: they may use Android system black/white resources because they are
@@ -68,40 +71,39 @@ shared/   commonMain: domain, data, ui (Compose), di
 Layering is Data → Domain → Presentation. Domain is pure Kotlin with no platform
 imports. Repositories are interfaces in domain, implemented in data.
 
-## First run
+## Generated evidence
 
-**Versions in `gradle/libs.versions.toml` are unverified.** They were written
-offline and never resolved against a repository. Expect some to be wrong.
+When a user asks to generate or collect screenshots or videos for a PR or an
+audit, store them under the project-root `temp/` directory. Agents SHOULD NOT
+put unnecessary files in the project or repo that might be committed to source
+control without the user's knowledge.
 
+## Setup and verification
+
+Use the committed Gradle wrapper with JDK 17 and Android SDK 37. Dependency
+versions live in `gradle/libs.versions.toml`; do not regenerate the wrapper or
+replace working versions as a setup step. Room, repositories, ViewModels,
+screens, launcher assets, and the notification listener are already implemented.
+
+Android checks (use `.\gradlew.bat` in PowerShell):
+
+```bash
+./gradlew :shared:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 ```
-./gradlew :shared:compileKotlinAndroid
-./gradlew :shared:allTests
-./gradlew :app:assembleDebug
-```
 
-Fix version resolution failures first, then compilation, then tests. Do not
-change parser behaviour to make a test pass — the tests encode intended
-behaviour and were written before the implementation was verified.
+For device verification, select an unused emulator, set `ANDROID_SERIAL`, and
+run `./gradlew :app:installDebug`. The development build is currently `debug`;
+there is no `dev` build type. Use demo mode and seeded data to exercise UI flows.
+Do not modify parser behaviour merely to make a regression test pass.
 
-Missing on purpose: Gradle wrapper (run `gradle wrapper`), launcher icons,
-Room entities/DAOs/database, repository implementations, ViewModels, and all
-screens beyond a placeholder.
+`allTests` also includes the declared iOS targets; use Android unit-test tasks
+on Windows or Linux. iOS compilation and testing require macOS.
 
-## Build order
-
-Full phase-by-phase plan with checkboxes: `PLAN.md`. Short version:
-
-1. Get Gradle resolving and `:shared:allTests` green.
-2. Room entities, DAOs, `AppDatabase`, platform DB builders.
-3. Repository implementations + Koin wiring.
-4. Theme check — render all four palettes side by side.
-5. Screens against seeded fake data: home, transactions, CRUD, settings, log.
-6. Wire `NotificationCaptureService` to `TransactionRepository`.
-7. Permission flow (`Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS` + return check).
-8. Sync queue (WorkManager on Android).
-
-Build the UI against fake data *before* the service. You do not want to debug a
-listener that only fires when a real notification arrives.
+Release gates are documented in `docs/PLAY_STORE.md`. Report implementation
+and verification results separately in the PR; implemented features do not
+prove device or Figma verification. Cloud authentication and sync delivery
+remain unconfigured;
+do not invent a backend or report a completed sync from local queue activity.
 
 ## Gotchas already handled in code
 
@@ -125,13 +127,20 @@ the entry format. Check it before investigating odd behaviour.
 
 ## Design source
 
-Figma file key `BTqrcTY3MPDY5WeDng5dzi` remains a visual reference.
-`ui/theme/Color.kt` is the authoritative local token file. Regenerate it from
-the four original primary seeds with `python tools/generate_colors.py` after
-installing `material-color-utilities==0.2.6`. Keep the Python generator outside
-app runtime dependencies.
+Read `DESIGN.md` before UI changes; it defines typography, spacing, components,
+and interactions from the brand kit in `docs/brand/`. Project rules take
+precedence over generic design skills. Use Material 3 components, Material
+Symbols, and theme roles rather than introducing another visual system.
 
-Design system: `DESIGN.md` (tokens, components, rules), derived from the brand
-kit in `docs/brand/`. Interaction reference: the app's demo mode, which runs
-every screen against seeded fake data, but not unbuilt flows such as the sync progress ring. The old `docs/prototype.html` was
-removed in `3cbed37`; recover it from history if you need the original flows.
+`shared/src/commonMain/kotlin/ph/notifly/ui/theme/Color.kt` is the authoritative
+runtime token file. `tools/generate_colors.py` contains the four palette seeds
+and pinned Ube brand swatches. To change generated colours, update the generator
+and run `python tools/generate_colors.py` with
+`material-color-utilities==0.2.6`; keep that Python dependency outside app runtime.
+Verify both light and dark themes and the palette contrast tests after changes.
+
+Figma file key `BTqrcTY3MPDY5WeDng5dzi` is a visual reference; local design rules
+and tokens govern implementation. Use demo mode with seeded fake data as the
+interaction reference. It does not demonstrate unbuilt flows such as genuine
+sync progress. The historical `docs/prototype.html`, removed in `3cbed37`, can
+be recovered for original flow context, but is not the current visual spec.

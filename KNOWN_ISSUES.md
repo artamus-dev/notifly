@@ -6,8 +6,8 @@ work around it.
 
 - Shipped fixes belong in [`CHANGELOG.md`](CHANGELOG.md) (generated from GitHub
   Releases). When an issue is fixed, move it to **Resolved** with the version.
-- Unverified work (device, Figma, store) belongs in
-  [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md), not here.
+- Report unverified work (device, Figma, store) in the PR validation notes.
+  Release gates live in [`docs/PLAY_STORE.md`](docs/PLAY_STORE.md).
 - Code-level shortcuts are marked with `ponytail:` comments. Add an entry here
   only when the shortcut is visible to users.
 

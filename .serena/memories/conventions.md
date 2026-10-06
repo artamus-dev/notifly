@@ -1,19 +1,20 @@
 # Conventions
 
-Style baseline is `kotlin.code.style=official`; no linter/formatter is wired
-into the build. Match surrounding code rather than reformatting.
+Style baseline is `kotlin.code.style=official`. Android lint is available;
+match surrounding code rather than reformatting.
 
 ## Layering
 
 Data → Domain → Presentation. `domain/` is pure Kotlin: no `android.*`, no
 Compose, no Room imports. Repository **interfaces** live in
-`domain/repository`, implementations belong in `data/repository` (none exist
-yet). DAOs/entities must never escape past a repository — map to domain models.
+`domain/repository`, implementations belong in `data/repository`. DAOs/entities
+must never escape past a repository — map to domain models.
 
 ## KMP source sets
 
-- `commonMain` must stay platform-free; the only sanctioned seam is
-  `domain/source/TransactionSource`.
+- `commonMain` must stay platform-free. Notification capture goes through
+  `domain/source/TransactionSource`; other platform services use existing
+  expect/actual declarations. Keep Android APIs in `androidMain`.
 - Naming trap: `expect val androidModule` in `commonMain/di/Modules.kt` has an
   `actual` in **both** `androidMain` and `iosMain`. The name says "android" but
   it is the generic platform module. Do not add a parallel `iosModule`.
@@ -28,9 +29,9 @@ editing; they are the spec. Inline comments are rare and mark hazards
 
 ## Parser
 
-- `NotificationParser` is rule lists + regex, no ML, no network. Direction comes
-  from keyword lists (`inbound`/`outbound`/`holdWords`/`balanceWords`/
-  `selfTransferHints`); extend the lists rather than adding branches.
+- `NotificationParser` uses on-device rules and regex, with an optional confident
+  direction hint from the local classifier. Notification text stays on-device;
+  preserve the amount and transaction-evidence checks when extending parsing.
 - `ParseOutcome` is a sealed interface: `Parsed(draft, reason)` or
   `Unrecognized(reason)`. `reason` is plain language shown to the user in the
   notification log — write it for a human, not a developer.
@@ -45,9 +46,9 @@ editing; they are the spec. Inline comments are rare and mark hazards
   light/dark schemes in `Color.kt` plus a `NotiflyAccents` (income/expense)
   record, because MD3 has no income/expense roles. Reach them via
   `MaterialTheme.accents` (a `staticCompositionLocalOf`), never a literal.
-- `Color.kt` is generated from Figma (file key `BTqrcTY3MPDY5WeDng5dzi`);
-  change colours there and regenerate. No dark schemes exist yet — adding them
-  needs a second tonal ramp in Figma, not hand-picked hexes.
+- For colour changes, follow the Design source section of `AGENTS.md`: update
+  `tools/generate_colors.py` and regenerate `Color.kt`. All four palettes have
+  light and dark schemes; Figma is a visual reference.
 
 ## Tests
 
