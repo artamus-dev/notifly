@@ -3,32 +3,32 @@
 Android-first personal finance tracker. Transactions come from parsing
 notifications of allow-listed apps, on-device. KMP + Compose Multiplatform.
 
-**`CLAUDE.md` (auto-loaded) holds the non-negotiable invariants** (privacy, money
+**`AGENTS.md` and `CLAUDE.md` hold the same non-negotiable invariants** (privacy, money
 as `Long` centavos, NEEDS_REVIEW defaults, colour source, platform boundary).
 Do not duplicate them here — read it, don't re-derive it.
 
 ## Serena tooling status
 
-Kotlin language server **fails to start in this project** (`initialize` →
-`LanguageServerTerminatedException`). All symbolic tools (`get_symbols_overview`,
-`find_symbol`, `find_referencing_symbols`, `replace_symbol_body`, …) error out.
-Fall back to Read/Grep/Edit until it is fixed. Logs: `~/.serena/logs/<date>/`.
-Cause unconfirmed; `JAVA_HOME` is the Android Studio JBR (JDK 25), possibly
-newer than the language server supports.
+Activate the project and check the currently available Serena tools. Earlier
+sessions had Kotlin language-server startup failures; do not assume that old
+failure still applies. If Serena is unavailable or fails, use the permitted
+filesystem tools and state the limitation. Logs: `~/.serena/logs/<date>/`.
 
 ## Source map
 
 - `app/` — Android entry point only. `MainActivity`, `NotiflyApplication` (Koin
   start), `service/NotificationCaptureService` (the NotificationListenerService).
-- `shared/src/commonMain/ph/notifly/`
+- `shared/src/commonMain/kotlin/ph/notifly/`
   - `domain/model/` — `Transaction`, `RawCapture`, `AllowedApp` + enums
     (`TransactionType`, `TransactionStatus`, `CaptureResult`).
-  - `domain/repository/` — the 3 repo interfaces. No implementations yet.
+  - `domain/repository/` — pure domain repository interfaces.
   - `domain/source/TransactionSource` — THE platform boundary interface.
   - `data/parser/` — `NotificationParser` + `ParseOutcome`/`TransactionDraft`.
-    Only real logic in the repo today.
-  - `ui/theme/` — `Color.kt` (generated from Figma, do not hand-edit),
-    `Theme.kt`, `Type.kt`. `ui/NotiflyApp.kt` is a placeholder screen.
+  - `data/local/` — Room entities, DAOs, and `AppDatabase`.
+  - `data/repository/` — repository implementations.
+  - `ui/theme/` — generated `Color.kt`, `Theme.kt`, `Type.kt`. Update colours
+    through `tools/generate_colors.py`, which contains seeds and brand swatches.
+  - `ui/` — implemented Compose screens and presentation state.
   - `di/Modules.kt` — `sharedModule` + `expect val androidModule`.
 - `shared/src/androidMain/` — `NotificationTransactionSource`, Koin actual.
 - `shared/src/iosMain/` — `IosTransactionSource` (reports unavailable, correct),
@@ -37,22 +37,18 @@ newer than the language server supports.
 
 ## State of the build
 
-Greenfield. Missing on purpose: Room entities/DAOs/`AppDatabase`, all repository
-implementations, ViewModels, every screen past the placeholder.
-`shared/build/` already holds generated Compose resource collectors — a Gradle
-configuration/build has partially run, so the tree is not untouched.
-The capture→ledger path is severed at `NotificationCaptureService` ~line 87:
-captures are recorded, but the `TODO: persist the Transaction itself via
-TransactionRepository` means no `Transaction` is ever created yet.
+The wrapper, database, repositories, screens, and notification listener are
+implemented. `docs/IMPLEMENTATION_STATUS.md` tracks remaining verification and
+backend gates; implementation does not prove device verification passed.
+Cloud authentication and sync delivery remain unconfigured.
 
-Phased checklist with checkboxes lives in `PLAN.md` (phases 0–10); it is the
-authoritative task order. `DESIGN.md` is the design system; the app's demo
+`DESIGN.md` is the design system; the app's demo
 mode (seeded fake data) is the behavioural reference. The old
 `docs/prototype.html` was removed in `3cbed37`.
 
 ## Further memories
 
-- Languages, plugins, dependency catalog and its unverified-version trap:
+- Languages, plugins, dependency catalog and build requirements:
   `mem:tech_stack`
 - Gradle/test/build commands, Windows shell specifics, wrapper facts:
   `mem:suggested_commands`

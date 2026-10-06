@@ -1,28 +1,26 @@
 # Commands
 
-Windows host. Both PowerShell and a Git Bash-style shell are available; paths
-below assume the repo root `C:\Users\kryoware\AndroidStudioProjects\notifly`.
+Windows host. Both PowerShell and a Git Bash-style shell are available. Confirm
+the current worktree and run commands from its repository root.
 
 ## Gradle
 
 The wrapper **is committed** (`gradlew`, `gradlew.bat`,
-`gradle/wrapper/gradle-wrapper.jar` are all tracked) even though `README.md`
-step 1 and `PLAN.md` Phase 0 say "run `gradle wrapper`, it is not committed".
-Ignore that instruction; it is stale. Verified working: `./gradlew --version`
-→ Gradle 9.6.0.
+`gradle/wrapper/gradle-wrapper.jar` are tracked). Use it rather than running
+`gradle wrapper`. Check `./gradlew --version` for the current version.
 
 - `./gradlew help` — cheapest check that the version catalog resolves.
-- `./gradlew :shared:compileKotlinAndroid` — compile shared for Android.
-- `./gradlew :shared:allTests` — parser regression suite.
+- `./gradlew :shared:testDebugUnitTest :app:testDebugUnitTest` — Android unit tests,
+  including parser regressions. `allTests` includes iOS and needs macOS.
 - `./gradlew :app:assembleDebug` — debug APK.
+- `./gradlew :app:lintDebug` — Android lint.
 - On Windows CMD/PowerShell use `.\gradlew.bat`; in Git Bash `./gradlew` works.
 
 ## JDK
 
-`java` is **not on `PATH`**. `JAVA_HOME` points at the Android Studio JBR
-(`C:\Users\kryoware\AppData\Local\Programs\Android Studio\jbr`, JDK 25), which
-the wrapper picks up. Invoke a raw JDK tool as `"$JAVA_HOME/bin/java"`.
-Processes that inherit `JAVA_HOME` (the wrapper included) resolve a JDK fine.
+The project uses JDK 17 toolchains. Inspect `JAVA_HOME` and the current shell's
+Java availability if the wrapper cannot start; do not rely on a machine-specific
+JBR path recorded by a previous session.
 
 ## Shell notes
 

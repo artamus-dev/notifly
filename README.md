@@ -121,8 +121,8 @@ notifly is not on the Play Store yet.
 git clone https://github.com/kryoware/notifly.git
 cd notifly
 
-# Run the test suite (includes the parser regression suite)
-./gradlew :shared:allTests
+# Run Android unit tests (includes the parser regression suite)
+./gradlew :shared:testDebugUnitTest :app:testDebugUnitTest
 
 # Build and install a debug APK on a connected device
 ./gradlew :app:installDebug
@@ -197,7 +197,6 @@ The code is layered **Data → Domain → Presentation**. The domain layer is pu
 | Doc | Contents |
 |---|---|
 | [`DESIGN.md`](DESIGN.md) | Design system: colour, type, components |
-| [`PLAN.md`](PLAN.md) | Phased build plan |
 | [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md) | What's done and what still needs verification |
 | [`docs/CLASSIFIER_MODEL.md`](docs/CLASSIFIER_MODEL.md) | The bundled on-device notification classifier |
 | [`docs/PRIVACY.md`](docs/PRIVACY.md) | Privacy policy (draft) |
