@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#110D17">
+  <meta name="description" content="Notifly turns bank and e-wallet notifications into drafts you review. An Android personal finance tracker, parsed on-device and counted by you.">
+  <meta property="og:title" content="notifly — Every ping, checked.">
+  <meta property="og:description" content="Your notifications become a ledger. The final say stays yours.">
+  <meta property="og:type" content="website">
+  <title>notifly — Every ping, checked.</title>
+  <link rel="icon" type="image/svg+xml" href="assets/mark.svg">
+  <link rel="preload" href="assets/fonts/geist_regular.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script src="demo.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header wrap">
+    <a class="wordmark" href="#" aria-label="Notifly home"><img src="assets/mark.svg" width="36" height="36" alt="">notifly</a>
+    <nav aria-label="Main navigation">
+      <a href="#how-it-works">How it works</a>
+      <a href="#why">Why this way</a>
+      <a class="nav-project" href="https://github.com/kryoware/notifly">Explore the project <svg class="icon" aria-hidden="true"><use href="#arrow-up-right"/></svg></a>
+    </nav>
+  </header>
+  <main id="main">
+    <section class="hero wrap" aria-labelledby="hero-title">
+      <div class="hero-intro">
+        <h1 id="hero-title">Every ping,<br><em>checked.</em></h1>
+        <div class="hero-copy">
+          <p>Your money already sends you a message. Let it start your ledger, too.</p>
+          <p class="secondary">Notifly turns bank and e-wallet notifications into draft transactions. You review them. You decide what counts.</p>
+          <a class="text-link" href="#payment-example">Follow a payment <svg class="icon" aria-hidden="true"><use href="#arrow-down"/></svg></a>
+        </div>
+      </div>
+
+      <div class="payment-trail" id="payment-example" role="group" aria-label="Interactive example: one payment from notification to confirmed ledger">
+        <div class="notification-step">
+          <div class="stage-label"><span class="stage-number">1</span> A notification arrives</div>
+          <div class="notification-slip">
+            <div class="notification-source"><span class="app-avatar" aria-hidden="true">G</span><span>GCash <small>just now</small></span><svg class="icon" aria-hidden="true"><use href="#bell"/></svg></div>
+            <p>Payment sent</p>
+            <p class="notification-body">You paid ₱1,250.00 to Sample Grocer.</p>
+          </div>
+          <p class="trail-note">From an app you chose.<br> Read on your device.</p>
+        </div>
+        <div class="trail-connector" aria-hidden="true"><svg class="icon"><use href="#arrow-right"/></svg></div>
+        <div class="draft-step">
+          <div class="stage-label"><span class="stage-number">2</span> Notifly makes a draft</div>
+          <div class="receipt">
+            <div class="receipt-header"><img src="assets/mark.svg" width="26" height="26" alt=""><span>Payment draft</span></div>
+            <div class="receipt-title">Sample Grocer</div>
+            <div class="receipt-amount">−₱1,250<span>.00</span></div>
+            <dl class="receipt-details"><div><dt>Type</dt><dd>Expense</dd></div><div><dt>Source</dt><dd>GCash</dd></div></dl>
+            <div id="draft-status" class="receipt-status"><span class="status-ring" aria-hidden="true"></span><span id="draft-status-text">Needs review</span><svg class="status-check icon" aria-hidden="true"><use href="#check"/></svg></div>
+            <p class="receipt-footnote">Nothing counted yet.</p>
+          </div>
+        </div>
+        <div class="trail-connector" aria-hidden="true"><svg class="icon"><use href="#arrow-right"/></svg></div>
+        <div class="ledger-step">
+          <div class="stage-label"><span class="stage-number">3</span> The last stroke is yours</div>
+          <div class="ledger" id="demo-ledger">
+            <p class="balance-label">Confirmed balance</p>
+            <p class="balance" id="demo-balance">₱24,180<span>.00</span></p>
+            <div class="pending-line"><span class="status-ring" aria-hidden="true"><svg class="icon"><use href="#check"/></svg></span><div><strong id="pending-title">1 payment to review</strong><span id="pending-amount">−₱1,250.00 · not counted</span></div></div>
+            <button class="button demo-confirm" id="confirm-payment" hidden>Confirm this payment <svg class="icon" aria-hidden="true"><use href="#check"/></svg></button>
+            <noscript><p class="no-script">Drafts wait here until you confirm them in the app.</p></noscript>
+          </div>
+        </div>
+      </div>
+      <div class="demo-caption"><p>Illustrative demo · synthetic data · simplified interface</p><button id="reset-demo" class="reset-button" hidden>Reset example <svg class="icon" aria-hidden="true"><use href="#reset"/></svg></button></div>
+      <p id="demo-announcement" class="sr-only" role="status" aria-live="polite"></p>
+      <div class="hero-bottom"><span>Android-first. Works offline.</span><span>Read on-device. Counted by you.</span></div>
+    </section>
+
+    <section class="how-section" id="how-it-works" aria-labelledby="how-title">
+      <div class="wrap how-layout">
+        <div class="section-intro"><h2 id="how-title">Less typing.<br><em>Still your call.</em></h2><p>A payment ping is a useful starting point. It doesn’t have to be the final word.</p></div>
+        <ol class="how-steps">
+          <li><span class="step-index" aria-hidden="true">1</span><div><h3>Choose what comes in.</h3><p>Enable notification access in Android settings, then pick the bank and e-wallet apps Notifly may read. Notifications from other apps stay out.</p><span class="step-detail">Built-in parsers for GCash, Maya and BPI</span></div></li>
+          <li><span class="step-index" aria-hidden="true">2</span><div><h3>Let the draft come to you.</h3><p>Notifly looks for a payment on your phone and puts the result in your review queue. If it can’t find an amount, it creates no transaction.</p><span class="step-detail">Pending stays separate from your balance</span></div></li>
+          <li><span class="step-index" aria-hidden="true">3</span><div><h3>Give it the final check.</h3><p>Confirm a draft, correct it, or delete it. Only confirmed transactions change the headline balance. For cash or a missing ping, add an entry yourself.</p><span class="step-detail">Your confirmation makes it count</span></div></li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="why-section wrap" id="why" aria-labelledby="why-title">
+      <div class="why-heading"><h2 id="why-title">Automation does the typing.<br><em>You keep the judgment.</em></h2><p>Notifications are convenient. They can also be incomplete, repeated, or hard to interpret. Notifly’s review-first approach gives that uncertainty somewhere to go.</p></div>
+      <div class="principle-list">
+        <article><h3>Private at the point of capture.</h3><p>The payment is parsed on your device. Raw notification text never goes to a server or into diagnostic logs. You can use the local ledger without an account or sign-up.</p><a class="text-link" href="https://github.com/kryoware/notifly/blob/master/docs/PRIVACY.md">Read the privacy draft <svg class="icon" aria-hidden="true"><use href="#arrow-up-right"/></svg></a></article>
+        <article><h3>A draft is an invitation.</h3><p>A detected amount isn’t the same as an accurate record. Keeping drafts out of the confirmed balance gives you time to check the account, description and amount.</p><div class="status-key"><span><span class="status-ring" aria-hidden="true"></span>Needs review</span><svg class="icon" aria-hidden="true"><use href="#arrow-right"/></svg><span><span class="filled-check"><svg class="icon" aria-hidden="true"><use href="#check"/></svg></span>Confirmed by you</span></div></article>
+        <article><h3>An honest “not recognized.”</h3><p>No amount means no transaction. Repeated notification updates are deduplicated. When a payment doesn’t parse, manual entry is there to finish the record.</p><a class="text-link" href="https://github.com/kryoware/notifly">See how it’s built <svg class="icon" aria-hidden="true"><use href="#arrow-up-right"/></svg></a></article>
+      </div>
+    </section>
+
+    <section class="ledger-section" aria-labelledby="ledger-title">
+      <div class="wrap ledger-layout">
+        <div><h2 id="ledger-title">The ping is just<br><em>the beginning.</em></h2><p>Once it’s checked, it belongs to a ledger you can work with.</p><a class="text-link" href="https://github.com/kryoware/notifly#features">Explore all features <svg class="icon" aria-hidden="true"><use href="#arrow-up-right"/></svg></a></div>
+        <dl class="feature-list">
+          <div><dt>Accounts & transfers</dt><dd>Keep account balances in view. Transfers between your own accounts stay out of spending totals.</dd></div>
+          <div><dt>Budgets, bills & insights</dt><dd>Set category budgets, review detected bill reminders and see how spending adds up.</dd></div>
+          <div><dt>A ledger you can take with you</dt><dd>Search, edit and manage transactions in bulk. Import and export plain CSV; imported rows go through review, too.</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="questions-section wrap" aria-labelledby="questions-title">
+      <h2 id="questions-title">A few things<br>to know.</h2>
+      <div class="questions">
+        <details><summary>Does it work with every banking app?<svg class="icon" aria-hidden="true"><use href="#plus"/></svg></summary><p>There are built-in parsers for GCash, Maya and BPI, plus a bundled on-device classifier for other allowed apps. Capture depends on what the notification actually says, so every payment isn’t guaranteed to be recognized.</p></details>
+        <details><summary>Why Android?<svg class="icon" aria-hidden="true"><use href="#plus"/></svg></summary><p>Android lets you grant access to other apps’ notifications. iOS has no equivalent API for this kind of capture, so Notifly’s notification workflow is Android-only. The Android app requires Android 8.0 or newer.</p></details>
+        <details><summary>Do I need an account or cloud connection?<svg class="icon" aria-hidden="true"><use href="#plus"/></svg></summary><p>No account or sign-up is needed for the local ledger. The current build works offline, and cloud sync is not configured. Raw notification text must stay on the device regardless of any future sync.</p></details>
+        <details><summary>Can I try it now?<svg class="icon" aria-hidden="true"><use href="#plus"/></svg></summary><p>Notifly is pre-release software under active development. Android builds are available through <a href="https://github.com/kryoware/notifly/releases">GitHub Releases</a>; it isn’t on the Play Store yet. Keep your own records while you try it.</p></details>
+      </div>
+    </section>
+
+    <section class="closing" aria-labelledby="closing-title">
+      <div class="wrap closing-inner"><div><h2 id="closing-title">Nothing counts<br>until <em>you do.</em></h2><p>A little less data entry. A little more say in your money.</p></div><div class="closing-actions"><a class="button" href="https://github.com/kryoware/notifly">Explore the project <svg class="icon" aria-hidden="true"><use href="#arrow-up-right"/></svg></a><a class="text-link" href="https://github.com/kryoware/notifly/releases">View Android releases <svg class="icon" aria-hidden="true"><use href="#arrow-right"/></svg></a><span>Open source · Pre-release · Android 8.0+</span></div></div>
+    </section>
+  </main>
+  <footer class="site-footer wrap"><a class="wordmark" href="#" aria-label="Back to top"><img src="assets/mark.svg" width="28" height="28" alt="">notifly</a><span>Every ping, checked.</span><a href="https://github.com/kryoware/notifly/blob/master/LICENSE">AGPL-3.0</a></footer>
+  <svg class="svg-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+    <symbol id="arrow-up-right" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></symbol>
+    <symbol id="arrow-right" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+    <symbol id="arrow-down" viewBox="0 0 24 24"><path d="M12 4v16m-6-6 6 6 6-6"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-2 7-2 9h16c0-2-2-2-2-9M10 21h4"/></symbol>
+    <symbol id="reset" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 8M4 4v6h6"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  </defs></svg>
+</body>
+</html>

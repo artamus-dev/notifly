@@ -1,0 +1,71 @@
+name: Docs
+
+on:
+  pull_request:
+    branches:
+      - master
+    # Mirror PUBLIC in tools/stage_docs.py so edits to published files redeploy.
+    paths: &docs-paths
+      - README.md
+      - CHANGELOG.md
+      - KNOWN_ISSUES.md
+      - docs/PRIVACY.md
+      - docs/TRANSACTION_CSV.md
+      - docs/brand/marks.png
+      - docs/screenshots/transaction-search/**
+      - web/**
+      - mkdocs.yml
+      - tools/stage_docs.py
+      - tools/mkdocs_hooks.py
+      - tools/docs-requirements.txt
+      - .github/workflows/docs.yml
+  push:
+    branches:
+      - master
+    paths: *docs-paths
+  # Release Metadata commits CHANGELOG.md with GITHUB_TOKEN, which does not trigger push.
+  workflow_run:
+    workflows:
+      - Release Metadata
+    types:
+      - completed
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    name: Build & Deploy Site
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: tools/docs-requirements.txt
+
+      - name: Build
+        run: |
+          pip install -r tools/docs-requirements.txt
+          python tools/stage_docs.py
+          mkdocs build --strict
+
+      - name: Deploy to Cloudflare Pages
+        if: github.event_name != 'pull_request'
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy build/site --project-name=notifly-docs --branch=master

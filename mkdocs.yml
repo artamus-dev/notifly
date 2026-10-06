@@ -1,0 +1,48 @@
+# Public docs site. Run `python tools/stage_docs.py` first: it copies the
+# allow-listed files into docs_dir. Deployed by .github/workflows/docs.yml.
+site_name: notifly
+site_description: Every ping, checked.
+# Docs live under /docs/ of the landing site (web/); 404 page assets need this.
+site_url: https://notifly.bsumatra.dev/docs/
+docs_dir: build/docs-src
+site_dir: build/site/docs
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: deep purple
+      accent: deep purple
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: deep purple
+      accent: deep purple
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+nav:
+  - Home: README.md
+  - Privacy policy: PRIVACY.md
+  - CSV import/export: TRANSACTION_CSV.md
+  - Known issues: KNOWN_ISSUES.md
+  - Changelog: CHANGELOG.md
+
+hooks:
+  - tools/mkdocs_hooks.py
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - github-callouts
+  - pymdownx.details
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
