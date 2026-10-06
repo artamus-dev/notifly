@@ -43,12 +43,6 @@ You already get a notification for every GCash send, Maya top-up and bank transf
 - **Private by design.** Notification text is parsed on-device and never leaves the phone.
 - **Works offline.** No account, no sign-up, no server needed.
 
-<p align="center">
-  <img src="docs/screenshots/transaction-search/search-menu-light-large.png" alt="Transaction search, light theme" width="45%">
-  &nbsp;
-  <img src="docs/screenshots/transaction-search/search-menu-dark-large.png" alt="Transaction search, dark theme" width="45%">
-</p>
-
 ## Features
 
 | | |
@@ -197,7 +191,6 @@ The code is layered **Data → Domain → Presentation**. The domain layer is pu
 | Doc | Contents |
 |---|---|
 | [`DESIGN.md`](DESIGN.md) | Design system: colour, type, components |
-| [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md) | What's done and what still needs verification |
 | [`docs/CLASSIFIER_MODEL.md`](docs/CLASSIFIER_MODEL.md) | The bundled on-device notification classifier |
 | [`docs/PRIVACY.md`](docs/PRIVACY.md) | Privacy policy (draft) |
 | [`docs/TRANSACTION_CSV.md`](docs/TRANSACTION_CSV.md) | CSV import/export format |

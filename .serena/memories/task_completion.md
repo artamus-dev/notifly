@@ -25,8 +25,9 @@ a previous language-server failure still applies.
 - UI work cannot be verified by the agent without a device/emulator — say so
   explicitly instead of claiming a visual result, and check the intended
   behaviour against `DESIGN.md` and the app's demo mode.
-- Update `docs/IMPLEMENTATION_STATUS.md` when implementation or a verification
-  gate changes. Keep unperformed device or backend checks explicit.
+- Report implementation and verification results separately in the PR. Keep
+  unperformed device or backend checks explicit; release gates live in
+  `docs/PLAY_STORE.md`.
 - For user-requested PR or audit media, follow the Generated evidence section
   of `AGENTS.md`; verify `temp/` is ignored with `git check-ignore` before
   collecting files, and inspect staged paths before committing.

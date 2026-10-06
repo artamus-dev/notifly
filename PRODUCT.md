@@ -49,7 +49,7 @@ Binding brand identity is "Ube" (`docs/brand/brandkit.png`):
 ## Evidence on Hand
 
 - Brandkit board, marks, CSS and JS tokens: `docs/brand/`.
-- Design system: `DESIGN.md`. Behavioural reference: the app's demo mode (the old `docs/prototype.html` was removed in `3cbed37`). Implementation and remaining gates: `docs/IMPLEMENTATION_STATUS.md`. Icon guide: `docs/MD_ICONS.md`. List pattern: `docs/MD3_LIST.md`.
+- Design system: `DESIGN.md`. Behavioural reference: the app's demo mode (the old `docs/prototype.html` was removed in `3cbed37`). Release gates: `docs/PLAY_STORE.md`. Icon guide: `docs/MD_ICONS.md`. List pattern: `docs/MD3_LIST.md`.
 - No user testimonials, usage data, or store listing exist; do not fabricate them.
 
 ## Product Principles

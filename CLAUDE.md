@@ -99,9 +99,10 @@ Do not modify parser behaviour merely to make a regression test pass.
 `allTests` also includes the declared iOS targets; use Android unit-test tasks
 on Windows or Linux. iOS compilation and testing require macOS.
 
-`docs/IMPLEMENTATION_STATUS.md` tracks implementation and remaining
-verification gates. Implemented features do not prove device or Figma
-verification. Cloud authentication and sync delivery remain unconfigured;
+Release gates are documented in `docs/PLAY_STORE.md`. Report implementation
+and verification results separately in the PR; implemented features do not
+prove device or Figma verification. Cloud authentication and sync delivery
+remain unconfigured;
 do not invent a backend or report a completed sync from local queue activity.
 
 ## Gotchas already handled in code

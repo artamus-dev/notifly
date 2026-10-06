@@ -38,8 +38,8 @@ filesystem tools and state the limitation. Logs: `~/.serena/logs/<date>/`.
 ## State of the build
 
 The wrapper, database, repositories, screens, and notification listener are
-implemented. `docs/IMPLEMENTATION_STATUS.md` tracks remaining verification and
-backend gates; implementation does not prove device verification passed.
+implemented. Release gates live in `docs/PLAY_STORE.md`; implementation does
+not prove device verification passed.
 Cloud authentication and sync delivery remain unconfigured.
 
 `DESIGN.md` is the design system; the app's demo

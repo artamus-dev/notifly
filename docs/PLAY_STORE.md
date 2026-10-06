@@ -40,6 +40,6 @@ never leave the device (see `PRIVACY.md`).
   delete/undo, airplane mode, and process restarts.
 - Review all four palettes against Figma, including contrast and large text.
 - Test TalkBack focus order and labels, 48dp touch targets, and the Arabic RTL preview.
-- Cloud sync and confidence tiers are not shipping features until their remaining
-  gates in `docs/IMPLEMENTATION_STATUS.md` are complete. The offline build must
-  not advertise successful sync.
+- Cloud sync and confidence tiers are not shipping features until authentication,
+  backend delivery, and confidence behaviour are implemented and verified. The
+  offline build must not advertise successful sync.
