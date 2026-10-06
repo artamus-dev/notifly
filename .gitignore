@@ -19,3 +19,6 @@ xcuserdata/
 sentry.properties
 
 /shared/src/main/assets/notification_model.json
+
+/docs/audit/*
+temp/
