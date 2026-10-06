@@ -39,6 +39,8 @@ import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.billsNeedingAttention
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
@@ -79,6 +81,12 @@ internal fun rememberDemoData(demo: Boolean): DemoDataModel.Data? {
     return if (demo) model.data(seed) else null
 }
 
+/**
+ * Hosts themed navigation, onboarding, adaptive detail panes, and the lock and launch overlays.
+ * [demo] selects the initial data mode; demo repositories replace ledger data while preferences remain shared.
+ * [permissionAvailable] reports notification-listener access; [notificationsAllowed] reports permission to post reminders.
+ * A non-null [launchRoute] requests navigation only after onboarding; [launchRouteKey] can repeat the request.
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3AdaptiveNavigationSuiteApi::class, ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun NotiflyApp(
@@ -106,7 +114,6 @@ fun NotiflyApp(
     messages: kotlinx.coroutines.flow.Flow<String> = kotlinx.coroutines.flow.emptyFlow(),
 ) {
     val preferences = koinInject<AppPreferences>()
-    val database = koinInject<ph.notifly.data.local.AppDatabase>()
     val realTransactions = koinInject<TransactionRepository>()
     val realApps = koinInject<AllowListRepository>()
     val realLedger = koinInject<LedgerRepository>()
@@ -136,9 +143,8 @@ fun NotiflyApp(
     // Two panes when the window (and any separating hinge) allows; the pane scaffolds below split on the same directive.
     val wide = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo()).maxHorizontalPartitions > 1
     // Transaction shown beside the list on wide windows; 0 is a new one.
-    var paneId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var paneId by rememberSaveable(demo) { mutableStateOf<Long?>(null) }
     var billPane by rememberSaveable(demo) { mutableStateOf<String?>(null) }
-    var billSession by rememberSaveable { mutableIntStateOf(0) }
     var settingsPane by rememberSaveable(demo) { mutableStateOf<String?>(null) }
     val closePane = if (route == "bills" && billPane != null) { { billPane = null } }
         else if (route == "settings" && settingsPane != null) { { settingsPane = null } } else null
@@ -146,6 +152,11 @@ fun NotiflyApp(
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(messages) { messages.collect { snackbar.showSnackbar(it) } }
     val scope = rememberCoroutineScope()
+    /**
+     * Opens [target], reusing the settings or list entry when returning from an editor.
+     * Account saves return to the previous screen if no account list is on the stack.
+     * Top-level destinations clear the earlier destination stack.
+     */
     fun navigate(target: String) {
         if (route == target) return
         if (target in listOf("accounts", "categories") &&
@@ -156,9 +167,8 @@ fun NotiflyApp(
         if ((target == "accounts" && route == "account/{id}") ||
             (target == "categories" && route == "category/{id}/{type}")) {
             if (nav.popBackStack(target, inclusive = false)) return
-            // Opened from a transaction editor's "Create an account": return there so it picks up the new account.
-            if (target == "accounts" && nav.previousBackStackEntry?.destination?.route?.substringBefore('?') in
-                listOf("edit/{id}", "transactions", "draft/{id}", "from-log/{captureId}", "pay-bill/{id}") && nav.popBackStack()) return
+            // Home also opens account details; return there after saving if no account list was opened.
+            if (target == "accounts" && nav.popBackStack()) return
         }
         nav.navigate(target) {
             launchSingleTop = true
@@ -169,7 +179,7 @@ fun NotiflyApp(
         is UiEvent.Navigate -> when {
             wide && route == "transactions" && event.route.startsWith("edit/") -> paneId = event.route.removePrefix("edit/").toLongOrNull()
             route == "transactions" && event.route == "transactions" -> paneId = null
-            wide && route == "bills" && event.route.startsWith("bill/") -> { billSession++; billPane = event.route }
+            wide && route == "bills" && event.route.startsWith("bill/") -> billPane = event.route
             route == "bills" && event.route == "bills" -> billPane = null
             wide && route == "settings" && event.route in settingsPaneRoutes -> settingsPane = event.route
             route == "settings" && event.route == "settings" -> settingsPane = null
@@ -195,7 +205,7 @@ fun NotiflyApp(
         val adaptiveType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
         val navigationSuiteType = when {
             route in topLevel -> adaptiveType
-            route == "auth" || route?.startsWith("onboarding") == true || route == "choose-apps" -> NavigationSuiteType.None
+            route?.startsWith("onboarding") == true || route == "choose-apps" -> NavigationSuiteType.None
             // A rail stays put on read-only secondary screens so it can't skip an editor's discard prompt.
             adaptiveType != NavigationSuiteType.NavigationBar && route in railSecondary -> adaptiveType
             else -> NavigationSuiteType.None
@@ -211,7 +221,7 @@ fun NotiflyApp(
             },
             "budgets" to { onBack ->
                 val m = viewModel(key = "settings-pane-budgets") { BudgetsModel(preferences, ledger) }; Events(m, handle)
-                AppDestination("Budgets", snackbar, onBack = onBack, sticky = true, maxWidth = FormWidth) { BudgetsScreen(m) }
+                AppDestination("Budgets", snackbar, onBack = { m.discardDrafts(); onBack() }, sticky = true, maxWidth = FormWidth) { BudgetsScreen(m) }
             },
             "account-review" to { onBack ->
                 val m = viewModel(key = "settings-pane-account-review") { LedgerSettingsModel(ledger, apps) }; Events(m, handle)
@@ -248,18 +258,19 @@ fun NotiflyApp(
                         OnboardingScreen(m, it.arguments?.read { getInt("page") } ?: 0, requestPermission, permissionAvailable, batteryExempt, requestBatteryExemption)
                     } }
                 }
-                composable("auth") { val m = viewModel { AuthModel(preferences, demo) }; Events(m, handle)
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { Box(Modifier.widthIn(max = FormWidth).fillMaxSize()) { AuthScreen(m, demo) } } }
                 composable("home") { val m = viewModel { HomeModel(transactions, apps, preferences, ledger, bills) }; Events(m, handle); HomeScreen(m, appLabels, snackbar, demo,
                     allowed.filter { it.listening }.map { it.label }, permissionAvailable, requestPermission) }
                 composable("insights") { val m = viewModel { InsightsModel(transactions, preferences, ledger) }; Events(m, handle)
                     AppDestination("Insights", snackbar, flexible = true, subtitle = if (demo) "Demo" else null) { InsightsScreen(m, appLabels) } }
                 composable("bills") { val m = viewModel { BillsModel(bills, transactions, ledger, preferences) }; Events(m, handle)
+                    val editors = viewModel(key = "bill-editors") { PaneEditors() }
                     val paneEditor: @Composable (String) -> Unit = { args -> key(args) {
                         val id = args.substringBefore('?').removePrefix("bill/").toLongOrNull() ?: 0L
                         val due = args.substringAfter("?due=", "").takeIf { it.isNotEmpty() }
                             ?.let { runCatching { kotlinx.datetime.LocalDate.parse(it) }.getOrNull() }
-                        val editor = viewModel(key = "bill-pane-$billSession-$args") { BillEditorModel(bills, ledger, id, due) }; Events(editor, handle)
+                        val editor = viewModel(viewModelStoreOwner = editors.owner(args)) { BillEditorModel(bills, ledger, id, due) }; Events(editor, handle)
+                        // Released once this pane is gone and no longer selected; a one/two-pane switch disposes it too but keeps it.
+                        DisposableEffect(args) { onDispose { if (billPane != args) editors.release(args) } }
                         val detected = editor.state.collectAsState().value.reviewing
                         AppDestination(if (detected) "Review bill" else if (id == 0L) "Add bill" else "Edit bill", snackbar,
                             maxWidth = FormWidth, sticky = true, onBack = { billPane = null }) { BillEditorScreen(editor, appLabels) }
@@ -297,8 +308,10 @@ fun NotiflyApp(
                 composable("transactions?filter={filter}", arguments = listOf(navArgument("filter") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                     val filter = if (it.arguments?.read { if (contains("filter")) getStringOrNull("filter") else null } == "review") TransactionFilter.NEEDS_REVIEW else TransactionFilter.ALL
                     val m = viewModel { TransactionsModel(transactions, ledger, bills, filter) }; Events(m, handle)
+                    val editors = viewModel(key = "transaction-editors") { PaneEditors() }
                     val paneEditor: @Composable (Long) -> Unit = { id -> key(id) {
-                        val em = viewModel(key = "pane-$id") { EditorModel(transactions, id, captures, ledger = ledger, apps = apps) }; Events(em, handle)
+                        val em = viewModel(viewModelStoreOwner = editors.owner("pane-$id")) { EditorModel(transactions, id, captures, ledger = ledger, apps = apps) }; Events(em, handle)
+                        DisposableEffect(id) { onDispose { if (paneId != id) editors.release("pane-$id") } }
                         EditorDestination(if (id == 0L) "Add transaction" else "Edit transaction", snackbar, em, appLabels, paneBack = true) { paneId = null }
                     } }
                     // Folding to one pane keeps an open draft on screen rather than hiding it behind the list.
@@ -315,7 +328,10 @@ fun NotiflyApp(
                             } })
                     }
                 }
-                composable("settings") { val m = viewModel { SettingsModel(preferences, database.transactionDao().observePendingCount()) }; Events(m, handle)
+                composable("settings") { val m = viewModel { SettingsModel(preferences) }; Events(m, handle)
+                    // Drafts live in the retained model, so any way of leaving Budgets (system Back included) must discard them.
+                    val budgets = viewModel(key = "settings-pane-budgets") { BudgetsModel(preferences, ledger) }
+                    LaunchedEffect(settingsPane) { if (settingsPane != "budgets") budgets.discardDrafts() }
                     val subtitle = if (demo) "Demo" else null
                     val settingsList: @Composable () -> Unit = {
                         SettingsScreen(m, permissionAvailable, requestPermission, versionName, isDebugBuild, biometricAvailable, authenticateBiometric,
@@ -387,6 +403,7 @@ fun NotiflyApp(
         val compact = navigationSuiteType == NavigationSuiteType.NavigationBar
         val showRail = !compact && navigationSuiteType != NavigationSuiteType.None
         val railState = rememberWideNavigationRailState()
+        LaunchedEffect(locked) { if (locked) railState.collapse() }
         val railExpanded = railState.targetValue == WideNavigationRailValue.Expanded
         // The rail carries the add action, so Home and Transactions drop their own FAB beside it.
         val fabInRail = showRail && route in listOf("home", "transactions", "bills")
@@ -394,6 +411,10 @@ fun NotiflyApp(
         val draftCount by remember(ledger) { ledger.observeDrafts().map { it.size } }.collectAsState(0)
         val billCount by remember(bills) { bills.observeBills().combine(localToday(), ::billsNeedingAttention) }.collectAsState(0)
         // Each tab flags only its own work, so one pending item never badges two tabs.
+        /**
+         * Returns badge data for [target], or null when no badge is needed.
+         * Home shows a missing-access dot only when there are no drafts to assign.
+         */
         fun attention(target: String): NavAttention? = when (target) {
             "home" -> if (draftCount > 0) NavAttention("$draftCount to assign an account")
                 else if (!permissionAvailable) NavAttention("Notification access is off") else null
@@ -407,7 +428,8 @@ fun NotiflyApp(
             color = NavigationSuiteScaffoldDefaults.containerColor, contentColor = NavigationSuiteScaffoldDefaults.contentColor,
           ) { Row(Modifier.fillMaxSize()) {
             // Modal when expanded, so the panes keep the width they were laid out for instead of being squeezed.
-            if (showRail) ModalWideNavigationRail(state = railState, header = {
+            // The expanded rail is its own window above the lock overlay, so it is dropped while locked.
+            if (showRail && !locked) ModalWideNavigationRail(state = railState, header = {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                     val toggleLabel = if (railExpanded) "Collapse navigation" else "Expand navigation"
                     // 24dp and 20dp starts line the 48dp button and 56dp FAB up with the item icons in both rail widths.
@@ -431,7 +453,7 @@ fun NotiflyApp(
                 }
             }
             Box(Modifier.weight(1f).then(if (showRail) Modifier.consumeWindowInsets(WideNavigationRailDefaults.windowInsets.only(WindowInsetsSides.Start)) else Modifier)) {
-              CompositionLocalProvider(LocalFabInRail provides fabInRail) {
+              CompositionLocalProvider(LocalFabInRail provides fabInRail, LocalAppLocked provides locked) {
                 Scaffold(contentWindowInsets = WindowInsets(0), bottomBar = {
                     if (compact) Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
                         Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -470,11 +492,27 @@ private fun NavBadge(attention: NavAttention) {
 }
 
 private val FormWidth = 600.dp
+/** Per-pane editor stores owned by their destination: released on close, retained across layout switches and child screens. */
+private class PaneEditors : ViewModel() {
+    private val owners = mutableMapOf<String, ViewModelStoreOwner>()
+    fun owner(key: String): ViewModelStoreOwner = owners.getOrPut(key) {
+        object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
+    }
+    fun release(key: String) { owners.remove(key)?.viewModelStore?.clear() }
+    override fun onCleared() { owners.values.forEach { it.viewModelStore.clear() }; owners.clear() }
+}
 private val settingsPaneRoutes = setOf("accounts", "categories", "budgets", "account-review", "allow-list", "finance-apps", "log", "licenses")
 /** True while the navigation rail shows the add-transaction action, so screens hide their own FAB. */
 internal val LocalFabInRail = staticCompositionLocalOf { false }
+/** Expanded search lives in its own window above the lock overlay, so screens must drop it while locked. */
+internal val LocalAppLocked = staticCompositionLocalOf { false }
 internal val WideWidth = 840.dp
 
+/**
+ * Wraps centered, width-limited content with a top bar and destination actions.
+ * [flexible] enables a collapsing bar without a back arrow; [subtitle] is used only in that mode.
+ * Otherwise, [onBack] supplies the top-bar back action. [sticky] suppresses this wrapper's snackbar host.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AppDestination(

@@ -5,6 +5,26 @@ import kotlin.time.Instant
 import ph.notifly.domain.model.*
 
 class AccountsTest {
+    @Test fun creditUtilizationUsesConfirmedDebtAndHandlesLimitsWithoutOverflow() {
+        val card = Account(2, "Card", AccountType.CARD, creditLimitMinor = 10000)
+        fun percent(debt: Long, limit: Long = 10000) = AccountBalance(card.copy(creditLimitMinor = limit), debt).creditUtilizationPercent
+        assertEquals(35, percent(3599))
+        assertEquals(0, percent(-100))
+        assertEquals(100, percent(10000))
+        assertEquals(125, percent(12500))
+        assertEquals(1000, percent(Long.MAX_VALUE, 1))
+        assertEquals(100, percent(Long.MAX_VALUE, Long.MAX_VALUE))
+        assertEquals(99, percent(Long.MAX_VALUE - 1, Long.MAX_VALUE))
+        assertNull(AccountBalance(card.copy(creditLimitMinor = null), 100).creditUtilizationPercent)
+        assertFailsWith<IllegalArgumentException> { card.copy(creditLimitMinor = 0).validate() }
+        assertFailsWith<IllegalArgumentException> { card.copy(type = AccountType.BANK).validate() }
+        val pending = Transaction(id = 1, title = "Pending", amountMinor = 5000, type = TransactionType.EXPENSE,
+            status = TransactionStatus.NEEDS_REVIEW, category = "Other", occurredAt = Instant.fromEpochMilliseconds(1000),
+            sourceApp = null, captureId = null, accountId = 2)
+        assertEquals(0, accountBalances(listOf(card), listOf(pending)).single().creditUtilizationPercent)
+        assertEquals(50, accountBalances(listOf(card), listOf(pending.copy(status = TransactionStatus.CONFIRMED))).single().creditUtilizationPercent)
+    }
+
     @Test fun homeOrderReconcilesWithoutChangingBalancesOrVisibility() {
         val accounts = listOf(
             AccountBalance(Account(1, "Alpha", AccountType.BANK), -50L),

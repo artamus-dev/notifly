@@ -71,6 +71,13 @@ shared/   commonMain: domain, data, ui (Compose), di
 Layering is Data → Domain → Presentation. Domain is pure Kotlin with no platform
 imports. Repositories are interfaces in domain, implemented in data.
 
+## Generated evidence
+
+When a user asks to generate or collect screenshots or videos for a PR or an
+audit, store them under the project-root `temp/` directory. Agents SHOULD NOT
+put unnecessary files in the project or repo that might be committed to source
+control without the user's knowledge.
+
 ## Setup and verification
 
 Use the committed Gradle wrapper with JDK 17 and Android SDK 37. Dependency

@@ -18,9 +18,8 @@ a previous language-server failure still applies.
   intended behaviour; a failure means the parser is wrong, not the test.
 - After touching capture/log/sync code, grep for log statements that could
   carry notification text:
-  `grep -rnE "Log\.|println" app/src shared/src` (Git Bash; currently returns
-  nothing, which is the expected state)
-  Package names and counts only, never bodies, never at DEBUG.
+  `rg -n "Log\.|println" app/src shared/src`. Inspect each match:
+  package names and counts only, never bodies, never at DEBUG.
 - After touching anything on the sync path, confirm no raw body and no
   `NEEDS_REVIEW` row can reach a payload.
 - UI work cannot be verified by the agent without a device/emulator — say so
@@ -28,3 +27,6 @@ a previous language-server failure still applies.
   behaviour against `DESIGN.md` and the app's demo mode.
 - Update `docs/IMPLEMENTATION_STATUS.md` when implementation or a verification
   gate changes. Keep unperformed device or backend checks explicit.
+- For user-requested PR or audit media, follow the Generated evidence section
+  of `AGENTS.md`; verify `temp/` is ignored with `git check-ignore` before
+  collecting files, and inspect staged paths before committing.

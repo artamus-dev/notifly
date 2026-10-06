@@ -31,7 +31,7 @@ Zero-effort capture: money events are read from notifications the user already r
 - Notification text never leaves the device; only confirmed transactions sync. Never log notification content.
 - Parsed transactions default to NEEDS_REVIEW; never auto-confirm. No amount means no transaction.
 - Money is `Long` minor units (centavos).
-- Manual entry remains available. Onboarding has no login/signup gate; offline use is first-class. Cloud auth is not yet configured.
+- Manual entry remains available. No login or signup; the ledger works locally on the device.
 - Features present: home with balance and review prompt, transactions list with bulk actions, add/edit, allow-list, notification log with parse results, insights, app lock, account balances, transfer detection, theme palettes.
 - Open decision: iOS capture story (bank aggregator, file import, or manual only).
 - Open decision: Play Store release; `QUERY_ALL_PACKAGES` needs a declared justification.

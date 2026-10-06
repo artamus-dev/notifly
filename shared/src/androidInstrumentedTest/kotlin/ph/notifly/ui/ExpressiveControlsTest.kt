@@ -100,19 +100,6 @@ class ExpressiveControlsTest {
         compose.onNodeWithText("Enter an amount above zero, with at most two decimal places.").assertExists()
     }
 
-    @Test fun authShowsFieldErrorsOnFields() {
-        val store = object : DataStore<Preferences> {
-            override val data = flowOf(emptyPreferences())
-            override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
-                transform(emptyPreferences())
-        }
-        val model = AuthModel(AppPreferences(store), demo = true)
-        compose.setContent { NotiflyTheme { AuthScreen(model, demo = true) } }
-        compose.onNodeWithText("Sign in").performClick()
-        compose.onNodeWithText("Enter a valid email.").assertExists()
-        compose.onNodeWithText("Use at least 8 characters.").assertExists()
-    }
-
     @Test fun timePickerCancelPreservesValueAndConfirmUpdatesIt() {
         var time by mutableStateOf("14:30")
         var updates = 0
