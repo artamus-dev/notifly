@@ -148,7 +148,7 @@ class DemoLedger(private val transactions: TransactionRepository) : LedgerReposi
     private val accounts = MutableStateFlow(listOf(
         Account(1, "GCash wallet", AccountType.WALLET, linkedApps = setOf(GCASH)),
         Account(2, "Maya wallet", AccountType.WALLET, linkedApps = setOf(MAYA)),
-        Account(3, "Everyday rewards credit card", AccountType.CARD, balanceMinor = 1750000, creditLimitMinor = 5000000),
+        Account(3, "Everyday rewards credit card", AccountType.CARD, cardType = "Visa", balanceMinor = 1750000, creditLimitMinor = 5000000),
         Account(4, "Emergency savings", AccountType.BANK, balanceMinor = 2500000, excludedFromBalance = true)))
     private val categories = MutableStateFlow((DEFAULT_EXPENSE_CATEGORIES.map { it to TransactionType.EXPENSE } +
         (DEFAULT_INCOME_CATEGORIES + "Income").map { it to TransactionType.INCOME }).mapIndexed { i, (name, type) -> Category(i + 1L, name, type) })

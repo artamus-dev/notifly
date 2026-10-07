@@ -18,14 +18,17 @@ import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.symbol_account_balance_wallet
 import org.jetbrains.compose.resources.painterResource
 
-/** Launcher icon for [packageName], or a letter avatar when there is no installed app to show. */
+/**
+ * Launcher icon for [packageName], or a letter avatar when there is no installed app to show.
+ * Without [circle], the icon keeps the shape the launcher gave it and the avatar uses small rounded corners.
+ */
 @Composable
-expect fun AppIcon(packageName: String?, label: String, modifier: Modifier = Modifier, size: Dp = 40.dp)
+expect fun AppIcon(packageName: String?, label: String, modifier: Modifier = Modifier, size: Dp = 40.dp, circle: Boolean = true)
 
 /** Decorative: the row beside it names the account, so TalkBack never reads the initial. */
 @Composable
-internal fun LetterAvatar(label: String, modifier: Modifier = Modifier, size: Dp = 40.dp) {
-    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = modifier.size(size).clearAndSetSemantics {}) {
+internal fun LetterAvatar(label: String, modifier: Modifier = Modifier, size: Dp = 40.dp, circle: Boolean = true) {
+    Surface(shape = if (circle) CircleShape else MaterialTheme.shapes.extraSmall, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = modifier.size(size).clearAndSetSemantics {}) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             val initial = label.firstOrNull { it.isLetterOrDigit() }
             if (initial != null) Text(initial.uppercase(), style = if (size < 32.dp) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleMedium)

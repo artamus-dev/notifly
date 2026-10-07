@@ -29,7 +29,7 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
 
 val databaseMigrations = arrayOf(
     object : androidx.room.migration.Migration(13, 14) {
-        /** Adds the set-aside flag; every existing account keeps counting toward the balance. Database errors propagate. */
+        /** Adds the locked-funds flag; every existing account keeps counting toward the balance. Database errors propagate. */
         override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
             connection.prepare("ALTER TABLE accounts ADD COLUMN excludedFromBalance INTEGER NOT NULL DEFAULT 0").use { it.step() }
         }

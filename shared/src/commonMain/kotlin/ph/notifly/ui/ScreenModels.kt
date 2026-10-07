@@ -63,9 +63,9 @@ data class LedgerState(val rows: List<Transaction> = emptyList(), val net: Long 
     val loaded: Boolean = false,
     val nextBill: NextBill? = null,
     val detectedBills: Int = 0,
-    /** Net of accounts the user set aside; not part of [net]. */
-    val setAside: Long = 0L,
-    val hasSetAside: Boolean = false,
+    /** Net of locked accounts; not part of [net]. */
+    val locked: Long = 0L,
+    val lockedAccounts: Int = 0,
 )
 /** [days] is negative once the bill is overdue. */
 data class NextBill(val name: String, val amountMinor: Long, val days: Int)
@@ -100,7 +100,7 @@ class HomeModel(
         preferences.hideAmounts, preferences.homeAccountOrder) { rows, accounts, drafts, hide, order ->
         val balances = homeAccountOrder(accountBalances(accounts, rows), order)
         LedgerState(rows, balances.countedNet(), balances, drafts.size, hide, loaded = true,
-            setAside = balances.setAsideNet(), hasSetAside = balances.any { it.account.excludedFromBalance })
+            locked = balances.lockedNet(), lockedAccounts = balances.count { it.account.excludedFromBalance })
     }
     val state = combine(savedState, pendingOrder) { saved, pending ->
         if (pending == null) saved else saved.copy(accounts = homeAccountOrder(saved.accounts, pending))
@@ -120,6 +120,8 @@ class HomeModel(
             }
         }
     }
+    /** Drops the saved Home order so accounts follow [autoAccountOrder] again. */
+    fun autoSortAccounts() = work { preferences.setHomeAccountOrder(emptyList()) }
     fun hideAmounts(value: Boolean) = work { preferences.setHideAmounts(value) }
     fun setBalance(id: Long, minor: Long?) = work {
         val account = ledger.observeAccounts().first().first { it.id == id }
