@@ -29,6 +29,12 @@ data class AccountBalance(val account: Account, val estimate: Long) {
     }
 }
 
+/** Net total of the accounts that count toward the headline balance; set-aside accounts are left out. */
+fun List<AccountBalance>.countedNet() = filter { !it.account.excludedFromBalance }.sumOf { it.netValue }
+
+/** Net total of the set-aside accounts, shown beside the headline instead of inside it. */
+fun List<AccountBalance>.setAsideNet() = filter { it.account.excludedFromBalance }.sumOf { it.netValue }
+
 /** An account looks like its first linked app; accounts without one have no entry. */
 fun accountIcons(accounts: List<Account>): Map<Long, String> =
     accounts.mapNotNull { a -> a.linkedApps.minOrNull()?.let { a.id to it } }.toMap()

@@ -63,6 +63,9 @@ data class LedgerState(val rows: List<Transaction> = emptyList(), val net: Long 
     val loaded: Boolean = false,
     val nextBill: NextBill? = null,
     val detectedBills: Int = 0,
+    /** Net of accounts the user set aside; not part of [net]. */
+    val setAside: Long = 0L,
+    val hasSetAside: Boolean = false,
 )
 /** [days] is negative once the bill is overdue. */
 data class NextBill(val name: String, val amountMinor: Long, val days: Int)
@@ -96,7 +99,8 @@ class HomeModel(
     private val savedState = combine(repository.observeAll(), ledger.observeAccounts(), ledger.observeDrafts(),
         preferences.hideAmounts, preferences.homeAccountOrder) { rows, accounts, drafts, hide, order ->
         val balances = homeAccountOrder(accountBalances(accounts, rows), order)
-        LedgerState(rows, balances.sumOf { it.netValue }, balances, drafts.size, hide, loaded = true)
+        LedgerState(rows, balances.countedNet(), balances, drafts.size, hide, loaded = true,
+            setAside = balances.setAsideNet(), hasSetAside = balances.any { it.account.excludedFromBalance })
     }
     val state = combine(savedState, pendingOrder) { saved, pending ->
         if (pending == null) saved else saved.copy(accounts = homeAccountOrder(saved.accounts, pending))
