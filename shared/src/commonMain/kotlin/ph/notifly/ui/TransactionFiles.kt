@@ -42,12 +42,14 @@ internal fun TransactionDataControls(repository: TransactionRepository, demo: Bo
         return "$role: $identity"
     }
     var saving by remember { mutableStateOf(false) }
+    // Shown inside the dialog: a snackbar would sit behind it.
+    var importError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val files = rememberTransactionFiles(
         onImport = { csv ->
             try {
                 val rows = withContext(Dispatchers.Default) { TransactionCsv.decodeEntries(csv) }
-                if (rows.isEmpty()) onMessage("This CSV has no transactions.") else { mapping = emptyMap(); preview = rows }
+                if (rows.isEmpty()) onMessage("This CSV has no transactions.") else { mapping = emptyMap(); importError = null; preview = rows }
             } catch (e: IllegalArgumentException) { onMessage(e.message ?: "Invalid transaction CSV.") }
         },
         exportCsv = { withContext(Dispatchers.Default) { TransactionCsv.encode(repository.observeAll().first(), accounts) } },
@@ -72,20 +74,24 @@ internal fun TransactionDataControls(repository: TransactionRepository, demo: Bo
             val to = assignments[key(entry, true)]
             from != null && (entry.transaction.type != TransactionType.TRANSFER || (to != null && from != to))
         }
+        val scroll = rememberScrollState()
+        LaunchedEffect(importError) { if (importError != null) scroll.animateScrollTo(scroll.maxValue) }
         AlertDialog(
             onDismissRequest = { if (!saving) preview = null },
             title = { Text("Import ${entries.size} transactions?") },
-            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+            text = { Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(Space.md)) {
                 Text("Assign accounts before importing. Rows await review; exact duplicates are skipped. Categories missing from your list will be added.")
                 if (accounts.none { !it.archived }) Text("Create an account in Settings → Accounts first.")
                 endpoints.forEach { (entry, destination) ->
                     val identifier = key(entry, destination)
-                    AccountPicker(identifier, assignments[identifier], accounts.filter { !it.archived }) { mapping = mapping + (identifier to it) }
+                    AccountPicker(identifier, assignments[identifier], accounts.filter { !it.archived }) { mapping = mapping + (identifier to it); importError = null }
                 }
                 if (!valid) Text("Choose accounts, with different From and To accounts for each transfer.")
+                importError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             } },
             confirmButton = { TextButton(enabled = !saving && valid, onClick = {
                 saving = true
+                importError = null
                 scope.launch {
                     try {
                         val rows = entries.map { entry -> entry.transaction.copy(accountId = requireNotNull(assignments[key(entry, false)]),
@@ -94,7 +100,8 @@ internal fun TransactionDataControls(repository: TransactionRepository, demo: Bo
                         preview = null
                         onMessage("$count transactions imported for review. ${rows.size - count} duplicates skipped.")
                     } catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { onMessage("Couldn't import transactions. No rows were added. Please try again.") }
+                    catch (e: IllegalArgumentException) { importError = "No rows were added. ${e.message ?: "Check the file and try again."}" }
+                    catch (_: Exception) { importError = "Couldn't import transactions. No rows were added. Please try again." }
                     finally { saving = false }
                 }
             }) { Text(if (saving) "Importing…" else "Import") } },

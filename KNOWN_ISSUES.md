@@ -155,3 +155,24 @@ totals once reviewed.
 **Fix:** Out/In rows on the same date and paid state now merge into one
 TRANSFER; an Out larger than its In by up to PHP 100 becomes the fee. Rows with
 no partner stay as plain expense or income.
+
+### KI-007: CSV import adds nothing when a category in the file is archived
+
+- **Status:** Fixed in the next release (unreleased)
+- **Severity:** High
+- **Area:** ledger
+- **Affects:** Notifly and Budge CSV imports whose categories match an archived category
+- **Found:** 2026-10-07
+- **Tracking:** none
+
+**Symptoms:** After tapping Import, the dialog stayed open and nothing was
+added. The only feedback was a generic failure snackbar hidden behind the dialog.
+
+**Cause:** `TransactionDao.validated` rejects archived categories for new rows,
+so one matching row rolled back the whole import
+(`shared/src/commonMain/kotlin/ph/notifly/data/local/TransactionDao.kt`). The
+dialog sent the error to a snackbar instead of showing it.
+
+**Fix:** Imports keep a matching archived category, as edits of existing rows
+already may, and the category stays archived. Import failures now show inside
+the dialog and name the failing row and reason.
