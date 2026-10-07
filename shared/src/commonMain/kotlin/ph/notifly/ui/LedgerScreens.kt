@@ -250,7 +250,7 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
                     label = { Text("Credit limit (PHP, optional)") }, isError = creditLimitError,
                     supportingText = { Text(if (creditLimitError) "Enter a credit limit above zero with at most two decimal places."
                         else "Used to show how much of your limit is used on Home.") },
-                    modifier = Modifier.fillMaxWidth()) }
+                    modifier = Modifier.fillMaxWidth().focusRequester(limitFocus)) }
                 item {
                     // Free text saved before the picker stays selectable so editing never drops it.
                     val legacy = cardType.trim().takeIf { it.isNotEmpty() && CardNetwork.of(it) == null }

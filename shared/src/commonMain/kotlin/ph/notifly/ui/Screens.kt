@@ -120,7 +120,7 @@ private val FAB_MARGIN = 16.dp
 internal val FAB_CLEARANCE = FAB_HEIGHT + FAB_MARGIN * 2
 /** Account tiles Home shows before "Show all". */
 private const val HOME_ACCOUNT_LIMIT = 6
-private const val SWIPE_THRESHOLD = 0.5f
+private const val SWIPE_THRESHOLD = 0.6f
 // The brand's full-width call to action.
 private val WideButton = Modifier.fillMaxWidth().heightIn(min = 56.dp)
 
@@ -560,15 +560,15 @@ private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: B
                     style = MaterialTheme.typography.labelMedium, maxLines = 1,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(if (card && percent != null) {
-                    if (hidden) "Utilization hidden" else "${if (percent >= 1000) "999+" else percent}% of limit used"
+                    if (hidden) "Utilization hidden" else "${utilizationLevel(percent).label()} · ${if (percent >= 1000) "999+" else percent}% of limit used"
                 } else if (card) "Add a credit limit" else source,
                     style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    color = if (!hidden && percent != null) utilizationColor(percent) else MaterialTheme.colorScheme.onSurfaceVariant)
                 // Every tile reserves the bar slot, spaced like the bottom padding, so rows line up.
                 Box(Modifier.padding(top = Space.sm).fillMaxWidth().height(4.dp)) {
                     if (card && percent != null && !hidden) LinearProgressIndicator(
                         progress = { percent.coerceAtMost(100) / 100f }, modifier = Modifier.fillMaxSize(),
-                        color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        color = utilizationColor(percent), trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         drawStopIndicator = {})
                 }
             }
