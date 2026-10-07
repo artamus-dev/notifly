@@ -39,7 +39,7 @@ class LedgerPersistenceTest {
         } finally { db.close() }
     }
 
-    @Test fun setAsideFlagRoundTripsAndDefaultsToCounted() = runTest {
+    @Test fun lockedFundsFlagRoundTripsAndDefaultsToCounted() = runTest {
         val db = database()
         try {
             val dao = db.ledgerDao()

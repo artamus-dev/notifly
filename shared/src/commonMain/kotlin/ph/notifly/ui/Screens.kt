@@ -115,6 +115,8 @@ import ph.notifly.ui.theme.tray
 private val FAB_HEIGHT = 56.dp
 private val FAB_MARGIN = 16.dp
 internal val FAB_CLEARANCE = FAB_HEIGHT + FAB_MARGIN * 2
+/** Account tiles Home shows before "Show all". */
+private const val HOME_ACCOUNT_LIMIT = 6
 private const val SWIPE_THRESHOLD = 0.5f
 // The brand's full-width call to action.
 private val WideButton = Modifier.fillMaxWidth().heightIn(min = 56.dp)
@@ -241,6 +243,9 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
     val gridState = rememberLazyGridState()
     val drag = remember(gridState) { HomeAccountDrag(gridState) }
     var reordering by remember { mutableStateOf(false) }
+    var showAllAccounts by rememberSaveable { mutableStateOf(false) }
+    // Locked balances stay masked until their lock is tapped; not saved, so they mask again next launch.
+    var revealedIds by rememberSaveable(stateSaver = IdSetSaver) { mutableStateOf<Set<Long>>(emptySet()) }
     var openAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
     val openAccount = openAccountId?.let { id -> s.accounts.find { it.account.id == id } }
     val accounts = drag.order?.let { preview ->
@@ -295,7 +300,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             state = gridState, horizontalArrangement = Arrangement.spacedBy(Space.md),
             contentPadding = PaddingValues(bottom = FAB_CLEARANCE)) {
             item(key = "balance", span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.padding(bottom = Space.sm)) { BalanceHero(s.net, pendingRows.size, pendingTotal, s.setAside, s.hasSetAside, s.hideAmounts, s.loaded) }
+                Box(Modifier.padding(bottom = Space.sm)) { BalanceHero(s.net, pendingRows.size, pendingTotal, s.locked, s.lockedAccounts, s.hideAmounts, s.loaded) }
             }
             item(key = "reviews", span = { GridItemSpan(maxLineSpan) }) {
                 HomeReviews(pendingRows.size, s.detectedBills, s.drafts, model::navigate)
@@ -305,11 +310,12 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             }
             if (accounts.isNotEmpty()) {
                 item(key = "accounts-heading", span = { GridItemSpan(maxLineSpan) }) {
-                    AccountsHeader(accounts.countedNet(), s.hideAmounts, s.loaded, accounts.size >= 2, reordering) {
+                    AccountsHeader(accounts.countedNet(), s.hideAmounts, s.loaded, accounts.size >= 2, reordering,
+                        autoSort = { drag.cancel(); model.autoSortAccounts() }) {
                         if (reordering) finishReordering() else { openAccountId = null; reordering = true }
                     }
                 }
-                items(accounts, key = { "account:" + it.account.id }) { account ->
+                items(if (showAllAccounts || reordering) accounts else accounts.take(HOME_ACCOUNT_LIMIT), key = { "account:" + it.account.id }) { account ->
                     val id = account.account.id
                     val index = accounts.indexOfFirst { it.account.id == id }
                     val dragging = drag.draggedId == id
@@ -334,10 +340,18 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                                 }
                             }
                         }
-                    AccountTile(account, balances, s.hideAmounts, s.loaded, reordering, tileModifier,
+                    AccountTile(account, balances, s.hideAmounts, s.loaded, reordering, id in revealedIds,
+                        toggleReveal = { revealedIds = if (id in revealedIds) revealedIds - id else revealedIds + id }, tileModifier,
                         handleModifier = Modifier.onGloballyPositioned { drag.handles[id] = it },
                         edit = { openAccountId = account.account.id })
                     DisposableEffect(id) { onDispose { drag.handles.remove(id) } }
+                }
+                if (accounts.size > HOME_ACCOUNT_LIMIT && !reordering) item(key = "accounts-more", span = { GridItemSpan(maxLineSpan) }) {
+                    TextButton(onClick = { showAllAccounts = !showAllAccounts }, modifier = Modifier.padding(top = Space.sm)) {
+                        Text(if (showAllAccounts) "Show fewer" else "Show all ${accounts.size} accounts")
+                        Icon(painterResource(Res.drawable.symbol_expand_more), contentDescription = null,
+                            modifier = Modifier.padding(start = Space.xs).size(18.dp).rotate(if (showAllAccounts) 180f else 0f))
+                    }
                 }
             }
             if (!twoPane) item(key = "recent", span = { GridItemSpan(maxLineSpan) }) {
@@ -439,9 +453,9 @@ internal fun AddTransactionFab(label: String = "Add transaction", expanded: Bool
     )
 }
 
-/** Only confirmed money moves the headline; review items and set-aside accounts sit in their own lines below it. */
+/** Only confirmed money moves the headline; review items and locked accounts sit in their own lines below it. */
 @Composable
-private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, setAside: Long, hasSetAside: Boolean, hidden: Boolean, loaded: Boolean) {
+private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, locked: Long, lockedAccounts: Int, hidden: Boolean, loaded: Boolean) {
     val scheme = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxWidth().animateContentSize(), shape = MaterialTheme.shapes.extraLarge,
         color = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer) {
@@ -455,25 +469,28 @@ private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, setAside: L
                 AnimatedMoney(pendingTotal, hidden, "home-pending", loaded, style = MaterialTheme.typography.bodySmall.tabular())
                 Text("pending · not counted", style = MaterialTheme.typography.bodySmall)
             }
-            if (hasSetAside) Row(Modifier.padding(top = if (pending > 0) Space.xs else Space.sm), verticalAlignment = Alignment.CenterVertically,
+            if (lockedAccounts > 0) Row(Modifier.padding(top = if (pending > 0) Space.xs else Space.sm), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-                AnimatedMoney(setAside, hidden, "home-set-aside", loaded, style = MaterialTheme.typography.bodySmall.tabular())
-                Text("set aside · not counted", style = MaterialTheme.typography.bodySmall)
+                Icon(painterResource(Res.drawable.symbol_lock), contentDescription = null, modifier = Modifier.size(16.dp))
+                AnimatedMoney(locked, hidden, "home-locked", loaded, style = MaterialTheme.typography.bodySmall.tabular())
+                Text("locked in $lockedAccounts ${if (lockedAccounts == 1) "account" else "accounts"}", style = MaterialTheme.typography.bodySmall)
             }
         }
     }
 }
 
-/** Displays the net account [total] in centavos, which leaves out set-aside accounts like the headline, and offers [reorder] when reordering is available or already active. */
+/** Displays the net account [total] in centavos, which leaves out locked accounts like the headline, and offers [reorder] when reordering is available or already active. */
 @Composable
-private fun AccountsHeader(total: Long, hidden: Boolean, loaded: Boolean, canReorder: Boolean, reordering: Boolean, reorder: () -> Unit) {
+private fun AccountsHeader(total: Long, hidden: Boolean, loaded: Boolean, canReorder: Boolean, reordering: Boolean,
+                           autoSort: () -> Unit, reorder: () -> Unit) {
     Column {
         SectionHeader("Accounts") {
+            if (reordering) TextButton(onClick = autoSort) { Text("Sort automatically") }
             if (canReorder || reordering) TextButton(onClick = reorder) { Text(if (reordering) "Done" else "Reorder") }
         }
         AnimatedMoney(total, hidden, "home-accounts", loaded, style = MaterialTheme.typography.titleMedium.tabular(),
             modifier = Modifier.padding(horizontal = Space.xs), maxLines = Int.MAX_VALUE)
-        Text(if (reordering) "Drag a handle to move an account. Moves are saved on this device."
+        Text(if (reordering) "Drag a handle to move an account. Moves are saved on this device. Automatic order puts cards first and locked accounts last."
             else "Estimated from confirmed transactions. Tap an account for its history or to adjust its balance.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = Space.xs))
@@ -482,57 +499,76 @@ private fun AccountsHeader(total: Long, hidden: Boolean, loaded: Boolean, canReo
 
 /**
  * Shows an account estimate and card utilization, obscuring both when [hidden].
+ * A locked account also stays obscured until [revealed]; its lock button calls [toggleReveal].
  * [balances] contains all displayed estimates in centavos so tiles reserve the same number of balance lines.
- * Reordering replaces the [edit] tap action with a drag handle using [handleModifier].
+ * Reordering replaces the [edit] tap action, and the lock or card mark, with a drag handle using [handleModifier].
  */
 @Composable
-private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: Boolean, loaded: Boolean, reordering: Boolean, modifier: Modifier,
-                        handleModifier: Modifier, edit: () -> Unit) {
+private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: Boolean, loaded: Boolean, reordering: Boolean,
+                        revealed: Boolean, toggleReveal: () -> Unit, modifier: Modifier, handleModifier: Modifier, edit: () -> Unit) {
     val card = account.account.type == AccountType.CARD
+    val locked = account.account.excludedFromBalance
+    val masked = hidden || (locked && !revealed)
     val percent = account.creditUtilizationPercent
     val source = account.manual?.let { "Updated ${shortDate(it.setAt.toLocalDateTime(TimeZone.currentSystemDefault()).date)}" }
         ?: "From confirmed transactions"
+    val name = account.account.name
     Surface(modifier = modifier.fillMaxWidth()
-        .then(if (reordering) Modifier else Modifier.clickable(onClickLabel = "Show ${account.account.name} transactions", onClick = edit))
+        .then(if (reordering) Modifier else Modifier.clickable(onClickLabel = "Show $name transactions", onClick = edit))
         .semantics(mergeDescendants = true) {},
         shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(Space.md)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(start = Space.md, end = Space.xs, top = Space.xs, bottom = Space.md)) {
         val balanceStyle = MaterialTheme.typography.titleMedium.tabular()
         val measurer = rememberTextMeasurer()
-        val balanceLines = remember(balances, constraints.maxWidth, balanceStyle) {
+        val textWidth = constraints.maxWidth - with(LocalDensity.current) { Space.sm.roundToPx() }
+        val balanceLines = remember(balances, textWidth, balanceStyle) {
             balances.maxOfOrNull { value ->
                 measurer.measure(money(value), style = balanceStyle,
-                    constraints = androidx.compose.ui.unit.Constraints(maxWidth = constraints.maxWidth)).lineCount
+                    constraints = androidx.compose.ui.unit.Constraints(maxWidth = textWidth.coerceAtLeast(0))).lineCount
             } ?: 1
         }
-        Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        Column {
+            // Logo, name and the trailing control share one 48dp row; the trailing slot is always reserved.
             Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween) {
-                AppIcon(account.account.linkedApps.firstOrNull().orEmpty(), account.account.name)
-                if (reordering) Box(handleModifier.size(48.dp), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(Res.drawable.symbol_drag_indicator), contentDescription = "Drag to reorder",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                AppIcon(account.account.linkedApps.minOrNull(), name, size = 28.dp, circle = false)
+                Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f))
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    when {
+                        reordering -> Box(handleModifier.size(48.dp), contentAlignment = Alignment.Center) {
+                            Icon(painterResource(Res.drawable.symbol_drag_indicator), contentDescription = "Drag to reorder",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        locked -> IconToggleButton(checked = revealed, onCheckedChange = { toggleReveal() }, enabled = !hidden) {
+                            Icon(painterResource(if (revealed && !hidden) Res.drawable.symbol_lock_open else Res.drawable.symbol_lock),
+                                contentDescription = if (revealed) "Hide $name balance" else "Show $name balance",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        card -> CardNetworkMark(account.account.cardType, describe = true)
+                    }
                 }
             }
-            Text(account.account.name, style = MaterialTheme.typography.titleMedium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            AnimatedMoney(account.estimate, hidden, "account-${account.account.id}", loaded, style = balanceStyle,
-                modifier = Modifier.fillMaxWidth(), minLines = balanceLines, maxLines = Int.MAX_VALUE)
-            Text(listOfNotNull("Archived".takeIf { account.account.archived },
-                "Set aside".takeIf { account.account.excludedFromBalance }).joinToString(" · ")
-                .ifEmpty { if (card) "Debt owed" else "Balance" },
-                style = MaterialTheme.typography.labelMedium, maxLines = 1,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(if (card && percent != null) {
-                if (hidden) "Utilization hidden" else "${if (percent >= 1000) "999+" else percent}% of limit used"
-            } else if (card) "Add a credit limit" else source,
-                style = MaterialTheme.typography.bodySmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (card && percent != null && !hidden) LinearProgressIndicator(
-                progress = { percent.coerceAtMost(100) / 100f }, modifier = Modifier.fillMaxWidth().height(4.dp),
-                color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                drawStopIndicator = {})
-            else Spacer(Modifier.height(4.dp))
+            Column(Modifier.padding(end = Space.sm), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                AnimatedMoney(account.estimate, masked, "account-${account.account.id}", loaded, style = balanceStyle,
+                    modifier = Modifier.fillMaxWidth(), minLines = balanceLines, maxLines = Int.MAX_VALUE)
+                Text(listOfNotNull("Archived".takeIf { account.account.archived }, "Locked".takeIf { locked })
+                    .joinToString(" · ").ifEmpty { if (card) "Debt owed" else "Balance" },
+                    style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (card && percent != null) {
+                    if (hidden) "Utilization hidden" else "${if (percent >= 1000) "999+" else percent}% of limit used"
+                } else if (card) "Add a credit limit" else source,
+                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // Every tile reserves the bar slot, spaced like the bottom padding, so rows line up.
+                Box(Modifier.padding(top = Space.sm).fillMaxWidth().height(4.dp)) {
+                    if (card && percent != null && !hidden) LinearProgressIndicator(
+                        progress = { percent.coerceAtMost(100) / 100f }, modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        drawStopIndicator = {})
+                }
+            }
         }
         }
     }

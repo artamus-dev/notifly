@@ -66,18 +66,18 @@ Allowed apps was fixed in `cbe0f30` (#30) by measuring the bar with
 
 ## Limitations
 
-### KI-007: Pending line on Home still includes review items from set-aside accounts
+### KI-007: Pending line on Home still includes review items from locked accounts
 
 - **Status:** Accepted
 - **Severity:** Low
 - **Area:** ledger
-- **Affects:** Accounts marked "Set aside from balance" that have transactions needing review
+- **Affects:** Accounts with "Lock funds" on that have transactions needing review
 - **Found:** 2026-10-07
 - **Tracking:** none
 
-**Symptoms:** The headline balance leaves out set-aside accounts, but the
+**Symptoms:** The headline balance leaves out locked accounts, but the
 "pending · not counted" line below it totals every transaction needing review,
-including ones on a set-aside account.
+including ones on a locked account.
 
 **Cause:** `pendingTotal` in `ui/Screens.kt` sums all review rows; the same rows
 drive the review count and prompts, which must stay complete.

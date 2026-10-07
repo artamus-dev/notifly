@@ -24,8 +24,8 @@ import kotlinx.coroutines.withContext
 private val icons = LruCache<String, ImageBitmap>(200)
 
 @Composable
-actual fun AppIcon(packageName: String?, label: String, modifier: Modifier, size: Dp) {
-    if (packageName == null) return LetterAvatar(label, modifier, size)
+actual fun AppIcon(packageName: String?, label: String, modifier: Modifier, size: Dp, circle: Boolean) {
+    if (packageName == null) return LetterAvatar(label, modifier, size, circle)
     val packageManager = LocalContext.current.packageManager
     val px = with(LocalDensity.current) { 40.dp.roundToPx() }
     val icon by produceState(icons.get(packageName), packageName) {
@@ -33,8 +33,8 @@ actual fun AppIcon(packageName: String?, label: String, modifier: Modifier, size
             ?: withContext(Dispatchers.IO) { load(packageManager, packageName, px) }?.also { icons.put(packageName, it) }
     }
     val bitmap = icon
-    if (bitmap == null) LetterAvatar(label, modifier, size)
-    else Image(bitmap, contentDescription = null, modifier = modifier.size(size).clip(CircleShape))
+    if (bitmap == null) LetterAvatar(label, modifier, size, circle)
+    else Image(bitmap, contentDescription = null, modifier = modifier.size(size).then(if (circle) Modifier.clip(CircleShape) else Modifier))
 }
 
 /** Renders an app icon to a square of [px] pixels; a missing package returns null, other failures propagate. */

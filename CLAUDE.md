@@ -24,7 +24,7 @@ Platform-rendered launcher and Android 12 splash assets have a scoped
 exception: they may use Android system black/white resources because they are
 outside Compose and cannot access `MaterialTheme`.
 
-Material Symbols vector XML may also use a literal opaque black mask fill:
+Material Symbols and card network mark (`card_*.xml`) vector XML may also use a literal opaque black mask fill:
 Compose's resource parser cannot resolve Android color references. The visible
 icon tint must still come from `MaterialTheme`.
 

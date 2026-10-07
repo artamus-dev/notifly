@@ -22,7 +22,7 @@ data class Account(
     val archived: Boolean = false,
     val linkedApps: Set<String> = emptySet(),
     val creditLimitMinor: Long? = null,
-    /** Savings you don't plan to touch: shown on Home, but left out of the headline balance and accounts total. */
+    /** "Lock funds": savings you don't plan to touch, shown on Home but left out of the headline balance and accounts total. */
     val excludedFromBalance: Boolean = false,
 ) {
     /**
@@ -38,7 +38,7 @@ data class Account(
         require(dueDate == null || dueDate in 1..31) { "Due day must be 1–31." }
         require(statementDate == null || statementDate in 1..31) { "Statement day must be 1–31." }
         require(creditLimitMinor == null || creditLimitMinor > 0) { "Enter a credit limit above zero." }
-        require(!excludedFromBalance || type != AccountType.CARD) { "Card debt can't be set aside from your balance." }
+        require(!excludedFromBalance || type != AccountType.CARD) { "Card debt can't be locked." }
         require(type == AccountType.CARD || (cardType == null && dueDate == null && statementDate == null && creditLimitMinor == null))
     }
 }

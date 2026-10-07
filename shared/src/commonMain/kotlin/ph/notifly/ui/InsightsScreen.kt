@@ -412,7 +412,7 @@ private fun AccountsCard(balances: List<AccountBalance>, hidden: Boolean) {
                         Text(money(a.netValue), style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden))
                     }
                     Meter(ratio(a.netValue, total), sliceColor(i))
-                    Text("${a.netValue * 100 / total}% of balances${if (a.account.archived) " · Archived" else ""}${if (a.account.excludedFromBalance) " · Set aside" else ""}", style = MaterialTheme.typography.bodySmall.tabular(),
+                    Text("${a.netValue * 100 / total}% of balances${if (a.account.archived) " · Archived" else ""}${if (a.account.excludedFromBalance) " · Locked" else ""}", style = MaterialTheme.typography.bodySmall.tabular(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

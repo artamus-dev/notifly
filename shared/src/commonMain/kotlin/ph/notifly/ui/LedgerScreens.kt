@@ -173,7 +173,7 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
     var due by remember(id) { mutableStateOf(original?.dueDate?.toString().orEmpty()) }
     var statement by remember(id) { mutableStateOf(original?.statementDate?.toString().orEmpty()) }
     var archived by remember(id) { mutableStateOf(original?.archived ?: false) }
-    var setAside by remember(id) { mutableStateOf(original?.excludedFromBalance ?: false) }
+    var lockFunds by remember(id) { mutableStateOf(original?.excludedFromBalance ?: false) }
     var links by remember(id) { mutableStateOf(original?.linkedApps ?: emptySet()) }
     var reconcile by remember(id) { mutableStateOf(original == null) }
     var error by remember(id) { mutableStateOf<String?>(null) }
@@ -196,7 +196,7 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
                 lastFour.trim().takeIf { it.isNotEmpty() }, free, balance,
                 if (reconcile) Clock.System.now() else original?.balanceAsOf ?: Clock.System.now(),
                 dueDay.takeIf { type == AccountType.CARD }, statementDay.takeIf { type == AccountType.CARD }, archived, links, creditLimitMinor = limit,
-                excludedFromBalance = setAside && type != AccountType.CARD)
+                excludedFromBalance = lockFunds && type != AccountType.CARD)
             try { account.validate(); model.save(account) } catch (e: IllegalArgumentException) { error = e.message }
         }
     }
@@ -216,8 +216,15 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
                     supportingText = { Text(if (creditLimitError) "Enter a credit limit above zero with at most two decimal places."
                         else "Used to show how much of your limit is used on Home.") },
                     modifier = Modifier.fillMaxWidth()) }
-                item { OutlinedTextField(cardType, { cardType = it }, label = { Text("Card network (optional)") },
-                    placeholder = { Text("Visa, Mastercard…") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
+                item {
+                    // Free text saved before the picker stays selectable so editing never drops it.
+                    val legacy = cardType.trim().takeIf { it.isNotEmpty() && CardNetwork.of(it) == null }
+                    ChoiceField("Card network (optional)", cardType.trim().ifEmpty { "None" },
+                        listOf("") + CardNetwork.entries.map { it.label } + listOfNotNull(legacy),
+                        supporting = "Shown as a logo so cards stand apart from accounts at the same bank.",
+                        leading = { CardNetworkMark(it, size = 24.dp) },
+                        label = { it.ifEmpty { "None" } }) { cardType = it }
+                }
                 item { OutlinedTextField(due, { due = it }, label = { Text("Monthly due day (1–31, optional)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(), singleLine = true) }
                 item { OutlinedTextField(statement, { statement = it }, label = { Text("Monthly statement day (1–31, optional)") },
@@ -231,9 +238,9 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
             item { SettingsGroup {
                 SettingsRow("Reconcile balance now", "Only later confirmed transactions will change this balance",
                     checked = reconcile, onCheckedChange = { reconcile = it })
-                if (type != AccountType.CARD) SettingsRow("Set aside from balance",
-                    "For savings you won't touch. Still shown in Accounts, but left out of your Home balance",
-                    checked = setAside, onCheckedChange = { setAside = it })
+                if (type != AccountType.CARD) SettingsRow("Lock funds",
+                    "Keep savings out of your Home balance and hide this account's amount until you tap its lock",
+                    checked = lockFunds, onCheckedChange = { lockFunds = it })
                 SettingsRow("Free transfers", "Otherwise, a transfer fee is required when recording transfers", checked = free, onCheckedChange = { free = it })
             } }
             item { Text("Linked finance apps", style = MaterialTheme.typography.titleMedium) }
