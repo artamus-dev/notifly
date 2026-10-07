@@ -1,0 +1,141 @@
+- generic [active] [ref=e1]:
+  - link "Skip to content" [ref=e2] [cursor=pointer]:
+    - /url: "#main"
+  - banner [ref=e3]:
+    - link "Notifly home" [ref=e4] [cursor=pointer]:
+      - /url: "#"
+      - text: notifly
+    - navigation "Main navigation" [ref=e5]:
+      - link "How it works" [ref=e6] [cursor=pointer]:
+        - /url: "#how-it-works"
+      - link "Why this way" [ref=e7] [cursor=pointer]:
+        - /url: "#why"
+      - link "Explore the project" [ref=e8] [cursor=pointer]:
+        - /url: https://github.com/kryoware/notifly
+        - text: Explore the project
+        - generic [ref=e9]: ↗
+    - button "Switch to dark theme" [ref=e10] [cursor=pointer]: Dark
+  - main [ref=e11]:
+    - region [ref=e12]:
+      - generic [ref=e13]:
+        - paragraph [ref=e14]: A personal finance tracker for Android
+        - heading "Every ping, checked." [level=1] [ref=e15]: Every ping,checked.
+        - paragraph [ref=e16]: Your bank notifications become draft transactions. You check them. Only then do they count.
+        - generic [ref=e17]:
+          - link "View Android releases" [ref=e18] [cursor=pointer]:
+            - /url: https://github.com/kryoware/notifly/releases
+            - text: View Android releases
+            - generic [ref=e19]: ↗
+          - link "How it works" [ref=e20] [cursor=pointer]:
+            - /url: "#how-it-works"
+            - text: How it works
+            - generic [ref=e21]: ↓
+      - img "Lilac paper receipts with an open ring and a check, representing a draft becoming confirmed." [ref=e22]
+    - generic "Product essentials" [ref=e23]:
+      - paragraph [ref=e24]: Android-first
+      - paragraph [ref=e25]: Parsed on your phone
+      - paragraph [ref=e26]: Works offline
+      - paragraph [ref=e27]: No sign-up needed
+    - region [ref=e28]:
+      - generic [ref=e29]:
+        - heading "Less typing. Still your call." [level=2] [ref=e30]
+        - paragraph [ref=e31]: A payment ping is a useful starting point. It doesn't have to be the final word.
+      - generic [ref=e32]:
+        - figure "The app in demo mode. All amounts are sample data." [ref=e33]:
+          - 'img "Notifly in demo mode: confirmed balance, a separate review queue, accounts and recent transactions." [ref=e36]'
+        - list [ref=e38]:
+          - listitem [ref=e39]:
+            - generic [ref=e40]: "1"
+            - generic [ref=e41]:
+              - heading "Choose what comes in." [level=3] [ref=e42]
+              - paragraph [ref=e43]: Grant notification access, then choose the bank and e-wallet apps Notifly may read. Everything else stays out.
+              - generic [ref=e44]: Built-in parsers for GCash, Maya and BPI
+          - listitem [ref=e45]:
+            - generic [ref=e46]: "2"
+            - generic [ref=e47]:
+              - heading "Let the draft come to you." [level=3] [ref=e48]
+              - paragraph [ref=e49]: Payments are parsed on your phone and placed in your review queue. No amount means no transaction.
+              - generic [ref=e50]: Pending stays separate from your balance
+          - listitem [ref=e51]:
+            - generic [ref=e52]: ✓
+            - generic [ref=e53]:
+              - heading "Give it the final check." [level=3] [ref=e54]
+              - paragraph [ref=e55]: Confirm, correct or delete a draft. Only confirmed transactions change your balance. Add cash payments yourself.
+              - generic [ref=e56]: Your confirmation makes it count
+    - region [ref=e57]:
+      - heading "Automation does the typing. You keep the judgment." [level=2] [ref=e59]: Automation does the typing.You keep the judgment.
+      - generic [ref=e60]:
+        - article [ref=e61]:
+          - generic [ref=e62]:
+            - heading "Private at the point of capture." [level=3] [ref=e63]
+            - paragraph [ref=e64]: Raw notification text never leaves your phone or enters diagnostic logs. The local ledger needs no account.
+            - link "Read the privacy draft" [ref=e65] [cursor=pointer]:
+              - /url: https://github.com/kryoware/notifly/blob/master/docs/PRIVACY.md
+              - text: Read the privacy draft
+              - generic [ref=e66]: ↗
+          - img "Hands beside a face-down Android phone and a blank receipt on a cafe table." [ref=e67]
+        - generic [ref=e68]:
+          - article [ref=e69]:
+            - heading "A draft is an invitation." [level=3] [ref=e71]
+            - paragraph [ref=e72]: A detected amount isn't a verified record. Check the details before it becomes part of your balance.
+            - generic [ref=e73]: Needs review. Nothing counted yet.
+          - article [ref=e74]:
+            - generic [ref=e75]: "?"
+            - heading "An honest “not recognized.”" [level=3] [ref=e76]
+            - paragraph [ref=e77]: No amount means no transaction. Repeated updates are deduplicated. Manual entry fills the gaps.
+            - link "Explore the project" [ref=e78] [cursor=pointer]:
+              - /url: https://github.com/kryoware/notifly
+              - text: Explore the project
+              - generic [ref=e79]: ↗
+    - region [ref=e80]:
+      - generic [ref=e81]:
+        - heading "The ping is just the beginning." [level=2] [ref=e82]
+        - paragraph [ref=e83]: Once it's checked, it belongs to a ledger you can work with.
+      - generic [ref=e84]:
+        - generic [ref=e85]:
+          - term [ref=e86]: Accounts & transfers
+          - definition [ref=e87]: See balances by account. Transfers between your own accounts stay out of spending totals.
+        - generic [ref=e88]:
+          - term [ref=e89]: Budgets, bills & insights
+          - definition [ref=e90]: Set category budgets, review detected bill reminders and see where your spending goes.
+        - generic [ref=e91]:
+          - term [ref=e92]: A ledger you can take with you
+          - definition [ref=e93]: Search, edit and manage entries in bulk. Import or export plain CSV. Imported rows go through review, too.
+      - link "Explore all features" [ref=e94] [cursor=pointer]:
+        - /url: https://github.com/kryoware/notifly#features
+        - text: Explore all features
+        - generic [ref=e95]: ↗
+    - region [ref=e96]:
+      - heading "A few things to know." [level=2] [ref=e97]
+      - generic [ref=e98]:
+        - group [ref=e99]:
+          - generic "Does it work with every banking app?" [ref=e100] [cursor=pointer]:
+            - text: Does it work with every banking app?
+            - generic [ref=e101]: +
+        - group [ref=e102]:
+          - generic "Why Android?" [ref=e103] [cursor=pointer]:
+            - text: Why Android?
+            - generic [ref=e104]: +
+        - group [ref=e105]:
+          - generic "Do I need an account or cloud connection?" [ref=e106] [cursor=pointer]:
+            - text: Do I need an account or cloud connection?
+            - generic [ref=e107]: +
+        - group [ref=e108]:
+          - generic "Can I try it now?" [ref=e109] [cursor=pointer]:
+            - text: Can I try it now?
+            - generic [ref=e110]: +
+    - region [ref=e111]:
+      - heading "Nothing counts until you do." [level=2] [ref=e112]
+      - paragraph [ref=e113]: A little less data entry. A little more say in your money.
+      - link "View Android releases" [ref=e114] [cursor=pointer]:
+        - /url: https://github.com/kryoware/notifly/releases
+        - text: View Android releases
+        - generic [ref=e115]: ↗
+      - paragraph [ref=e116]: Pre-release software. Android 8.0+. Not on the Play Store yet.
+  - contentinfo [ref=e117]:
+    - link "Back to top" [ref=e118] [cursor=pointer]:
+      - /url: "#"
+      - text: notifly
+    - generic [ref=e119]: Every ping, checked.
+    - link "AGPL-3.0" [ref=e120] [cursor=pointer]:
+      - /url: https://github.com/kryoware/notifly/blob/master/LICENSE
