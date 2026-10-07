@@ -47,4 +47,31 @@ class TransactionImportTest {
             assertEquals(before, repository.observeAll().first())
         } finally { db.close() }
     }
+
+    @Test fun importsKeepArchivedCategoriesAndNameTheRowThatFails() = runTest {
+        val db = Room.inMemoryDatabaseBuilder<AppDatabase>(ApplicationProvider.getApplicationContext())
+            .setDriver(AndroidSQLiteDriver()).build()
+        try {
+            db.seedTestAccounts()
+            val dao = db.transactionDao()
+            val archived = dao.categoryForName("[TEST] Old", "EXPENSE")
+            db.ledgerDao().saveCategory(archived.toDomain().copy(archived = true))
+            val repository = TransactionRepositoryImpl(dao)
+            val row = Transaction(title = "[TEST] Lunch", amountMinor = 500, type = TransactionType.EXPENSE,
+                status = TransactionStatus.NEEDS_REVIEW, category = "[test] old",
+                occurredAt = Instant.parse("2026-10-01T12:00:00Z"), sourceApp = null, captureId = null, accountId = 1)
+            assertEquals(1, repository.importTransactions(listOf(row)))
+            assertEquals(archived.id, repository.observeAll().first().single().categoryId)
+            assertTrue(dao.categoryById(archived.id)!!.archived)
+            // Outside imports, new rows still cannot use an archived category.
+            assertFailsWith<IllegalArgumentException> { dao.validated(row.copy(category = "[TEST] Old").toEntity().copy(id = 99)) }
+
+            val error = assertFailsWith<IllegalArgumentException> {
+                repository.importTransactions(listOf(row.copy(title = "[TEST] Other"), row.copy(title = "[TEST] Lost", accountId = 404)))
+            }
+            assertEquals("Transaction 2 of 2 can't be imported. Choose an account.", error.message)
+            assertFalse(error.message.orEmpty().contains("[TEST]"))
+            assertEquals(1, repository.observeAll().first().size)
+        } finally { db.close() }
+    }
 }
