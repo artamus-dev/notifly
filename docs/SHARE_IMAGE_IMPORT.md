@@ -1,6 +1,12 @@
 # Shared image import — plan
 
-Status: **planned, not started.** Decisions recorded 2026-10-05.
+Status: **Phases A–E and G implemented 2026-10-07; not yet verified on a device.**
+Decisions recorded 2026-10-05.
+
+Not done: demo-mode refusal (the demo flag lives in Compose state, not the
+activity), the lock-screen and airplane-mode device checks, the R8 release-device
+check and APK size delta, per-app device checks, and Phase F. A synthetic-receipt
+baseline (rules-only parser, five `[TEST]` layouts) parses 2 of 5.
 
 The user shares one screenshot or receipt image from a bank or wallet app to
 Notifly. Notifly reads the text on the device, offline, and turns it into a

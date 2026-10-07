@@ -40,6 +40,7 @@ class LaunchViewModel : ViewModel() {
 class MainActivity : ComponentActivity() {
     private val source: TransactionSource by inject()
     private val installedApps: ph.notifly.data.local.InstalledApps by inject()
+    private val sharedImages: ph.notifly.domain.source.SharedImageSource by inject()
     private val available = mutableStateOf(false)
     private val batteryExempt = mutableStateOf(false)
     private val biometricAvailable = mutableStateOf(false)
@@ -128,7 +129,10 @@ class MainActivity : ComponentActivity() {
             }
             ready
         }.also { content.viewTreeObserver.addOnPreDrawListener(it) }
-        if (savedInstanceState == null) launchRoute.value = intent.getStringExtra(EXTRA_ROUTE)
+        if (savedInstanceState == null) {
+            launchRoute.value = intent.getStringExtra(EXTRA_ROUTE)
+            importSharedImage(intent)
+        }
         refreshNotificationsAllowed()
 
         setContent {
@@ -164,6 +168,24 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         launchRoute.value = intent.getStringExtra(EXTRA_ROUTE)
         launchRouteKey.intValue++
+        importSharedImage(intent)
+    }
+    /** Reads at once: the share's read grant lasts only while this activity is alive. */
+    private fun importSharedImage(intent: Intent) {
+        if (intent.action != Intent.ACTION_SEND) return
+        val uri = androidx.core.content.IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, android.net.Uri::class.java) ?: return
+        intent.removeExtra(Intent.EXTRA_STREAM)
+        lifecycleScope.launch {
+            val message = try {
+                when (val result = sharedImages.import(uri.toString())) {
+                    is ph.notifly.domain.source.SharedImageResult.Drafted -> { launchRoute.value = "transactions?filter=review"; launchRouteKey.intValue++; "Draft added from image. Review it before it counts." }
+                    is ph.notifly.domain.source.SharedImageResult.Unrecognized -> { launchRoute.value = "log"; launchRouteKey.intValue++; "Couldn't find a transaction in that image." }
+                    is ph.notifly.domain.source.SharedImageResult.Rejected -> result.message
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { "Couldn't import that image." }
+            messages.trySend(message)
+        }
     }
     private fun tryRebindNotificationListener() {
         if (!available.value || source.connection.value == "Connected") return

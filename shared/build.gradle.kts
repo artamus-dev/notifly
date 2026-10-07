@@ -57,6 +57,7 @@ kotlin {
             implementation(compose.preview)
             implementation(libs.koin.android)
             implementation(libs.sentry.android)
+            implementation(libs.mlkit.text.recognition)
         }
         androidUnitTest.dependencies {
             implementation(libs.robolectric)
