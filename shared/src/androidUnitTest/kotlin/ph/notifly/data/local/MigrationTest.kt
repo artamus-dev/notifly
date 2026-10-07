@@ -38,6 +38,29 @@ class MigrationTest {
             assertEquals(12345L, db.transactionDao().observeConfirmedNetMinor().first())
         } finally { db.close(); context.deleteDatabase(name) }
     }
+    @Test fun upgradeFromVersion13KeepsAccountsCountedTowardTheBalance() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-13-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/13.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO accounts(id,name,nameKey,type,freeTransfer,balanceMinor,balanceAsOfMillis,archived,preferencesImported) VALUES (1,'Existing','existing','BANK',0,12345,1000,0,1)")
+            sqlite.version = 13
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val account = db.ledgerDao().observeAccounts().first().single()
+            assertEquals(12345L, account.balanceMinor)
+            assertEquals(false, account.excludedFromBalance)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
     @Test fun upgradeFromOriginalDatabasePreservesLedgerAndSeedsOnlyConfirmedPhpQueue() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-${System.nanoTime()}.db"

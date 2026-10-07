@@ -295,7 +295,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             state = gridState, horizontalArrangement = Arrangement.spacedBy(Space.md),
             contentPadding = PaddingValues(bottom = FAB_CLEARANCE)) {
             item(key = "balance", span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.padding(bottom = Space.sm)) { BalanceHero(s.net, pendingRows.size, pendingTotal, s.hideAmounts, s.loaded) }
+                Box(Modifier.padding(bottom = Space.sm)) { BalanceHero(s.net, pendingRows.size, pendingTotal, s.setAside, s.hasSetAside, s.hideAmounts, s.loaded) }
             }
             item(key = "reviews", span = { GridItemSpan(maxLineSpan) }) {
                 HomeReviews(pendingRows.size, s.detectedBills, s.drafts, model::navigate)
@@ -305,7 +305,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             }
             if (accounts.isNotEmpty()) {
                 item(key = "accounts-heading", span = { GridItemSpan(maxLineSpan) }) {
-                    AccountsHeader(accounts.sumOf { it.netValue }, s.hideAmounts, s.loaded, accounts.size >= 2, reordering) {
+                    AccountsHeader(accounts.countedNet(), s.hideAmounts, s.loaded, accounts.size >= 2, reordering) {
                         if (reordering) finishReordering() else { openAccountId = null; reordering = true }
                     }
                 }
@@ -439,9 +439,9 @@ internal fun AddTransactionFab(label: String = "Add transaction", expanded: Bool
     )
 }
 
-/** Only confirmed money moves the headline; review items sit in their own line below it. */
+/** Only confirmed money moves the headline; review items and set-aside accounts sit in their own lines below it. */
 @Composable
-private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, hidden: Boolean, loaded: Boolean) {
+private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, setAside: Long, hasSetAside: Boolean, hidden: Boolean, loaded: Boolean) {
     val scheme = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxWidth().animateContentSize(), shape = MaterialTheme.shapes.extraLarge,
         color = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer) {
@@ -455,11 +455,16 @@ private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, hidden: Boo
                 AnimatedMoney(pendingTotal, hidden, "home-pending", loaded, style = MaterialTheme.typography.bodySmall.tabular())
                 Text("pending · not counted", style = MaterialTheme.typography.bodySmall)
             }
+            if (hasSetAside) Row(Modifier.padding(top = if (pending > 0) Space.xs else Space.sm), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                AnimatedMoney(setAside, hidden, "home-set-aside", loaded, style = MaterialTheme.typography.bodySmall.tabular())
+                Text("set aside · not counted", style = MaterialTheme.typography.bodySmall)
+            }
         }
     }
 }
 
-/** Displays the net account [total] in centavos and offers [reorder] when reordering is available or already active. */
+/** Displays the net account [total] in centavos, which leaves out set-aside accounts like the headline, and offers [reorder] when reordering is available or already active. */
 @Composable
 private fun AccountsHeader(total: Long, hidden: Boolean, loaded: Boolean, canReorder: Boolean, reordering: Boolean, reorder: () -> Unit) {
     Column {
@@ -513,7 +518,9 @@ private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: B
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             AnimatedMoney(account.estimate, hidden, "account-${account.account.id}", loaded, style = balanceStyle,
                 modifier = Modifier.fillMaxWidth(), minLines = balanceLines, maxLines = Int.MAX_VALUE)
-            Text(if (account.account.archived) "Archived" else if (card) "Debt owed" else "Balance",
+            Text(listOfNotNull("Archived".takeIf { account.account.archived },
+                "Set aside".takeIf { account.account.excludedFromBalance }).joinToString(" · ")
+                .ifEmpty { if (card) "Debt owed" else "Balance" },
                 style = MaterialTheme.typography.labelMedium, maxLines = 1,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(if (card && percent != null) {

@@ -66,6 +66,25 @@ Allowed apps was fixed in `cbe0f30` (#30) by measuring the bar with
 
 ## Limitations
 
+### KI-007: Pending line on Home still includes review items from set-aside accounts
+
+- **Status:** Accepted
+- **Severity:** Low
+- **Area:** ledger
+- **Affects:** Accounts marked "Set aside from balance" that have transactions needing review
+- **Found:** 2026-10-07
+- **Tracking:** none
+
+**Symptoms:** The headline balance leaves out set-aside accounts, but the
+"pending · not counted" line below it totals every transaction needing review,
+including ones on a set-aside account.
+
+**Cause:** `pendingTotal` in `ui/Screens.kt` sums all review rows; the same rows
+drive the review count and prompts, which must stay complete.
+
+**Workaround:** Confirm or dismiss the review items; the line then disappears.
+
+
 ### KI-001: iOS cannot capture notifications
 
 - **Status:** Accepted

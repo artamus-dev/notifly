@@ -173,6 +173,7 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
     var due by remember(id) { mutableStateOf(original?.dueDate?.toString().orEmpty()) }
     var statement by remember(id) { mutableStateOf(original?.statementDate?.toString().orEmpty()) }
     var archived by remember(id) { mutableStateOf(original?.archived ?: false) }
+    var setAside by remember(id) { mutableStateOf(original?.excludedFromBalance ?: false) }
     var links by remember(id) { mutableStateOf(original?.linkedApps ?: emptySet()) }
     var reconcile by remember(id) { mutableStateOf(original == null) }
     var error by remember(id) { mutableStateOf<String?>(null) }
@@ -194,7 +195,8 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
             val account = Account(id, name, type, cardType.trim().takeIf { type == AccountType.CARD && it.isNotEmpty() },
                 lastFour.trim().takeIf { it.isNotEmpty() }, free, balance,
                 if (reconcile) Clock.System.now() else original?.balanceAsOf ?: Clock.System.now(),
-                dueDay.takeIf { type == AccountType.CARD }, statementDay.takeIf { type == AccountType.CARD }, archived, links, creditLimitMinor = limit)
+                dueDay.takeIf { type == AccountType.CARD }, statementDay.takeIf { type == AccountType.CARD }, archived, links, creditLimitMinor = limit,
+                excludedFromBalance = setAside && type != AccountType.CARD)
             try { account.validate(); model.save(account) } catch (e: IllegalArgumentException) { error = e.message }
         }
     }
@@ -229,6 +231,9 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
             item { SettingsGroup {
                 SettingsRow("Reconcile balance now", "Only later confirmed transactions will change this balance",
                     checked = reconcile, onCheckedChange = { reconcile = it })
+                if (type != AccountType.CARD) SettingsRow("Set aside from balance",
+                    "For savings you won't touch. Still shown in Accounts, but left out of your Home balance",
+                    checked = setAside, onCheckedChange = { setAside = it })
                 SettingsRow("Free transfers", "Otherwise, a transfer fee is required when recording transfers", checked = free, onCheckedChange = { free = it })
             } }
             item { Text("Linked finance apps", style = MaterialTheme.typography.titleMedium) }

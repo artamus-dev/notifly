@@ -52,6 +52,22 @@ class AccountsTest {
         assertEquals(4200L, balances.sumOf { it.netValue })
         assertEquals(5000L, accountBalances(listOf(bank, card), emptyList()).sumOf { it.netValue })
     }
+    @Test fun setAsideAccountsLeaveTheHeadlineButNotTheirOwnEstimate() {
+        val savings = Account(3, "Savings", AccountType.BANK, balanceMinor = 50000, balanceAsOf = at, excludedFromBalance = true)
+        val rows = listOf(row(1, 1000, TransactionType.EXPENSE), row(3, 2000, TransactionType.INCOME),
+            row(1, 4000, TransactionType.TRANSFER, to = 3), row(3, 99999, TransactionType.INCOME, TransactionStatus.NEEDS_REVIEW))
+        val balances = accountBalances(listOf(bank, card, savings), rows)
+        assertEquals(listOf(5000L, 5000L, 56000L), balances.map { it.estimate })
+        assertEquals(0L, balances.countedNet())
+        assertEquals(56000L, balances.setAsideNet())
+        assertEquals(balances.sumOf { it.netValue }, balances.countedNet() + balances.setAsideNet())
+        assertEquals(0L, accountBalances(listOf(bank), emptyList()).setAsideNet())
+        assertEquals(10000L, accountBalances(listOf(bank), emptyList()).countedNet())
+    }
+    @Test fun cardDebtCannotBeSetAside() {
+        assertFailsWith<IllegalArgumentException> { card.copy(excludedFromBalance = true).validate() }
+        bank.copy(excludedFromBalance = true).validate()
+    }
     @Test fun transferFeeLeavesOnlyTheOriginAccount() {
         val other = Account(3, "Other bank", AccountType.BANK, balanceMinor = 0, balanceAsOf = at)
         val balances = accountBalances(listOf(bank, other), listOf(row(1, 2000, TransactionType.TRANSFER, to = 3).copy(feeMinor = 1500)))
