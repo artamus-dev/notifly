@@ -46,6 +46,28 @@ data class Account(
 data class Category(val id: Long = 0, val name: String, val type: TransactionType,
     val archived: Boolean = false, val budgetMinor: Long? = null)
 
+data class BudgetGroup(val id: Long = 0, val name: String, val fixedLimitMinor: Long? = null,
+    val incomeBasisPoints: Int? = null, val categoryIds: Set<Long> = emptySet()) {
+    fun limit(plannedIncomeMinor: Long?): Long? = when {
+        fixedLimitMinor != null -> fixedLimitMinor
+        incomeBasisPoints != null && plannedIncomeMinor != null -> plannedIncomeMinor / 10_000 * incomeBasisPoints + (plannedIncomeMinor % 10_000) * incomeBasisPoints / 10_000
+        else -> null
+    }
+    fun validate() {
+        require(name.isNotBlank()) { "Enter a group name." }
+        require((fixedLimitMinor != null) xor (incomeBasisPoints != null)) { "Choose a fixed limit or a percentage of planned income." }
+        require(fixedLimitMinor == null || fixedLimitMinor > 0) { "Enter a limit above zero." }
+        require(incomeBasisPoints == null || incomeBasisPoints in 1..10_000) { "Enter a percentage from 0.01% to 100%." }
+    }
+}
+
+data class FinancialConfiguration(val monthlyCapMinor: Long? = null, val plannedIncomeMinor: Long? = null) {
+    fun validate() {
+        require(monthlyCapMinor == null || monthlyCapMinor > 0) { "Enter a monthly allocation cap above zero." }
+        require(plannedIncomeMinor == null || plannedIncomeMinor > 0) { "Enter planned monthly income above zero." }
+    }
+}
+
 val DEFAULT_EXPENSE_CATEGORIES = listOf("Food", "Transport", "Bills", "Shopping", "Other")
 val DEFAULT_INCOME_CATEGORIES = listOf("Salary", "Business", "Interest", "Refunds", "Gifts", "Other")
 

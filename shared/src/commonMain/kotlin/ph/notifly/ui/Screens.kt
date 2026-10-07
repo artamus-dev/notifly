@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.text.SpanStyle
@@ -72,6 +74,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.lerp
@@ -286,7 +289,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                 }
             })
         },
-        snackbarHost = { if (snackbar != null) SnackbarHost(snackbar) },
+        snackbarHost = { if (snackbar != null) AppSnackbarHost(snackbar) },
         floatingActionButton = { if (!LocalFabInRail.current) AddTransactionFab(expanded = !gridState.canScrollBackward) { model.navigate("edit/0") } }
     ) { padding ->
       // On two panes, recent activity moves beside the balance and accounts instead of below them.
@@ -574,6 +577,21 @@ private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: B
     }
 }
 
+private fun UtilizationLevel.label() = when (this) {
+    UtilizationLevel.NORMAL -> "Within range"
+    UtilizationLevel.ATTENTION -> "Attention"
+    UtilizationLevel.WARNING -> "Warning"
+    UtilizationLevel.ALERT -> "Alert"
+}
+
+@Composable
+private fun utilizationColor(percent: Int) = when (utilizationLevel(percent)) {
+    UtilizationLevel.NORMAL -> MaterialTheme.colorScheme.primary
+    UtilizationLevel.ATTENTION -> MaterialTheme.accents.utilizationAttention
+    UtilizationLevel.WARNING -> MaterialTheme.accents.utilizationWarning
+    UtilizationLevel.ALERT -> MaterialTheme.accents.utilizationAlert
+}
+
 private fun TransactionFilter.display(): String = when (this) {
     TransactionFilter.ALL -> "All"
     TransactionFilter.NEEDS_REVIEW -> "Needs review"
@@ -602,6 +620,8 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
     val listState = rememberLazyListState()
     var selectedIds by rememberSaveable(stateSaver = IdSetSaver) { mutableStateOf<Set<Long>>(emptySet()) }
     var confirmBulkDelete by rememberSaveable { mutableStateOf(false) }
+    var deleteTarget by remember { mutableStateOf<Transaction?>(null) }
+    var requestedDelete by remember { mutableStateOf<Transaction?>(null) }
     val selectionMode = selectedIds.isNotEmpty()
     val selectedRows = s.rows.filter { it.id in selectedIds }
     LaunchedEffect(s.rows) { selectedIds = selectedIds.intersect(s.rows.map { it.id }.toSet()) }
@@ -646,6 +666,10 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                     Icon(painterResource(Res.drawable.symbol_clear), contentDescription = "Cancel selection")
                 } } },
                 actions = {
+                    TextButton(onClick = {
+                        selectedIds = if (s.rows.all { it.id in selectedIds }) selectedIds - s.rows.map { it.id }.toSet()
+                            else selectedIds + s.rows.map { it.id }
+                    }) { Text(if (s.rows.all { it.id in selectedIds }) "Clear all" else "Select all") }
                     IconTooltip("Confirm selected transactions") { IconButton(onClick = { model.confirmAll(selectedRows); selectedIds = emptySet() },
                         enabled = selectedRows.any { it.status == TransactionStatus.NEEDS_REVIEW }) {
                         Icon(painterResource(Res.drawable.symbol_check), contentDescription = "Confirm selected transactions")
@@ -672,7 +696,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                 else ExpandedFullScreenSearchBar(searchBar, searchInput, content = results)
             }
         },
-        snackbarHost = { if (snackbar != null) SnackbarHost(snackbar) },
+        snackbarHost = { if (snackbar != null) AppSnackbarHost(snackbar) },
         floatingActionButton = { if (!selectionMode && !LocalFabInRail.current) AddTransactionFab(expanded = !listState.canScrollBackward) { model.navigate("edit/0") } }
     ) { padding ->
     val density = LocalDensity.current
@@ -724,10 +748,16 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                                     model.confirm(t)
                                     true
                                 }
-                                SwipeToDismissBoxValue.EndToStart -> { model.delete(t); true }
+                                SwipeToDismissBoxValue.EndToStart -> {
+                                    requestedDelete = t
+                                    false
+                                }
                                 SwipeToDismissBoxValue.Settled -> false
                             }
                         }, positionalThreshold = { it * SWIPE_THRESHOLD })
+                        LaunchedEffect(requestedDelete) {
+                            requestedDelete?.let { dismissState.reset(); deleteTarget = it; requestedDelete = null }
+                        }
                         // Swipe state is saveable and LazyColumn restores it by key, so an undone delete
                         // (same id) would come back already dismissed.
                         LaunchedEffect(t) {
@@ -752,7 +782,8 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                                 val accents = MaterialTheme.accents
                                 Box(
                                     Modifier.fillMaxSize().onSizeChanged { width = it.width.toFloat() }.clip(MaterialTheme.shapes.large)
-                                        .background(if (toConfirm) accents.confirmed else lerp(scheme.errorContainer, scheme.error, fraction))
+                                        .background(if (dismissState.currentValue == SwipeToDismissBoxValue.Settled && dismissState.targetValue == SwipeToDismissBoxValue.Settled) scheme.surface
+                                            else if (toConfirm) accents.confirmed else lerp(scheme.errorContainer, scheme.error, fraction))
                                         .padding(horizontal = Space.xxl),
                                     contentAlignment = if (toConfirm) Alignment.CenterStart else Alignment.CenterEnd,
                                 ) { Icon(if (toConfirm) painterResource(Res.drawable.symbol_check) else painterResource(Res.drawable.symbol_delete),
@@ -767,6 +798,13 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
         }
     }
     }
+    deleteTarget?.let { target -> AlertDialog(
+        onDismissRequest = { deleteTarget = null },
+        title = { Text("Delete transaction?") },
+        text = { Text("You can undo this immediately after deleting.") },
+        confirmButton = { TextButton(onClick = { deleteTarget = null; model.delete(target) }) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Cancel") } },
+    ) }
     if (confirmBulkDelete) AlertDialog(
         onDismissRequest = { confirmBulkDelete = false },
         title = { Text("Delete ${selectedRows.size} transactions?") },
@@ -886,9 +924,19 @@ internal fun DateTimeFields(date: String, time: String, onDate: (String) -> Unit
             ) },
         ) {
             BoxWithConstraints {
-                if (displayMode == TimePickerDisplayMode.Picker && maxHeight >= TimePickerDialogDefaults.MinHeightForTimePicker)
-                    TimePicker(state = timeState)
-                else TimeInput(state = timeState)
+                val geist = androidx.compose.ui.text.font.FontFamily(
+                    org.jetbrains.compose.resources.Font(Res.font.geist_regular),
+                    org.jetbrains.compose.resources.Font(Res.font.geist_medium, androidx.compose.ui.text.font.FontWeight.Medium),
+                    org.jetbrains.compose.resources.Font(Res.font.geist_semibold, androidx.compose.ui.text.font.FontWeight.SemiBold),
+                )
+                MaterialTheme(typography = MaterialTheme.typography.copy(
+                    displayLarge = MaterialTheme.typography.displayLarge.copy(fontFamily = geist),
+                    headlineLarge = MaterialTheme.typography.headlineLarge.copy(fontFamily = geist),
+                )) {
+                    if (displayMode == TimePickerDisplayMode.Picker && maxHeight >= TimePickerDialogDefaults.MinHeightForTimePicker)
+                        TimePicker(state = timeState)
+                    else TimeInput(state = timeState)
+                }
             }
         }
     }
@@ -1323,21 +1371,74 @@ fun BudgetsScreen(model: BudgetsModel) {
     // Archived categories stay listed while they hold a budget, since it still counts toward the cap.
     val categories = s.categories.filter { !it.archived || it.budgetMinor != null }
     val monthly = model.monthlyDraft ?: s.monthly?.let(::amountText).orEmpty()
+    val plannedIncome = model.plannedIncomeDraft ?: s.plannedIncome?.let(::amountText).orEmpty()
+    LaunchedEffect(s.groups) { model.loadGroups(s.groups) }
+    val groups = model.groupDrafts.orEmpty()
     val edits = model.categoryDrafts
     fun text(category: Category) = edits[category.id] ?: category.budgetMinor?.let(::amountText).orEmpty()
     fun invalid(text: String) = text.isNotBlank() && parseAmountMinor(text) == null
     var attempted by remember { mutableStateOf(false) }
+    var saveAttempt by remember { mutableIntStateOf(0) }
+    // Centavo padding on blur must not cancel validation when focus moves to an error.
+    fun clearErrorForEdit(before: String, after: String) {
+        if (after != before && after != padCents(before)) attempted = false
+    }
+    val formState = rememberLazyListState()
+    val incomeFocus = remember { FocusRequester() }
+    val capFocus = remember { FocusRequester() }
+    val groupFocus = remember(groups.map { it.id }) { groups.associate { it.id to List(3) { FocusRequester() } } }
+    val membershipBring = remember(groups.map { it.id }) { groups.associate { it.id to BringIntoViewRequester() } }
+    val categoryFocus = remember(categories.map { it.id }) { categories.associate { it.id to FocusRequester() } }
     val busy by model.busy.collectAsState()
     val cap = parseAmountMinor(monthly)
-    val amounts = categories.mapNotNull { parseAmountMinor(text(it)) }
+    val income = parseAmountMinor(plannedIncome)
+    val memberships = groups.flatMap { it.categoryIds }
+    val groupedIds = memberships.toSet()
+    val duplicateIds = memberships.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
+    val incomeError = invalid(plannedIncome) || groups.any { it.percent } && income == null
+    val parsedGroups = groups.mapNotNull { draft ->
+        val fixed = if (draft.percent) null else parseAmountMinor(draft.amount)
+        val points = if (draft.percent) runCatching { draft.amount.toBasisPoints() }.getOrNull() else null
+        if (draft.name.isBlank() || (draft.percent && points == null) || (!draft.percent && fixed == null)) null
+        else BudgetGroup(draft.id.takeIf { it > 0 } ?: 0, draft.name, fixed, points, draft.categoryIds)
+    }
+    val validGroups = parsedGroups.size == groups.size && memberships.size == groupedIds.size
+    val amounts = categories.filter { it.id !in groupedIds }.mapNotNull { parseAmountMinor(text(it)) } + groups.mapNotNull { draft ->
+        if (draft.percent) {
+            val points = runCatching { draft.amount.toBasisPoints() }.getOrNull()
+            if (income == null || points == null) null else income / 10_000 * points + (income % 10_000) * points / 10_000
+        } else parseAmountMinor(draft.amount)
+    }
     val allocated = amounts.fold(0L) { sum, minor -> if (sum > Long.MAX_VALUE - minor) Long.MAX_VALUE else sum + minor }
-    val over = cap != null && amounts.fold(cap) { remaining, minor ->
-        if (remaining < 0L || minor > remaining) -1L else remaining - minor
-    } < 0L
+    val over = cap != null && allocated > cap
+    val firstInvalid = if (!attempted) null else when {
+        incomeError -> Triple(1, incomeFocus, null)
+        invalid(monthly) || over -> Triple(2, capFocus, null)
+        // Items 0–4 are the intro, income, cap, allocation and group header.
+        else -> groups.mapIndexedNotNull { index, group ->
+            val field = when {
+                group.name.isBlank() -> 0
+                if (group.percent) runCatching { group.amount.toBasisPoints() }.isFailure else parseAmountMinor(group.amount) == null -> 1
+                group.categoryIds.any { it in duplicateIds } -> 2
+                else -> null
+            }
+            field?.let { Triple(5 + index, groupFocus.getValue(group.id)[it], if (it == 2) membershipBring.getValue(group.id) else null) }
+        }.firstOrNull() ?: categories.mapIndexedNotNull { index, category ->
+            if (category.id !in groupedIds && invalid(text(category))) Triple(6 + groups.size + index, categoryFocus.getValue(category.id), null) else null
+        }.firstOrNull()
+    }
+    LaunchedEffect(saveAttempt, firstInvalid) {
+        firstInvalid?.let { (index, focus, bring) ->
+            formState.animateScrollToItem(index)
+            focus.requestFocus()
+            bring?.bringIntoView()
+        }
+    }
     val save: () -> Unit = {
+        saveAttempt++
         attempted = true
-        if (!invalid(monthly) && !over && categories.none { invalid(text(it)) })
-            model.save(cap, categories.associate { it.id to parseAmountMinor(text(it)) })
+        if (!invalid(monthly) && !incomeError && !over && validGroups && categories.none { it.id !in groupedIds && invalid(text(it)) })
+            model.save(cap, income, categories.associate { it.id to if (it.id in groupedIds) null else parseAmountMinor(text(it)) }, parsedGroups)
     }
     val saveLabel = if (busy) "Saving…" else "Save budgets"
     StickyActionScaffold(actions = {
@@ -1346,29 +1447,77 @@ fun BudgetsScreen(model: BudgetsModel) {
     }) { contentModifier ->
             LazyColumn(
                 contentModifier.padding(horizontal = 16.dp),
+                state = formState,
                 contentPadding = PaddingValues(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 item {
-                    Text("Limits reset on the 1st of each month. Only confirmed expenses count toward them.",
+                    Text("Monthly allocations reset on the 1st. Only confirmed expenses count toward them.",
                         Modifier.padding(vertical = 8.dp))
                 }
+                item { MoneyField(plannedIncome, { clearErrorForEdit(plannedIncome, it); model.plannedIncomeDraft = it },
+                    label = { Text("Planned monthly income") }, Modifier.fillMaxWidth().focusRequester(incomeFocus), prefix = { Text("₱") },
+                    isError = attempted && incomeError, supportingText = when {
+                        attempted && invalid(plannedIncome) -> ({ Text(AMOUNT_ERROR) })
+                        attempted && incomeError -> ({ Text("Set positive planned monthly income to use a percentage.") })
+                        else -> null
+                    }) }
                 item {
-                    MoneyField(monthly, { model.monthlyDraft = it; attempted = false }, label = { Text("Monthly budget") }, Modifier.fillMaxWidth(),
+                    MoneyField(monthly, { clearErrorForEdit(monthly, it); model.monthlyDraft = it }, label = { Text("Monthly budget") }, Modifier.fillMaxWidth().focusRequester(capFocus),
                         prefix = { Text("₱") }, isError = attempted && (invalid(monthly) || over),
                         supportingText = when {
                             attempted && invalid(monthly) -> { { Text(AMOUNT_ERROR) } }
-                            attempted && over -> { { Text("Category budgets add up to more than this. Raise it or lower a category.") } }
+                            attempted && over -> { { Text("Group and category allocations exceed this cap. Raise it or lower an allocation.") } }
                             else -> null
                         })
                 }
                 item { Allocation(allocated, cap) }
+                item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Shared groups", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { model.addGroup(); attempted = false }) { Text("Add group") }
+                } }
+                items(groups, key = { "group-${it.id}" }) { group ->
+                    val focus = groupFocus.getValue(group.id)
+                    val duplicateCategory = categories.firstOrNull { it.id in group.categoryIds && it.id in duplicateIds }?.id
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(group.name, { model.updateGroup(group.copy(name = it)); attempted = false },
+                                label = { Text("Group name") }, modifier = Modifier.weight(1f).focusRequester(focus[0]), singleLine = true,
+                                isError = attempted && group.name.isBlank(), supportingText = if (attempted && group.name.isBlank()) ({ Text("Enter a group name.") }) else null)
+                            TextButton(onClick = { model.removeGroup(group.id); attempted = false }) { Text("Remove") }
+                        }
+                        if (group.percent) OutlinedTextField(group.amount, { model.updateGroup(group.copy(amount = it)); attempted = false },
+                            label = { Text("Percent of planned income") }, suffix = { Text("%") }, modifier = Modifier.fillMaxWidth().focusRequester(focus[1]),
+                            isError = attempted && (runCatching { group.amount.toBasisPoints() }.isFailure || income == null),
+                            supportingText = if (attempted && income == null) ({ Text("Set planned monthly income to use a percentage.") })
+                                else if (attempted && runCatching { group.amount.toBasisPoints() }.isFailure) ({ Text("Enter a percentage from 0.01% to 100% with up to two decimals.") }) else null)
+                        else MoneyField(group.amount, { clearErrorForEdit(group.amount, it); model.updateGroup(group.copy(amount = it)) },
+                            label = { Text("Fixed monthly limit") }, modifier = Modifier.fillMaxWidth().focusRequester(focus[1]), prefix = { Text("₱") },
+                            isError = attempted && parseAmountMinor(group.amount) == null,
+                            supportingText = if (attempted && parseAmountMinor(group.amount) == null) ({ Text(AMOUNT_ERROR) }) else null)
+                        Text("Choose categories. Their individual limits will be cleared when you save.", style = MaterialTheme.typography.bodySmall)
+                        categories.forEach { category -> FilterChip(category.id in group.categoryIds, {
+                            model.updateGroup(group.copy(categoryIds = if (category.id in group.categoryIds) group.categoryIds - category.id else group.categoryIds + category.id))
+                            attempted = false
+                        }, label = { Column {
+                            Text(category.name + if (category.budgetMinor != null) " · individual limit clears" else "")
+                            if (attempted && category.id in group.categoryIds && category.id in duplicateIds)
+                                Text("Each category can belong to one group.", style = MaterialTheme.typography.bodySmall)
+                        } }, modifier = if (category.id == duplicateCategory) Modifier.focusRequester(focus[2]).focusProperties { canFocus = true }.bringIntoViewRequester(membershipBring.getValue(group.id)) else Modifier,
+                            colors = if (attempted && category.id in group.categoryIds && category.id in duplicateIds)
+                                FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer) else FilterChipDefaults.filterChipColors()) }
+                        FilterChip(group.percent, { model.updateGroup(group.copy(percent = !group.percent, amount = "")); attempted = false },
+                            label = { Text("Use percent of planned income") })
+                    }
+                }
                 item { SectionHeader("Categories", topPadding = 8.dp) }
                 if (categories.isEmpty()) item { Text("Add a spending category to give it a budget.") }
                 items(categories, key = { it.id }) { category ->
                     val value = text(category)
-                    MoneyField(value, { edits[category.id] = it; attempted = false },
-                        label = { Text(category.name + if (category.archived) " · Archived" else "") }, Modifier.fillMaxWidth(),
+                    if (category.id in groupedIds) Text("${category.name} · Shared group", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else MoneyField(value, { clearErrorForEdit(value, it); edits[category.id] = it },
+                        label = { Text(category.name + if (category.archived) " · Archived" else "") }, Modifier.fillMaxWidth().focusRequester(categoryFocus.getValue(category.id)),
                         prefix = { Text("₱") }, isError = attempted && invalid(value),
                         supportingText = if (attempted && invalid(value)) { { Text(AMOUNT_ERROR) } } else null)
                 }

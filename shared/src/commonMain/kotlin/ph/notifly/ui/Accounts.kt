@@ -6,6 +6,15 @@ import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 
+enum class UtilizationLevel { NORMAL, ATTENTION, WARNING, ALERT }
+
+fun utilizationLevel(percent: Int): UtilizationLevel = when {
+    percent >= 75 -> UtilizationLevel.ALERT
+    percent >= 50 -> UtilizationLevel.WARNING
+    percent > 35 -> UtilizationLevel.ATTENTION
+    else -> UtilizationLevel.NORMAL
+}
+
 data class AccountBalance(val account: Account, val estimate: Long) {
     val manual get() = account.balanceAsOf.takeIf { it.toEpochMilliseconds() != Long.MIN_VALUE }
         ?.let { ManualBalance(account.balanceMinor, it) }

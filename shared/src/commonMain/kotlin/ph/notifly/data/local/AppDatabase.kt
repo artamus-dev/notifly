@@ -9,8 +9,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 
 @Database(
-    entities = [TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class],
-    version = 14,
+    entities = [TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class, BudgetGroupEntity::class, BudgetGroupCategoryEntity::class, FinancialConfigEntity::class, RecordIdentityAliasEntity::class],
+    version = 15,
 )
 @ConstructedBy(AppDatabaseConstructor::class)
 abstract class AppDatabase : RoomDatabase() {
@@ -28,10 +28,20 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
 }
 
 val databaseMigrations = arrayOf(
-    object : androidx.room.migration.Migration(13, 14) {
+    object : androidx.room.migration.Migration(14, 15) {
         /** Adds the locked-funds flag; every existing account keeps counting toward the balance. Database errors propagate. */
         override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
             connection.prepare("ALTER TABLE accounts ADD COLUMN excludedFromBalance INTEGER NOT NULL DEFAULT 0").use { it.step() }
+        }
+    },
+    object : androidx.room.migration.Migration(13, 14) {
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            connection.prepare("CREATE TABLE IF NOT EXISTS budget_groups (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, fixedLimitMinor INTEGER, incomeBasisPoints INTEGER)").use { it.step() }
+            connection.prepare("CREATE TABLE IF NOT EXISTS budget_group_categories (categoryId INTEGER NOT NULL PRIMARY KEY, groupId INTEGER NOT NULL, FOREIGN KEY(groupId) REFERENCES budget_groups(id) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(categoryId) REFERENCES categories(id) ON UPDATE NO ACTION ON DELETE CASCADE)").use { it.step() }
+            connection.prepare("CREATE INDEX IF NOT EXISTS index_budget_group_categories_groupId ON budget_group_categories(groupId)").use { it.step() }
+            connection.prepare("CREATE TABLE IF NOT EXISTS financial_config (id INTEGER NOT NULL PRIMARY KEY, monthlyCapMinor INTEGER, plannedIncomeMinor INTEGER, legacyMonthlyBudgetImported INTEGER NOT NULL DEFAULT 0)").use { it.step() }
+            connection.prepare("INSERT OR IGNORE INTO financial_config(id) VALUES (1)").use { it.step() }
+            connection.prepare("CREATE TABLE IF NOT EXISTS record_identity_aliases (entityType TEXT NOT NULL, recordId INTEGER NOT NULL, originId TEXT NOT NULL, PRIMARY KEY(entityType, recordId, originId))").use { it.step() }
         }
     },
     object : androidx.room.migration.Migration(12, 13) {

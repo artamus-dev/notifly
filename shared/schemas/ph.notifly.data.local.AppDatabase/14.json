@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 14,
-    "identityHash": "1f4cb99ccbe91f5b75e390c7bee4dfe4",
+    "identityHash": "654291f8ee3c2681979e2469617497bf",
     "entities": [
       {
         "tableName": "transactions",
@@ -383,7 +383,7 @@
       },
       {
         "tableName": "accounts",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `nameKey` TEXT NOT NULL, `type` TEXT NOT NULL, `cardType` TEXT, `lastFour` TEXT, `freeTransfer` INTEGER NOT NULL, `balanceMinor` INTEGER NOT NULL, `balanceAsOfMillis` INTEGER NOT NULL, `dueDate` INTEGER, `statementDate` INTEGER, `archived` INTEGER NOT NULL, `legacyPackage` TEXT, `preferencesImported` INTEGER NOT NULL, `creditLimitMinor` INTEGER, `excludedFromBalance` INTEGER NOT NULL)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `nameKey` TEXT NOT NULL, `type` TEXT NOT NULL, `cardType` TEXT, `lastFour` TEXT, `freeTransfer` INTEGER NOT NULL, `balanceMinor` INTEGER NOT NULL, `balanceAsOfMillis` INTEGER NOT NULL, `dueDate` INTEGER, `statementDate` INTEGER, `archived` INTEGER NOT NULL, `legacyPackage` TEXT, `preferencesImported` INTEGER NOT NULL, `creditLimitMinor` INTEGER)",
         "fields": [
           {
             "fieldPath": "id",
@@ -468,12 +468,6 @@
             "fieldPath": "creditLimitMinor",
             "columnName": "creditLimitMinor",
             "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "excludedFromBalance",
-            "columnName": "excludedFromBalance",
-            "affinity": "INTEGER",
-            "notNull": true
           }
         ],
         "primaryKey": {
@@ -826,11 +820,171 @@
             ]
           }
         ]
+      },
+      {
+        "tableName": "budget_groups",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `fixedLimitMinor` INTEGER, `incomeBasisPoints` INTEGER)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fixedLimitMinor",
+            "columnName": "fixedLimitMinor",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "incomeBasisPoints",
+            "columnName": "incomeBasisPoints",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "budget_group_categories",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`categoryId` INTEGER NOT NULL, `groupId` INTEGER NOT NULL, PRIMARY KEY(`categoryId`), FOREIGN KEY(`groupId`) REFERENCES `budget_groups`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`categoryId`) REFERENCES `categories`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "categoryId",
+            "columnName": "categoryId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "groupId",
+            "columnName": "groupId",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "categoryId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_budget_group_categories_groupId",
+            "unique": false,
+            "columnNames": [
+              "groupId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_budget_group_categories_groupId` ON `${TABLE_NAME}` (`groupId`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "budget_groups",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "groupId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          },
+          {
+            "table": "categories",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "categoryId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "financial_config",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `monthlyCapMinor` INTEGER, `plannedIncomeMinor` INTEGER, `legacyMonthlyBudgetImported` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "monthlyCapMinor",
+            "columnName": "monthlyCapMinor",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "plannedIncomeMinor",
+            "columnName": "plannedIncomeMinor",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "legacyMonthlyBudgetImported",
+            "columnName": "legacyMonthlyBudgetImported",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "record_identity_aliases",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`entityType` TEXT NOT NULL, `recordId` INTEGER NOT NULL, `originId` TEXT NOT NULL, PRIMARY KEY(`entityType`, `recordId`, `originId`))",
+        "fields": [
+          {
+            "fieldPath": "entityType",
+            "columnName": "entityType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recordId",
+            "columnName": "recordId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "originId",
+            "columnName": "originId",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "entityType",
+            "recordId",
+            "originId"
+          ]
+        }
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '1f4cb99ccbe91f5b75e390c7bee4dfe4')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '654291f8ee3c2681979e2469617497bf')"
     ]
   }
 }

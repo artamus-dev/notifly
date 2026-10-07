@@ -95,7 +95,7 @@ fun LogScreen(model: LogModel, appLabels: Map<String, String> = emptyMap(), isDe
     val saveCsv = rememberCsvSaver(csv = { s.captures.toCsv() }, onMessage = onMessage)
     val listContent: @Composable () -> Unit = {
     Column(Modifier.fillMaxSize()) {
-        val filters = listOf(null) + CaptureResult.entries.filter { it != CaptureResult.IGNORED }
+        val filters = listOf(null) + CaptureResult.entries.filter { it != CaptureResult.IGNORED && it != CaptureResult.UNRECOGNIZED } + CaptureResult.UNRECOGNIZED
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Space.lg, vertical = Space.sm),
             horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             filters.forEach { result ->
@@ -109,8 +109,7 @@ fun LogScreen(model: LogModel, appLabels: Map<String, String> = emptyMap(), isDe
         }
         Column(Modifier.padding(horizontal = Space.lg)) {
             SettingsGroup { SettingsRow("Keep raw text on device", checked = s.keepRaw, onCheckedChange = model::retain) }
-            Text(if (isDebugBuild) "Raw text stays on device and is removed after 7 days. Exports contain metadata only."
-                else "Raw text is never uploaded and is removed after 24 hours.", style = MaterialTheme.typography.bodySmall)
+            Text("Raw text stays on device and is removed after 7 days. Exports contain metadata only.", style = MaterialTheme.typography.bodySmall)
         }
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (isDebugBuild) IconTooltip("Export CSV") { IconButton(onClick = {
@@ -153,7 +152,7 @@ fun LogScreen(model: LogModel, appLabels: Map<String, String> = emptyMap(), isDe
                             true
                         })
                     }) {
-                    Column(Modifier.padding(vertical = Space.xs)) {
+                    Column(Modifier.padding(bottom = Space.sm)) {
                         val label = appLabels[capture.sourceApp] ?: capture.sourceApp
                         val headline = "$label · ${capture.result.label()}"
                         // ListItem merges its own subtree; clearing it lets the headline join the card's announcement.
