@@ -150,7 +150,7 @@ fun NotiflyApp(
         else if (route == "settings" && settingsPane != null) { { settingsPane = null } } else null
     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = closePane != null, onBackCompleted = { closePane?.invoke() })
     val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(messages) { messages.collect { snackbar.showSnackbar(it) } }
+    LaunchedEffect(messages) { messages.collect { snackbar.showSnackbar(it, duration = SnackbarDuration.Indefinite) } }
     val scope = rememberCoroutineScope()
     /**
      * Opens [target], reusing the settings or list entry when returning from an editor.
@@ -187,10 +187,10 @@ fun NotiflyApp(
         }
         is UiEvent.Message -> { if (event.undo != null) { paneId = null; navigate("transactions") }; scope.launch {
             val undoable = event.undo != null || event.onUndo != null
-            if (snackbar.showSnackbar(event.text, actionLabel = if (undoable) "Undo" else null, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
+            if (snackbar.showSnackbar(event.text, actionLabel = if (undoable) "Undo" else null, duration = SnackbarDuration.Indefinite) == SnackbarResult.ActionPerformed) {
                 try { event.undo?.let { transactions.upsert(it) }; event.onUndo?.invoke() }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (_: Exception) { snackbar.showSnackbar("Couldn't restore the transaction. Please try again.") }
+            catch (_: Exception) { snackbar.showSnackbar("Couldn't restore the transaction. Please try again.", duration = SnackbarDuration.Indefinite) }
             }
         }; Unit }
     } }
@@ -220,7 +220,7 @@ fun NotiflyApp(
                 AppDestination("Categories", snackbar, onBack = onBack, maxWidth = FormWidth) { CategoriesScreen(m) }
             },
             "budgets" to { onBack ->
-                val m = viewModel(key = "settings-pane-budgets") { BudgetsModel(preferences, ledger) }; Events(m, handle)
+                val m = viewModel(key = "settings-pane-budgets") { BudgetsModel(ledger) }; Events(m, handle)
                 AppDestination("Budgets", snackbar, onBack = { m.discardDrafts(); onBack() }, sticky = true, maxWidth = FormWidth) { BudgetsScreen(m) }
             },
             "account-review" to { onBack ->
@@ -330,7 +330,7 @@ fun NotiflyApp(
                 }
                 composable("settings") { val m = viewModel { SettingsModel(preferences) }; Events(m, handle)
                     // Drafts live in the retained model, so any way of leaving Budgets (system Back included) must discard them.
-                    val budgets = viewModel(key = "settings-pane-budgets") { BudgetsModel(preferences, ledger) }
+                    val budgets = viewModel(key = "settings-pane-budgets") { BudgetsModel(ledger) }
                     LaunchedEffect(settingsPane) { if (settingsPane != "budgets") budgets.discardDrafts() }
                     val subtitle = if (demo) "Demo" else null
                     val settingsList: @Composable () -> Unit = {
@@ -372,13 +372,9 @@ fun NotiflyApp(
                 composable("categories") { settingsPaneBodies.getValue("categories").invoke { if (!nav.popBackStack()) navigate("settings") } }
                 composable("category/{id}/{type}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val m = viewModel { LedgerSettingsModel(ledger, apps) }; Events(m, handle)
-                    val monthlyBudget by remember(preferences) {
-                        preferences.monthlyBudget.map { it to true }
-                    }.collectAsState(null to false)
                     AppDestination("Category details", snackbar, maxWidth = FormWidth, sticky = true, onBack = { nav.popBackStack() }) {
                         CategoryEditorScreen(m, it.arguments?.read { getLong("id") } ?: 0L,
-                            ph.notifly.domain.model.TransactionType.valueOf(it.arguments?.read { getString("type") } ?: "EXPENSE"),
-                            monthlyBudget.first, monthlyBudgetLoaded = monthlyBudget.second) } }
+                            ph.notifly.domain.model.TransactionType.valueOf(it.arguments?.read { getString("type") } ?: "EXPENSE")) } }
                 composable("account-review") { settingsPaneBodies.getValue("account-review").invoke { if (!nav.popBackStack()) navigate("settings") } }
                 composable("draft/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, draftId = it.arguments?.read { getLong("id") }) }; Events(m, handle)
@@ -542,7 +538,7 @@ private fun AppDestination(
                     } }
                 }, actions = barActions)
             },
-            snackbarHost = { if (!sticky && snackbar != null) SnackbarHost(snackbar) },
+            snackbarHost = { if (!sticky && snackbar != null) AppSnackbarHost(snackbar) },
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), contentAlignment = Alignment.TopCenter) {
                 Box(Modifier.widthIn(max = maxWidth).fillMaxSize()) { content() }

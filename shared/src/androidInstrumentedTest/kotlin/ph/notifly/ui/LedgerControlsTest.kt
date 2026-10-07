@@ -55,7 +55,7 @@ class LedgerControlsTest {
         var cap by mutableStateOf<Long?>(null)
         compose.setContent {
             NotiflyTheme {
-                CategoryEditorScreen(model, 0, TransactionType.EXPENSE, cap, monthlyBudgetLoaded = loaded)
+                CategoryEditorScreen(model, 0, TransactionType.EXPENSE)
             }
         }
         compose.waitUntil { model.state.value.loaded }

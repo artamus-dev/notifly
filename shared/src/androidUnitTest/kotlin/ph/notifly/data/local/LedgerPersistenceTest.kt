@@ -76,7 +76,7 @@ class LedgerPersistenceTest {
         try {
             db.seedTestAccounts()
             val captures = CaptureRepositoryImpl(db.rawCaptureDao())
-            val at = Clock.System.now() - 25.hours
+            val at = Clock.System.now() - (RawCapture.RETENTION_HOURS + 1).hours
             val capture = RawCapture(sourceApp = "Bank", capturedAt = at, body = "private notification",
                 result = CaptureResult.NEEDS_REVIEW, reason = "Choose account", fingerprint = "draft-fingerprint")
             val draft = CapturedDraft(title = "Purchase", amountMinor = 1234, type = TransactionType.EXPENSE,

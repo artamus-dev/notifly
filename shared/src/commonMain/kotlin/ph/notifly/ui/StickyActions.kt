@@ -8,8 +8,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import kotlinx.coroutines.delay
 
 internal val LocalAppSnackbar = staticCompositionLocalOf<SnackbarHostState?> { null }
+
+@Composable
+internal fun AppSnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
+    val data = state.currentSnackbarData
+    val accessibility = LocalAccessibilityManager.current
+    LaunchedEffect(data, accessibility) {
+        if (data != null) {
+            val base = if (data.visuals.actionLabel == null) 2_000L else 4_000L
+            val timeout = accessibility?.calculateRecommendedTimeoutMillis(base, false, true, data.visuals.actionLabel != null) ?: base
+            delay(timeout)
+            data.dismiss()
+        }
+    }
+    Box(modifier, contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
+        data?.let { Snackbar(it) }
+    }
+}
 
 internal class DestinationActionSlot {
     var action by mutableStateOf<(@Composable RowScope.() -> Unit)?>(null)
@@ -43,7 +62,7 @@ internal fun StickyActionScaffold(
     DisposableEffect(slot) { onDispose { slot?.action = null } }
     Scaffold(Modifier.fillMaxSize().imePadding(), contentWindowInsets = WindowInsets(0),
         bottomBar = { if (!moveActionToTopBar) StickyActionSurface(actions) },
-        snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = 8.dp)) }) { padding ->
+        snackbarHost = { AppSnackbarHost(snackbar, Modifier.padding(bottom = 8.dp)) }) { padding ->
         content(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding))
     }
 }

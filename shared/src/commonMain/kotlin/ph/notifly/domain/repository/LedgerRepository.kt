@@ -7,10 +7,15 @@ interface LedgerRepository {
     suspend fun initialize()
     fun observeAccounts(): Flow<List<Account>>
     fun observeCategories(): Flow<List<Category>>
+    fun observeBudgetGroups(): Flow<List<BudgetGroup>>
+    fun observeFinancialConfiguration(): Flow<FinancialConfiguration>
     fun observeDrafts(): Flow<List<CapturedDraft>>
     suspend fun saveAccount(account: Account): Long
     suspend fun deleteAccount(id: Long)
     suspend fun saveCategory(category: Category): Long
+    suspend fun saveBudgetGroup(group: BudgetGroup): Long
+    suspend fun saveFinancialConfiguration(config: FinancialConfiguration)
+    suspend fun saveBudgetPlan(config: FinancialConfiguration, budgets: Map<Long, Long?>, groups: List<BudgetGroup>)
     suspend fun deleteDraft(id: Long)
     suspend fun confirmDraft(id: Long, transaction: Transaction): Long
 }

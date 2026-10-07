@@ -73,6 +73,7 @@ data class InsightsState(
     val budget: Long? = null,
     val pending: Int = 0,
     val categoryBudgets: Map<String, Long> = emptyMap(),
+    val groupBudgets: Map<String, Pair<Long, Set<String>>> = emptyMap(),
     val accounts: List<AccountBalance> = emptyList(),
     /** True until the first real emission so the placeholder frame never shows figures. */
     val hideAmounts: Boolean = true,
@@ -165,57 +166,63 @@ internal fun localToday() = flow {
 
 class InsightsModel(repository: TransactionRepository, private val preferences: AppPreferences, ledger: LedgerRepository) : ScreenModel() {
     private val days = MutableStateFlow(INSIGHT_WINDOWS.first())
-    val state = combine(repository.observeAll().combine(ledger.observeAccounts(), ::Pair), days, preferences.monthlyBudget.combine(preferences.hideAmounts, ::Pair), ledger.observeCategories().map { categories -> categories.filter { it.type == TransactionType.EXPENSE && it.budgetMinor != null }.associate { it.name to it.budgetMinor!! } }, localToday()) { (rows, accounts), d, (budget, hide), categoryBudgets, today ->
+    private val budgetData = combine(ledger.observeBudgetGroups(), ledger.observeCategories(), ledger.observeFinancialConfiguration()) { groups, categories, config ->
+        val names = categories.associateBy { it.id }
+        groups.mapNotNull { group -> group.limit(config.plannedIncomeMinor)?.let { group.name to (it to group.categoryIds.mapNotNull(names::get).map { category -> category.name }.toSet()) } }.toMap()
+    }
+    val categoriesWithBudgets = ledger.observeCategories().map { categories -> categories.filter { it.type == TransactionType.EXPENSE && it.budgetMinor != null }.associate { it.name to it.budgetMinor!! } }
+    val state = combine(repository.observeAll().combine(ledger.observeAccounts(), ::Pair), days,
+        ledger.observeFinancialConfiguration().combine(preferences.hideAmounts, ::Pair), categoriesWithBudgets.combine(budgetData, ::Pair), localToday()) { (rows, accounts), d, (config, hide), (categoryBudgets, groupBudgets), today ->
         val zone = TimeZone.currentSystemDefault()
         InsightsState(d, INSIGHT_WINDOWS.map { windowInsights(rows, today, it, zone) }, monthInsights(rows, today, zone),
-            budget, rows.count { it.status == TransactionStatus.NEEDS_REVIEW }, categoryBudgets, accountBalances(accounts, rows), hide, loaded = true)
+            config.monthlyCapMinor, rows.count { it.status == TransactionStatus.NEEDS_REVIEW }, categoryBudgets, groupBudgets, accountBalances(accounts, rows), hide, loaded = true)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), InsightsState())
     fun days(value: Int) { days.value = value }
 }
 /** The monthly cap and expense categories; null until both have loaded. */
-data class BudgetsState(val monthly: Long?, val categories: List<Category>)
-class BudgetsModel(private val preferences: AppPreferences, private val ledger: LedgerRepository) : ScreenModel() {
+data class BudgetGroupDraft(val id: Long, val name: String, val amount: String, val percent: Boolean, val categoryIds: Set<Long>)
+data class BudgetsState(val monthly: Long?, val plannedIncome: Long?, val categories: List<Category>, val groups: List<BudgetGroup>)
+class BudgetsModel(private val ledger: LedgerRepository) : ScreenModel() {
     private val mutableBusy = MutableStateFlow(false)
     val busy = mutableBusy.asStateFlow()
     /** Edits live here rather than in the screen so folding between one and two panes keeps them; saved values stay until the pane closes. */
     var monthlyDraft by mutableStateOf<String?>(null)
+    var plannedIncomeDraft by mutableStateOf<String?>(null)
+    var groupDrafts by mutableStateOf<List<BudgetGroupDraft>?>(null)
     val categoryDrafts = mutableStateMapOf<Long, String>()
-    fun discardDrafts() { monthlyDraft = null; categoryDrafts.clear() }
-    val state = combine(preferences.monthlyBudget, ledger.observeCategories()) { monthly, categories ->
-        BudgetsState(monthly, categories.filter { it.type == TransactionType.EXPENSE })
+    fun discardDrafts() { monthlyDraft = null; plannedIncomeDraft = null; groupDrafts = null; categoryDrafts.clear() }
+    fun updateGroup(draft: BudgetGroupDraft) { groupDrafts = (groupDrafts.orEmpty().filterNot { it.id == draft.id } + draft) }
+    fun addGroup() { groupDrafts = groupDrafts.orEmpty() + BudgetGroupDraft(-(groupDrafts.orEmpty().size + 1L), "", "", false, emptySet()) }
+    fun removeGroup(id: Long) { groupDrafts = groupDrafts.orEmpty().filterNot { it.id == id } }
+    fun loadGroups(groups: List<BudgetGroup>) { if (groupDrafts == null) groupDrafts = groups.map {
+        BudgetGroupDraft(it.id, it.name, it.fixedLimitMinor?.let(::amountText) ?: it.incomeBasisPoints?.let { b -> "${b / 100}.${(b % 100).toString().padStart(2, '0')}" }.orEmpty(),
+            it.incomeBasisPoints != null, it.categoryIds)
+    } }
+    val state = combine(ledger.observeFinancialConfiguration(), ledger.observeCategories(), ledger.observeBudgetGroups()) { config, categories, groups ->
+        BudgetsState(config.monthlyCapMinor, config.plannedIncomeMinor, categories.filter { it.type == TransactionType.EXPENSE }, groups)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     /** Writes the cap and every category whose budget changed; the caller has already checked the cap. */
-    fun save(monthly: Long?, budgets: Map<Long, Long?>): kotlinx.coroutines.Job {
+    fun save(monthly: Long?, plannedIncome: Long?, budgets: Map<Long, Long?>, groups: List<BudgetGroup>): kotlinx.coroutines.Job {
         if (mutableBusy.value) return work {}
         mutableBusy.value = true
         return work {
         try {
         val categories = ledger.observeCategories().first().filter { it.type == TransactionType.EXPENSE }.associateBy { it.id }
         require(budgets.keys.all { it in categories }) { "A category no longer exists. Reload budgets and try again." }
-        val changed = budgets.mapNotNull { (id, minor) ->
-            categories.getValue(id).takeIf { it.budgetMinor != minor }?.let { it to minor }
-        }
-        val previousMonthly = preferences.monthlyBudget.first()
-        withContext(NonCancellable) {
-            val saved = mutableListOf<Category>()
-            try {
-                changed.forEach { (category, minor) ->
-                    ledger.saveCategory(category.copy(budgetMinor = minor))
-                    saved += category
-                }
-                preferences.setMonthlyBudget(monthly)
-            } catch (failure: Throwable) {
-                saved.asReversed().forEach { category ->
-                    try { ledger.saveCategory(category) } catch (rollbackFailure: Throwable) { failure.addSuppressed(rollbackFailure) }
-                }
-                try { preferences.setMonthlyBudget(previousMonthly) } catch (rollbackFailure: Throwable) { failure.addSuppressed(rollbackFailure) }
-                throw failure
-            }
-        }
+        ledger.saveBudgetPlan(FinancialConfiguration(monthly, plannedIncome), budgets, groups)
+        monthlyDraft = null; plannedIncomeDraft = null; groupDrafts = null; categoryDrafts.clear()
         mutableEvents.emit(UiEvent.Message("Budgets saved"))
         } finally { mutableBusy.value = false }
         }
     }
+}
+
+internal fun String.toBasisPoints(): Int {
+    val parts = trim().replace(',', '.').split('.')
+    require(parts.size <= 2 && parts[0].isNotEmpty() && parts[0].all(Char::isDigit) && (parts.getOrNull(1)?.length ?: 0) <= 2 && parts.getOrNull(1).orEmpty().all(Char::isDigit)) { "Enter a percentage with up to two decimal places." }
+    val whole = parts[0].toIntOrNull() ?: error("Enter a percentage from 0.01% to 100%.")
+    val fraction = parts.getOrNull(1).orEmpty().padEnd(2, '0').ifEmpty { "00" }.toInt()
+    return whole * 100 + fraction
 }
 enum class TransactionFilter { ALL, NEEDS_REVIEW, INCOME, EXPENSE, TRANSFER }
 data class TransactionsState(val rows: List<Transaction> = emptyList(), val filter: TransactionFilter = TransactionFilter.ALL,

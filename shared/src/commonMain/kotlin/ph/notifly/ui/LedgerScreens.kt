@@ -15,11 +15,14 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -166,7 +169,12 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
     var creditLimit by remember(id) { mutableStateOf(original?.creditLimitMinor?.let(::amountText).orEmpty()) }
     var creditLimitError by remember(id) { mutableStateOf(false) }
     val formState = rememberLazyListState()
-    LaunchedEffect(creditLimitError) { if (creditLimitError) formState.animateScrollToItem(3) }
+    val nameFocus = remember { FocusRequester() }
+    val lastFourFocus = remember { FocusRequester() }
+    val limitFocus = remember { FocusRequester() }
+    val dueFocus = remember { FocusRequester() }
+    val statementFocus = remember { FocusRequester() }
+    val balanceFocus = remember { FocusRequester() }
     var lastFour by remember(id) { mutableStateOf(original?.lastFour.orEmpty()) }
     var free by remember(id) { mutableStateOf(original?.freeTransfer ?: false) }
     var amount by remember(id) { mutableStateOf(amountText(original?.balanceMinor ?: 0)) }
@@ -174,8 +182,14 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
     var statement by remember(id) { mutableStateOf(original?.statementDate?.toString().orEmpty()) }
     var archived by remember(id) { mutableStateOf(original?.archived ?: false) }
     var links by remember(id) { mutableStateOf(original?.linkedApps ?: emptySet()) }
+    var changeLinks by remember(id) { mutableStateOf(original?.linkedApps.isNullOrEmpty()) }
     var reconcile by remember(id) { mutableStateOf(original == null) }
     var error by remember(id) { mutableStateOf<String?>(null) }
+    var nameError by remember(id) { mutableStateOf(false) }
+    var lastFourError by remember(id) { mutableStateOf(false) }
+    var dueError by remember(id) { mutableStateOf(false) }
+    var statementError by remember(id) { mutableStateOf(false) }
+    var balanceError by remember(id) { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     val save: () -> Unit = {
         val balance = balanceInput(amount)
@@ -183,14 +197,16 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
         creditLimitError = type == AccountType.CARD && creditLimit.isNotBlank() && limit == null
         val dueDay = due.takeIf { it.isNotBlank() }?.toIntOrNull()
         val statementDay = statement.takeIf { it.isNotBlank() }?.toIntOrNull()
+        nameError = name.isBlank() || s.accounts.any { it.id != id && it.name.equals(name.trim(), true) }
+        lastFourError = lastFour.isNotEmpty() && !lastFour.matches(Regex("[0-9]{4}"))
+        dueError = type == AccountType.CARD && due.isNotBlank() && dueDay !in 1..31
+        statementError = type == AccountType.CARD && statement.isNotBlank() && statementDay !in 1..31
+        balanceError = balance == null
         error = when {
-            balance == null -> "Enter a balance with at most two decimal places."
-            type == AccountType.CARD && due.isNotBlank() && dueDay !in 1..31 -> "Due day must be 1–31."
-            type == AccountType.CARD && statement.isNotBlank() && statementDay !in 1..31 -> "Statement day must be 1–31."
-            s.accounts.any { it.id != id && it.name.equals(name.trim(), true) } -> "Choose a unique account name."
+            nameError || lastFourError || balanceError || dueError || statementError -> null
             else -> null
         }
-        if (error == null && !creditLimitError && balance != null) {
+        if (error == null && !nameError && !lastFourError && !balanceError && !dueError && !statementError && !creditLimitError && balance != null) {
             val account = Account(id, name, type, cardType.trim().takeIf { type == AccountType.CARD && it.isNotEmpty() },
                 lastFour.trim().takeIf { it.isNotEmpty() }, free, balance,
                 if (reconcile) Clock.System.now() else original?.balanceAsOf ?: Clock.System.now(),
@@ -198,45 +214,71 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
             try { account.validate(); model.save(account) } catch (e: IllegalArgumentException) { error = e.message }
         }
     }
+    LaunchedEffect(nameError, lastFourError, creditLimitError, dueError, statementError, balanceError) {
+        val firstInvalid = when {
+            nameError -> 0 to nameFocus
+            lastFourError -> 2 to lastFourFocus
+            creditLimitError -> 3 to limitFocus
+            dueError -> 5 to dueFocus
+            statementError -> 6 to statementFocus
+            balanceError -> (if (type == AccountType.CARD) 7 else 3) to balanceFocus
+            else -> null
+        }
+        if (firstInvalid != null) {
+            formState.animateScrollToItem(firstInvalid.first)
+            firstInvalid.second.requestFocus()
+        }
+    }
     StickyActionScaffold(actions = {
         Button(enabled = !busy, onClick = save, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(if (busy) "Saving…" else "Save account") }
     }, topBarAction = { TextButton(enabled = !busy, onClick = save) { Text(if (busy) "Saving…" else "Save account") }
     }) { contentModifier ->
         LazyColumn(contentModifier, state = formState, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            item { OutlinedTextField(name, { name = it }, label = { Text("Name") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
+            item { OutlinedTextField(name, { name = it; nameError = false }, label = { Text("Name") }, modifier = Modifier.fillMaxWidth().focusRequester(nameFocus), singleLine = true,
+                isError = nameError, supportingText = if (nameError) ({ Text(if (name.isBlank()) "Enter an account name." else "Choose a unique account name.") }) else null) }
             item { ChoiceField("Type", type.name.lowercase().replaceFirstChar { it.uppercase() }, AccountType.entries,
                 label = { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } }) { type = it } }
-            item { OutlinedTextField(lastFour, { lastFour = it }, label = { Text("Last four digits (optional)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(), singleLine = true) }
+            item { OutlinedTextField(lastFour, { lastFour = it; lastFourError = false }, label = { Text("Last four digits (optional)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth().focusRequester(lastFourFocus), singleLine = true,
+                isError = lastFourError, supportingText = if (lastFourError) ({ Text("Enter exactly four digits.") }) else null) }
             if (type == AccountType.CARD) {
                 item { MoneyField(creditLimit, { creditLimit = it; creditLimitError = false },
                     label = { Text("Credit limit (PHP, optional)") }, isError = creditLimitError,
                     supportingText = { Text(if (creditLimitError) "Enter a credit limit above zero with at most two decimal places."
                         else "Used to show how much of your limit is used on Home.") },
-                    modifier = Modifier.fillMaxWidth()) }
+                    modifier = Modifier.fillMaxWidth().focusRequester(limitFocus)) }
                 item { OutlinedTextField(cardType, { cardType = it }, label = { Text("Card network (optional)") },
                     placeholder = { Text("Visa, Mastercard…") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
-                item { OutlinedTextField(due, { due = it }, label = { Text("Monthly due day (1–31, optional)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(), singleLine = true) }
-                item { OutlinedTextField(statement, { statement = it }, label = { Text("Monthly statement day (1–31, optional)") },
-                    supportingText = { Text("Days beyond the end of a month use its last day.") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(), singleLine = true) }
+                item { OutlinedTextField(due, { due = it; dueError = false }, label = { Text("Monthly due day (1–31, optional)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth().focusRequester(dueFocus), singleLine = true,
+                    isError = dueError, supportingText = if (dueError) ({ Text("Due day must be 1–31.") }) else null) }
+                item { OutlinedTextField(statement, { statement = it; statementError = false }, label = { Text("Monthly statement day (1–31, optional)") },
+                    supportingText = { Text(if (statementError) "Statement day must be 1–31." else "Days beyond the end of a month use its last day.") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth().focusRequester(statementFocus), singleLine = true,
+                    isError = statementError) }
             }
             item { MoneyField(amount, { amount = it; reconcile = true },
                 label = { Text(if (type == AccountType.CARD) "Debt owed (PHP)" else "Balance (PHP)") },
-                supportingText = { Text(if (type == AccountType.CARD) "Negative debt represents credit." else "Enter the balance at your last reconciliation.") },
-                signed = true, modifier = Modifier.fillMaxWidth()) }
+                isError = balanceError, supportingText = { Text(if (balanceError) "Enter a balance with at most two decimal places." else if (type == AccountType.CARD) "Negative debt represents credit." else "Enter the balance at your last reconciliation.") },
+                signed = true, modifier = Modifier.fillMaxWidth().focusRequester(balanceFocus)) }
             item { SettingsGroup {
                 SettingsRow("Reconcile balance now", "Only later confirmed transactions will change this balance",
                     checked = reconcile, onCheckedChange = { reconcile = it })
                 SettingsRow("Free transfers", "Otherwise, a transfer fee is required when recording transfers", checked = free, onCheckedChange = { free = it })
             } }
-            item { Text("Linked finance apps", style = MaterialTheme.typography.titleMedium) }
+            val linkable = s.apps.filter { it.finance || it.packageName in links }
+            item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Linked finance apps", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                if (linkable.isNotEmpty()) TextButton(onClick = { changeLinks = !changeLinks }) { Text(if (changeLinks) "Done" else "Change") }
+            } }
+            if (linkable.isNotEmpty() && !changeLinks) item {
+                val names = linkable.filter { it.packageName in links }.joinToString { it.label }
+                Text(names.ifBlank { "No apps selected" }, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (s.apps.none { it.finance || it.packageName in links }) item {
                 TextButton(onClick = { model.navigate("finance-apps") }) { Text("Choose finance apps") }
             }
-            val linkable = s.apps.filter { it.finance || it.packageName in links }
-            if (linkable.isNotEmpty()) item { SettingsGroup {
+            if (linkable.isNotEmpty() && changeLinks) item { SettingsGroup {
                 linkable.forEach { app ->
                     SettingsRow(app.label, "Linking does not enable notification access",
                         checked = app.packageName in links, onCheckedChange = { checked -> links = if (checked) links + app.packageName else links - app.packageName })
@@ -272,42 +314,35 @@ fun CategoriesScreen(model: LedgerSettingsModel) {
 }
 
 @Composable
-fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: TransactionType, monthlyBudget: Long?, monthlyBudgetLoaded: Boolean) {
+fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: TransactionType) {
     val s by model.state.collectAsState()
     val busy by model.busy.collectAsState()
-    if (!s.loaded || !monthlyBudgetLoaded) { CircularProgressIndicator(); return }
+    if (!s.loaded) { CircularProgressIndicator(); return }
     val original = s.categories.find { it.id == id }
     if (id != 0L && original == null) { Text("Category no longer exists."); return }
     var name by remember(id) { mutableStateOf(original?.name.orEmpty()) }
     var archived by remember(id) { mutableStateOf(original?.archived ?: false) }
-    var budget by remember(id) { mutableStateOf(original?.budgetMinor?.let(::amountText).orEmpty()) }
-    val otherBudgets = s.categories.filter { it.id != id && it.type == TransactionType.EXPENSE }
-        .fold(0L) { sum, category -> category.budgetMinor?.let { if (sum > Long.MAX_VALUE - it) Long.MAX_VALUE else sum + it } ?: sum }
-    val remainingBudget = monthlyBudget?.let { (it - otherBudgets).coerceAtLeast(0L) }
-    var error by remember(id) { mutableStateOf<String?>(null) }
+    var nameError by remember(id) { mutableStateOf<String?>(null) }
+    val nameFocus = remember { FocusRequester() }
+    LaunchedEffect(nameError) { if (nameError != null) nameFocus.requestFocus() }
     val save: () -> Unit = {
-        val minor = budget.takeIf { it.isNotBlank() }?.let(::parseAmountMinor)
-        error = when {
+        nameError = when {
             name.isBlank() -> "Enter a category name."
-            budget.isNotBlank() && minor == null -> "Enter a budget above zero."
-            remainingBudget != null && minor != null && minor > remainingBudget ->
-                "Only ${money(remainingBudget)} of your ${money(monthlyBudget ?: 0L)} monthly budget is unallocated."
             s.categories.any { it.id != id && it.type == type && it.name.equals(name.trim(), true) } -> "This category already exists."
             else -> null
         }
-        if (error == null) model.save(Category(id, name.trim(), type, archived, minor))
+        if (nameError == null) model.save(Category(id, name.trim(), type, archived, original?.budgetMinor))
     }
     StickyActionScaffold(actions = {
         Button(enabled = !busy, onClick = save, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(if (busy) "Saving…" else "Save category") }
     }, topBarAction = { TextButton(enabled = !busy, onClick = save) { Text(if (busy) "Saving…" else "Save category") }
     }) { contentModifier ->
         LazyColumn(contentModifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            item { OutlinedTextField(name, { name = it }, enabled = original?.name != "Other", label = { Text("Name") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
-            if (type == TransactionType.EXPENSE) item { MoneyField(budget, { budget = it }, label = { Text("Monthly budget (PHP, optional)") },
-                modifier = Modifier.fillMaxWidth()) }
+            item { OutlinedTextField(name, { name = it; nameError = null }, enabled = original?.name != "Other", label = { Text("Name") },
+                modifier = Modifier.fillMaxWidth().focusRequester(nameFocus), singleLine = true, isError = nameError != null,
+                supportingText = nameError?.let { { Text(it) } }) }
             if (original != null) item { SettingsGroup { SettingsRow("Archived", "Preserve history and budgets; hide from new entries",
                 checked = archived, onCheckedChange = if (original.name != "Other") { { archived = it } } else null) } }
-            error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
         }
     }
 }
