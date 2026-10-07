@@ -159,7 +159,7 @@ class NotificationParser {
      * "My BDO account" matches "BDO Digital"
      * but "JOLLIBEE at BDO Mall" does not.
      */
-    private fun mentionedApp(counterparty: String, financeApps: Collection<String>): String? = financeApps.firstOrNull { label ->
+    internal fun mentionedApp(counterparty: String, financeApps: Collection<String>): String? = financeApps.firstOrNull { label ->
         (label.split(Regex("[^A-Za-z0-9]+")).filter { it.length >= 3 && it.lowercase() !in genericNameWords } + label.trim())
             .any { Regex("""^(?:(?:my|your|own)\s+)*${Regex.escape(it)}\b""", RegexOption.IGNORE_CASE).containsMatchIn(counterparty) }
     }

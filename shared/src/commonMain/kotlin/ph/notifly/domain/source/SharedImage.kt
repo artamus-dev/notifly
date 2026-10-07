@@ -13,9 +13,11 @@ data class OcrLine(
 /**
  * What the sender's side of a share reveals. Every field may be missing or false.
  * [imageTimeMillis] is "at or before" evidence, never the payment time itself.
+ * [referrerPackage] is the sender's claim and can be forged, so it may veto a source but never name one.
  */
 data class SharedImageMeta(
     val displayName: String? = null,
     val providerPackage: String? = null,
+    val referrerPackage: String? = null,
     val imageTimeMillis: Long? = null,
 )

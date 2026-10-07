@@ -164,9 +164,10 @@ shows "Shared image" as its source.
 
 **Cause:** The source app is taken only when every signal agrees (file owner,
 filename shape, a single bank named in the text). Some apps share through a
-generic provider with a generic filename, so no signal exists. The receipt layouts
-also differ from the notification text the classifier was trained on, so some
-shares are logged as unrecognized. See `docs/SHARE_IMAGE_IMPORT.md`.
+generic provider with a generic filename, so no signal exists. Receipts without
+labelled rows (Amount, Total) fall back to the notification classifier, which was
+not trained on receipts, so some shares are logged as unrecognized. See
+`docs/SHARE_IMAGE_IMPORT.md`.
 
 **Workaround:** Pick the account in review, or create the transaction manually
 from the log entry.

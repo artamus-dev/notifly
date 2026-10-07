@@ -7,11 +7,15 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
+import ph.notifly.domain.source.AndroidSharedImageSource
+import ph.notifly.domain.source.parseShared
 
 /** Synthetic [TEST] receipt rows, one per known layout, as OcrRows would rebuild them. No real data. */
 @RunWith(RobolectricTestRunner::class)
 class SharedReceiptParseTest {
     private val parser = ModelNotificationParser(ApplicationProvider.getApplicationContext<Context>(), NotificationParser())
+    private fun parse(label: String, text: String) = parseShared(ReceiptParser(), parser, label, text, emptyList())
 
     private val receipts = mapOf(
         "BPI" to ("BPI" to "[TEST] Transfer successful\nAmount PHP 150.00\nFrom account ending 1234\nRef No. TEST000001"),
@@ -23,17 +27,27 @@ class SharedReceiptParseTest {
 
     @Test fun parsedAmountIsAlwaysTheOneOnTheReceipt() {
         for ((layout, input) in receipts) {
-            val outcome = parser.parse(input.first, input.second)
+            val outcome = parse(input.first, input.second)
             if (outcome is ParseOutcome.Parsed) assertEquals(15_000L, outcome.draft.amountMinor, layout)
             else assertIs<ParseOutcome.Unrecognized>(outcome, layout)
         }
     }
 
     @Test fun parsedCount() {
-        val parsed = receipts.count { (_, input) -> parser.parse(input.first, input.second) is ParseOutcome.Parsed }
+        val parsed = receipts.count { (_, input) -> parse(input.first, input.second) is ParseOutcome.Parsed }
         assertEquals(EXPECTED_PARSED, parsed)
     }
 
-    // Measured baseline for the Phase F decision, not a target; rules-only when the private model is absent.
-    private companion object { const val EXPECTED_PARSED = 2 }
+
+    @Test fun oversizedTextIsUnrecognizedBeforeEitherParser() {
+        assertIs<ParseOutcome.Unrecognized>(parse("", "[TEST] Paid\nAmount PHP 150.00\n" + "x".repeat(4100)))
+    }
+
+    @Test fun referenceNeedsADigit() {
+        assertEquals("TEST000001", AndroidSharedImageSource.REFERENCE.find("Ref No. TEST000001")?.groupValues?.get(1))
+        assertNull(AndroidSharedImageSource.REFERENCE.find("Reference number will follow by SMS"))
+    }
+
+    // Measured with ReceiptParser in front of the rules-only parser (the private model is absent here). Rules-only was 2 of 5.
+    private companion object { const val EXPECTED_PARSED = 5 }
 }

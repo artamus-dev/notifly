@@ -9,6 +9,7 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 import ph.notifly.data.parser.ModelNotificationParser
 import ph.notifly.data.parser.ParseOutcome
+import ph.notifly.data.parser.ReceiptParser
 import ph.notifly.data.share.DateSource
 import ph.notifly.data.share.OcrRows
 import ph.notifly.data.share.ReceiptDates
@@ -38,8 +39,9 @@ class AndroidSharedImageSource(
     private val allowList: AllowListRepository,
     private val parser: ModelNotificationParser,
     private val ledger: LedgerRepository,
+    private val receipts: ReceiptParser = ReceiptParser(),
 ) : SharedImageSource {
-    override suspend fun import(uri: String): SharedImageResult {
+    override suspend fun import(uri: String, referrerPackage: String?): SharedImageResult {
         ledger.initialize()
         captures.purgeExpired()
         val image = try {
@@ -63,7 +65,7 @@ class AndroidSharedImageSource(
         val imageTime = ShareSourceRules.fileNameTime(image.meta.displayName, zone)
             ?: image.meta.imageTimeMillis?.let { Instant.fromEpochMilliseconds(it) }
         val apps = allowList.observeAll().first()
-        val sourcePackage = ShareSourceRules.decide(image.meta, text, apps.associate { it.label.lowercase() to it.packageName }, context.packageName)
+        val sourcePackage = ShareSourceRules.decide(image.meta.copy(referrerPackage = referrerPackage), text, apps.associate { it.label.lowercase() to it.packageName }, context.packageName)
         val sourceLabel = apps.firstOrNull { it.packageName == sourcePackage }?.label.orEmpty()
         val logLabel = sourceLabel.ifBlank { "Shared image" }
         val receiptAt = ReceiptDates.fromText(text, imageTime, zone)
@@ -80,7 +82,8 @@ class AndroidSharedImageSource(
         val fingerprint = fingerprint(text, sourcePackage)
 
         var drafted = false
-        val id = when (val result = parser.parse(sourceLabel, text)) {
+        val financeApps = apps.filter { it.finance && it.packageName != sourcePackage }.map { it.label }
+        val id = when (val result = parseShared(receipts, parser, sourceLabel, text, financeApps)) {
             is ParseOutcome.Unrecognized -> captures.record(RawCapture(sourceApp = logLabel, capturedAt = now, body = text,
                 result = CaptureResult.UNRECOGNIZED, reason = "From a shared image. ${result.reason}", fingerprint = fingerprint))
             is ParseOutcome.Parsed -> {
@@ -96,12 +99,12 @@ class AndroidSharedImageSource(
                         type = draft.type, inbound = draft.inbound, occurredAt = occurredAt, sourceApp = sourcePackage.orEmpty(),
                         accountId = if (draft.type == TransactionType.TRANSFER && from != null && to != null) from.id else account?.id,
                         toAccountId = to?.id.takeIf { draft.type == TransactionType.TRANSFER && from != null && to != null },
-                        accountHint = ACCOUNT_HINT.find(text)?.groupValues?.get(1)?.takeLast(4)))
+                        accountHint = ACCOUNT_HINT.find(text)?.groupValues?.get(1)?.takeLast(4), feeMinor = draft.feeMinor))
             }
         }
         return when {
             id == -1L -> SharedImageResult.Rejected("That image was already imported.")
-            drafted -> SharedImageResult.Drafted
+            drafted -> SharedImageResult.Drafted(ledger.observeDrafts().first().any { it.captureId == id })
             else -> SharedImageResult.Unrecognized
         }
     }
@@ -114,8 +117,20 @@ class AndroidSharedImageSource(
             .joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
     }
 
-    private companion object {
-        val REFERENCE = Regex("(?i)\\bref(?:erence)?\\.?\\s*(?:no\\.?|number|#)?\\s*[:#]?\\s*([A-Z0-9]{6,})")
+    internal companion object {
+        // A digit is required, so wording such as "Reference number will follow" is never a reference.
+        val REFERENCE = Regex("(?i)\\bref(?:erence)?\\.?\\s*(?:no\\.?|number|#)?\\s*[:#]?\\s*((?=[A-Z0-9]*[0-9])[A-Z0-9]{6,})")
         val ACCOUNT_HINT = Regex("(?i)(?:ending(?: in)?|card|account)\\s*[:#*xX. -]*([0-9]{4,})")
     }
+}
+
+/**
+ * Receipt rows first, then the notification parser. The size limit applies to both, and a receipt
+ * that is failed or pending stays Unrecognized rather than falling through.
+ */
+internal fun parseShared(receipts: ReceiptParser, parser: ModelNotificationParser, label: String, text: String,
+                         financeApps: Collection<String>): ParseOutcome {
+    val input = if (label.isBlank()) text else "$label: $text"
+    if (input.codePointCount(0, input.length) > 4096) return ParseOutcome.Unrecognized("Text exceeds the on-device parser's input limit.")
+    return receipts.parse(text, financeApps) ?: parser.parse(label, text, financeApps)
 }

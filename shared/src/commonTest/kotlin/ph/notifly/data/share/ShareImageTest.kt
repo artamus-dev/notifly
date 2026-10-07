@@ -57,6 +57,16 @@ class ShareImageTest {
     @Test fun agreeingSignalsHold() =
         assertEquals("com.maya", decide(SharedImageMeta(providerPackage = "com.maya", displayName = "paymaya_1790000000000.jpg"), "Maya"))
 
+    @Test fun referrerAloneNamesNothing() = assertNull(decide(SharedImageMeta(referrerPackage = "com.gcash")))
+    @Test fun agreeingReferrerKeepsSource() =
+        assertEquals("com.gcash", decide(SharedImageMeta(providerPackage = "com.gcash", referrerPackage = "com.gcash")))
+    @Test fun disagreeingReferrerVetoes() =
+        assertNull(decide(SharedImageMeta(providerPackage = "com.gcash", referrerPackage = "com.maya")))
+    @Test fun relayOrUnknownReferrerIsSilence() {
+        assertEquals("com.gcash", decide(SharedImageMeta(providerPackage = "com.gcash", referrerPackage = "com.google.android.apps.photos")))
+        assertEquals("com.gcash", decide(SharedImageMeta(providerPackage = "com.gcash", referrerPackage = "com.unknown.sender")))
+    }
+
     @Test fun filenameTimes() {
         assertEquals(at(2026, 10, 5, 15, 47), ShareSourceRules.fileNameTime("Screenshot_20261005_154700_GCash.jpg", utc))
         assertEquals(1_790_000_000_000, ShareSourceRules.fileNameTime("paymaya_1790000000000.jpg", utc)?.toEpochMilliseconds())

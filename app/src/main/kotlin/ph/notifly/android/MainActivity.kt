@@ -24,6 +24,7 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.receiveAsFlow
 import org.koin.android.ext.android.inject
@@ -35,6 +36,8 @@ import ph.notifly.ui.LaunchAnimationState
 
 class LaunchViewModel : ViewModel() {
     val animation = LaunchAnimationState()
+    /** Shared-image imports run here so rotation neither cancels nor repeats them: (route or null, message). */
+    val shareResults = kotlinx.coroutines.channels.Channel<Pair<String?, String>>(kotlinx.coroutines.channels.Channel.BUFFERED)
 }
 
 class MainActivity : ComponentActivity() {
@@ -47,6 +50,8 @@ class MainActivity : ComponentActivity() {
     private val animationsEnabled = mutableStateOf(true)
     private val nativeSplashReleased = mutableStateOf(false)
     private var ready = false
+    private var demoActive = false
+    private val launchModel by lazy { ViewModelProvider(this)[LaunchViewModel::class.java] }
     private var preDraw: ViewTreeObserver.OnPreDrawListener? = null
     private val launchRoute = mutableStateOf<String?>(null)
     private val launchRouteKey = mutableIntStateOf(0)
@@ -110,9 +115,10 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
-        val launch = ViewModelProvider(this)[LaunchViewModel::class.java].animation
+        val launch = launchModel.animation
         (application as NotiflyApplication).reconcileLauncherIcon()
-        nativeSplashReleased.value = lastNonConfigurationInstance != null
+        // A share into a running process gets no system splash, so its exit listener would never fire.
+        nativeSplashReleased.value = lastNonConfigurationInstance != null || intent.action == Intent.ACTION_SEND
         // Process restoration is a fresh launch; only an in-process configuration change retains completion.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             splashScreen.setOnExitAnimationListener { splash ->
@@ -134,6 +140,12 @@ class MainActivity : ComponentActivity() {
             importSharedImage(intent)
         }
         refreshNotificationsAllowed()
+        lifecycleScope.launch {
+            launchModel.shareResults.receiveAsFlow().collect { (route, message) ->
+                if (route != null) { launchRoute.value = route; launchRouteKey.intValue++ }
+                messages.trySend(message)
+            }
+        }
 
         setContent {
             NotiflyApp(
@@ -160,12 +172,14 @@ class MainActivity : ComponentActivity() {
                 launchRoute = launchRoute.value,
                 launchRouteKey = launchRouteKey.intValue,
                 messages = messageFlow,
+                onDemoChanged = { demoActive = it },
                 onDarkChanged = { dark -> WindowCompat.getInsetsController(window, window.decorView).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark } },
             )
         }
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent) // getReferrer() reads the current intent.
         launchRoute.value = intent.getStringExtra(EXTRA_ROUTE)
         launchRouteKey.intValue++
         importSharedImage(intent)
@@ -175,16 +189,21 @@ class MainActivity : ComponentActivity() {
         if (intent.action != Intent.ACTION_SEND) return
         val uri = androidx.core.content.IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, android.net.Uri::class.java) ?: return
         intent.removeExtra(Intent.EXTRA_STREAM)
-        lifecycleScope.launch {
-            val message = try {
-                when (val result = sharedImages.import(uri.toString())) {
-                    is ph.notifly.domain.source.SharedImageResult.Drafted -> { launchRoute.value = "transactions?filter=review"; launchRouteKey.intValue++; "Draft added from image. Review it before it counts." }
-                    is ph.notifly.domain.source.SharedImageResult.Unrecognized -> { launchRoute.value = "log"; launchRouteKey.intValue++; "Couldn't find a transaction in that image." }
-                    is ph.notifly.domain.source.SharedImageResult.Rejected -> result.message
+        if (demoActive) { messages.trySend("Switch off demo mode to import shared images"); return }
+        val sender = referrer?.takeIf { it.scheme == "android-app" }?.host
+        val images = sharedImages
+        val results = launchModel.shareResults
+        launchModel.viewModelScope.launch {
+            val result = try {
+                when (val result = images.import(uri.toString(), sender)) {
+                    is ph.notifly.domain.source.SharedImageResult.Drafted -> if (result.needsAccount) "account-review" to "Draft added from image. Choose its account before it counts."
+                        else "transactions?filter=review" to "Draft added from image. Review it before it counts."
+                    is ph.notifly.domain.source.SharedImageResult.Unrecognized -> "log" to "Couldn't find a transaction in that image."
+                    is ph.notifly.domain.source.SharedImageResult.Rejected -> null to result.message
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) { "Couldn't import that image." }
-            messages.trySend(message)
+            catch (_: Exception) { null to "Couldn't import that image." }
+            results.send(result)
         }
     }
     private fun tryRebindNotificationListener() {

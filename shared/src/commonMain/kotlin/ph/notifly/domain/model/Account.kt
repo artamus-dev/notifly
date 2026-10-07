@@ -72,6 +72,8 @@ data class CapturedDraft(
     val type: TransactionType, val inbound: Boolean?, val occurredAt: Instant, val sourceApp: String,
     val accountId: Long? = null, val toAccountId: Long? = null,
     val accountHint: String? = null,
+    /** Only a TRANSFER carries a fee. */
+    val feeMinor: Long = 0,
 )
 
 fun billingDate(year: Int, month: Int, day: Int): LocalDate {

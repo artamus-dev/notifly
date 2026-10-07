@@ -38,7 +38,8 @@ class SharedImageReader(private val context: Context) {
             }
         }.onFailure { if (it is SharedImageRejected) throw it }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        // A bounds-only decode always returns null, so only a missing stream means the open failed.
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds); Unit }
             ?: throw SharedImageRejected("Couldn't open that image.")
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw SharedImageRejected("That file isn't an image.")
         if (bounds.outWidth > MAX_SIDE || bounds.outHeight > MAX_SIDE) throw SharedImageRejected("That image is too large to import.")
@@ -47,7 +48,8 @@ class SharedImageReader(private val context: Context) {
         val options = BitmapFactory.Options().apply { inSampleSize = sample }
         val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
             ?: throw SharedImageRejected("Couldn't read that image.")
-        ReadImage(bitmap, SharedImageMeta(name, provider?.packageName?.takeIf { it != "android" }, dateTaken(uri, authority)))
+        ReadImage(bitmap, SharedImageMeta(displayName = name, providerPackage = provider?.packageName?.takeIf { it != "android" },
+            imageTimeMillis = dateTaken(uri, authority)))
     }
 
     private fun dateTaken(uri: Uri, authority: String): Long? {

@@ -11,8 +11,6 @@ import kotlin.time.Instant
 /** Where a draft's date came from, so the review reason can say so. */
 enum class DateSource { RECEIPT, IMAGE_TIME, SHARE_TIME }
 
-data class ReceiptDate(val at: Instant, val source: DateSource)
-
 /**
  * Dates printed on receipts. [imageTime] is "the payment happened at or before this": it fills a
  * missing year, picks between day-first and month-first, and rejects a later reading as a misread.

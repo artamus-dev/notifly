@@ -74,9 +74,10 @@ object ShareSourceRules {
         }
         val named = brands.filter { brand -> brand.labels.any { mentions(text, it) } }
         if (named.size == 1) signals += packageFor(named.single().labels, installed)
-        val concrete = signals.filterNotNull().distinct()
         // A signal that spoke but resolved to no installed app is not a contradiction, only silence.
-        return concrete.singleOrNull()
+        val source = signals.filterNotNull().distinct().singleOrNull() ?: return null
+        val referrer = meta.referrerPackage?.takeIf { it != ownPackage && it !in relayProviders && it in installed.values }
+        return source.takeIf { referrer == null || referrer == it }
     }
 
     private fun packageFor(labels: List<String>, installed: Map<String, String>): String? =

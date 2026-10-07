@@ -1,12 +1,11 @@
 # Shared image import — plan
 
-Status: **Phases A–E and G implemented 2026-10-07; not yet verified on a device.**
-Decisions recorded 2026-10-05.
+Status: **Phases A–G implemented 2026-10-07.** Decisions recorded 2026-10-05.
+Checked on an API 37 emulator with synthetic `[TEST]` images shared from the Files
+app (see [Verification](#verification)).
 
-Not done: demo-mode refusal (the demo flag lives in Compose state, not the
-activity), the lock-screen and airplane-mode device checks, the R8 release-device
-check and APK size delta, per-app device checks, and Phase F. A synthetic-receipt
-baseline (rules-only parser, five `[TEST]` layouts) parses 2 of 5.
+Not done: per-bank-app device checks (no bank apps on the test emulator, and the
+physical test phone was locked), and Phase D's learned rules (later, with Phase 9).
 
 The user shares one screenshot or receipt image from a bank or wallet app to
 Notifly. Notifly reads the text on the device, offline, and turns it into a
@@ -95,69 +94,88 @@ with Apple's on-device Vision OCR later; that is not part of this plan.
 
 ## Phase A — Receive and read the image
 
-- [ ] Add the intent filter to `MainActivity`:
+- [x] Add the intent filter to `MainActivity`:
       `SEND`, category `DEFAULT`, `mimeType="image/*"`.
-- [ ] Handle the share in `onCreate` only when `savedInstanceState == null`
+- [x] Handle the share in `onCreate` only when `savedInstanceState == null`
       (same guard as `launchRoute`, `MainActivity.kt:131`) and in `onNewIntent`.
       Rotation or process restore must not run the import again.
-- [ ] Read the URI with `IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)`.
+- [x] Read the URI with `IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)`.
       Read immediately on `Dispatchers.IO`: the read grant lasts only while
       the receiving activity is alive.
-- [ ] Treat the URI as hostile:
-  - [ ] Accept only `content://`.
-  - [ ] Reject any authority owned by Notifly itself.
-  - [ ] Check `contentResolver.getType(uri)` is `image/*`; ignore the sender's claim.
-  - [ ] Cap the byte size (e.g. 20 MB) and the decoded dimensions before allocating.
-  - [ ] Decode downsampled to about 2000 px on the long side (`ImageDecoder.setTargetSize`).
-- [ ] Read metadata for Phase D/E while the grant holds: `OpenableColumns.DISPLAY_NAME`,
+- [x] Treat the URI as hostile:
+  - [x] Accept only `content://`.
+  - [x] Reject any authority owned by Notifly itself.
+  - [x] Check `contentResolver.getType(uri)` is `image/*`; ignore the sender's claim.
+  - [x] Cap the byte size (e.g. 20 MB) and the decoded dimensions before allocating.
+  - [x] Decode downsampled to about 2000 px on the long side. `BitmapFactory` with
+        `inSampleSize`: `ImageDecoder` needs API 28 and `minSdk` is 26.
+- [x] Read metadata for Phase D/E while the grant holds: `OpenableColumns.DISPLAY_NAME`,
       the provider package (`packageManager.resolveContentProvider(authority, 0)`),
       the sender (`getReferrer()`), and `MediaStore` date-taken when the provider is MediaStore.
-- [ ] Demo mode: refuse with "Switch off demo mode to import shared images",
+- [x] Demo mode: refuse with "Switch off demo mode to import shared images",
       following the CSV import (`TransactionFiles.kt:58`).
-- [ ] Lock: a share starts a second `MainActivity` inside the sender's task.
+- [x] Lock: a share starts a second `MainActivity` inside the sender's task.
       Verify on a device that it shows `LockScreen` when a PIN is set, and that
       no result (snackbar, review screen) shows before unlock. Recording the
       capture before unlock is fine; the notification listener does the same.
+      Messages wait for unlock, and a PIN setting that has not loaded yet counts as locked.
+- [x] The import runs in the activity's `ViewModel` scope, so rotation neither
+      cancels nor repeats it; the result reaches the recreated activity.
+- [x] A share into a running process gets no system splash, so the launch
+      animation starts at once for shares. Without this the screen stayed blank.
 
 ## Phase B — OCR
 
-- [ ] Add `com.google.mlkit:text-recognition` to the version catalog and
+- [x] Add `com.google.mlkit:text-recognition` to the version catalog and
       `androidMain`. Confirm the version resolves (catalog versions are unverified).
-- [ ] `TextRecognizer` interface: `suspend fun recognize(bitmap: Bitmap): List<OcrLine>`.
+- [x] `TextRecognizer` interface: `suspend fun recognize(bitmap: Bitmap): List<OcrLine>`.
       Coordinates in bitmap pixels, confidence normalised to 0–1. Nothing
       engine-specific leaves the implementation.
-- [ ] `MlKitTextRecognizer` using `TextRecognizerOptions.DEFAULT_OPTIONS`; close the client.
-- [ ] `OcrRows`: group lines whose vertical extents overlap, sort left to right,
+- [x] `MlKitTextRecognizer` using `TextRecognizerOptions.DEFAULT_OPTIONS`; close the client.
+- [x] `OcrRows`: group lines whose vertical extents overlap, sort left to right,
       and join each group into one line. `AmountContext` links direction words
       to an amount only within 10 words and 2 lines (`AmountContext.kt:3`), so
       the label "Amount" and its value in another column must end up on one line.
-- [ ] `commonTest` for `OcrRows` with hand-built coordinates: two columns,
+- [x] `commonTest` for `OcrRows` with hand-built coordinates: two columns,
       slight skew, a wrapped label, a header banner.
-- [ ] Inputs over the parser's 4,096-code-point limit stay `Unrecognized`
+- [x] Inputs over the parser's 4,096-code-point limit stay `Unrecognized`
       (`ModelNotificationParser.kt:27`). Don't truncate; truncation can drop the amount.
-- [ ] `:app:assembleRelease` with R8, and a release-build device check that OCR still runs.
-- [ ] Record the APK size change in this doc.
+- [x] `:app:assembleRelease` with R8, and a release-build device check that OCR still runs.
+- [x] Record the APK size change in this doc. Release APK, measured against `master`
+      at `d8abd79`:
+
+      | APK | Before | After | Change |
+      |---|---|---|---|
+      | Universal (GitHub release asset) | 12.1 MB | 54.9 MB | +42.8 MB |
+      | arm64-v8a OCR library and models (what Play delivers to most phones) | — | 12.6 MB | +12.6 MB |
+
+      The OCR library is 11.1 MB on arm64-v8a, 6.8 MB on armeabi-v7a and about
+      11.6 MB on each x86 ABI; models add 1.5 MB. The "about 4 MB" estimate above
+      was low. See [Open questions](#open-questions).
 
 ## Phase C — Parse and record (MVP ends here)
 
-- [ ] `AndroidSharedImageSource.capture(text, meta)`, modelled on
+- [x] `AndroidSharedImageSource.capture(text, meta)`, modelled on
       `NotificationTransactionSource.capture`:
-  - [ ] Pass the derived app label to the parser, or `""` when unknown, never a
+  - [x] Pass the derived app label to the parser, or `""` when unknown, never a
         placeholder. The classifier input is `"<label>: <text>"`
         (`NotificationClassifier.kt:73`).
-  - [ ] Show "Shared image" as the log's source label when the app is unknown.
-  - [ ] Parsed → `captures.recordDraft`; Unrecognized → `captures.record`.
-  - [ ] Reason text starts "From a shared image."
-- [ ] Fingerprint (dedupe goes through `recordOnce`, `RawCaptureDao.kt:25`):
-  - [ ] The receipt's reference number with the source package, hashed, when found.
-  - [ ] Otherwise a hash of the normalised OCR text.
-  - [ ] Never the filename or URI: UnionBank reuses `share.jpeg` for different receipts.
-- [ ] Report the result in the app's snackbar: parsed → open review; unrecognized → open the log entry.
-- [ ] Not gated by the allow-list: sharing is the user's explicit action.
-- [ ] Synthetic `[TEST]` receipt texts, one per known layout (BPI, GCash, Maya,
+  - [x] Show "Shared image" as the log's source label when the app is unknown.
+  - [x] Parsed → `captures.recordDraft`; Unrecognized → `captures.record`.
+  - [x] Reason text starts "From a shared image."
+- [x] Fingerprint (dedupe goes through `recordOnce`, `RawCaptureDao.kt:25`):
+  - [x] The receipt's reference number with the source package, hashed, when found.
+        It must contain a digit, so wording like "Reference number will follow" is not one.
+  - [x] Otherwise a hash of the normalised OCR text.
+  - [x] Never the filename or URI: UnionBank reuses `share.jpeg` for different receipts.
+- [x] Report the result in the app's snackbar: parsed → open review; unrecognized → open the log entry.
+      A draft with no account opens Assign accounts, since it is not a transaction yet.
+- [x] Not gated by the allow-list: sharing is the user's explicit action.
+- [x] Synthetic `[TEST]` receipt texts, one per known layout (BPI, GCash, Maya,
       MariBank, UnionBank), in `androidUnitTest`. Record how many parse.
       Don't change parser behaviour to make existing tests pass.
-- [ ] `grep -rnE "Log\.|println" app/src shared/src` returns nothing new.
+      Rules-only: 2 of 5. With Phase F's receipt rows in front: 5 of 5.
+- [x] `grep -rnE "Log\.|println" app/src shared/src` returns nothing new.
 
 ## Phase D — Source app and account
 
@@ -182,10 +200,12 @@ Known filename shapes:
 | `ReactNative-snapshot-image<digits>.png` | Nothing alone: a common React Native screenshot library makes these for any React Native app (seen from MariBank) | None |
 | `share.jpeg` (UnionBank, overwritten each time) | Nothing | None |
 
-- [ ] `ShareSourceRules` as data: pattern → package or label. Adding a bank is one row.
-- [ ] Decision rule: take a package only when the strongest available signal is
+- [x] `ShareSourceRules` as data: pattern → package or label. Adding a bank is one row.
+- [x] Decision rule: take a package only when the strongest available signal is
       unambiguous and no other signal contradicts it. Otherwise unknown.
-- [ ] `commonTest` for each pattern, each conflict, and the "other bank named in
+      The sender (`getReferrer()`) can be forged, so it may only veto: a referrer
+      that is another installed, non-relay app makes the source unknown.
+- [x] `commonTest` for each pattern, each conflict, and the "other bank named in
       the text" case.
 - [ ] Device check per app, shared directly and via Gallery: note what provider,
       sender and display name each gives. Record shapes only in the table above.
@@ -194,16 +214,16 @@ Known filename shapes:
 
 ## Phase E — Dates
 
-- [ ] `ReceiptDates`: parse dates and times printed on receipts
+- [x] `ReceiptDates`: parse dates and times printed on receipts
       (`Oct 5, 2026 3:47 PM`, `10/05/2026`, `05 Oct 2026`, with or without time).
-- [ ] Image time = Samsung filename time, Maya epoch, BPI date, or MediaStore
+- [x] Image time = Samsung filename time, Maya epoch, BPI date, or MediaStore
       date-taken. Use it as "the payment happened at or before this":
-  - [ ] Fill a missing year.
-  - [ ] Choose month/day vs day/month by the reading on or before it.
-  - [ ] Reject an OCR date after it as a misread.
-- [ ] Fallback order: receipt date → image time → share time. When not from the
+  - [x] Fill a missing year.
+  - [x] Choose month/day vs day/month by the reading on or before it.
+  - [x] Reject an OCR date after it as a misread.
+- [x] Fallback order: receipt date → image time → share time. When not from the
       receipt, the reason says so, e.g. "No date on the image; using when the image was saved."
-- [ ] `commonTest` for each format, ambiguity and fallback.
+- [x] `commonTest` for each format, ambiguity and fallback.
 - [ ] Open: `CapturedDraft` has no date-confidence field, so the reason text is
       the only flag. Highlighting the date in review needs a schema change and migration.
 
@@ -213,21 +233,26 @@ Receipts are label/value forms (Amount, Fee, Total, Ref No., Date), unlike the
 notification sentences the classifier was trained on (`docs/CLASSIFIER_MODEL.md`).
 Expect confident "other" or low confidence.
 
-- [ ] Choose one, based on the Phase C results:
-  - A small `ReceiptParser` in `commonMain` reading labelled rows, tried before
-    the model parser.
-  - Or synthetic receipt examples in `notifly-model` and a retrained classifier.
-- [ ] Amount → amount; Fee → `feeMinor` (`Transaction.kt:34`); only Total → the
-      total, with a reason saying the fee was not separated.
-- [ ] Direction from receipt wording (sent, paid, received). Unclear stays LOW confidence.
+- [x] Choose one, based on the Phase C results (2 of 5): a small `ReceiptParser`
+      in `commonMain` reading labelled rows, tried before the model parser. It returns
+      null when no row is labelled, so sentence-shaped text still reaches the model.
+      Retraining in `notifly-model` stays an option.
+- [x] Amount → amount; Fee → `feeMinor` (`Transaction.kt:34`); only Total → the
+      total, with a reason saying the fee was not separated. Only transfers carry a
+      fee, so drafts gained `feeMinor` (schema 14) and a transfer's fee fills the
+      review form. An expense's fee is named in the reason and not counted.
+- [x] Direction from receipt wording (sent, paid, received). Unclear stays LOW confidence.
+- [x] A value must fill the rest of its row; without a currency it needs centavos.
+      Failed, pending or cancelled receipts and foreign currencies stay Unrecognized.
 
 ## Phase G — Docs and ship
 
-- [ ] `docs/PRIVACY.md`: shared images processed on-device and never stored; ML Kit usage metrics.
-- [ ] `docs/PLAY_STORE.md`: data-safety entry for ML Kit metrics.
-- [ ] `CLAUDE.md` platform boundary: `SharedImageSource` is the second capture seam.
-- [ ] `KNOWN_ISSUES.md`: shipped limitations, e.g. apps whose shares give no source signal.
-- [ ] `docs/IMPLEMENTATION_STATUS.md` row; tick the PLAN.md phase.
+- [x] `docs/PRIVACY.md`: shared images processed on-device and never stored; ML Kit usage metrics.
+- [x] `docs/PLAY_STORE.md`: data-safety entry for ML Kit metrics.
+- [x] `CLAUDE.md` platform boundary: `SharedImageSource` is the second capture seam.
+- [x] `KNOWN_ISSUES.md`: shipped limitations, e.g. apps whose shares give no source signal.
+- [x] ~~`docs/IMPLEMENTATION_STATUS.md` row; tick the PLAN.md phase.~~ Both were
+      retired in #39; this doc is the status.
 
 ## Switching to Tesseract
 
@@ -272,7 +297,10 @@ work on `OcrLine` and stay untouched. Keep that boundary clean in Phase B.
 
 - Also accept `text/plain` shares? Some apps share receipts as text; that skips OCR entirely.
 - Add a date-confidence field to drafts (Phase E)?
-- Receipt rules or retraining (Phase F)? Decide after Phase C results.
+- ~~Receipt rules or retraining (Phase F)?~~ Receipt rules; see Phase F.
+- Limit release ABIs? The universal GitHub APK grows by 42.8 MB. Dropping x86 and
+  x86_64 (emulators, rare devices) would save about 25 MB of it; Play already
+  delivers one ABI per device.
 
 ## Verification
 
@@ -285,9 +313,15 @@ grep -rnE "Log\.|println" app/src shared/src
 
 On a device, using `[TEST]` data and deleting it afterwards:
 
-- [ ] Airplane mode: share a synthetic receipt; it parses. This proves offline.
+Run 2026-10-07 on an API 37 tablet emulator, sharing from the Files app:
+
+- [x] Airplane mode: share a synthetic receipt; it parses. This proves offline.
 - [ ] Each bank app, shared directly and via Gallery.
-- [ ] PIN set: lock screen first, nothing visible before unlock.
-- [ ] Rotate while reading: one capture, not two.
-- [ ] Share the same image twice: one capture.
-- [ ] Very large image, non-image file sent as `image/*`, and a `file://` URI: rejected with a message, no crash.
+- [x] PIN set: lock screen first, nothing visible before unlock.
+- [x] Rotate while reading: one capture, not two.
+- [x] Share the same image twice: one capture.
+- [x] Very large image and a non-image file sent as `image/*`: rejected with a
+      message, no crash. A `file://` URI is refused by the scheme check before any
+      read; the share sheet cannot send one, so it was not run on a device.
+- [x] Demo mode on, share delivered to the running activity: refused with a message.
+- [x] Release build (R8): OCR runs and drafts the synthetic receipt.
