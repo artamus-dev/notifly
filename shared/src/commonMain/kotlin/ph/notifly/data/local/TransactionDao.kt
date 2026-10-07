@@ -34,10 +34,16 @@ interface TransactionDao {
         // ponytail: dedupe loads the ledger into memory; persist import fingerprints if large ledgers make this costly.
         val known = all().map { it.draft() }.toMutableSet()
         var inserted = 0
-        entities.forEach { entity ->
-            require(entity.title.isNotBlank() && entity.amountMinor > 0 && entity.currency == "PHP")
-            require(entity.type in listOf("INCOME", "EXPENSE", "TRANSFER") && entity.category.isNotBlank())
-            val draft = validated(entity.draft())
+        entities.forEachIndexed { index, entity ->
+            val draft = try {
+                require(entity.title.isNotBlank() && entity.amountMinor > 0 && entity.currency == "PHP")
+                require(entity.type in listOf("INCOME", "EXPENSE", "TRANSFER") && entity.category.isNotBlank())
+                validated(entity.draft(), importing = true)
+            } catch (e: IllegalArgumentException) {
+                // Name the row and keep only our own validation text; never echo cell contents.
+                val reason = e.message?.takeIf { it != "Failed requirement." } ?: "Check its fields."
+                throw IllegalArgumentException("Transaction ${index + 1} of ${entities.size} can't be imported. $reason", e)
+            }
             if (known.add(draft)) { upsert(draft); inserted++ }
         }
         return inserted
@@ -56,7 +62,8 @@ interface TransactionDao {
         return requireNotNull(categoryByName(key, type))
     }
 
-    suspend fun validated(entity: TransactionEntity): TransactionEntity {
+    /** [importing] lets drafts keep an archived category, as edits of existing rows may; imports restore history. */
+    suspend fun validated(entity: TransactionEntity, importing: Boolean = false): TransactionEntity {
         require(entity.title.isNotBlank() && entity.amountMinor > 0 && entity.currency == "PHP")
         require(entity.type in listOf("INCOME", "EXPENSE", "TRANSFER"))
         require(entity.feeMinor >= 0 && entity.amountMinor <= Long.MAX_VALUE - entity.feeMinor)
@@ -75,7 +82,7 @@ interface TransactionDao {
         val category = if (entity.categoryId != null) requireNotNull(categoryById(entity.categoryId)) { "Choose an existing category." }
             else categoryForName(entity.category, entity.type)
         require(category != null && category.type == entity.type)
-        require(!category.archived || previous?.categoryId == category.id) { "Choose an active category." }
+        require(!category.archived || importing || previous?.categoryId == category.id) { "Choose an active category." }
         return entity.copy(category = category.name, categoryId = category.id)
     }
 
