@@ -107,7 +107,9 @@ interface RawCaptureDao : LedgerDao {
                 sourceApp = other?.sourceApp ?: incoming.sourceApp, captureId = other?.captureId ?: incoming.captureId,
                 note = "", accountId = from, toAccountId = to,
                 fromApp = if (inbound == false) incoming.sourceApp else other?.sourceApp ?: otherDraft?.sourceApp,
-                toApp = if (inbound == true) incoming.sourceApp else other?.sourceApp ?: otherDraft?.sourceApp))
+                toApp = if (inbound == true) incoming.sourceApp else other?.sourceApp ?: otherDraft?.sourceApp,
+                // The fee is charged to the sending side, so only an outbound leg can carry it.
+                feeMinor = if (inbound == false && incoming.type == "TRANSFER") incoming.feeMinor else 0))
             otherDraft?.let { deleteDraft(it.id) }
         } else if (accountId != null && (incoming.type != "TRANSFER" || incoming.toAccountId != null) && inbound != null) {
             saveLocally(TransactionEntity(title = incoming.title, amountMinor = incoming.amountMinor, currency = "PHP",

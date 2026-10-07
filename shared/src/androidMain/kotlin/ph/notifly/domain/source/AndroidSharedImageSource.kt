@@ -3,7 +3,9 @@ package ph.notifly.domain.source
 import android.content.Context
 import android.net.Uri
 import java.security.MessageDigest
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -50,7 +52,8 @@ class AndroidSharedImageSource(
             return SharedImageResult.Rejected(e.message ?: "Couldn't import that image.")
         }
         val text = try {
-            OcrRows.toText(recognizer.recognize(image.bitmap))
+            // Not cancellable: the bitmap is recycled below and ML Kit may still be reading it.
+            OcrRows.toText(withContext(NonCancellable) { recognizer.recognize(image.bitmap) })
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {

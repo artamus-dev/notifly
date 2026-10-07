@@ -24,6 +24,7 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -140,10 +141,13 @@ class MainActivity : ComponentActivity() {
             importSharedImage(intent)
         }
         refreshNotificationsAllowed()
+        // Started only, so a result arriving mid-rotation waits in the channel for the new activity.
         lifecycleScope.launch {
-            launchModel.shareResults.receiveAsFlow().collect { (route, message) ->
-                if (route != null) { launchRoute.value = route; launchRouteKey.intValue++ }
-                messages.trySend(message)
+            repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                launchModel.shareResults.receiveAsFlow().collect { (route, message) ->
+                    if (route != null) { launchRoute.value = route; launchRouteKey.intValue++ }
+                    messages.trySend(message)
+                }
             }
         }
 

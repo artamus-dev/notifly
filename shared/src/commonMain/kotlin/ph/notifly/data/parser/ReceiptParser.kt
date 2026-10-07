@@ -61,7 +61,7 @@ class ReceiptParser(private val rules: NotificationParser = NotificationParser()
             if (amounts.isEmpty()) add("Only a total is shown; the fee was not separated.")
             if (chosen.map { it.second }.distinct().size > 1) add("The receipt shows more than one amount.")
             if (mentionedApp != null) add("Mentions $mentionedApp, another of your finance apps. Probably a transfer — counting it would double your spending.")
-            if (fee > 0 && type != TransactionType.TRANSFER) add("The receipt also shows a fee of ${matchedFee(rows)}; it is not included.")
+            if (fee > 0 && type != TransactionType.TRANSFER) add("The receipt also shows a fee; it is not included.")
             when {
                 ambiguous -> add("Both inbound and outbound wording appear. Direction needs a human.")
                 inWord == null && outWord == null -> add("Only transfer wording; check the direction.")
@@ -93,8 +93,6 @@ class ReceiptParser(private val rules: NotificationParser = NotificationParser()
         val minor = runCatching { rules.toMinorUnits(whole + cents) }.getOrNull() ?: return@mapNotNull null
         rest.trim().trimStart(':', '-').trim() to minor
     }
-
-    private fun matchedFee(rows: List<String>) = labelled(rows, feeLabel).first().first
 
     private fun has(text: String, words: List<String>) =
         words.any { Regex("(?i)(?<![a-z0-9_])${Regex.escape(it)}(?![a-z0-9_])").containsMatchIn(text) }

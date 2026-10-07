@@ -45,6 +45,8 @@ class SharedImageReader(private val context: Context) {
         if (bounds.outWidth > MAX_SIDE || bounds.outHeight > MAX_SIDE) throw SharedImageRejected("That image is too large to import.")
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= TARGET_SIDE) sample *= 2
+        // Very tall or large images would still allocate tens of MB; cap the decoded pixel count too.
+        while (bounds.outWidth.toLong() / sample * (bounds.outHeight / sample) > MAX_PIXELS) sample *= 2
         val options = BitmapFactory.Options().apply { inSampleSize = sample }
         val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
             ?: throw SharedImageRejected("Couldn't read that image.")
@@ -65,5 +67,6 @@ class SharedImageReader(private val context: Context) {
         const val MAX_BYTES = 20L * 1024 * 1024
         const val MAX_SIDE = 16_000
         const val TARGET_SIDE = 2000
+        const val MAX_PIXELS = 12_000_000L
     }
 }

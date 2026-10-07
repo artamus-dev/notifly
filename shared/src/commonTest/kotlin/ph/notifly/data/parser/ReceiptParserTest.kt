@@ -49,7 +49,7 @@ class ReceiptParserTest {
         val (draft, reason) = parsed("[TEST] Paid\nAmount PHP 150.00\nFee PHP 15.00\nTotal PHP 165.00")
         assertEquals(15_000L, draft.amountMinor)
         assertEquals(0L, draft.feeMinor) // Expenses carry no fee.
-        assertTrue(reason.contains("fee of PHP 15.00"))
+        assertTrue(reason.contains("also shows a fee"))
     }
 
     @Test fun transferToOwnAppKeepsTheFee() {
