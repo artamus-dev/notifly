@@ -4,7 +4,7 @@
 set -euo pipefail
 
 VERSION=2026-10-07
-SHA256=8bb674e3ca0e755149d078f02ab9035b32aed0a25607b2561e55a42c167d285f
+SHA256=c2f3c6dd6c038baed4f62fad41c51efd5cd388d3f2498138b54647949d1d4d21
 DIR="$(dirname "$0")/../shared/src/main/assets"
 
 mkdir -p "$DIR"
