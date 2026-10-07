@@ -545,7 +545,7 @@ private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: B
                         }
                         locked -> IconToggleButton(checked = revealed, onCheckedChange = { toggleReveal() }, enabled = !hidden) {
                             Icon(painterResource(if (revealed && !hidden) Res.drawable.symbol_lock_open else Res.drawable.symbol_lock),
-                                contentDescription = if (revealed) "Hide $name balance" else "Show $name balance",
+                                contentDescription = if (revealed && !hidden) "Hide $name balance" else "Show $name balance",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         card -> CardNetworkMark(account.account.cardType, describe = true)
