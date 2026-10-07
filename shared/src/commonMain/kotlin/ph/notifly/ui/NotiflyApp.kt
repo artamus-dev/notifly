@@ -150,7 +150,7 @@ fun NotiflyApp(
         else if (route == "settings" && settingsPane != null) { { settingsPane = null } } else null
     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = closePane != null, onBackCompleted = { closePane?.invoke() })
     val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(messages) { messages.collect { snackbar.showSnackbar(it, duration = SnackbarDuration.Indefinite) } }
+    LaunchedEffect(messages) { messages.collect { snackbar.showSnackbar(it, duration = SnackbarDuration.Short) } }
     val scope = rememberCoroutineScope()
     /**
      * Opens [target], reusing the settings or list entry when returning from an editor.
@@ -187,10 +187,10 @@ fun NotiflyApp(
         }
         is UiEvent.Message -> { if (event.undo != null) { paneId = null; navigate("transactions") }; scope.launch {
             val undoable = event.undo != null || event.onUndo != null
-            if (snackbar.showSnackbar(event.text, actionLabel = if (undoable) "Undo" else null, duration = SnackbarDuration.Indefinite) == SnackbarResult.ActionPerformed) {
+            if (snackbar.showSnackbar(event.text, actionLabel = if (undoable) "Undo" else null, duration = if (undoable) SnackbarDuration.Long else SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
                 try { event.undo?.let { transactions.upsert(it) }; event.onUndo?.invoke() }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) { snackbar.showSnackbar("Couldn't restore the transaction. Please try again.", duration = SnackbarDuration.Indefinite) }
+            catch (_: Exception) { snackbar.showSnackbar("Couldn't restore the transaction. Please try again.", duration = SnackbarDuration.Short) }
             }
         }; Unit }
     } }

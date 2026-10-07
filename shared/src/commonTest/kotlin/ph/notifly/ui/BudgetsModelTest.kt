@@ -21,6 +21,27 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BudgetsModelTest {
+    @Test fun demoGroupIdsStayUniqueWhenRemovingAndAddingGroups() = runTest {
+        val ledger = DemoLedger(DemoTransactions())
+        val config = FinancialConfiguration()
+        ledger.saveBudgetPlan(config, emptyMap(), listOf(
+            BudgetGroup(name = "First", fixedLimitMinor = 100),
+            BudgetGroup(name = "Retained", fixedLimitMinor = 100)))
+        val original = ledger.observeBudgetGroups().first()
+        val retained = original.last()
+        ledger.saveBudgetPlan(config, emptyMap(), listOf(retained,
+            BudgetGroup(name = "New", fixedLimitMinor = 100),
+            BudgetGroup(name = "Another new", fixedLimitMinor = 100)))
+        val saved = ledger.observeBudgetGroups().first()
+        assertEquals(retained, saved.first())
+        assertEquals(saved.size, saved.map { it.id }.distinct().size)
+        assertTrue(saved.drop(1).all { it.id > original.maxOf { group -> group.id } })
+        ledger.saveBudgetPlan(config, emptyMap(), listOf(BudgetGroup(name = "New first", fixedLimitMinor = 100), retained))
+        val reordered = ledger.observeBudgetGroups().first()
+        assertEquals(retained, reordered.last())
+        assertTrue(reordered.first().id > saved.maxOf { it.id })
+    }
+
     @Test fun savingTwiceKeepsGroupsEvenWhenSavedGroupsDoNotChange() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val ledger = DemoLedger(DemoTransactions())

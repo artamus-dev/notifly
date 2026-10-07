@@ -191,7 +191,9 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
     var statementError by remember(id) { mutableStateOf(false) }
     var balanceError by remember(id) { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var saveAttempt by remember(id) { mutableIntStateOf(0) }
     val save: () -> Unit = {
+        saveAttempt++
         val balance = balanceInput(amount)
         val limit = creditLimit.takeIf { type == AccountType.CARD && it.isNotBlank() }?.let(::parseAmountMinor)
         creditLimitError = type == AccountType.CARD && creditLimit.isNotBlank() && limit == null
@@ -214,7 +216,7 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
             try { account.validate(); model.save(account) } catch (e: IllegalArgumentException) { error = e.message }
         }
     }
-    LaunchedEffect(nameError, lastFourError, creditLimitError, dueError, statementError, balanceError) {
+    LaunchedEffect(saveAttempt) {
         val firstInvalid = when {
             nameError -> 0 to nameFocus
             lastFourError -> 2 to lastFourFocus
@@ -324,8 +326,16 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
     var archived by remember(id) { mutableStateOf(original?.archived ?: false) }
     var nameError by remember(id) { mutableStateOf<String?>(null) }
     val nameFocus = remember { FocusRequester() }
-    LaunchedEffect(nameError) { if (nameError != null) nameFocus.requestFocus() }
+    val formState = rememberLazyListState()
+    var saveAttempt by remember(id) { mutableIntStateOf(0) }
+    LaunchedEffect(saveAttempt) {
+        if (nameError != null) {
+            formState.animateScrollToItem(0)
+            nameFocus.requestFocus()
+        }
+    }
     val save: () -> Unit = {
+        saveAttempt++
         nameError = when {
             name.isBlank() -> "Enter a category name."
             s.categories.any { it.id != id && it.type == type && it.name.equals(name.trim(), true) } -> "This category already exists."
@@ -337,7 +347,7 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
         Button(enabled = !busy, onClick = save, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(if (busy) "Saving…" else "Save category") }
     }, topBarAction = { TextButton(enabled = !busy, onClick = save) { Text(if (busy) "Saving…" else "Save category") }
     }) { contentModifier ->
-        LazyColumn(contentModifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        LazyColumn(contentModifier, state = formState, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item { OutlinedTextField(name, { name = it; nameError = null }, enabled = original?.name != "Other", label = { Text("Name") },
                 modifier = Modifier.fillMaxWidth().focusRequester(nameFocus), singleLine = true, isError = nameError != null,
                 supportingText = nameError?.let { { Text(it) } }) }

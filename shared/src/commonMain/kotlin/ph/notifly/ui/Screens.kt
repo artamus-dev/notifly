@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.text.SpanStyle
@@ -72,6 +74,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.lerp
@@ -520,7 +523,7 @@ private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: B
                 if (hidden) "Utilization hidden" else "${utilizationLevel(percent).label()} · ${if (percent >= 1000) "999+" else percent}% of limit used"
             } else if (card) "Add a credit limit" else source,
                 style = MaterialTheme.typography.bodySmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                color = if (percent != null) utilizationColor(percent) else MaterialTheme.colorScheme.onSurfaceVariant)
+                color = if (!hidden && percent != null) utilizationColor(percent) else MaterialTheme.colorScheme.onSurfaceVariant)
             if (card && percent != null && !hidden) LinearProgressIndicator(
                 progress = { percent.coerceAtMost(100) / 100f }, modifier = Modifier.fillMaxWidth().height(4.dp),
                 color = utilizationColor(percent), trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -1332,17 +1335,31 @@ fun BudgetsScreen(model: BudgetsModel) {
     fun text(category: Category) = edits[category.id] ?: category.budgetMinor?.let(::amountText).orEmpty()
     fun invalid(text: String) = text.isNotBlank() && parseAmountMinor(text) == null
     var attempted by remember { mutableStateOf(false) }
+    var saveAttempt by remember { mutableIntStateOf(0) }
+    // Centavo padding on blur must not cancel validation when focus moves to an error.
+    fun clearErrorForEdit(before: String, after: String) {
+        if (after != before && after != padCents(before)) attempted = false
+    }
+    val formState = rememberLazyListState()
+    val incomeFocus = remember { FocusRequester() }
+    val capFocus = remember { FocusRequester() }
+    val groupFocus = remember(groups.map { it.id }) { groups.associate { it.id to List(3) { FocusRequester() } } }
+    val membershipBring = remember(groups.map { it.id }) { groups.associate { it.id to BringIntoViewRequester() } }
+    val categoryFocus = remember(categories.map { it.id }) { categories.associate { it.id to FocusRequester() } }
     val busy by model.busy.collectAsState()
     val cap = parseAmountMinor(monthly)
     val income = parseAmountMinor(plannedIncome)
-    val groupedIds = groups.flatMap { it.categoryIds }.toSet()
+    val memberships = groups.flatMap { it.categoryIds }
+    val groupedIds = memberships.toSet()
+    val duplicateIds = memberships.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
+    val incomeError = invalid(plannedIncome) || groups.any { it.percent } && income == null
     val parsedGroups = groups.mapNotNull { draft ->
         val fixed = if (draft.percent) null else parseAmountMinor(draft.amount)
         val points = if (draft.percent) runCatching { draft.amount.toBasisPoints() }.getOrNull() else null
         if (draft.name.isBlank() || (draft.percent && points == null) || (!draft.percent && fixed == null)) null
         else BudgetGroup(draft.id.takeIf { it > 0 } ?: 0, draft.name, fixed, points, draft.categoryIds)
     }
-    val validGroups = parsedGroups.size == groups.size && groups.flatMap { it.categoryIds }.distinct().size == groupedIds.size
+    val validGroups = parsedGroups.size == groups.size && memberships.size == groupedIds.size
     val amounts = categories.filter { it.id !in groupedIds }.mapNotNull { parseAmountMinor(text(it)) } + groups.mapNotNull { draft ->
         if (draft.percent) {
             val points = runCatching { draft.amount.toBasisPoints() }.getOrNull()
@@ -1351,10 +1368,34 @@ fun BudgetsScreen(model: BudgetsModel) {
     }
     val allocated = amounts.fold(0L) { sum, minor -> if (sum > Long.MAX_VALUE - minor) Long.MAX_VALUE else sum + minor }
     val over = cap != null && allocated > cap
+    val firstInvalid = if (!attempted) null else when {
+        incomeError -> Triple(1, incomeFocus, null)
+        invalid(monthly) || over -> Triple(2, capFocus, null)
+        // Items 0–4 are the intro, income, cap, allocation and group header.
+        else -> groups.mapIndexedNotNull { index, group ->
+            val field = when {
+                group.name.isBlank() -> 0
+                if (group.percent) runCatching { group.amount.toBasisPoints() }.isFailure else parseAmountMinor(group.amount) == null -> 1
+                group.categoryIds.any { it in duplicateIds } -> 2
+                else -> null
+            }
+            field?.let { Triple(5 + index, groupFocus.getValue(group.id)[it], if (it == 2) membershipBring.getValue(group.id) else null) }
+        }.firstOrNull() ?: categories.mapIndexedNotNull { index, category ->
+            if (category.id !in groupedIds && invalid(text(category))) Triple(6 + groups.size + index, categoryFocus.getValue(category.id), null) else null
+        }.firstOrNull()
+    }
+    LaunchedEffect(saveAttempt, firstInvalid) {
+        firstInvalid?.let { (index, focus, bring) ->
+            formState.animateScrollToItem(index)
+            focus.requestFocus()
+            bring?.bringIntoView()
+        }
+    }
     val save: () -> Unit = {
+        saveAttempt++
         attempted = true
-        if (!invalid(monthly) && !invalid(plannedIncome) && !over && validGroups && groups.none { it.percent && income == null } && categories.none { invalid(text(it)) })
-            model.save(cap, income, categories.associate { it.id to parseAmountMinor(text(it)) }, parsedGroups)
+        if (!invalid(monthly) && !incomeError && !over && validGroups && categories.none { it.id !in groupedIds && invalid(text(it)) })
+            model.save(cap, income, categories.associate { it.id to if (it.id in groupedIds) null else parseAmountMinor(text(it)) }, parsedGroups)
     }
     val saveLabel = if (busy) "Saving…" else "Save budgets"
     StickyActionScaffold(actions = {
@@ -1363,6 +1404,7 @@ fun BudgetsScreen(model: BudgetsModel) {
     }) { contentModifier ->
             LazyColumn(
                 contentModifier.padding(horizontal = 16.dp),
+                state = formState,
                 contentPadding = PaddingValues(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
@@ -1370,11 +1412,15 @@ fun BudgetsScreen(model: BudgetsModel) {
                     Text("Monthly allocations reset on the 1st. Only confirmed expenses count toward them.",
                         Modifier.padding(vertical = 8.dp))
                 }
-                item { MoneyField(plannedIncome, { model.plannedIncomeDraft = it; attempted = false },
-                    label = { Text("Planned monthly income") }, Modifier.fillMaxWidth(), prefix = { Text("₱") },
-                    isError = attempted && invalid(plannedIncome), supportingText = if (attempted && invalid(plannedIncome)) ({ Text(AMOUNT_ERROR) }) else null) }
+                item { MoneyField(plannedIncome, { clearErrorForEdit(plannedIncome, it); model.plannedIncomeDraft = it },
+                    label = { Text("Planned monthly income") }, Modifier.fillMaxWidth().focusRequester(incomeFocus), prefix = { Text("₱") },
+                    isError = attempted && incomeError, supportingText = when {
+                        attempted && invalid(plannedIncome) -> ({ Text(AMOUNT_ERROR) })
+                        attempted && incomeError -> ({ Text("Set positive planned monthly income to use a percentage.") })
+                        else -> null
+                    }) }
                 item {
-                    MoneyField(monthly, { model.monthlyDraft = it; attempted = false }, label = { Text("Monthly budget") }, Modifier.fillMaxWidth(),
+                    MoneyField(monthly, { clearErrorForEdit(monthly, it); model.monthlyDraft = it }, label = { Text("Monthly budget") }, Modifier.fillMaxWidth().focusRequester(capFocus),
                         prefix = { Text("₱") }, isError = attempted && (invalid(monthly) || over),
                         supportingText = when {
                             attempted && invalid(monthly) -> { { Text(AMOUNT_ERROR) } }
@@ -1388,29 +1434,36 @@ fun BudgetsScreen(model: BudgetsModel) {
                     TextButton(onClick = { model.addGroup(); attempted = false }) { Text("Add group") }
                 } }
                 items(groups, key = { "group-${it.id}" }) { group ->
+                    val focus = groupFocus.getValue(group.id)
+                    val duplicateCategory = categories.firstOrNull { it.id in group.categoryIds && it.id in duplicateIds }?.id
                     Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             OutlinedTextField(group.name, { model.updateGroup(group.copy(name = it)); attempted = false },
-                                label = { Text("Group name") }, modifier = Modifier.weight(1f), singleLine = true,
+                                label = { Text("Group name") }, modifier = Modifier.weight(1f).focusRequester(focus[0]), singleLine = true,
                                 isError = attempted && group.name.isBlank(), supportingText = if (attempted && group.name.isBlank()) ({ Text("Enter a group name.") }) else null)
-                            TextButton(onClick = { model.removeGroup(group.id) }) { Text("Remove") }
+                            TextButton(onClick = { model.removeGroup(group.id); attempted = false }) { Text("Remove") }
                         }
                         if (group.percent) OutlinedTextField(group.amount, { model.updateGroup(group.copy(amount = it)); attempted = false },
-                            label = { Text("Percent of planned income") }, suffix = { Text("%") }, modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Percent of planned income") }, suffix = { Text("%") }, modifier = Modifier.fillMaxWidth().focusRequester(focus[1]),
                             isError = attempted && (runCatching { group.amount.toBasisPoints() }.isFailure || income == null),
                             supportingText = if (attempted && income == null) ({ Text("Set planned monthly income to use a percentage.") })
                                 else if (attempted && runCatching { group.amount.toBasisPoints() }.isFailure) ({ Text("Enter a percentage from 0.01% to 100% with up to two decimals.") }) else null)
-                        else MoneyField(group.amount, { model.updateGroup(group.copy(amount = it)); attempted = false },
-                            label = { Text("Fixed monthly limit") }, modifier = Modifier.fillMaxWidth(), prefix = { Text("₱") },
+                        else MoneyField(group.amount, { clearErrorForEdit(group.amount, it); model.updateGroup(group.copy(amount = it)) },
+                            label = { Text("Fixed monthly limit") }, modifier = Modifier.fillMaxWidth().focusRequester(focus[1]), prefix = { Text("₱") },
                             isError = attempted && parseAmountMinor(group.amount) == null,
                             supportingText = if (attempted && parseAmountMinor(group.amount) == null) ({ Text(AMOUNT_ERROR) }) else null)
                         Text("Choose categories. Their individual limits will be cleared when you save.", style = MaterialTheme.typography.bodySmall)
                         categories.forEach { category -> FilterChip(category.id in group.categoryIds, {
                             model.updateGroup(group.copy(categoryIds = if (category.id in group.categoryIds) group.categoryIds - category.id else group.categoryIds + category.id))
                             attempted = false
-                        }, label = { Text(category.name + if (category.budgetMinor != null) " · individual limit clears" else "") }) }
-                        if (attempted && group.categoryIds.count { categoryId -> groups.any { it.id != group.id && categoryId in it.categoryIds } } > 0)
-                            Text("Each category can belong to one group.", color = MaterialTheme.colorScheme.error)
+                        }, label = { Column {
+                            Text(category.name + if (category.budgetMinor != null) " · individual limit clears" else "")
+                            if (attempted && category.id in group.categoryIds && category.id in duplicateIds)
+                                Text("Each category can belong to one group.", style = MaterialTheme.typography.bodySmall)
+                        } }, modifier = if (category.id == duplicateCategory) Modifier.focusRequester(focus[2]).focusProperties { canFocus = true }.bringIntoViewRequester(membershipBring.getValue(group.id)) else Modifier,
+                            colors = if (attempted && category.id in group.categoryIds && category.id in duplicateIds)
+                                FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer) else FilterChipDefaults.filterChipColors()) }
                         FilterChip(group.percent, { model.updateGroup(group.copy(percent = !group.percent, amount = "")); attempted = false },
                             label = { Text("Use percent of planned income") })
                     }
@@ -1420,8 +1473,8 @@ fun BudgetsScreen(model: BudgetsModel) {
                 items(categories, key = { it.id }) { category ->
                     val value = text(category)
                     if (category.id in groupedIds) Text("${category.name} · Shared group", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    else MoneyField(value, { edits[category.id] = it; attempted = false },
-                        label = { Text(category.name + if (category.archived) " · Archived" else "") }, Modifier.fillMaxWidth(),
+                    else MoneyField(value, { clearErrorForEdit(value, it); edits[category.id] = it },
+                        label = { Text(category.name + if (category.archived) " · Archived" else "") }, Modifier.fillMaxWidth().focusRequester(categoryFocus.getValue(category.id)),
                         prefix = { Text("₱") }, isError = attempted && invalid(value),
                         supportingText = if (attempted && invalid(value)) { { Text(AMOUNT_ERROR) } } else null)
                 }

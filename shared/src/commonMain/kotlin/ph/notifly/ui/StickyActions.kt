@@ -9,6 +9,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.delay
 
 internal val LocalAppSnackbar = staticCompositionLocalOf<SnackbarHostState?> { null }
@@ -19,13 +23,22 @@ internal fun AppSnackbarHost(state: SnackbarHostState, modifier: Modifier = Modi
     val accessibility = LocalAccessibilityManager.current
     LaunchedEffect(data, accessibility) {
         if (data != null) {
-            val base = if (data.visuals.actionLabel == null) 2_000L else 4_000L
+            val base = when (data.visuals.duration) {
+                SnackbarDuration.Short -> 2_000L
+                SnackbarDuration.Long -> 4_000L
+                SnackbarDuration.Indefinite -> return@LaunchedEffect
+            }
             val timeout = accessibility?.calculateRecommendedTimeoutMillis(base, false, true, data.visuals.actionLabel != null) ?: base
             delay(timeout)
             data.dismiss()
         }
     }
-    Box(modifier, contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
+    Box(modifier.semantics(mergeDescendants = true) {
+        if (data != null) {
+            liveRegion = LiveRegionMode.Polite
+            dismiss { data.dismiss(); true }
+        }
+    }, contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
         data?.let { Snackbar(it) }
     }
 }

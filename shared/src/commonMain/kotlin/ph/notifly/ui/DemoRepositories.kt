@@ -211,8 +211,10 @@ class DemoLedger(private val transactions: TransactionRepository) : LedgerReposi
         require(config.monthlyCapMinor == null || allocation <= config.monthlyCapMinor) {
             "Groups and category budgets add up to more than the monthly allocation cap. Raise it or lower an allocation."
         }
+        var nextId = maxOf(budgetGroups.value.maxOfOrNull { it.id } ?: 0L, groups.maxOfOrNull { it.id } ?: 0L)
+        val nextGroups = groups.map { group -> group.copy(id = group.id.takeIf { it > 0 } ?: ++nextId) }
         categories.value = nextCategories
-        budgetGroups.value = groups.mapIndexed { i, group -> group.copy(id = group.id.takeIf { it > 0 } ?: (i + 1L)) }
+        budgetGroups.value = nextGroups
         financialConfiguration.value = config
     }
     override suspend fun deleteDraft(id: Long) { drafts.value = drafts.value.filterNot { it.id == id } }

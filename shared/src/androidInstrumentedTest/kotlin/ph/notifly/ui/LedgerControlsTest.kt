@@ -48,12 +48,31 @@ class LedgerControlsTest {
         compose.waitUntil { runBlocking { ledger.observeAccounts().first().first { it.id == id }.creditLimitMinor == null } }
     }
 
+    @Test fun repeatedAccountSaveReturnsToTheSameInvalidName() {
+        val model = LedgerSettingsModel(DemoLedger(DemoTransactions()), DemoAllowList())
+        lateinit var focusManager: FocusManager
+        compose.setContent {
+            focusManager = LocalFocusManager.current
+            NotiflyTheme { AccountEditorScreen(model, 3) }
+        }
+        compose.waitUntil { model.state.value.loaded }
+        compose.onNodeWithText("Name").performTextReplacement("")
+        compose.onNodeWithText("Save account").performClick()
+        compose.onNodeWithText("Name").assertIsFocused()
+        compose.runOnIdle { focusManager.clearFocus(force = true) }
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(8)
+        compose.onNodeWithText("Save account").performClick()
+        compose.onNodeWithText("Name").assertIsDisplayed().assertIsFocused()
+    }
+
     @Test fun categoryEditorPreservesBudgetWhileEditingMetadata() {
         val ledger = DemoLedger(DemoTransactions())
         val original = runBlocking { ledger.observeCategories().first().first { it.type == TransactionType.EXPENSE && it.name != "Other" } }
         runBlocking { ledger.saveCategory(original.copy(budgetMinor = 1_000)) }
         val model = LedgerSettingsModel(ledger, DemoAllowList())
+        lateinit var focusManager: FocusManager
         compose.setContent {
+            focusManager = LocalFocusManager.current
             NotiflyTheme {
                 CategoryEditorScreen(model, original.id, TransactionType.EXPENSE)
             }
@@ -62,6 +81,9 @@ class LedgerControlsTest {
         compose.onNodeWithText("Name").performTextReplacement("")
         compose.onNodeWithText("Save category").performClick()
         compose.onNodeWithText("Enter a category name.").assertExists()
+        compose.onNodeWithText("Name").assertIsFocused()
+        compose.runOnIdle { focusManager.clearFocus(force = true) }
+        compose.onNodeWithText("Save category").performClick()
         compose.onNodeWithText("Name").assertIsFocused().performTextReplacement("Coffee")
         compose.onNodeWithText("Monthly budget (PHP, optional)").assertDoesNotExist()
         compose.onNodeWithText("Save category").assertIsDisplayed().performClick()
