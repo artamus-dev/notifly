@@ -2,6 +2,7 @@ package ph.notifly.data.local
 
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import ph.notifly.domain.model.*
 import kotlin.time.Instant
 
@@ -23,6 +24,23 @@ data class CategoryEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String, val nameKey: String, val type: String, val archived: Boolean = false,
     val budgetMinor: Long? = null, val preferencesImported: Boolean = false)
 
+@Entity(tableName = "budget_groups")
+data class BudgetGroupEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val name: String,
+    val fixedLimitMinor: Long?, val incomeBasisPoints: Int?)
+
+@Entity(tableName = "budget_group_categories", primaryKeys = ["categoryId"], foreignKeys = [
+    ForeignKey(entity = BudgetGroupEntity::class, parentColumns = ["id"], childColumns = ["groupId"], onDelete = ForeignKey.CASCADE),
+    ForeignKey(entity = CategoryEntity::class, parentColumns = ["id"], childColumns = ["categoryId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("groupId")])
+data class BudgetGroupCategoryEntity(val categoryId: Long, val groupId: Long)
+
+@Entity(tableName = "financial_config")
+data class FinancialConfigEntity(@PrimaryKey val id: Int = 1, val monthlyCapMinor: Long? = null, val plannedIncomeMinor: Long? = null,
+    @ColumnInfo(defaultValue = "0") val legacyMonthlyBudgetImported: Boolean = false)
+
+@Entity(tableName = "record_identity_aliases", primaryKeys = ["entityType", "recordId", "originId"])
+data class RecordIdentityAliasEntity(val entityType: String, val recordId: Long, val originId: String)
+
 // Structured drafts deliberately outlive the optional 24-hour raw capture log.
 @Entity(tableName = "captured_drafts")
 data class CapturedDraftEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -38,6 +56,8 @@ fun AccountEntity.toDomain(links: List<AccountAppEntity>) = Account(id, name, Ac
     cardType, lastFour, freeTransfer, balanceMinor, Instant.fromEpochMilliseconds(balanceAsOfMillis),
     dueDate, statementDate, archived, links.filter { it.accountId == id }.map { it.packageName }.toSet(), creditLimitMinor)
 fun CategoryEntity.toDomain() = Category(id, name, TransactionType.valueOf(type), archived, budgetMinor)
+fun BudgetGroupEntity.toDomain(members: List<BudgetGroupCategoryEntity>) = BudgetGroup(id, name, fixedLimitMinor,
+    incomeBasisPoints, members.map { it.categoryId }.toSet())
 fun CapturedDraftEntity.toDomain() = CapturedDraft(id, captureId, title, amountMinor,
     TransactionType.valueOf(type), inbound, Instant.fromEpochMilliseconds(occurredAtMillis), sourceApp,
     accountId, toAccountId, accountHint)
@@ -53,6 +73,88 @@ interface LedgerDao : TransactionDao {
     @Query("SELECT * FROM account_apps") suspend fun links(): List<AccountAppEntity>
     @Query("SELECT * FROM categories ORDER BY archived, id") fun observeCategories(): Flow<List<CategoryEntity>>
     @Query("SELECT * FROM categories") suspend fun categories(): List<CategoryEntity>
+    @Query("SELECT * FROM budget_groups ORDER BY id") fun observeBudgetGroups(): Flow<List<BudgetGroupEntity>>
+    @Query("SELECT * FROM budget_group_categories") fun observeBudgetGroupCategories(): Flow<List<BudgetGroupCategoryEntity>>
+    @Query("SELECT * FROM financial_config WHERE id = 1") fun observeFinancialConfig(): Flow<FinancialConfigEntity?>
+    @Query("SELECT * FROM financial_config WHERE id = 1") suspend fun financialConfig(): FinancialConfigEntity?
+    @Upsert suspend fun saveBudgetGroup(group: BudgetGroupEntity): Long
+    @Upsert suspend fun saveFinancialConfig(config: FinancialConfigEntity)
+    @Query("DELETE FROM budget_group_categories WHERE groupId = :groupId") suspend fun clearGroupCategories(groupId: Long)
+    @Insert suspend fun insertGroupCategories(members: List<BudgetGroupCategoryEntity>)
+    @Query("DELETE FROM budget_groups WHERE id = :id") suspend fun deleteBudgetGroup(id: Long)
+    @Query("SELECT * FROM budget_group_categories WHERE categoryId = :categoryId") suspend fun categoryGroup(categoryId: Long): BudgetGroupCategoryEntity?
+    @androidx.room.Transaction
+    suspend fun importMonthlyBudgetPreference(value: Long?) {
+        val current = financialConfig() ?: FinancialConfigEntity()
+        if (!current.legacyMonthlyBudgetImported) saveFinancialConfig(current.copy(monthlyCapMinor = value, legacyMonthlyBudgetImported = true))
+    }
+    @androidx.room.Transaction
+    suspend fun initializeFinancialConfig() { if (financialConfig() == null) saveFinancialConfig(FinancialConfigEntity()) }
+    @androidx.room.Transaction
+    suspend fun saveGroup(group: BudgetGroup): Long {
+        group.validate()
+        val categories = categories().filter { it.type == "EXPENSE" }.associateBy { it.id }
+        require(group.categoryIds.all { it in categories }) { "Choose existing expense categories." }
+        group.categoryIds.forEach { id ->
+            val existing = categoryGroup(id)
+            require(existing == null || existing.groupId == group.id) { "A category can belong to one budget group." }
+        }
+        val id = if (group.id == 0L) saveBudgetGroup(BudgetGroupEntity(name = group.name.trim(), fixedLimitMinor = group.fixedLimitMinor,
+            incomeBasisPoints = group.incomeBasisPoints)) else {
+            saveBudgetGroup(BudgetGroupEntity(group.id, group.name.trim(), group.fixedLimitMinor, group.incomeBasisPoints)); group.id
+        }
+        clearGroupCategories(id)
+        insertGroupCategories(group.categoryIds.map { BudgetGroupCategoryEntity(it, id) })
+        group.categoryIds.forEach { categoryId ->
+            val category = categories.getValue(categoryId)
+            if (category.budgetMinor != null) upsertCategory(category.copy(budgetMinor = null, preferencesImported = true))
+        }
+        return id
+    }
+    @androidx.room.Transaction
+    suspend fun saveBudgetPlan(config: FinancialConfiguration, budgets: Map<Long, Long?>, groups: List<BudgetGroup>) {
+        config.validate()
+        require(groups.flatMap { it.categoryIds }.distinct().size == groups.sumOf { it.categoryIds.size }) {
+            "A category can belong to one budget group."
+        }
+        val currentCategories = categories().associateBy { it.id }
+        require(budgets.keys.all { it in currentCategories }) { "A category no longer exists. Reload budgets and try again." }
+        budgets.forEach { (id, amount) ->
+            val category = currentCategories.getValue(id)
+            require(category.type == "EXPENSE" && (amount == null || amount > 0))
+            upsertCategory(category.copy(budgetMinor = amount, preferencesImported = true))
+        }
+        val groupIds = groups.mapNotNull { it.id.takeIf { id -> id > 0 } }.toSet()
+        val existingGroups = observeBudgetGroups().first()
+        existingGroups.filter { it.id !in groupIds }.forEach { deleteBudgetGroup(it.id) }
+        existingGroups.filter { it.id in groupIds }.forEach { clearGroupCategories(it.id) }
+        groups.forEach { saveGroup(it) }
+        saveFinancialConfiguration(config)
+    }
+    @androidx.room.Transaction
+    suspend fun saveFinancialConfiguration(config: FinancialConfiguration) {
+        config.validate()
+        val groups = observeBudgetGroups().first()
+        val memberships = observeBudgetGroupCategories().first().groupBy { it.groupId }
+        val grouped = memberships.values.flatten().map { it.categoryId }.toSet()
+        var allocated = 0L
+        categories().filter { it.type == "EXPENSE" && it.id !in grouped }.forEach { category ->
+            val amount = category.budgetMinor ?: return@forEach
+            require(allocated <= Long.MAX_VALUE - amount) { "Budget allocations are too large." }
+            allocated += amount
+        }
+        groups.forEach { entity ->
+            val amount = entity.toDomain(memberships[entity.id].orEmpty()).limit(config.plannedIncomeMinor)
+                ?: error("Set planned monthly income before using percentage budget groups.")
+            require(allocated <= Long.MAX_VALUE - amount) { "Budget allocations are too large." }
+            allocated += amount
+        }
+        require(config.monthlyCapMinor == null || allocated <= config.monthlyCapMinor) {
+            "Groups and category budgets add up to more than the monthly allocation cap. Raise it or lower an allocation."
+        }
+        saveFinancialConfig(FinancialConfigEntity(monthlyCapMinor = config.monthlyCapMinor,
+            plannedIncomeMinor = config.plannedIncomeMinor, legacyMonthlyBudgetImported = true))
+    }
     @Query("SELECT * FROM captured_drafts ORDER BY occurredAtMillis DESC") fun observeDrafts(): Flow<List<CapturedDraftEntity>>
     @Query("SELECT * FROM captured_drafts") suspend fun drafts(): List<CapturedDraftEntity>
     @Query("SELECT * FROM captured_drafts WHERE id = :id") suspend fun draft(id: Long): CapturedDraftEntity?

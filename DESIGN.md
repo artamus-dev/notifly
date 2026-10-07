@@ -140,6 +140,8 @@ A single violet hue family on near-black plum, with one pale lilac light and no 
 
 **The Roles-Only Rule.** All colour comes from `MaterialTheme.colorScheme` or `MaterialTheme.accents`. No hex outside `ui/theme/Color.kt`.
 
+**The Category Chart Exception.** Insights category charts may use the distinct categorical hues generated in `accents.categories`, including in Ube. Use the same category mapping for slices and legend meters across time windows, with visible slice gaps and text labels. Other Ube surfaces retain the single-hue rules.
+
 ## Typography
 
 **Display Font:** Fraunces (Georgia fallback), regular and italic
@@ -204,6 +206,9 @@ These map to `MaterialTheme.shapes`: `small` = chip (10), `medium` = card (24), 
 
 ### Inputs / Fields
 - **Style:** Material 3 defaults, themed through colour roles. Validation rejects empty description (except transfers, which default to 'From → To') and non-positive amount with inline error text.
+
+### Validation Rule
+- **Transactions is the reference.** On Save, show an error on each invalid field, style that field as invalid, then scroll to and focus the first invalid field. Account Details, category editing and budget allocation follow the same rule. Do not put form validation only in a snackbar or at the bottom of a long form.
 
 ### Navigation
 - **Style:** Material navigation bar on Plum; active item uses a Halaya pill with Lilac icon and Gata label. Contextual top app bar for selection: close X, count, actions, `surfaceVariant` container.

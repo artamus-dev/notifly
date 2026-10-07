@@ -152,11 +152,15 @@ class DemoLedger(private val transactions: TransactionRepository) : LedgerReposi
         Account(4, "Emergency savings", AccountType.BANK, balanceMinor = 2500000)))
     private val categories = MutableStateFlow((DEFAULT_EXPENSE_CATEGORIES.map { it to TransactionType.EXPENSE } +
         (DEFAULT_INCOME_CATEGORIES + "Income").map { it to TransactionType.INCOME }).mapIndexed { i, (name, type) -> Category(i + 1L, name, type) })
+    private val budgetGroups = MutableStateFlow(emptyList<BudgetGroup>())
+    private val financialConfiguration = MutableStateFlow(FinancialConfiguration())
     private val drafts = MutableStateFlow(listOf(CapturedDraft(1, title = "Purchase awaiting account assignment",
         amountMinor = 12500, type = TransactionType.EXPENSE, inbound = false, occurredAt = Clock.System.now(), sourceApp = MAYA)))
     override suspend fun initialize() = Unit
     override fun observeAccounts() = accounts
     override fun observeCategories() = categories
+    override fun observeBudgetGroups() = budgetGroups
+    override fun observeFinancialConfiguration() = financialConfiguration
     override fun observeDrafts() = drafts
     override suspend fun saveAccount(account: Account): Long {
         account.validate()
@@ -181,6 +185,37 @@ class DemoLedger(private val transactions: TransactionRepository) : LedgerReposi
         transactions.observeAll().first().filter { it.categoryId == id || (it.categoryId == null && it.category == old?.name && it.type == category.type) }
             .forEach { transactions.upsert(it.copy(categoryId = id, category = category.name)) }
         return id
+    }
+    override suspend fun saveBudgetGroup(group: BudgetGroup): Long {
+        group.validate()
+        budgetGroups.value = budgetGroups.value.filterNot { it.id == group.id } + group.copy(id = group.id.takeIf { it > 0 } ?: ((budgetGroups.value.maxOfOrNull { it.id } ?: 0) + 1))
+        return budgetGroups.value.last().id
+    }
+    override suspend fun saveFinancialConfiguration(config: FinancialConfiguration) { config.validate(); financialConfiguration.value = config }
+    override suspend fun saveBudgetPlan(config: FinancialConfiguration, budgets: Map<Long, Long?>, groups: List<BudgetGroup>) {
+        val memberships = groups.flatMap { it.categoryIds }
+        require(memberships.distinct().size == memberships.size) { "A category can belong to one budget group." }
+        groups.forEach(BudgetGroup::validate)
+        val nextCategories = categories.value.map { category ->
+            if (groups.any { category.id in it.categoryIds }) category.copy(budgetMinor = null)
+            else if (category.id in budgets) category.copy(budgetMinor = budgets[category.id]) else category
+        }
+        config.validate()
+        var allocation = nextCategories.filter { it.type == TransactionType.EXPENSE && it.id !in memberships }
+            .sumOf { it.budgetMinor ?: 0L }
+        groups.forEach { group ->
+            val limit = group.limit(config.plannedIncomeMinor) ?: error("Set planned monthly income before using percentage budget groups.")
+            require(allocation <= Long.MAX_VALUE - limit) { "Budget allocations are too large." }
+            allocation += limit
+        }
+        require(config.monthlyCapMinor == null || allocation <= config.monthlyCapMinor) {
+            "Groups and category budgets add up to more than the monthly allocation cap. Raise it or lower an allocation."
+        }
+        var nextId = maxOf(budgetGroups.value.maxOfOrNull { it.id } ?: 0L, groups.maxOfOrNull { it.id } ?: 0L)
+        val nextGroups = groups.map { group -> group.copy(id = group.id.takeIf { it > 0 } ?: ++nextId) }
+        categories.value = nextCategories
+        budgetGroups.value = nextGroups
+        financialConfiguration.value = config
     }
     override suspend fun deleteDraft(id: Long) { drafts.value = drafts.value.filterNot { it.id == id } }
     override suspend fun confirmDraft(id: Long, transaction: Transaction): Long {

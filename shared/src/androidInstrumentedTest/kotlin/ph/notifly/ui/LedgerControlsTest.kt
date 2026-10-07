@@ -48,27 +48,47 @@ class LedgerControlsTest {
         compose.waitUntil { runBlocking { ledger.observeAccounts().first().first { it.id == id }.creditLimitMinor == null } }
     }
 
-    @Test fun categoryEditorWaitsForCapAndThenChecksIt() {
-        val ledger = DemoLedger(DemoTransactions())
-        val model = LedgerSettingsModel(ledger, DemoAllowList())
-        var loaded by mutableStateOf(false)
-        var cap by mutableStateOf<Long?>(null)
+    @Test fun repeatedAccountSaveReturnsToTheSameInvalidName() {
+        val model = LedgerSettingsModel(DemoLedger(DemoTransactions()), DemoAllowList())
+        lateinit var focusManager: FocusManager
         compose.setContent {
+            focusManager = LocalFocusManager.current
+            NotiflyTheme { AccountEditorScreen(model, 3) }
+        }
+        compose.waitUntil { model.state.value.loaded }
+        compose.onNodeWithText("Name").performTextReplacement("")
+        compose.onNodeWithText("Save account").performClick()
+        compose.onNodeWithText("Name").assertIsFocused()
+        compose.runOnIdle { focusManager.clearFocus(force = true) }
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(8)
+        compose.onNodeWithText("Save account").performClick()
+        compose.onNodeWithText("Name").assertIsDisplayed().assertIsFocused()
+    }
+
+    @Test fun categoryEditorPreservesBudgetWhileEditingMetadata() {
+        val ledger = DemoLedger(DemoTransactions())
+        val original = runBlocking { ledger.observeCategories().first().first { it.type == TransactionType.EXPENSE && it.name != "Other" } }
+        runBlocking { ledger.saveCategory(original.copy(budgetMinor = 1_000)) }
+        val model = LedgerSettingsModel(ledger, DemoAllowList())
+        lateinit var focusManager: FocusManager
+        compose.setContent {
+            focusManager = LocalFocusManager.current
             NotiflyTheme {
-                CategoryEditorScreen(model, 0, TransactionType.EXPENSE, cap, monthlyBudgetLoaded = loaded)
+                CategoryEditorScreen(model, original.id, TransactionType.EXPENSE)
             }
         }
         compose.waitUntil { model.state.value.loaded }
-        compose.onNodeWithText("Save category").assertDoesNotExist()
-        compose.runOnIdle { cap = 1_000; loaded = true }
-        compose.onNodeWithText("Name").performTextInput("Coffee")
-        compose.onNodeWithText("Monthly budget (PHP, optional)").performTextInput("20")
-        compose.onNodeWithText("Save category").assertIsDisplayed().performClick()
-        compose.onNodeWithText("Only ₱10.00 of your ₱10.00 monthly budget is unallocated.").assertExists()
-        Assert.assertFalse(runBlocking { ledger.observeCategories().first().any { it.name == "Coffee" } })
-        compose.runOnIdle { cap = null }
+        compose.onNodeWithText("Name").performTextReplacement("")
         compose.onNodeWithText("Save category").performClick()
+        compose.onNodeWithText("Enter a category name.").assertExists()
+        compose.onNodeWithText("Name").assertIsFocused()
+        compose.runOnIdle { focusManager.clearFocus(force = true) }
+        compose.onNodeWithText("Save category").performClick()
+        compose.onNodeWithText("Name").assertIsFocused().performTextReplacement("Coffee")
+        compose.onNodeWithText("Monthly budget (PHP, optional)").assertDoesNotExist()
+        compose.onNodeWithText("Save category").assertIsDisplayed().performClick()
         compose.waitUntil { runBlocking { ledger.observeCategories().first().any { it.name == "Coffee" } } }
+        Assert.assertEquals(1_000L, runBlocking { ledger.observeCategories().first().first { it.id == original.id }.budgetMinor })
     }
     private fun screenshot(name: String) {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()

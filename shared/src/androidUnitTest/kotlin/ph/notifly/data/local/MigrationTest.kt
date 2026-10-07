@@ -14,6 +14,29 @@ import kotlin.test.assertEquals
 
 @RunWith(RobolectricTestRunner::class)
 class MigrationTest {
+    @Test fun upgradeFromVersion13PreservesBudgetsAndCreatesFinancialTables() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-13-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/13.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO categories(id,name,nameKey,type,archived,budgetMinor,preferencesImported) VALUES (1,'Food','food','EXPENSE',0,12500,1)")
+            sqlite.version = 13
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            assertEquals(12_500L, db.ledgerDao().categories().single().budgetMinor)
+            assertEquals(1, db.ledgerDao().observeFinancialConfig().first()?.id)
+            assertEquals(emptyList(), db.ledgerDao().observeBudgetGroups().first())
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
     @Test fun upgradeFromVersion9KeepsExistingAmountsAndDefaultsFeeToZero() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-9-${System.nanoTime()}.db"

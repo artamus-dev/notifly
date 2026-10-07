@@ -64,6 +64,9 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
     val grow: () -> Float = { growth.value }
     val w = s.selected ?: return
     val hidden = s.hideAmounts
+    val categorySlots = categoryColorSlots(s.windows.flatMap { window ->
+        (if (tab == 0) window.categories else window.incomeCategories).map { it.category }
+    }, MaterialTheme.accents.categories.size)
     val full = StaggeredGridItemSpan.FullLine
     LazyVerticalStaggeredGrid(StaggeredGridCells.Adaptive(360.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.lg),
         verticalItemSpacing = Space.md, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
@@ -105,7 +108,7 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
             } }
             item { Box(Modifier.padding(top = 12.dp)) { PaceCard(s.windows, s.days, model::days, hidden) } }
             item { Box(Modifier.padding(top = 12.dp)) {
-                CategoryCard("Spending by category", w.days, w.categories, w.current.spent, "spending", "spent", lowerIsBetter = true, hidden, grow)
+                CategoryCard("Spending by category", w.days, w.categories, w.current.spent, "spending", "spent", lowerIsBetter = true, hidden, grow, categorySlots)
             } }
             if (w.largest.isNotEmpty()) {
                 item(span = full) { SectionHeader("Largest expenses · last ${w.days} days", topPadding = 12.dp) }
@@ -114,7 +117,7 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
             s.month?.let { month ->
                 item(span = full) { SectionHeader("This month", topPadding = 12.dp) }
                 item { BudgetCard(month, s.budget, hidden, grow) { model.navigate("budgets") } }
-                if (s.categoryBudgets.isNotEmpty()) item { CategoryBudgetCard(month, s.categoryBudgets, hidden, grow) { model.navigate("budgets") } }
+                if (s.categoryBudgets.isNotEmpty() || s.groupBudgets.isNotEmpty()) item { CategoryBudgetCard(month, s.categoryBudgets, s.groupBudgets, hidden, grow) { model.navigate("budgets") } }
             }
         } else if (w.current.income == 0L) {
             item(span = full) { EmptyState("No income in the last ${w.days} days", "Confirmed income shows up here.") }
@@ -124,7 +127,7 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
                     MaterialTheme.accents.income, hidden, grow)
             } }
             item { Box(Modifier.padding(top = 12.dp)) {
-                CategoryCard("Income by category", w.days, w.incomeCategories, w.current.income, "income", "received", lowerIsBetter = false, hidden, grow)
+                CategoryCard("Income by category", w.days, w.incomeCategories, w.current.income, "income", "received", lowerIsBetter = false, hidden, grow, categorySlots)
             } }
             item(span = full) { SectionHeader("Largest income · last ${w.days} days", topPadding = 12.dp) }
             items(w.largestIncome, key = { it.id }, span = { full }) { t -> TransactionRow(t, appLabels, { model.navigate("edit/${t.id}") }, hideAmount = hidden) }
@@ -359,7 +362,7 @@ private fun BudgetCard(m: MonthInsights, budget: Long?, hidden: Boolean, grow: (
 /** Splits [total] across [categories] with a donut and meters, each compared with the previous window; [noun] and [caption] word the unit. */
 @Composable
 private fun CategoryCard(title: String, days: Int, categories: List<CategorySpend>, total: Long, noun: String, caption: String,
-                         lowerIsBetter: Boolean, hidden: Boolean, grow: () -> Float) {
+                         lowerIsBetter: Boolean, hidden: Boolean, grow: () -> Float, categorySlots: Map<String, Int>) {
     Card(Modifier.fillMaxWidth(), colors = brandCardColors()) {
         Column(Modifier.padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
@@ -368,14 +371,14 @@ private fun CategoryCard(title: String, days: Int, categories: List<CategorySpen
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (categories.isEmpty()) Text("No $noun in the last $days days.")
-            if (categories.size > 1) ShareDonut(categories.map { it.category to it.spent }, caption, title, hidden)
+            if (categories.size > 1) ShareDonut(categories.map { it.category to it.spent }, caption, title, hidden, categorySlots)
             categories.forEachIndexed { i, c ->
                 Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(c.category, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                         Text(money(c.spent), style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden))
                     }
-                    Meter(ratio(c.spent, total), sliceColor(i), grow = grow)
+                    Meter(ratio(c.spent, total), categoryColor(c.category, categorySlots), grow = grow)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("${c.spent * 100 / total}% of $noun", style = MaterialTheme.typography.bodySmall.tabular(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
@@ -428,6 +431,21 @@ private fun AccountsCard(balances: List<AccountBalance>, hidden: Boolean) {
 @Composable
 private fun sliceColor(index: Int) = MaterialTheme.accents.chart.getOrElse(index) { MaterialTheme.colorScheme.outline }
 
+/** Stable across windows and shared by the donut and its rows. */
+internal fun categoryColorSlots(names: List<String>, size: Int): Map<String, Int> {
+    val slots = mutableMapOf<String, Int>()
+    names.distinct().sorted().forEach { name ->
+        val start = name.hashCode().ushr(1) % size
+        // ponytail: eight generated hues; expand the generator palette if larger category sets need unique hues.
+        slots[name] = (0 until size).map { (start + it) % size }.firstOrNull { it !in slots.values } ?: start
+    }
+    return slots
+}
+
+@Composable
+private fun categoryColor(name: String, slots: Map<String, Int>) =
+    slots[name]?.let { MaterialTheme.accents.categories[it] } ?: MaterialTheme.colorScheme.outline
+
 /**
  * Part-to-whole donut for [shares], largest first, totalled in the hole above [caption]. Tapping a
  * slice shows that slice in the hole instead. The rows after it are its legend and table view, so
@@ -435,11 +453,11 @@ private fun sliceColor(index: Int) = MaterialTheme.accents.chart.getOrElse(index
  */
 @OptIn(ExperimentalKoalaPlotApi::class)
 @Composable
-private fun ShareDonut(shares: List<Pair<String, Long>>, caption: String, chart: String, hidden: Boolean) {
-    val slices = chartSlices(shares, MaterialTheme.accents.chart.size)
+private fun ShareDonut(shares: List<Pair<String, Long>>, caption: String, chart: String, hidden: Boolean, categorySlots: Map<String, Int>? = null) {
+    val slices = chartSlices(shares, if (categorySlots == null) MaterialTheme.accents.chart.size else MaterialTheme.accents.categories.size)
     val total = slices.sumOf { it.second }
     var picked by remember(slices) { mutableStateOf<Int?>(null) }
-    val colors = slices.indices.map { sliceColor(it) }
+    val colors = slices.mapIndexed { index, (name, _) -> if (categorySlots != null) categoryColor(name, categorySlots) else sliceColor(index) }
     val (label, amount) = picked?.let { slices[it] } ?: (caption to total)
     val values = slices.map { ratio(it.second, total) }
     PieChart(
@@ -449,7 +467,7 @@ private fun ShareDonut(shares: List<Pair<String, Long>>, caption: String, chart:
         },
         slice = { i ->
             // The gap comes off both ends, so thin slices get at most a quarter of their sweep (×360°/4) each side.
-            DefaultSlice(if (picked == null || picked == i) colors[i] else colors[i].copy(alpha = 0.35f), gap = minOf(1f, values[i] * 90f),
+            DefaultSlice(if (picked == null || picked == i) colors[i] else colors[i].copy(alpha = 0.35f), gap = minOf(1.5f, values[i] * 90f),
                 clickable = true, onClick = { picked = if (picked == i) null else i })
         },
         labelConnector = {},
@@ -473,26 +491,26 @@ private fun ShareDonut(shares: List<Pair<String, Long>>, caption: String, chart:
  * overspent amounts. [budgets] maps category names to limits in centavos; missing spending counts
  * as zero. The Manage action invokes [manage].
  *
- * @throws ArithmeticException if a zero budget is used when ordering categories.
  */
 @Composable
-private fun CategoryBudgetCard(m: MonthInsights, budgets: Map<String, Long>, hidden: Boolean, grow: () -> Float, manage: () -> Unit) {
-    val rows = budgets.entries.map { (category, budget) -> Triple(category, m.categories[category] ?: 0L, budget) }
-        .sortedByDescending { (_, spent, budget) -> spent * 1000 / budget }
+private fun CategoryBudgetCard(m: MonthInsights, budgets: Map<String, Long>, groups: List<GroupBudgetInsight>, hidden: Boolean, grow: () -> Float, manage: () -> Unit) {
+    val rows = budgets.map { (category, budget) -> Triple(category, m.categories[category] ?: 0L, budget) } +
+        groups.map { group -> Triple("Group · ${group.name}", group.categories.sumOf { m.categories[it] ?: 0L }, group.limit) }
+    val sorted = rows.sortedByDescending { (_, spent, budget) -> budgetUtilizationOrder(spent, budget) }
     Card(Modifier.fillMaxWidth(), colors = brandCardColors()) {
         Column(Modifier.padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Category budgets · this month", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 TextButton(onClick = manage) { Text("Manage") }
             }
-            rows.forEach { (category, spent, budget) ->
+            sorted.forEach { (category, spent, budget) ->
                 val over = spent > budget
                 Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(category, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                         Text("${money(spent)} of ${money(budget)}", style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden))
                     }
-                    Meter(ratio(spent, budget), if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, grow = grow)
+                    Meter(if (budget == 0L && over) 1f else ratio(spent, budget), if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, grow = grow)
                     Text(if (over) "Over by ${money(spent - budget)}" else "${money(budget - spent)} left",
                         style = MaterialTheme.typography.bodySmall.tabular(), modifier = hiddenMoneyModifier(hidden),
                         color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -500,4 +518,11 @@ private fun CategoryBudgetCard(m: MonthInsights, budgets: Map<String, Long>, hid
             }
         }
     }
+}
+
+/** Zero allocation with spending is most urgent; zero with no spending is unused. */
+internal fun budgetUtilizationOrder(spent: Long, budget: Long): Long = when {
+    budget <= 0L -> if (spent > 0L) Long.MAX_VALUE else 0L
+    spent > Long.MAX_VALUE / 1000 -> Long.MAX_VALUE
+    else -> spent * 1000 / budget
 }

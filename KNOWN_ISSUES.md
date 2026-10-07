@@ -44,6 +44,21 @@ IDs are `KI-NNN`, assigned in order and never reused.
 
 ## Open
 
+### KI-007: Large category sets can reuse chart hues
+
+- **Status:** Open
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** v0.4.1+, Insights with more than eight categories of one transaction type across its time windows
+- **Found:** 2026-10-07
+- **Tracking:** none
+
+**Symptoms:** Some categories can share a hue in large category sets. Labels and slice gaps remain visible.
+
+**Cause:** The generated categorical palette has eight hues. Collision resolution gives distinct hues up to that limit; additional categories reuse them. Expand the generator palette to support larger distinct sets.
+
+**Workaround:** Use category labels and amounts to identify shares.
+
 ### KI-005: Transactions docked search shows the collapsed bar edge on medium+ widths
 
 - **Status:** Open

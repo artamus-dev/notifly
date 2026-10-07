@@ -98,7 +98,7 @@ fun BillsScreen(model: BillsModel, appLabels: Map<String, String> = emptyMap(), 
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = { MediumFlexibleTopAppBar(title = { Text("Bills") }, subtitle = if (demo) { { Text("Demo") } } else null,
             scrollBehavior = scrollBehavior) },
-        snackbarHost = { if (snackbar != null) SnackbarHost(snackbar) },
+        snackbarHost = { if (snackbar != null) AppSnackbarHost(snackbar) },
         floatingActionButton = {
             AddTransactionFab("Add bill", expanded = tab == 1 || !listState.canScrollBackward) {
                 model.navigate(if (tab == 1) "bill/0?due=$selectedDay" else "bill/0")

@@ -85,10 +85,10 @@ class ModelNotificationParserTest {
         assertEquals("income", original.direction)
         assertEquals(null, original.label) // Direction alone never proves account ownership.
         assertEquals("unknown_ownership", original.reason)
-        // Reference values from classifier.py using the same exported asset.
-        assertEquals(0.9377652494628792, original.confidence, 1e-9)
-        assertEquals(0.03652289911052419, original.probabilities.getValue("expense"), 1e-9)
-        assertEquals(0.02571185142659671, original.probabilities.getValue("other"), 1e-9)
+        // Reference values from classifier.py using the 2026-10-07 asset pinned in tools/fetch_model.sh.
+        assertEquals(0.8312100246018728, original.confidence, 1e-9)
+        assertEquals(0.09676993015261035, original.probabilities.getValue("expense"), 1e-9)
+        assertEquals(0.07202004524551697, original.probabilities.getValue("other"), 1e-9)
         assertTrue(classifier.demoOnly)
     }
 
