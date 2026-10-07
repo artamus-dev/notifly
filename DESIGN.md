@@ -140,6 +140,8 @@ A single violet hue family on near-black plum, with one pale lilac light and no 
 
 **The Roles-Only Rule.** All colour comes from `MaterialTheme.colorScheme` or `MaterialTheme.accents`. No hex outside `ui/theme/Color.kt`.
 
+**The Category Chart Exception.** Insights category charts may use the distinct categorical hues generated in `accents.categories`, including in Ube. Use the same category mapping for slices and legend meters across time windows, with visible slice gaps and text labels. Other Ube surfaces retain the single-hue rules.
+
 ## Typography
 
 **Display Font:** Fraunces (Georgia fallback), regular and italic

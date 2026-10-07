@@ -2,6 +2,14 @@ package ph.notifly.ui
 
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import androidx.lifecycle.viewModelScope
 import ph.notifly.domain.model.BudgetGroup
 import ph.notifly.domain.model.FinancialConfiguration
 import ph.notifly.domain.model.TransactionType
@@ -9,8 +17,76 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class BudgetsModelTest {
+    @Test fun savingTwiceKeepsGroupsEvenWhenSavedGroupsDoNotChange() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val ledger = DemoLedger(DemoTransactions())
+        val model = BudgetsModel(ledger)
+        try {
+            val category = ledger.observeCategories().first().first { it.type == TransactionType.EXPENSE }
+            val group = BudgetGroup(name = "Shared", fixedLimitMinor = 500, categoryIds = setOf(category.id))
+            model.loadGroups(emptyList())
+            model.addGroup()
+            model.save(1_000, 10_000, emptyMap(), listOf(group)).join()
+            val saved = ledger.observeBudgetGroups().first()
+            assertEquals(saved.single().id, model.groupDrafts!!.single().id)
+            model.save(1_000, 20_000, emptyMap(), saved).join()
+            assertEquals(saved.single().id, model.groupDrafts!!.single().id)
+            val drafts = model.groupDrafts!!.map { BudgetGroup(it.id, it.name, 500, null, it.categoryIds) }
+            model.save(1_000, 20_000, emptyMap(), drafts).join()
+            assertEquals(saved, ledger.observeBudgetGroups().first())
+        } finally { model.viewModelScope.cancel(); runCurrent(); Dispatchers.resetMain() }
+    }
+
+    @Test fun removingThenAddingGroupsNeverReusesAnotherDraftIdOrReordersEdits() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val model = BudgetsModel(DemoLedger(DemoTransactions()))
+        try {
+            model.loadGroups(emptyList())
+            model.addGroup(); model.addGroup()
+            model.removeGroup(model.groupDrafts!!.first().id)
+            model.addGroup()
+            val before = model.groupDrafts!!
+            assertEquals(2, before.map { it.id }.distinct().size)
+            model.updateGroup(before.first().copy(name = "Edited"))
+            assertEquals(before.map { it.id }, model.groupDrafts!!.map { it.id })
+            assertEquals("Edited", model.groupDrafts!!.first().name)
+        } finally { model.viewModelScope.cancel(); runCurrent(); Dispatchers.resetMain() }
+    }
+
+    @Test fun percentageParsingRejectsOverflowAndInvalidBoundaries() {
+        assertEquals(1, "0.01".toBasisPoints())
+        assertEquals(10_000, "100.00".toBasisPoints())
+        assertEquals(3_525, "35,25".toBasisPoints())
+        listOf("42949673", "2147483648", "0", "100.01", "101", "1.234", "-1", "").forEach {
+            assertFailsWith<IllegalArgumentException>(it) { it.toBasisPoints() }
+        }
+    }
+
+    @Test fun insightsKeepsSameNamedGroupsAndHandlesRoundedZeroLimits() {
+        val groups = listOf(
+            BudgetGroup(id = 1, name = "Shared", incomeBasisPoints = 1, categoryIds = setOf(1)),
+            BudgetGroup(id = 2, name = "Shared", fixedLimitMinor = 5, categoryIds = setOf(2)))
+        val insights = groupBudgetInsights(groups, emptyList(), 1)
+        assertEquals(listOf(1L, 2L), insights.map { it.id })
+        assertEquals(listOf(0L, 5L), insights.map { it.limit })
+        assertEquals(0L, budgetUtilizationOrder(0, 0))
+        assertEquals(Long.MAX_VALUE, budgetUtilizationOrder(1, 0))
+        assertTrue(budgetUtilizationOrder(1, 0) > budgetUtilizationOrder(1, 5))
+    }
+
+    @Test fun defaultCategoryHuesAreDistinctAndIndependentOfOrdering() {
+        listOf(listOf("Food", "Transport", "Bills", "Shopping", "Other"),
+            listOf("Salary", "Business", "Interest", "Refunds", "Gifts", "Other")).forEach { names ->
+            val slots = categoryColorSlots(names, 8)
+            assertEquals(names.size, slots.values.distinct().size)
+            assertEquals(slots, categoryColorSlots(names.reversed(), 8))
+        }
+    }
+
     @Test fun savingGroupClearsIndividualLimitAndKeepsCombinedAllocationWithinCap() = runTest {
         val ledger = DemoLedger(DemoTransactions())
         val categories = ledger.observeCategories().first { it.isNotEmpty() }.filter { it.type == TransactionType.EXPENSE }.take(2)

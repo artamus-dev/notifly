@@ -48,27 +48,25 @@ class LedgerControlsTest {
         compose.waitUntil { runBlocking { ledger.observeAccounts().first().first { it.id == id }.creditLimitMinor == null } }
     }
 
-    @Test fun categoryEditorWaitsForCapAndThenChecksIt() {
+    @Test fun categoryEditorPreservesBudgetWhileEditingMetadata() {
         val ledger = DemoLedger(DemoTransactions())
+        val original = runBlocking { ledger.observeCategories().first().first { it.type == TransactionType.EXPENSE && it.name != "Other" } }
+        runBlocking { ledger.saveCategory(original.copy(budgetMinor = 1_000)) }
         val model = LedgerSettingsModel(ledger, DemoAllowList())
-        var loaded by mutableStateOf(false)
-        var cap by mutableStateOf<Long?>(null)
         compose.setContent {
             NotiflyTheme {
-                CategoryEditorScreen(model, 0, TransactionType.EXPENSE)
+                CategoryEditorScreen(model, original.id, TransactionType.EXPENSE)
             }
         }
         compose.waitUntil { model.state.value.loaded }
-        compose.onNodeWithText("Save category").assertDoesNotExist()
-        compose.runOnIdle { cap = 1_000; loaded = true }
-        compose.onNodeWithText("Name").performTextInput("Coffee")
-        compose.onNodeWithText("Monthly budget (PHP, optional)").performTextInput("20")
-        compose.onNodeWithText("Save category").assertIsDisplayed().performClick()
-        compose.onNodeWithText("Only ₱10.00 of your ₱10.00 monthly budget is unallocated.").assertExists()
-        Assert.assertFalse(runBlocking { ledger.observeCategories().first().any { it.name == "Coffee" } })
-        compose.runOnIdle { cap = null }
+        compose.onNodeWithText("Name").performTextReplacement("")
         compose.onNodeWithText("Save category").performClick()
+        compose.onNodeWithText("Enter a category name.").assertExists()
+        compose.onNodeWithText("Name").assertIsFocused().performTextReplacement("Coffee")
+        compose.onNodeWithText("Monthly budget (PHP, optional)").assertDoesNotExist()
+        compose.onNodeWithText("Save category").assertIsDisplayed().performClick()
         compose.waitUntil { runBlocking { ledger.observeCategories().first().any { it.name == "Coffee" } } }
+        Assert.assertEquals(1_000L, runBlocking { ledger.observeCategories().first().first { it.id == original.id }.budgetMinor })
     }
     private fun screenshot(name: String) {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
