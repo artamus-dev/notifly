@@ -62,8 +62,8 @@ class TransactionRepositoryImpl(
         }
     }
 
-    override suspend fun importTransactions(transactions: List<Transaction>): Int {
-        ledger?.initialize(); return dao.importDrafts(transactions.map { it.toEntity() })
+    override suspend fun importTransactions(transactions: List<Transaction>, onProgress: suspend (Int) -> Unit): Int {
+        ledger?.initialize(); return dao.importDrafts(transactions.map { it.toEntity() }, onProgress)
     }
 
     override fun observeConfirmedNetMinor(): Flow<Long> =

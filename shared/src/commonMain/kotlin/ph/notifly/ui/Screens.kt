@@ -1230,7 +1230,7 @@ fun SettingsScreen(
 
         if (transactions != null) {
             item { SettingsSection("Your data") }
-            item { SettingsGroup { TransactionDataControls(transactions, demo || !allowDataTransfer, ledger, onDataMessage) } }
+            item { SettingsGroup { TransactionDataControls(transactions, demo || !allowDataTransfer, ledger, onImport = { model.navigate("import") }, onMessage = onDataMessage) } }
         }
 
         item { SettingsSection("Security") }

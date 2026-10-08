@@ -370,6 +370,12 @@ fun NotiflyApp(
                     val m = viewModel { EditorModel(transactions, id, captures, ledger = ledger, apps = apps) }; Events(m, handle)
                     EditorDestination(if (id == 0L) "Add transaction" else "Edit transaction", snackbar, m, appLabels) { if (!nav.popBackStack()) navigate("home") }
                 }
+                composable("import") {
+                    val m = viewModel { TransactionImportModel(transactions, ledger) }
+                    ImportDestination(m, snackbar, demo, onReview = { navigate("transactions") }) {
+                        if (!nav.popBackStack()) navigate("settings")
+                    }
+                }
                 composable("accounts") { settingsPaneBodies.getValue("accounts").invoke { if (!nav.popBackStack()) navigate("settings") } }
                 composable("account/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val m = viewModel { LedgerSettingsModel(ledger, apps) }; Events(m, handle)
@@ -564,6 +570,33 @@ private fun EditorDestination(title: String, snackbar: SnackbarHostState, model:
         text = { Text("Your edits to this transaction will be lost.") },
         confirmButton = { TextButton(onClick = { discard = false; exit() }) { Text("Discard") } },
         dismissButton = { TextButton(onClick = { discard = false }) { Text("Keep editing") } })
+}
+
+@Composable
+internal fun ImportDestination(model: TransactionImportModel, snackbar: SnackbarHostState, demo: Boolean,
+    onReview: () -> Unit, exit: () -> Unit) {
+    var discard by rememberSaveable { mutableStateOf(false) }
+    var cancel by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(model.saving) { if (!model.saving) cancel = false }
+    fun back() {
+        if (model.saving) cancel = true
+        else if (model.entries.isNotEmpty() && model.importedCount == null) discard = true
+        else exit()
+    }
+    NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = model.saving || (model.entries.isNotEmpty() && model.importedCount == null), onBackCompleted = ::back)
+    AppDestination("Import transactions", snackbar, maxWidth = FormWidth, onBack = ::back) {
+        TransactionImportScreen(model, demo, onReview)
+    }
+    if (cancel && model.saving) AlertDialog(onDismissRequest = { cancel = false }, title = { Text("Cancel import?") },
+        text = { Text("Stop importing and go back? Unfinished changes will be rolled back.") },
+        confirmButton = { TextButton(onClick = { cancel = false; scope.launch { model.cancelImport(); exit() } }) { Text("Cancel import") } },
+        dismissButton = { TextButton(onClick = { cancel = false }) { Text("Keep importing") } })
+    if (discard) AlertDialog(onDismissRequest = { discard = false }, title = { Text("Discard import?") },
+        text = { Text("Your selected file and account choices will be discarded. No transactions have been added.") },
+        confirmButton = { TextButton(onClick = { discard = false; exit() }) { Text("Discard") } },
+        dismissButton = { TextButton(onClick = { discard = false }) { Text("Keep assigning") } })
 }
 
 @Composable

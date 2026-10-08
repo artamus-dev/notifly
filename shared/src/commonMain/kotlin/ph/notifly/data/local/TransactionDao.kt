@@ -29,7 +29,8 @@ interface TransactionDao {
     suspend fun all(): List<TransactionEntity>
 
     @androidx.room.Transaction
-    suspend fun importDrafts(entities: List<TransactionEntity>): Int {
+    suspend fun importDrafts(entities: List<TransactionEntity>, onProgress: suspend (Int) -> Unit = {}): Int {
+        onProgress(0)
         fun TransactionEntity.draft() = copy(id = 0, captureId = null, status = "NEEDS_REVIEW")
         // ponytail: dedupe loads the ledger into memory; persist import fingerprints if large ledgers make this costly.
         val known = all().map { it.draft() }.toMutableSet()
@@ -45,6 +46,7 @@ interface TransactionDao {
                 throw IllegalArgumentException("Transaction ${index + 1} of ${entities.size} can't be imported. $reason", e)
             }
             if (known.add(draft)) { upsert(draft); inserted++ }
+            onProgress(index + 1)
         }
         return inserted
     }
