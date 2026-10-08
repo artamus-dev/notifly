@@ -586,7 +586,7 @@ internal fun ImportDestination(model: TransactionImportModel, snackbar: Snackbar
     }
     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None),
         isBackEnabled = model.saving || (model.entries.isNotEmpty() && model.importedCount == null), onBackCompleted = ::back)
-    AppDestination("Import transactions", snackbar, maxWidth = FormWidth, onBack = ::back) {
+    AppDestination("Import transactions", snackbar, maxWidth = WideWidth, sticky = true, onBack = ::back) {
         TransactionImportScreen(model, demo, onReview)
     }
     if (cancel && model.saving) AlertDialog(onDismissRequest = { cancel = false }, title = { Text("Cancel import?") },

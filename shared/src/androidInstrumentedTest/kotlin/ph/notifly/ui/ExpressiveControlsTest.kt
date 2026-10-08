@@ -1,5 +1,10 @@
 package ph.notifly.ui
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -114,6 +119,26 @@ class ExpressiveControlsTest {
         compose.onNodeWithContentDescription("Choose time").performClick()
         compose.onNodeWithText("OK").performClick()
         compose.runOnIdle { assertEquals("14:30", time); assertEquals(1, updates) }
+    }
+
+    @Test fun expandedSearchHidesFiltersAfterKeyboardDismissal() {
+        val source = DemoTransactions()
+        val model = TransactionsModel(source, DemoLedger(source))
+        var keyboard: SoftwareKeyboardController? = null
+        var imeVisible = false
+        compose.setContent {
+            keyboard = LocalSoftwareKeyboardController.current
+            imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+            NotiflyTheme { TransactionsScreen(model) }
+        }
+        compose.onNodeWithText("All").assertExists()
+        compose.onNode(hasSetTextAction()).performClick()
+        compose.onAllNodesWithContentDescription("Close search").onLast().assertExists()
+        compose.runOnIdle { keyboard?.hide() }
+        compose.waitUntil { !imeVisible }
+        compose.onNodeWithText("All").assertDoesNotExist()
+        compose.onAllNodesWithContentDescription("Close search").onLast().performClick()
+        compose.onNodeWithText("All").assertExists()
     }
 
     @Test fun bulkDeleteRequiresConfirmation() {
