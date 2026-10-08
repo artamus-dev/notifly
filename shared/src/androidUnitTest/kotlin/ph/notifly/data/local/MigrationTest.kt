@@ -154,10 +154,10 @@ class MigrationTest {
         } finally { db.close(); context.deleteDatabase(name) }
     }
 
-    @Test fun upgradeFromVersion13KeepsDraftsAndDefaultsTheirFeeToZero() = runTest {
+    @Test fun upgradeFromVersion14KeepsDraftsAndDefaultsTheirFeeToZero() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val name = "migration-13-${System.nanoTime()}.db"
-        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/13.json").readText()).getJSONObject("database")
+        val name = "migration-14-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/14.json").readText()).getJSONObject("database")
         context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
             val entities = schema.getJSONArray("entities")
             for (i in 0 until entities.length()) {
@@ -167,7 +167,7 @@ class MigrationTest {
                 for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
             }
             sqlite.execSQL("INSERT INTO captured_drafts(id,captureId,title,amountMinor,type,inbound,occurredAtMillis,sourceApp,accountId,toAccountId,accountHint) VALUES (1,NULL,'[TEST] Draft',15000,'EXPENSE',0,1000,'',NULL,NULL,NULL)")
-            sqlite.version = 13
+            sqlite.version = 14
         }
         val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
             .addMigrations(*databaseMigrations).build()
