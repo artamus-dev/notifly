@@ -36,6 +36,7 @@ fun buildStringLiteral(value: String) = "\"${value.replace("\\", "\\\\").replace
 android {
     namespace = "ph.notifly.android"
     compileSdk = libs.versions.compileSdk.get().toInt()
+    compileSdkMinor = libs.versions.compileSdkMinor.get().toInt()
 
     buildFeatures { buildConfig = true }
 
