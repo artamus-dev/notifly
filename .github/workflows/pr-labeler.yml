@@ -1,0 +1,28 @@
+name: PR Labeler
+
+# pull_request_target so Dependabot and fork PRs get a write token. Never check out PR code here.
+on:
+  pull_request_target:
+    types: [opened, edited, reopened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  label:
+    name: Label from title
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Add release-notes label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if grep -qE '^feat(\([^)]*\))?!?:' <<< "$PR_TITLE"; then
+            gh pr edit "$PR_NUMBER" --add-label enhancement
+          elif grep -qE '^fix(\([^)]*\))?!?:' <<< "$PR_TITLE"; then
+            gh pr edit "$PR_NUMBER" --add-label bug
+          fi
