@@ -473,7 +473,7 @@ fun NotiflyApp(
                     destinations(Modifier.fillMaxSize())
                     if (compact) Box(Modifier.align(Alignment.BottomCenter).zIndex(1f)) {
                         FloatingNavigationBar(navItems, route, animationsEnabled, { target -> navigate(target) }) { target ->
-                            attention(target)?.let { NavBadge(it) }
+                            attention(target)?.let { NavBadge(it, selected = route == target) }
                         }
                     }
                 }
@@ -550,9 +550,10 @@ private class NavAttention(val description: String)
 
 /** Tertiary, like the pending ring: attention is a review to do, not an error. */
 @Composable
-private fun NavBadge(attention: NavAttention) {
+private fun NavBadge(attention: NavAttention, selected: Boolean = false) {
     Badge(Modifier.clearAndSetSemantics { contentDescription = attention.description },
-        containerColor = MaterialTheme.colorScheme.tertiary, contentColor = MaterialTheme.colorScheme.onTertiary)
+        containerColor = if (selected) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.tertiary,
+        contentColor = if (selected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onTertiary)
 }
 
 private val FormWidth = 600.dp
