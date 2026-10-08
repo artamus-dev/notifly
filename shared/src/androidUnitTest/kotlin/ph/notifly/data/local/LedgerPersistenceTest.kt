@@ -39,6 +39,24 @@ class LedgerPersistenceTest {
         } finally { db.close() }
     }
 
+    @Test fun lockedFundsFlagRoundTripsAndDefaultsToCounted() = runTest {
+        val db = database()
+        try {
+            val dao = db.ledgerDao()
+            val id = dao.saveAccount(Account(name = "Savings", type = AccountType.BANK))
+            val saved = dao.accountById(id)!!.toDomain(emptyList())
+            assertFalse(saved.excludedFromBalance)
+            dao.saveAccount(saved.copy(excludedFromBalance = true))
+            assertTrue(dao.accountById(id)!!.toDomain(emptyList()).excludedFromBalance)
+            // Reconciling a balance must not silently put the account back into the headline.
+            dao.saveAccount(dao.accountById(id)!!.toDomain(emptyList()).copy(balanceMinor = 100))
+            assertTrue(dao.accountById(id)!!.toDomain(emptyList()).excludedFromBalance)
+            assertFailsWith<IllegalArgumentException> {
+                dao.saveAccount(Account(name = "Card", type = AccountType.CARD, excludedFromBalance = true))
+            }
+        } finally { db.close() }
+    }
+
     @Test fun validatesReferencesAndRenamesWithoutLosingBudgetsOrHistory() = runTest {
         val db = database()
         try {

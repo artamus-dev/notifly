@@ -10,7 +10,7 @@ import kotlinx.coroutines.IO
 
 @Database(
     entities = [TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class, BudgetGroupEntity::class, BudgetGroupCategoryEntity::class, FinancialConfigEntity::class, RecordIdentityAliasEntity::class],
-    version = 15,
+    version = 16,
 )
 @ConstructedBy(AppDatabaseConstructor::class)
 abstract class AppDatabase : RoomDatabase() {
@@ -28,6 +28,12 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
 }
 
 val databaseMigrations = arrayOf(
+    object : androidx.room.migration.Migration(15, 16) {
+        /** Adds the locked-funds flag; every existing account keeps counting toward the balance. Database errors propagate. */
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            connection.prepare("ALTER TABLE accounts ADD COLUMN excludedFromBalance INTEGER NOT NULL DEFAULT 0").use { it.step() }
+        }
+    },
     object : androidx.room.migration.Migration(13, 14) {
         override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
             connection.prepare("CREATE TABLE IF NOT EXISTS budget_groups (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, fixedLimitMinor INTEGER, incomeBasisPoints INTEGER)").use { it.step() }

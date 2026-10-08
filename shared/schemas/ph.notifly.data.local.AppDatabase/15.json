@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 15,
-    "identityHash": "1dcee2b1cf5c3220775d40a17f54bc2f",
+    "identityHash": "184769a84af864f41cc09cc6804e2e89",
     "entities": [
       {
         "tableName": "transactions",
@@ -383,7 +383,7 @@
       },
       {
         "tableName": "accounts",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `nameKey` TEXT NOT NULL, `type` TEXT NOT NULL, `cardType` TEXT, `lastFour` TEXT, `freeTransfer` INTEGER NOT NULL, `balanceMinor` INTEGER NOT NULL, `balanceAsOfMillis` INTEGER NOT NULL, `dueDate` INTEGER, `statementDate` INTEGER, `archived` INTEGER NOT NULL, `legacyPackage` TEXT, `preferencesImported` INTEGER NOT NULL, `creditLimitMinor` INTEGER)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `nameKey` TEXT NOT NULL, `type` TEXT NOT NULL, `cardType` TEXT, `lastFour` TEXT, `freeTransfer` INTEGER NOT NULL, `balanceMinor` INTEGER NOT NULL, `balanceAsOfMillis` INTEGER NOT NULL, `dueDate` INTEGER, `statementDate` INTEGER, `archived` INTEGER NOT NULL, `legacyPackage` TEXT, `preferencesImported` INTEGER NOT NULL, `creditLimitMinor` INTEGER, `excludedFromBalance` INTEGER NOT NULL)",
         "fields": [
           {
             "fieldPath": "id",
@@ -468,6 +468,12 @@
             "fieldPath": "creditLimitMinor",
             "columnName": "creditLimitMinor",
             "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "excludedFromBalance",
+            "columnName": "excludedFromBalance",
+            "affinity": "INTEGER",
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -991,7 +997,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '1dcee2b1cf5c3220775d40a17f54bc2f')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '184769a84af864f41cc09cc6804e2e89')"
     ]
   }
 }

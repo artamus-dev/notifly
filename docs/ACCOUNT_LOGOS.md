@@ -3,9 +3,29 @@
 Checked 2026-10-03 for a commercial personal-finance app that identifies saved
 accounts and does not accept or process payments.
 
-No third-party bank/card logo is bundled: public access to artwork is not a
+No third-party bank logo is bundled: public access to artwork is not a
 verified license for this use. Account pickers display the name, card network,
-last four digits, and Apache-2.0 Material Symbols for bank/card/wallet types.
+last four digits, and Apache-2.0 Material Symbols for bank/wallet types.
+
+## Card network marks (owner decision, 2026-10-07)
+
+The owner chose to show card network marks so a card stands apart from an
+account at the same bank, accepting the trademark risk recorded below. No
+network has granted permission; revisit before a public Play Store release.
+
+- Marks: Visa, Mastercard, JCB, American Express, Diners Club and Discover, as
+  `composeResources/drawable/card_*.xml`. UnionPay is not in Simple Icons and
+  falls back to `symbol_credit_card`.
+- Source: path data from [Simple Icons](https://simpleicons.org) 16.34.0
+  (`npm pack simple-icons@16.34.0`), whose data is CC0 1.0. CC0 covers the path
+  data only; the marks remain trademarks of their owners, and Simple Icons'
+  `DISCLAIMER.md` says so.
+- Rendering: monochrome masks tinted from `MaterialTheme`, matching the
+  networks' request for theme-compatible artwork and this project's colour rule.
+  No brand colours ship.
+- Regenerate with `python tools/generate_card_logos.py <extracted package>`.
+- Matching uses only the network the user picks in the account form
+  (`CardNetwork` in `ui/CardNetwork.kt`), never the account name.
 
 | Source | Verified terms | Decision |
 | --- | --- | --- |

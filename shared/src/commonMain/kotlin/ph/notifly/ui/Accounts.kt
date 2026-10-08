@@ -38,16 +38,26 @@ data class AccountBalance(val account: Account, val estimate: Long) {
     }
 }
 
+/** Net total of the accounts that count toward the headline balance; locked accounts are left out. */
+fun List<AccountBalance>.countedNet() = filter { !it.account.excludedFromBalance }.sumOf { it.netValue }
+
+/** Net total of the locked accounts, shown beside the headline instead of inside it. */
+fun List<AccountBalance>.lockedNet() = filter { it.account.excludedFromBalance }.sumOf { it.netValue }
+
+/** Default Home order: cards first, then other accounts, locked accounts last; by name within each group. */
+internal val autoAccountOrder: Comparator<AccountBalance> = compareBy<AccountBalance>(
+    { it.account.excludedFromBalance }, { it.account.type != AccountType.CARD }, { it.account.name.lowercase() }, { it.account.id })
+
 /** An account looks like its first linked app; accounts without one have no entry. */
 fun accountIcons(accounts: List<Account>): Map<Long, String> =
     accounts.mapNotNull { a -> a.linkedApps.minOrNull()?.let { a.id to it } }.toMap()
 
-/** Keeps known IDs in their saved positions, then appends new accounts in repository order. */
+/** Keeps known IDs in their saved positions, then appends the rest in [autoAccountOrder]; no saved IDs means fully automatic. */
 internal fun homeAccountOrder(accounts: List<AccountBalance>, ids: List<Long>): List<AccountBalance> {
     val byId = accounts.associateBy { it.account.id }
     val saved = ids.distinct().mapNotNull(byId::get)
     val known = ids.toSet()
-    return saved + accounts.filter { it.account.id !in known }
+    return saved + accounts.filter { it.account.id !in known }.sortedWith(autoAccountOrder)
 }
 
 /** Money into (+) or out of (−) [account] from [row] in centavos, fees included; zero when the row doesn't touch it. */

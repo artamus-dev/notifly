@@ -59,6 +59,8 @@ internal fun AccountSheet(account: AccountBalance, rows: List<Transaction>, acco
                     Text(account.manual?.let { "${if (card) "Debt" else "Balance"} set ${shortDate(it.setAt.toLocalDateTime(TimeZone.currentSystemDefault()).date)}, plus confirmed transactions since" }
                         ?: "Estimated from confirmed transactions",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (account.account.excludedFromBalance) Text("Locked · not counted in your Home balance",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(Modifier.padding(top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                         FilledTonalButton(onClick = { adjusting = true }) { Text("Adjust balance") }
                         OutlinedButton(onClick = details) { Text(if (card) "Edit account & limit" else "Edit account") }

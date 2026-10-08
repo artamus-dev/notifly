@@ -12,7 +12,7 @@ data class AccountEntity(
     val type: String, val cardType: String?, val lastFour: String?, val freeTransfer: Boolean,
     val balanceMinor: Long, val balanceAsOfMillis: Long, val dueDate: Int?, val statementDate: Int?,
     val archived: Boolean = false, val legacyPackage: String? = null, val preferencesImported: Boolean = false,
-    val creditLimitMinor: Long? = null,
+    val creditLimitMinor: Long? = null, val excludedFromBalance: Boolean = false,
 )
 
 @Entity(tableName = "account_apps", primaryKeys = ["accountId", "packageName"], foreignKeys = [
@@ -55,7 +55,8 @@ data class CapturedDraftEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0
  */
 fun AccountEntity.toDomain(links: List<AccountAppEntity>) = Account(id, name, AccountType.valueOf(type),
     cardType, lastFour, freeTransfer, balanceMinor, Instant.fromEpochMilliseconds(balanceAsOfMillis),
-    dueDate, statementDate, archived, links.filter { it.accountId == id }.map { it.packageName }.toSet(), creditLimitMinor)
+    dueDate, statementDate, archived, links.filter { it.accountId == id }.map { it.packageName }.toSet(), creditLimitMinor,
+    excludedFromBalance)
 fun CategoryEntity.toDomain() = Category(id, name, TransactionType.valueOf(type), archived, budgetMinor)
 fun BudgetGroupEntity.toDomain(members: List<BudgetGroupCategoryEntity>) = BudgetGroup(id, name, fixedLimitMinor,
     incomeBasisPoints, members.map { it.categoryId }.toSet())
@@ -193,7 +194,7 @@ interface LedgerDao : TransactionDao {
             account.type.name, account.cardType?.trim()?.takeIf { it.isNotEmpty() }, account.lastFour,
             account.freeTransfer, account.balanceMinor, account.balanceAsOf.toEpochMilliseconds(), account.dueDate,
             account.statementDate, account.archived, previous?.legacyPackage, previous?.preferencesImported ?: true,
-            account.creditLimitMinor))
+            account.creditLimitMinor, account.excludedFromBalance))
         val id = account.id.takeIf { it != 0L } ?: inserted
         clearLinks(id)
         insertLinks(account.linkedApps.map { AccountAppEntity(id, it) })
