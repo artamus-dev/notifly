@@ -2,6 +2,28 @@
 
 Generated from published GitHub releases. Do not edit by hand.
 
+## [v0.5.0](https://github.com/kryoware/notifly/releases/tag/v0.5.0) — 2026-10-08
+
+## What's Changed
+### ✨ Features
+* feat: add budget groups and improve form validation feedback by @kryoware in https://github.com/kryoware/notifly/pull/44
+* feat: Import shared receipt images as transaction drafts (on-device OCR) by @kryoware in https://github.com/kryoware/notifly/pull/48
+* feat: add account fund controls and card network marks by @kryoware in https://github.com/kryoware/notifly/pull/45
+* 
+### 🐛 Fixes
+* fix: show import errors in dialog and allow archived categories by @kryoware in https://github.com/kryoware/notifly/pull/42
+* 
+### 🛠️ Other Changes
+* ci: validate wrapper, report every failure, add Dependabot by @kryoware in https://github.com/kryoware/notifly/pull/46
+* chore(deps): bump the actions group with 5 updates by @dependabot[bot] in https://github.com/kryoware/notifly/pull/49
+* chore(deps): bump the gradle-minor group with 19 updates by @dependabot[bot] in https://github.com/kryoware/notifly/pull/50
+* chore(deps): bump composeMultiplatform from 1.13.0-alpha01 to 1.13.0-alpha02 by @dependabot[bot] in https://github.com/kryoware/notifly/pull/51
+
+## New Contributors
+* @dependabot[bot] made their first contribution in https://github.com/kryoware/notifly/pull/49
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.4.1...v0.5.0
+
 ## [v0.4.1](https://github.com/kryoware/notifly/releases/tag/v0.4.1) — 2026-10-07
 
 ## What's Changed
