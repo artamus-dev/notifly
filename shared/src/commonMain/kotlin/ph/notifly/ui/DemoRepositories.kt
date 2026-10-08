@@ -75,10 +75,12 @@ class DemoTransactions(initial: List<Transaction> = listOf(
             .take(limit)
     }
     override suspend fun byId(id: Long) = rows.value.find { it.id == id }
-    override suspend fun importTransactions(transactions: List<Transaction>): Int {
+    override suspend fun importTransactions(transactions: List<Transaction>, onProgress: suspend (Int) -> Unit): Int {
+        onProgress(0)
         val known = rows.value.map { it.copy(id = 0, captureId = null, status = TransactionStatus.NEEDS_REVIEW) }.toMutableSet()
         val added = transactions.map { it.copy(id = 0, captureId = null, status = TransactionStatus.NEEDS_REVIEW) }.filter { known.add(it) }
         added.forEach { upsert(it) }
+        transactions.indices.forEach { onProgress(it + 1) }
         return added.size
     }
     override suspend fun upsert(transaction: Transaction): Long {

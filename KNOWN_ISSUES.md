@@ -59,26 +59,6 @@ IDs are `KI-NNN`, assigned in order and never reused.
 
 **Workaround:** Use category labels and amounts to identify shares.
 
-### KI-005: Transactions docked search shows the collapsed bar edge on medium+ widths
-
-- **Status:** Open
-- **Severity:** Low
-- **Area:** ui
-- **Affects:** Windows at least `WIDTH_DP_MEDIUM_LOWER_BOUND` wide (tablets, foldables, landscape)
-- **Found:** 2026-10-04
-- **Tracking:** #30 (Allowed apps fix only)
-
-**Symptoms:** Open search on Transactions in a medium or wider window. The
-edge of the collapsed search bar can show behind the expanded popup.
-
-**Cause:** `ExpandedDockedSearchBar` does not size itself to the collapsed bar.
-Allowed apps was fixed in `cbe0f30` (#30) by measuring the bar with
-`onSizeChanged` and passing that width to the popup. The Transactions call site
-(`shared/src/commonMain/kotlin/ph/notifly/ui/Screens.kt`, in
-`TransactionsScreen`) still passes no width.
-
-**Workaround:** None.
-
 ## Limitations
 
 ### KI-007: Pending line on Home still includes review items from locked accounts
@@ -192,6 +172,24 @@ not trained on receipts, so some shares are logged as unrecognized. See
 from the log entry.
 
 ## Resolved
+
+### KI-005: Transactions docked search exposes a filter chip edge on medium+ widths
+
+- **Status:** Fixed in the next release (unreleased)
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Windows at least `WIDTH_DP_MEDIUM_LOWER_BOUND` wide (tablets, foldables, landscape)
+- **Found:** 2026-10-04
+- **Tracking:** #30 (Allowed apps fix only)
+
+**Symptoms:** Open search on Transactions in a medium or wider window. The
+edge of a filter chip can show behind the expanded popup.
+
+**Cause:** The exposed edge is a filter chip behind the popup. Filters were hidden
+only while both search and the software keyboard were open.
+
+**Fix:** Filters now hide whenever search is expanded, including with a hardware
+keyboard or when the software keyboard is dismissed.
 
 ### KI-006: Budge import turns each transfer into a separate expense and income row
 
