@@ -75,6 +75,7 @@ interface RawCaptureDao : LedgerDao {
     @androidx.room.Transaction
     suspend fun recordDraft(capture: RawCaptureEntity, draft: CapturedDraftEntity): Long {
         require(draft.amountMinor > 0 && draft.type in listOf("INCOME", "EXPENSE", "TRANSFER"))
+        require(draft.feeMinor >= 0 && (draft.type == "TRANSFER" || draft.feeMinor == 0L) && draft.amountMinor <= Long.MAX_VALUE - draft.feeMinor)
         val captureId = recordOnce(capture)
         if (captureId == -1L) return -1L
         val incoming = draft.copy(captureId = captureId,
@@ -106,13 +107,16 @@ interface RawCaptureDao : LedgerDao {
                 sourceApp = other?.sourceApp ?: incoming.sourceApp, captureId = other?.captureId ?: incoming.captureId,
                 note = "", accountId = from, toAccountId = to,
                 fromApp = if (inbound == false) incoming.sourceApp else other?.sourceApp ?: otherDraft?.sourceApp,
-                toApp = if (inbound == true) incoming.sourceApp else other?.sourceApp ?: otherDraft?.sourceApp))
+                toApp = if (inbound == true) incoming.sourceApp else other?.sourceApp ?: otherDraft?.sourceApp,
+                // The fee is charged to the sending side, so only an outbound leg can carry it.
+                feeMinor = if (inbound == false && incoming.type == "TRANSFER") incoming.feeMinor else 0))
             otherDraft?.let { deleteDraft(it.id) }
         } else if (accountId != null && (incoming.type != "TRANSFER" || incoming.toAccountId != null) && inbound != null) {
             saveLocally(TransactionEntity(title = incoming.title, amountMinor = incoming.amountMinor, currency = "PHP",
                 type = incoming.type, status = "NEEDS_REVIEW", category = if (incoming.type == "TRANSFER") "Transfer" else "Other",
                 occurredAtMillis = incoming.occurredAtMillis, sourceApp = incoming.sourceApp,
-                captureId = captureId, note = "", accountId = accountId, toAccountId = incoming.toAccountId))
+                captureId = captureId, note = "", accountId = accountId, toAccountId = incoming.toAccountId,
+                feeMinor = if (incoming.type == "TRANSFER") incoming.feeMinor else 0))
         } else insertDraft(incoming)
         return captureId
     }

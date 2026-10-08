@@ -21,6 +21,7 @@ compileSdk = "37"
 minSdk = "26"
 targetSdk = "36"
 sentry = "8.57.0"
+mlkitTextRecognition = "16.0.1"
 sentryPlugin = "6.23.0"
 aboutLibraries = "15.2.0"
 koalaplot = "0.12.1"
@@ -53,6 +54,7 @@ koin-android = { module = "io.insert-koin:koin-android", version.ref = "koin" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 androidx-test-core = { module = "androidx.test:core", version.ref = "androidxTestCore" }
 sentry-android = { module = "io.sentry:sentry-android", version.ref = "sentry" }
+mlkit-text-recognition = { module = "com.google.mlkit:text-recognition", version.ref = "mlkitTextRecognition" }
 aboutlibraries-compose-m3 = { module = "com.mikepenz:aboutlibraries-compose-m3", version.ref = "aboutLibraries" }
 koalaplot-core = { module = "io.github.koalaplot:koalaplot-core", version.ref = "koalaplot" }
 

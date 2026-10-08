@@ -18,6 +18,13 @@ erases stored bodies. Expired captures are removed during maintenance and when
 capture or log viewing resumes; operating-system scheduling may delay maintenance.
 You can clear the notification log separately from your transactions.
 
+You can also share one screenshot or receipt image to Notifly. Its text is read on
+your device with Google ML Kit's bundled recognizer; the image is held in memory
+only, is never saved by Notifly, and neither it nor the recognised text is sent
+anywhere. The recognised text follows the same raw-text rules as notifications.
+ML Kit itself sends Google usage metrics and may download updates; this cannot
+be turned off, and it is separate from the opt-in crash reporter below.
+
 Non-reversible notification fingerprints are retained locally to prevent duplicate
 transactions after the log is cleared. They contain no raw text and are removed
 when app data is cleared or the app is uninstalled.

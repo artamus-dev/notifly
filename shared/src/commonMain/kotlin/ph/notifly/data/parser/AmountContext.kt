@@ -13,7 +13,7 @@ internal object AmountContexts {
     val holds = listOf("hold", "pre-auth", "preauth", "authorization hold", "may differ")
     private val balances = listOf("balance is", "available balance", "current balance", "new balance", "balance:", "as of")
     private val noise = listOf("price change", "price alert", "price drop", "tracked flight", "tracked price", "prices updated", "offer", "save", "discount", "estimate", "budget", "otp", "verification code", "received this email", "mailing list", "newsletter")
-    private val incomplete = listOf("failed", "declined", "unsuccessful", "pending", "cancelled", "canceled")
+    val incomplete = listOf("failed", "declined", "unsuccessful", "pending", "cancelled", "canceled")
 
     data class Evidence(val word: String, val distance: Int, val lines: Int)
     data class Context(val match: MatchResult, val text: String, val start: Int, val cue: Evidence?, val blocked: Boolean) {

@@ -86,6 +86,7 @@ internal fun rememberDemoData(demo: Boolean): DemoDataModel.Data? {
  * [demo] selects the initial data mode; demo repositories replace ledger data while preferences remain shared.
  * [permissionAvailable] reports notification-listener access; [notificationsAllowed] reports permission to post reminders.
  * A non-null [launchRoute] requests navigation only after onboarding; [launchRouteKey] can repeat the request.
+ * [messages] are held while the app is locked; [onDemoChanged] reports the current data mode.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3AdaptiveNavigationSuiteApi::class, ExperimentalMaterial3AdaptiveApi::class)
 @Composable
@@ -112,6 +113,7 @@ fun NotiflyApp(
     launchRouteKey: Int = 0,
     onDarkChanged: (Boolean) -> Unit = {},
     messages: kotlinx.coroutines.flow.Flow<String> = kotlinx.coroutines.flow.emptyFlow(),
+    onDemoChanged: (Boolean) -> Unit = {},
 ) {
     val preferences = koinInject<AppPreferences>()
     val realTransactions = koinInject<TransactionRepository>()
@@ -120,6 +122,7 @@ fun NotiflyApp(
     val realCaptures = koinInject<CaptureRepository>()
     val realBills = koinInject<BillRepository>()
     var demo by rememberSaveable { mutableStateOf(demo) }
+    LaunchedEffect(demo) { onDemoChanged(demo) }
     val demoModel = viewModel { DemoDataModel() }
     val demoData = rememberDemoData(demo)
     val captures = demoData?.captures ?: realCaptures
@@ -150,7 +153,9 @@ fun NotiflyApp(
         else if (route == "settings" && settingsPane != null) { { settingsPane = null } } else null
     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = closePane != null, onBackCompleted = { closePane?.invoke() })
     val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(messages) { messages.collect { snackbar.showSnackbar(it, duration = SnackbarDuration.Short) } }
+    // Nothing shows before unlock; a PIN setting that has not loaded yet counts as locked.
+    val holdMessages = pinSet != false && !session.unlocked
+    LaunchedEffect(messages, holdMessages) { if (!holdMessages) messages.collect { snackbar.showSnackbar(it, duration = SnackbarDuration.Short) } }
     val scope = rememberCoroutineScope()
     /**
      * Opens [target], reusing the settings or list entry when returning from an editor.

@@ -46,7 +46,8 @@ data class RecordIdentityAliasEntity(val entityType: String, val recordId: Long,
 data class CapturedDraftEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0,
     val captureId: Long?, val title: String, val amountMinor: Long, val type: String,
     val inbound: Boolean?, val occurredAtMillis: Long, val sourceApp: String,
-    val accountId: Long?, val toAccountId: Long?, val accountHint: String?)
+    val accountId: Long?, val toAccountId: Long?, val accountHint: String?,
+    @androidx.room.ColumnInfo(defaultValue = "0") val feeMinor: Long = 0)
 
 /**
  * Restores an account using only [links] with its ID, collapsing duplicate package names.
@@ -60,9 +61,9 @@ fun BudgetGroupEntity.toDomain(members: List<BudgetGroupCategoryEntity>) = Budge
     incomeBasisPoints, members.map { it.categoryId }.toSet())
 fun CapturedDraftEntity.toDomain() = CapturedDraft(id, captureId, title, amountMinor,
     TransactionType.valueOf(type), inbound, Instant.fromEpochMilliseconds(occurredAtMillis), sourceApp,
-    accountId, toAccountId, accountHint)
+    accountId, toAccountId, accountHint, feeMinor)
 fun CapturedDraft.toEntity() = CapturedDraftEntity(id, captureId, title, amountMinor, type.name,
-    inbound, occurredAt.toEpochMilliseconds(), sourceApp, accountId, toAccountId, accountHint)
+    inbound, occurredAt.toEpochMilliseconds(), sourceApp, accountId, toAccountId, accountHint, feeMinor)
 
 @Dao
 interface LedgerDao : TransactionDao {
