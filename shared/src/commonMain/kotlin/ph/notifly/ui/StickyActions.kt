@@ -33,7 +33,7 @@ internal fun AppSnackbarHost(state: SnackbarHostState, modifier: Modifier = Modi
             data.dismiss()
         }
     }
-    Box(modifier.semantics(mergeDescendants = true) {
+    Box(modifier.padding(bottom = LocalBottomNavigationClearance.current).semantics(mergeDescendants = true) {
         if (data != null) {
             liveRegion = LiveRegionMode.Polite
             dismiss { data.dismiss(); true }

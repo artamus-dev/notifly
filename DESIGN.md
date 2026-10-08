@@ -211,7 +211,7 @@ These map to `MaterialTheme.shapes`: `small` = chip (10), `medium` = card (24), 
 - **Transactions is the reference.** On Save, show an error on each invalid field, style that field as invalid, then scroll to and focus the first invalid field. Account Details, category editing and budget allocation follow the same rule. Do not put form validation only in a snackbar or at the bottom of a long form.
 
 ### Navigation
-- **Style:** Material navigation bar on Plum; active item uses a Halaya pill with Lilac icon and Gata label. Contextual top app bar for selection: close X, count, actions, `surfaceVariant` container.
+- **Style:** On compact screens, a centered floating capsule overlays scrolling content: `primaryContainer` shell, 8dp inner inset, 48dp Material navigation items, and one sliding `primary` pill with `onPrimary` content. Only the active item's label expands horizontally. Motion settles in 280ms and becomes immediate when system animations are off. Keep bottom system insets, lift FABs and snackbars above the capsule, and reserve scroll-end clearance so final items remain reachable. Expanded screens retain the Material navigation rail. Contextual top app bar for selection: close X, count, actions, `surfaceVariant` container.
 
 ### Transaction Row (signature)
 Avatar (40dp, app icon or initial) crossfades to a check-circle when selected. Title in Title style, supporting line "Category · Date · Needs review" with the review words in tertiary. Trailing: signed tabular amount (`accents.income` / `accents.expense`) then the status mark. Selected row tints primaryContainer at about 30% via `animateColorAsState`. Swipe actions via `SwipeToDismissBox` with `customActions`.

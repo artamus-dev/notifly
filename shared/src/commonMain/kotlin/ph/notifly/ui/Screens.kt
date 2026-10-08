@@ -117,7 +117,8 @@ import ph.notifly.ui.theme.tray
 
 private val FAB_HEIGHT = 56.dp
 private val FAB_MARGIN = 16.dp
-internal val FAB_CLEARANCE = FAB_HEIGHT + FAB_MARGIN * 2
+internal val FAB_CLEARANCE: androidx.compose.ui.unit.Dp
+    @Composable get() = FAB_HEIGHT + FAB_MARGIN * 2 + LocalBottomNavigationClearance.current
 /** Account tiles Home shows before "Show all". */
 private const val HOME_ACCOUNT_LIMIT = 6
 private const val SWIPE_THRESHOLD = 0.6f
@@ -448,7 +449,7 @@ internal fun AddTransactionFab(label: String = "Add transaction", expanded: Bool
         onClick = onClick,
         expanded = expanded,
         // M3 1.5 clears the text slot's semantics, so the name must sit on the button itself.
-        modifier = Modifier.semantics { contentDescription = label },
+        modifier = Modifier.offset(y = -LocalBottomNavigationClearance.current).semantics { contentDescription = label },
         containerColor = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary,
         icon = { Icon(painterResource(Res.drawable.symbol_add), contentDescription = null) },
@@ -1211,7 +1212,7 @@ fun SettingsScreen(
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = Space.lg),
         verticalArrangement = Arrangement.spacedBy(Space.xs),
-        contentPadding = PaddingValues(bottom = Space.xxl),
+        contentPadding = PaddingValues(bottom = Space.xxl + LocalBottomNavigationClearance.current),
     ) {
         item { SettingsSection("General") }
         item {

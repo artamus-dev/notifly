@@ -1,6 +1,18 @@
 package ph.notifly.ui
 
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.DrawableResource
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.*
 
@@ -27,6 +39,7 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
@@ -460,20 +473,16 @@ fun NotiflyApp(
                 }
             }
             Box(Modifier.weight(1f).then(if (showRail) Modifier.consumeWindowInsets(WideNavigationRailDefaults.windowInsets.only(WindowInsetsSides.Start)) else Modifier)) {
-              CompositionLocalProvider(LocalFabInRail provides fabInRail, LocalAppLocked provides locked) {
-                Scaffold(contentWindowInsets = WindowInsets(0), bottomBar = {
-                    if (compact) Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
-                        Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceContainer) {
-                            NavigationBar(windowInsets = WindowInsets(0), containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                                navItems.forEach { (target, label, icon) ->
-                                    NavigationBarItem(selected = route == target, onClick = { navigate(target) },
-                                        icon = { BadgedBox(badge = { attention(target)?.let { NavBadge(it) } }) { Icon(painterResource(icon), label) } },
-                                        alwaysShowLabel = false)
-                                }
-                            }
+              CompositionLocalProvider(LocalFabInRail provides fabInRail, LocalAppLocked provides locked,
+                  LocalBottomNavigationClearance provides if (compact) 80.dp else 0.dp) {
+                Box(Modifier.fillMaxSize()) {
+                    destinations(Modifier.fillMaxSize())
+                    if (compact) Box(Modifier.align(Alignment.BottomCenter).zIndex(1f)) {
+                        FloatingNavigationBar(navItems, route, animationsEnabled, { target -> navigate(target) }) { target ->
+                            attention(target)?.let { NavBadge(it, selected = route == target) }
                         }
                     }
-                }) { padding -> destinations(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) }
+                }
               }
             }
           } }
@@ -488,14 +497,69 @@ fun NotiflyApp(
     }
 }
 
+/** One moving pill connects the destinations; Material items retain tab semantics and ripple. */
+@Composable
+internal fun FloatingNavigationBar(
+    items: List<Triple<String, String, DrawableResource>>,
+    route: String?,
+    animationsEnabled: Boolean,
+    onNavigate: (String) -> Unit,
+    badge: @Composable (String) -> Unit = {},
+) {
+    val duration = if (animationsEnabled) 280 else 0
+    val motion = tween<Dp>(duration, easing = FastOutSlowInEasing)
+    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Space.lg, vertical = Space.sm),
+        contentAlignment = Alignment.Center) {
+        BoxWithConstraints(Modifier.widthIn(max = 360.dp).fillMaxWidth()) {
+            val selectedWidth = maxWidth - 48.dp * (items.size - 1) - Space.lg
+            val selectedIndex = items.indexOfFirst { it.first == route }
+            val indicatorOffset by animateDpAsState(48.dp * selectedIndex.coerceAtLeast(0), motion)
+            Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primaryContainer) {
+                Box(Modifier.padding(Space.sm)) {
+                    if (selectedIndex >= 0) Surface(
+                        Modifier.offset(x = indicatorOffset).width(selectedWidth).height(48.dp),
+                        shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primary,
+                    ) {}
+                    Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+                        items.forEach { (target, label, icon) ->
+                            val selected = target == route
+                            val width by animateDpAsState(if (selected) selectedWidth else 48.dp, motion)
+                            ShortNavigationBarItem(
+                                selected = selected, onClick = { onNavigate(target) },
+                                modifier = Modifier.width(width).height(48.dp).semantics { contentDescription = label },
+                                iconPosition = NavigationItemIconPosition.Start,
+                                icon = { BadgedBox(badge = { badge(target) }) { Icon(painterResource(icon), null) } },
+                                label = {
+                                    AnimatedVisibility(selected,
+                                        enter = expandHorizontally(tween(duration), expandFrom = Alignment.Start) + fadeIn(tween(duration)),
+                                        exit = shrinkHorizontally(tween(duration), shrinkTowards = Alignment.Start) + fadeOut(tween(duration)),
+                                    ) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                },
+                                colors = ShortNavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                    selectedTextColorStartIconPosition = MaterialTheme.colorScheme.onPrimary,
+                                    selectedIndicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0f),
+                                    unselectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** The badge is a dot; [description] carries the count for TalkBack. */
 private class NavAttention(val description: String)
 
 /** Tertiary, like the pending ring: attention is a review to do, not an error. */
 @Composable
-private fun NavBadge(attention: NavAttention) {
+private fun NavBadge(attention: NavAttention, selected: Boolean = false) {
     Badge(Modifier.clearAndSetSemantics { contentDescription = attention.description },
-        containerColor = MaterialTheme.colorScheme.tertiary, contentColor = MaterialTheme.colorScheme.onTertiary)
+        containerColor = if (selected) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.tertiary,
+        contentColor = if (selected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onTertiary)
 }
 
 private val FormWidth = 600.dp
@@ -511,6 +575,8 @@ private class PaneEditors : ViewModel() {
 private val settingsPaneRoutes = setOf("accounts", "categories", "budgets", "account-review", "allow-list", "finance-apps", "log", "licenses")
 /** True while the navigation rail shows the add-transaction action, so screens hide their own FAB. */
 internal val LocalFabInRail = staticCompositionLocalOf { false }
+/** Scroll endings, FABs and snackbars clear the overlaid compact capsule; system insets stay with each screen. */
+internal val LocalBottomNavigationClearance = staticCompositionLocalOf { 0.dp }
 /** Expanded search lives in its own window above the lock overlay, so screens must drop it while locked. */
 internal val LocalAppLocked = staticCompositionLocalOf { false }
 internal val WideWidth = 840.dp
