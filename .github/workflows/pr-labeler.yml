@@ -25,4 +25,9 @@ jobs:
             gh pr edit "$PR_NUMBER" --add-label enhancement
           elif grep -qE '^fix(\([^)]*\))?!?:' <<< "$PR_TITLE"; then
             gh pr edit "$PR_NUMBER" --add-label bug
+          elif grep -qE '^docs(\([^)]*\))?!?:' <<< "$PR_TITLE"; then
+            gh pr edit "$PR_NUMBER" --add-label documentation
+          fi
+          if grep -qE '^[a-z]+(\([^)]*\))?!:' <<< "$PR_TITLE"; then
+            gh pr edit "$PR_NUMBER" --add-label breaking-change
           fi
