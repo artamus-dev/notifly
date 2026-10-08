@@ -2,7 +2,7 @@
 agp = "9.4.1"
 kotlin = "2.4.20"
 ksp = "2.3.12"
-composeMultiplatform = "1.13.0-alpha01"
+composeMultiplatform = "1.13.0-alpha02.test"
 navigationevent = "1.1.0"
 # Matches the adaptive core that material3-adaptive-navigation-suite already pulls in.
 composeAdaptive = "1.2.0"
