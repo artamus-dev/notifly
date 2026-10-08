@@ -54,6 +54,10 @@ Never reference `NotificationListenerService`, `Context`, or any `android.*`
 type outside `androidMain`. `IosTransactionSource` reporting unavailable is
 correct behaviour, not a stub to fill in with fake captures.
 
+`SharedImageSource` (same package) is the second capture seam: one shared image,
+OCR'd on the device by `TextRecognizer`. Never write the image to storage or log
+its text. Plan and status: `docs/SHARE_IMAGE_IMPORT.md`.
+
 There is no `iosApp/` yet. The iOS targets are declared so `commonMain` stays
 honest. Do not create an Xcode project until the iOS capture story is decided
 (bank aggregator, file import, or manual only).

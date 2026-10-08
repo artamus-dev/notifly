@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 15,
-    "identityHash": "b954780e974968c3c74c9cc6b8f52d2f",
+    "identityHash": "184769a84af864f41cc09cc6804e2e89",
     "entities": [
       {
         "tableName": "transactions",
@@ -599,7 +599,7 @@
       },
       {
         "tableName": "captured_drafts",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `captureId` INTEGER, `title` TEXT NOT NULL, `amountMinor` INTEGER NOT NULL, `type` TEXT NOT NULL, `inbound` INTEGER, `occurredAtMillis` INTEGER NOT NULL, `sourceApp` TEXT NOT NULL, `accountId` INTEGER, `toAccountId` INTEGER, `accountHint` TEXT)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `captureId` INTEGER, `title` TEXT NOT NULL, `amountMinor` INTEGER NOT NULL, `type` TEXT NOT NULL, `inbound` INTEGER, `occurredAtMillis` INTEGER NOT NULL, `sourceApp` TEXT NOT NULL, `accountId` INTEGER, `toAccountId` INTEGER, `accountHint` TEXT, `feeMinor` INTEGER NOT NULL DEFAULT 0)",
         "fields": [
           {
             "fieldPath": "id",
@@ -661,6 +661,13 @@
             "fieldPath": "accountHint",
             "columnName": "accountHint",
             "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "feeMinor",
+            "columnName": "feeMinor",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -990,7 +997,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'b954780e974968c3c74c9cc6b8f52d2f')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '184769a84af864f41cc09cc6804e2e89')"
     ]
   }
 }

@@ -10,7 +10,7 @@ import kotlinx.coroutines.IO
 
 @Database(
     entities = [TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class, BudgetGroupEntity::class, BudgetGroupCategoryEntity::class, FinancialConfigEntity::class, RecordIdentityAliasEntity::class],
-    version = 15,
+    version = 16,
 )
 @ConstructedBy(AppDatabaseConstructor::class)
 abstract class AppDatabase : RoomDatabase() {
@@ -28,7 +28,7 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
 }
 
 val databaseMigrations = arrayOf(
-    object : androidx.room.migration.Migration(14, 15) {
+    object : androidx.room.migration.Migration(15, 16) {
         /** Adds the locked-funds flag; every existing account keeps counting toward the balance. Database errors propagate. */
         override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
             connection.prepare("ALTER TABLE accounts ADD COLUMN excludedFromBalance INTEGER NOT NULL DEFAULT 0").use { it.step() }
@@ -42,6 +42,12 @@ val databaseMigrations = arrayOf(
             connection.prepare("CREATE TABLE IF NOT EXISTS financial_config (id INTEGER NOT NULL PRIMARY KEY, monthlyCapMinor INTEGER, plannedIncomeMinor INTEGER, legacyMonthlyBudgetImported INTEGER NOT NULL DEFAULT 0)").use { it.step() }
             connection.prepare("INSERT OR IGNORE INTO financial_config(id) VALUES (1)").use { it.step() }
             connection.prepare("CREATE TABLE IF NOT EXISTS record_identity_aliases (entityType TEXT NOT NULL, recordId INTEGER NOT NULL, originId TEXT NOT NULL, PRIMARY KEY(entityType, recordId, originId))").use { it.step() }
+        }
+    },
+    object : androidx.room.migration.Migration(14, 15) {
+        /** Adds the fee a shared receipt shows for a transfer; existing drafts receive 0. Database errors propagate. */
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            connection.prepare("ALTER TABLE captured_drafts ADD COLUMN feeMinor INTEGER NOT NULL DEFAULT 0").use { it.step() }
         }
     },
     object : androidx.room.migration.Migration(12, 13) {

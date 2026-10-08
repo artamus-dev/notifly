@@ -100,6 +100,7 @@ class HomeAccountOrderTest {
             runCurrent()
             val before = transactions.observeAll().first().toSet()
             val net = model.state.value.net
+            val lockedBefore = model.state.value.locked
             assertEquals(2_500_000L, savings().estimate)
 
             // Recorded: a confirmed adjustment for the difference, so it counts toward income.
@@ -109,7 +110,8 @@ class HomeAccountOrderTest {
             assertEquals(listOf(TransactionType.INCOME, TransactionStatus.CONFIRMED, BALANCE_ADJUSTMENT, 100_000L, 4L),
                 listOf(adjustment.type, adjustment.status, adjustment.category, adjustment.amountMinor, adjustment.accountId))
             assertEquals(2_600_000L, savings().estimate)
-            assertEquals(net + 100_000, model.state.value.net)
+            assertEquals(net, model.state.value.net) // the demo savings account is locked, so the headline balance ignores it
+            assertEquals(100_000L, model.state.value.locked - lockedBefore)
             messages.last().onUndo!!.invoke()
             runCurrent()
             assertEquals(before, transactions.observeAll().first().toSet())

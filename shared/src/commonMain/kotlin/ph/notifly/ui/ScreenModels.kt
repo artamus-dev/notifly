@@ -383,6 +383,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                 accountId = if (draft.type == TransactionType.TRANSFER && draft.inbound == true) null else draft.accountId,
                 toAccountId = if (draft.type == TransactionType.TRANSFER && draft.inbound == true) draft.accountId else draft.toAccountId,
                 sourceApp = draft.sourceApp, captureId = draft.captureId, date = local.date.toString(),
+                fee = if (draft.type == TransactionType.TRANSFER && draft.feeMinor > 0) amountText(draft.feeMinor) else state.value.fee,
                 time = local.hour.toString().padStart(2, '0') + ":" + local.minute.toString().padStart(2, '0'))
         }
         if (billId != null) {

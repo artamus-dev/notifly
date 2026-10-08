@@ -17,6 +17,8 @@ data class TransactionDraft(
     val merchantConfidence: Confidence,
     /** Whether wording says money came in, or null when unclear. For a TRANSFER this is which end the app is. */
     val inbound: Boolean? = null,
+    /** A fee printed separately on a receipt; only a TRANSFER carries one. */
+    val feeMinor: Long = 0,
 ) {
     /** Anything less than fully confident goes to the review queue. */
     val needsReview: Boolean
