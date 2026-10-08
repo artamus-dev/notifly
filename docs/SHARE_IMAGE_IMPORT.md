@@ -239,7 +239,7 @@ Expect confident "other" or low confidence.
       Retraining in `notifly-model` stays an option.
 - [x] Amount → amount; Fee → `feeMinor` (`Transaction.kt:34`); only Total → the
       total, with a reason saying the fee was not separated. Only transfers carry a
-      fee, so drafts gained `feeMinor` (schema 14) and a transfer's fee fills the
+      fee, so drafts gained `feeMinor` (schema 15) and a transfer's fee fills the
       review form. An expense's fee is named in the reason and not counted.
 - [x] Direction from receipt wording (sent, paid, received). Unclear stays LOW confidence.
 - [x] A value must fill the rest of its row; without a currency it needs centavos.
