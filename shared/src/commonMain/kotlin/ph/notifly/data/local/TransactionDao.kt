@@ -6,6 +6,8 @@ import androidx.room.Upsert
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import kotlinx.coroutines.flow.Flow
+import ph.notifly.domain.model.disbursementType
+import ph.notifly.domain.model.paymentType
 
 @Dao
 interface TransactionDao {
@@ -56,6 +58,10 @@ interface TransactionDao {
     @Query("SELECT * FROM categories WHERE nameKey = :key AND type = :type")
     suspend fun categoryByName(key: String, type: String): CategoryEntity?
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertCategory(category: CategoryEntity): Long
+    @Query("SELECT d.direction FROM debt_payments p JOIN debts d ON d.id = p.debtId WHERE p.transactionId = :id")
+    suspend fun debtPaymentDirections(id: Long): List<String>
+    @Query("SELECT direction FROM debts WHERE disbursementTransactionId = :id")
+    suspend fun debtDisbursementDirections(id: Long): List<String>
 
     suspend fun categoryForName(name: String, type: String): CategoryEntity {
         val key = name.trim().lowercase()
@@ -72,6 +78,11 @@ interface TransactionDao {
         require(entity.type == "TRANSFER" || entity.feeMinor == 0L)
         require(entity.status in listOf("CONFIRMED", "NEEDS_REVIEW"))
         val previous = if (entity.id != 0L) byId(entity.id) else null
+        if (previous != null && previous.type != entity.type) {
+            val linked = debtPaymentDirections(entity.id).any { ph.notifly.domain.model.DebtDirection.valueOf(it).paymentType.name != entity.type } ||
+                debtDisbursementDirections(entity.id).any { ph.notifly.domain.model.DebtDirection.valueOf(it).disbursementType.name != entity.type }
+            require(!linked) { "This transaction is tied to a debt. Unlink it before changing its type." }
+        }
         val account = requireNotNull(accountById(entity.accountId)) { "Choose an account." }
         require(!account.archived || previous?.accountId == account.id) { "Choose an active account." }
         if (entity.type == "TRANSFER") {

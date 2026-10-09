@@ -1,0 +1,57 @@
+package ph.notifly.data.local
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+import ph.notifly.domain.model.DebtDirection
+import ph.notifly.domain.model.disbursementType
+import ph.notifly.domain.model.paymentType
+
+@Dao
+interface DebtDao {
+    @Query("SELECT * FROM debts ORDER BY createdAtMillis") fun observeDebts(): Flow<List<DebtEntity>>
+    @Query("SELECT * FROM debt_payments ORDER BY linkedAtMillis") fun observePayments(): Flow<List<DebtPaymentEntity>>
+    @Query("SELECT * FROM debts WHERE id = :id") suspend fun byId(id: Long): DebtEntity?
+    @Query("SELECT * FROM transactions WHERE id = :id") suspend fun transaction(id: Long): TransactionEntity?
+    @Query("SELECT COUNT(*) FROM debt_payments WHERE transactionId = :id") suspend fun paymentLinks(id: Long): Int
+    @Query("SELECT COUNT(*) FROM debts WHERE disbursementTransactionId = :id AND id != :excluding") suspend fun disbursementLinks(id: Long, excluding: Long): Int
+    @Upsert suspend fun upsert(debt: DebtEntity): Long
+    @Insert suspend fun insertPayment(payment: DebtPaymentEntity): Long
+    @Query("DELETE FROM debts WHERE id = :id") suspend fun delete(id: Long)
+    @Query("DELETE FROM debt_payments WHERE transactionId = :id") suspend fun unlink(id: Long)
+    @Query("UPDATE debts SET remindedForDay = :day WHERE id = :id") suspend fun markReminded(id: Long, day: Long)
+
+    /**
+     * Upserts the debt after checking its disbursement transaction exists, matches the direction, and is
+     * not tied to another debt. Returns the row ID. Storage failures propagate.
+     *
+     * @throws IllegalArgumentException when the disbursement link is not allowed.
+     */
+    @androidx.room.Transaction
+    suspend fun save(debt: DebtEntity): Long {
+        debt.disbursementTransactionId?.let { id ->
+            val row = requireNotNull(transaction(id)) { "That transaction no longer exists." }
+            require(row.type == DebtDirection.valueOf(debt.direction).disbursementType.name) { "Choose a ${DebtDirection.valueOf(debt.direction).disbursementType.name.lowercase()} transaction." }
+            require(paymentLinks(id) == 0 && disbursementLinks(id, debt.id) == 0) { "That transaction is already tied to a debt." }
+        }
+        return upsert(debt)
+    }
+
+    /**
+     * Inserts a payment link after checking both rows exist, the type fits the direction, and the
+     * transaction is not tied to any debt. [linkedAtMillis] is milliseconds since the Unix epoch.
+     *
+     * @throws IllegalArgumentException when the link is not allowed.
+     */
+    @androidx.room.Transaction
+    suspend fun link(debtId: Long, transactionId: Long, linkedAtMillis: Long): Long {
+        val debt = requireNotNull(byId(debtId)) { "That debt no longer exists." }
+        val row = requireNotNull(transaction(transactionId)) { "That transaction no longer exists." }
+        val type = DebtDirection.valueOf(debt.direction).paymentType
+        require(row.type == type.name) { "Choose ${if (type.name == "EXPENSE") "an expense" else "an income"} transaction." }
+        require(paymentLinks(transactionId) == 0 && disbursementLinks(transactionId, 0) == 0) { "That transaction is already tied to a debt." }
+        return insertPayment(DebtPaymentEntity(debtId = debtId, transactionId = transactionId, linkedAtMillis = linkedAtMillis))
+    }
+}

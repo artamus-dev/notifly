@@ -97,7 +97,7 @@ fun BillsScreen(model: BillsModel, appLabels: Map<String, String> = emptyMap(), 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = { MediumFlexibleTopAppBar(title = { Text("Bills") }, subtitle = if (demo) { { Text("Demo") } } else null,
-            scrollBehavior = scrollBehavior) },
+            actions = { SettingsAction() }, scrollBehavior = scrollBehavior) },
         snackbarHost = { if (snackbar != null) AppSnackbarHost(snackbar) },
         floatingActionButton = {
             AddTransactionFab("Add bill", expanded = tab == 1 || !listState.canScrollBackward) {

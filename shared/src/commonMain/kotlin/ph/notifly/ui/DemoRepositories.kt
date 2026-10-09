@@ -19,6 +19,11 @@ import kotlin.time.Instant
 private const val GCASH = "com.globe.gcash.android"
 private const val MAYA = "com.paymaya"
 
+private const val DEMO_LOAN_IN = "Shopee SLoan cash out"
+private const val DEMO_LOAN_PAYMENT = "SLoan payment"
+private const val DEMO_FAMILY_PAYMENT = "GCash to Mama"
+private const val DEMO_LENT = "Sent to Jun"
+
 private class DemoExpense(val title: String, val category: String, val app: String, val lowPesos: Int, val highPesos: Int)
 
 private val DEMO_EXPENSES = listOf(
@@ -53,7 +58,18 @@ fun demoRows(random: Random = Random.Default): List<Transaction> {
     val transfer = Transaction(title = "GCash to Maya", amountMinor = pesos(2000, 5000), type = TransactionType.TRANSFER,
         status = TransactionStatus.CONFIRMED, category = "Transfer", occurredAt = ago(20), sourceApp = GCASH, captureId = null,
         fromApp = GCASH, toApp = MAYA, toAccountId = 2, accountId = 1)
-    return (expenses + pending + cashIns + salary + freelance + refund + transfer)
+    // Fixed debt activity that DemoDebts links by title: a loan that arrived, payments made and pending, money lent.
+    fun debtRow(title: String, minor: Long, type: TransactionType, status: TransactionStatus, category: String, at: Instant) =
+        Transaction(title = title, amountMinor = minor, type = type, status = status, category = category, occurredAt = at,
+            sourceApp = GCASH, captureId = null, accountId = 1)
+    val debtRows = listOf(
+        debtRow(DEMO_LOAN_IN, 1_800_000, TransactionType.INCOME, TransactionStatus.CONFIRMED, LOAN_CATEGORY, now - 150.days),
+        debtRow(DEMO_LOAN_PAYMENT, 185_000, TransactionType.EXPENSE, TransactionStatus.CONFIRMED, DEBT_PAYMENTS_CATEGORY, now - 26.days),
+        debtRow(DEMO_LOAN_PAYMENT, 185_000, TransactionType.EXPENSE, TransactionStatus.NEEDS_REVIEW, DEBT_PAYMENTS_CATEGORY, now - 1.days),
+        debtRow(DEMO_FAMILY_PAYMENT, 50_000, TransactionType.EXPENSE, TransactionStatus.CONFIRMED, DEBT_PAYMENTS_CATEGORY, now - 9.days),
+        debtRow(DEMO_LENT, 350_000, TransactionType.EXPENSE, TransactionStatus.CONFIRMED, LOAN_CATEGORY, now - 12.days),
+    )
+    return (expenses + pending + cashIns + salary + freelance + refund + transfer + debtRows)
         .sortedByDescending { it.occurredAt }
         .mapIndexed { index, row -> row.copy(id = index + 1L) }
 }
@@ -309,5 +325,59 @@ class DemoBills(rows: List<Transaction> = emptyList()) : BillRepository {
         payments.value = payments.value.filterNot { it.id == paymentId }
         byId(payment.billId)?.let { save(it.copy(settled = maxOf(0, it.settled - 1))) }
     }
+    override suspend fun markReminded(id: Long, due: LocalDate) { byId(id)?.let { save(it.copy(remindedFor = due)) } }
+}
+
+/**
+ * Isolated demo debts relative to today: an installment loan due soon with a payment still in review,
+ * an overdue salary loan, a family IOU, money lent out, and one paid off. [rows] supplies linked transactions.
+ */
+class DemoDebts(private val rows: List<Transaction> = emptyList()) : DebtRepository {
+    private val now = Clock.System.now()
+    private val today = now.toLocalDateTime(TimeZone.currentSystemDefault()).date
+    private fun row(title: String, status: TransactionStatus = TransactionStatus.CONFIRMED) = rows.find { it.title == title && it.status == status }?.id
+    private fun months(n: Int, days: Int) = today.plus(n, DateTimeUnit.MONTH).plus(days, DateTimeUnit.DAY)
+    private val debts = MutableStateFlow(listOf(
+        Debt(1, "SLoan", "Shopee SLoan", DebtDirection.I_OWE, DebtKind.INSTALLMENT, 1_800_000, 2_220_000, paidBeforeMinor = 740_000,
+            installmentMinor = 185_000, installmentCount = 12, repeat = BillRepeat.MONTHLY, firstDueOn = months(-5, 4),
+            disbursementTransactionId = row(DEMO_LOAN_IN), createdAt = now),
+        Debt(2, "BPI Salary Loan", "BPI", DebtDirection.I_OWE, DebtKind.INSTALLMENT, 5_000_000, 6_240_000, paidBeforeMinor = 520_000,
+            installmentMinor = 260_000, installmentCount = 24, repeat = BillRepeat.MONTHLY, firstDueOn = months(-2, -3), createdAt = now),
+        Debt(3, "Mama", "Mama", DebtDirection.I_OWE, DebtKind.OPEN, 500_000, 500_000, createdAt = now),
+        Debt(4, "Jun", "Jun", DebtDirection.OWED_TO_ME, DebtKind.OPEN, 350_000, 350_000, disbursementTransactionId = row(DEMO_LENT), createdAt = now),
+        Debt(5, "Home Credit phone", "Home Credit", DebtDirection.I_OWE, DebtKind.INSTALLMENT, 800_000, 900_000, paidBeforeMinor = 900_000,
+            installmentMinor = 150_000, installmentCount = 6, repeat = BillRepeat.MONTHLY, firstDueOn = months(-8, 0), createdAt = now),
+    ))
+    private val payments = MutableStateFlow(listOfNotNull(
+        row(DEMO_LOAN_PAYMENT)?.let { DebtPayment(1, 1, it, now) },
+        row(DEMO_LOAN_PAYMENT, TransactionStatus.NEEDS_REVIEW)?.let { DebtPayment(2, 1, it, now) },
+        row(DEMO_FAMILY_PAYMENT)?.let { DebtPayment(3, 3, it, now) },
+    ))
+    private var nextDebtId = 6L
+    private var nextPaymentId = 4L
+    private fun tied(transactionId: Long, excludingDebt: Long = 0) =
+        payments.value.any { it.transactionId == transactionId } || debts.value.any { it.id != excludingDebt && it.disbursementTransactionId == transactionId }
+    override fun observeDebts() = debts
+    override fun observePayments() = payments
+    override suspend fun byId(id: Long) = debts.value.find { it.id == id }
+    override suspend fun save(debt: Debt): Long {
+        debt.validate()
+        val id = debt.id.takeIf { it > 0 } ?: nextDebtId++
+        debt.disbursementTransactionId?.let { require(!tied(it, id)) { "That transaction is already tied to a debt." } }
+        debts.value = debts.value.filterNot { it.id == id } + debt.copy(id = id)
+        return id
+    }
+    override suspend fun delete(id: Long) {
+        debts.value = debts.value.filterNot { it.id == id }
+        payments.value = payments.value.filterNot { it.debtId == id }
+    }
+    override suspend fun link(debtId: Long, transactionId: Long): Long {
+        requireNotNull(byId(debtId)) { "That debt no longer exists." }
+        require(!tied(transactionId)) { "That transaction is already tied to a debt." }
+        val id = nextPaymentId++
+        payments.value = payments.value + DebtPayment(id, debtId, transactionId, Clock.System.now())
+        return id
+    }
+    override suspend fun unlink(transactionId: Long) { payments.value = payments.value.filterNot { it.transactionId == transactionId } }
     override suspend fun markReminded(id: Long, due: LocalDate) { byId(id)?.let { save(it.copy(remindedFor = due)) } }
 }
