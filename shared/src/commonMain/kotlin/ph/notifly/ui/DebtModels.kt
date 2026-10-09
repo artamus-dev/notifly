@@ -17,6 +17,7 @@ import ph.notifly.domain.repository.DebtRepository
 import ph.notifly.domain.repository.LedgerRepository
 import ph.notifly.domain.repository.TransactionRepository
 import kotlin.time.Clock
+import kotlin.time.Instant
 
 private fun today() = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
 
@@ -103,9 +104,10 @@ data class DebtEditorState(
     val installment: String = "", val count: String = "",
     val repeat: BillRepeat = BillRepeat.MONTHLY, val firstDue: LocalDate = today(),
     val paidBefore: String = "", val note: String = "",
+    val fee: String = "", val feeUpfront: Boolean = false,
     val disbursementId: Long? = null,
     val nameError: String? = null, val principalError: String? = null, val totalError: String? = null,
-    val installmentError: String? = null, val countError: String? = null, val paidBeforeError: String? = null,
+    val installmentError: String? = null, val countError: String? = null, val paidBeforeError: String? = null, val feeError: String? = null,
     val error: String? = null, val ready: Boolean = false, val saving: Boolean = false,
     val transactions: List<Transaction> = emptyList(), val linked: Set<Long> = emptySet(),
 ) {
@@ -117,6 +119,15 @@ data class DebtEditorState(
             if (each == null || n == null || n <= 0 || each > Long.MAX_VALUE / n) null else each * n
         }
         DebtKind.OPEN -> if (total.isBlank()) parseAmountMinor(principal) else parseAmountMinor(total)
+    }
+    /** The debt as typed so far, for the cost estimate; null until the amounts parse. */
+    val preview: Debt? get() {
+        val principal = parseAmountMinor(principal) ?: return null
+        val total = totalMinor?.takeIf { it >= principal } ?: return null
+        val feeMinor = if (fee.isBlank()) 0L else parseFeeMinor(fee) ?: return null
+        return Debt(name = "", direction = direction, kind = kind, principalMinor = principal, totalPayableMinor = total, feeMinor = feeMinor,
+            feeUpfront = feeUpfront, installmentCount = count.trim().toIntOrNull().takeIf { kind == DebtKind.INSTALLMENT },
+            createdAt = Instant.fromEpochMilliseconds(0))
     }
     val disbursementCandidates get() = debtLinkCandidates(direction.disbursementType, parseAmountMinor(principal), name,
         transactions, linked - setOfNotNull(original?.disbursementTransactionId), today(), days = 365)
@@ -133,7 +144,8 @@ class DebtEditorModel(private val debts: DebtRepository, private val transaction
             if (debt.kind == DebtKind.OPEN && debt.totalPayableMinor != debt.principalMinor) amountText(debt.totalPayableMinor) else "",
             debt.installmentMinor?.let(::amountText).orEmpty(), debt.installmentCount?.toString().orEmpty(),
             debt.repeat ?: BillRepeat.MONTHLY, debt.firstDueOn ?: today(),
-            if (debt.paidBeforeMinor > 0) amountText(debt.paidBeforeMinor) else "", debt.note, debt.disbursementTransactionId, ready = true)
+            if (debt.paidBeforeMinor > 0) amountText(debt.paidBeforeMinor) else "", debt.note, fee = if (debt.feeMinor > 0) amountText(debt.feeMinor) else "", feeUpfront = debt.feeUpfront,
+            disbursementId = debt.disbursementTransactionId, ready = true)
         viewModelScope.launch {
             combine(transactions.observeAll(), debts.observeDebts(), debts.observePayments()) { t, d, p -> t to linkedToDebts(d, p) }
                 .collect { (t, linked) -> mutableState.value = state.value.copy(transactions = t, linked = linked) }
@@ -144,13 +156,14 @@ class DebtEditorModel(private val debts: DebtRepository, private val transaction
              counterparty: String = state.value.counterparty, principal: String = state.value.principal, total: String = state.value.total,
              installment: String = state.value.installment, count: String = state.value.count, repeat: BillRepeat = state.value.repeat,
              firstDue: LocalDate = state.value.firstDue, paidBefore: String = state.value.paidBefore, note: String = state.value.note,
+             fee: String = state.value.fee, feeUpfront: Boolean = state.value.feeUpfront,
              disbursementId: Long? = state.value.disbursementId) {
         // The disbursement must move the opposite way to payments, so switching direction drops it.
         mutableState.value = state.value.copy(direction = direction, kind = kind, name = name, counterparty = counterparty,
             principal = principal, total = total, installment = installment, count = count, repeat = repeat, firstDue = firstDue,
-            paidBefore = paidBefore, note = note, disbursementId = disbursementId.takeIf { direction == state.value.direction },
+            paidBefore = paidBefore, note = note, fee = fee, feeUpfront = feeUpfront, disbursementId = disbursementId.takeIf { direction == state.value.direction },
             nameError = null, principalError = null, totalError = null, installmentError = null, countError = null,
-            paidBeforeError = null, error = null)
+            paidBeforeError = null, feeError = null, error = null)
     }
 
     /** Builds the debt, or sets an inline error on each invalid field and returns null. */
@@ -161,6 +174,7 @@ class DebtEditorModel(private val debts: DebtRepository, private val transaction
         val count = s.count.trim().toIntOrNull()
         val total = s.totalMinor
         val paidBefore = if (s.paidBefore.isBlank()) 0L else parseFeeMinor(s.paidBefore)
+        val fee = if (s.fee.isBlank()) 0L else parseFeeMinor(s.fee)
         val installments = s.kind == DebtKind.INSTALLMENT
         val errors = s.copy(
             nameError = if (s.name.isBlank()) "Add a name." else null,
@@ -173,13 +187,18 @@ class DebtEditorModel(private val debts: DebtRepository, private val transaction
                     if (installments) "Payments add up to less than the amount borrowed." else "Total to repay can't be less than the amount."
                 else -> null
             },
+            feeError = when {
+                fee == null -> "Enter an amount, or leave it blank."
+                !s.feeUpfront && principal != null && total != null && fee > total - principal -> "Fee is more than the extra in the total. Mark it paid upfront, or raise the payments."
+                else -> null
+            },
             paidBeforeError = when {
                 paidBefore == null -> "Enter an amount, or leave it blank."
                 total != null && paidBefore > total -> "Already paid can't be more than the total."
                 else -> null
             },
         )
-        if (listOf(errors.nameError, errors.principalError, errors.installmentError, errors.countError, errors.totalError, errors.paidBeforeError).any { it != null }) {
+        if (listOf(errors.nameError, errors.principalError, errors.installmentError, errors.countError, errors.totalError, errors.paidBeforeError, errors.feeError).any { it != null }) {
             mutableState.value = errors.copy(error = "Correct the highlighted fields.")
             return null
         }
@@ -191,7 +210,7 @@ class DebtEditorModel(private val debts: DebtRepository, private val transaction
             principalMinor = principal!!, totalPayableMinor = total!!, paidBeforeMinor = paidBefore!!,
             installmentMinor = installment.takeIf { schedule }, installmentCount = count.takeIf { schedule },
             repeat = s.repeat.takeIf { schedule }, firstDueOn = s.firstDue.takeIf { schedule },
-            disbursementTransactionId = s.disbursementId, note = s.note.trim(),
+            feeMinor = fee!!, feeUpfront = s.feeUpfront && fee > 0, disbursementTransactionId = s.disbursementId, note = s.note.trim(),
             remindedFor = if (moved) null else base.remindedFor)
     }
 

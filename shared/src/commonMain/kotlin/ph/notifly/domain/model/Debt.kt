@@ -26,8 +26,9 @@ val DebtDirection.disbursementType get() = if (this == DebtDirection.I_OWE) Tran
 
 /**
  * Money owed between the user and a lender or person. A debt is never a [Transaction]: only the
- * linked payment transactions move money, and only confirmed ones reduce what is left. Interest is
- * not modelled; the user enters what they will pay in total, the way lenders quote it. Debts never sync.
+ * linked payment transactions move money, and only confirmed ones reduce what is left. The user enters
+ * what they will pay in total, the way lenders quote it; interest is whatever that total holds beyond
+ * the principal and any fee rolled into it. Debts never sync.
  */
 data class Debt(
     val id: Long = 0,
@@ -44,11 +45,19 @@ data class Debt(
     val firstDueOn: LocalDate? = null,
     val disbursementTransactionId: Long? = null,
     val note: String = "",
+    val feeMinor: Long = 0,                // a one-off fee for taking the debt; part of its cost either way
+    val feeUpfront: Boolean = false,       // paid at the start, so it is not in totalPayableMinor
     val paidOffAt: Instant? = null,        // set when the user closes a debt early, e.g. a waived balance
     val remindedFor: LocalDate? = null,
     val createdAt: Instant,
 ) {
-    val interestMinor get() = (totalPayableMinor - principalMinor).coerceAtLeast(0)
+    val interestMinor get() = (totalPayableMinor - principalMinor - if (feeUpfront) 0 else feeMinor).coerceAtLeast(0)
+
+    /** Interest plus fee: what borrowing costs beyond the principal. */
+    val extraCostMinor get() = interestMinor + feeMinor
+
+    /** The extra cost spread over the payments, rounded up so a savings target never falls short. */
+    val extraCostPerPaymentMinor: Long? get() = installmentCount?.takeIf { it > 0 }?.let { (extraCostMinor + it - 1) / it }
 
     /** Always computed from the anchor, so Jan 31 gives Feb 28 and then Mar 31 with no drift. */
     fun dueOn(n: Int): LocalDate {
@@ -65,6 +74,8 @@ data class Debt(
         require(name.isNotBlank()) { "Enter a name." }
         require(principalMinor > 0) { "Enter an amount above zero." }
         require(totalPayableMinor >= principalMinor) { "Total payable can't be less than the amount." }
+        require(feeMinor >= 0) { "Fee can't be negative." }
+        require(feeUpfront || feeMinor <= totalPayableMinor - principalMinor) { "Fee can't be more than the extra in the total." }
         require(paidBeforeMinor in 0..totalPayableMinor) { "Already paid can't be more than the total." }
         if (kind == DebtKind.INSTALLMENT) {
             val each = installmentMinor

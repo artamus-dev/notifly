@@ -131,7 +131,7 @@ private fun UpcomingTab(model: BillsModel, s: BillsState, appLabels: Map<String,
     val active = s.due.all
     val showPrompt = s.reminderDays == null && !s.promptDismissed && active.isNotEmpty()
     if (!s.loaded) return
-    if (active.isEmpty() && s.detected.isEmpty()) {
+    if (active.isEmpty() && s.detected.isEmpty() && s.debtDues.isEmpty()) {
         EmptyState("Nothing due.", "Add a bill, or let Notifly spot due notices from your allowed apps.", Modifier.fillMaxSize())
         return
     }
@@ -162,6 +162,15 @@ private fun UpcomingTab(model: BillsModel, s: BillsState, appLabels: Map<String,
                     BillRow(row.bill.name, row.bill.amountMinor, row.dueOn, s.today, row.bill.repeat, s.hideAmounts,
                         open = { model.navigate("bill/${row.bill.id}") }, pay = { pay(row) })
                 }
+            }
+        }
+        if (s.debtDues.isNotEmpty()) {
+            item { SectionHeader("Debt payments") }
+            items(s.debtDues.size, key = { "debt:" + s.debtDues[it].debt.id }) { i ->
+                val status = s.debtDues[i]
+                val due = status.nextDue!!
+                BillRow(status.debt.name, due.amountMinor, due.dueOn, s.today, status.debt.repeat ?: BillRepeat.MONTHLY, s.hideAmounts,
+                    open = { model.navigate("debt/${status.debt.id}") }, pay = { model.navigate("pay-debt/${status.debt.id}") })
             }
         }
     }

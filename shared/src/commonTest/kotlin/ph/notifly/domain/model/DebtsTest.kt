@@ -35,6 +35,17 @@ class DebtsTest {
 
     @Test fun `interest is the gap between total and principal`() = assertEquals(420_000, loan().interestMinor)
 
+    @Test fun `a fee inside the total is split from interest, an upfront fee adds to the cost`() {
+        val inside = loan().copy(feeMinor = 60_000)
+        assertEquals(360_000, inside.interestMinor)
+        assertEquals(420_000, inside.extraCostMinor)
+        assertEquals(35_000, inside.extraCostPerPaymentMinor)
+        val upfront = loan().copy(feeMinor = 60_000, feeUpfront = true)
+        assertEquals(420_000, upfront.interestMinor)
+        assertEquals(480_000, upfront.extraCostMinor)
+        assertEquals(40_000, upfront.extraCostPerPaymentMinor)
+    }
+
     @Test fun `next due follows money paid, not payment count`() {
         assertEquals(InstallmentDue(0, day("2026-06-12"), 185_000), DebtStatus(loan(), emptyList()).nextDue)
         // A partial payment leaves the same installment due for the rest.
