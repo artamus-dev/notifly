@@ -444,9 +444,9 @@ fun NotiflyApp(
         val locked = pinSet == true && !session.unlocked
         val navItems = listOf(
             Triple("home", "Home", Res.drawable.symbol_home),
+            Triple("insights", "Insights", Res.drawable.symbol_pie_chart),
             Triple("transactions", "Transactions", Res.drawable.symbol_receipt_long),
             Triple("bills", "Bills", Res.drawable.symbol_event_upcoming),
-            Triple("insights", "Insights", Res.drawable.symbol_pie_chart),
             Triple("debts", "Debts", Res.drawable.symbol_handshake),
         )
         val compact = navigationSuiteType == NavigationSuiteType.NavigationBar
