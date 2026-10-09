@@ -248,36 +248,52 @@ internal fun String.toBasisPoints(): Int {
     require(points in 1..10_000) { "Enter a percentage from 0.01% to 100%." }
     return points
 }
-enum class TransactionFilter { ALL, NEEDS_REVIEW, INCOME, EXPENSE, TRANSFER }
-data class TransactionsState(val rows: List<Transaction> = emptyList(), val filter: TransactionFilter = TransactionFilter.ALL,
-    val accountNames: Map<Long, String> = emptyMap(), val query: String = "", val accountIcons: Map<Long, String> = emptyMap())
+/**
+ * Transactions list filters. Choices within one dimension match any; dimensions combine with AND; empty means unfiltered.
+ * [sourceApps] uses null for entries without a source app. [dates] are inclusive calendar days in the device time zone.
+ */
+data class TransactionFilters(
+    val needsReview: Boolean = false, val types: Set<TransactionType> = emptySet(),
+    val accountIds: Set<Long> = emptySet(), val categories: Set<String> = emptySet(),
+    val sourceApps: Set<String?> = emptySet(), val dates: ClosedRange<LocalDate>? = null,
+) {
+    /** Dimensions set from the search view; status and type live on the list's own chip row. */
+    val searchCount get() = listOf(accountIds.isNotEmpty(), categories.isNotEmpty(), sourceApps.isNotEmpty(), dates != null).count { it }
+    fun clearSearch() = copy(accountIds = emptySet(), categories = emptySet(), sourceApps = emptySet(), dates = null)
+    fun matches(t: Transaction, zone: TimeZone) =
+        (!needsReview || t.status == TransactionStatus.NEEDS_REVIEW) && (types.isEmpty() || t.type in types) &&
+            (accountIds.isEmpty() || t.accountId in accountIds || t.toAccountId in accountIds) &&
+            (categories.isEmpty() || t.category in categories) && (sourceApps.isEmpty() || t.sourceApp in sourceApps) &&
+            (dates == null || t.occurredAt.toLocalDateTime(zone).date in dates)
+}
+/** Filter options come from every row, so narrowing one dimension never hides another's choices. */
+data class TransactionsState(val rows: List<Transaction> = emptyList(), val filters: TransactionFilters = TransactionFilters(),
+    val accountNames: Map<Long, String> = emptyMap(), val query: String = "", val accountIcons: Map<Long, String> = emptyMap(),
+    val accountOptions: List<Long> = emptyList(), val categoryOptions: List<String> = emptyList(), val appOptions: List<String?> = emptyList())
 class TransactionsModel(private val repository: TransactionRepository, ledger: LedgerRepository,
-                        private val bills: BillRepository? = null, initialFilter: TransactionFilter = TransactionFilter.ALL,
-                        private val debts: DebtRepository? = null) : ScreenModel() {
-    private val filter = MutableStateFlow(initialFilter)
+                        private val bills: BillRepository? = null, initialFilters: TransactionFilters = TransactionFilters(),
+                        private val debts: DebtRepository? = null, private val zone: TimeZone = TimeZone.currentSystemDefault()) : ScreenModel() {
+    private val filters = MutableStateFlow(initialFilters)
     private val query = MutableStateFlow("")
     private val appLabels = MutableStateFlow(emptyMap<String, String>())
-    val state = combine(repository.observeAll(), filter, ledger.observeAccounts(), query, appLabels) { rows, f, accounts, q, labels ->
+    val state = combine(repository.observeAll(), filters, ledger.observeAccounts(), query, appLabels) { rows, f, accounts, q, labels ->
         val names = accounts.associate { it.id to it.name }
         val needle = q.trim()
         // Accepts what a row shows, e.g. "−₱1,529.00"; without cents it matches the whole peso, so "1529" finds ₱1,529.50.
         val amountNeedle = needle.filterNot { it in "₱,+-−" || it.isWhitespace() }
         val amount = parseAmountMinor(amountNeedle) ?: 0L.takeIf { amountNeedle.isNotEmpty() && amountNeedle.all { it == '0' } }
         val exactCents = '.' in amountNeedle
-        TransactionsState(rows.filter { when (f) {
-            TransactionFilter.ALL -> true
-            TransactionFilter.NEEDS_REVIEW -> it.status == TransactionStatus.NEEDS_REVIEW
-            TransactionFilter.INCOME -> it.type == TransactionType.INCOME
-            TransactionFilter.EXPENSE -> it.type == TransactionType.EXPENSE
-            TransactionFilter.TRANSFER -> it.type == TransactionType.TRANSFER
-        } && (needle.isEmpty() || amount != null && (if (exactCents) it.amountMinor == amount else it.amountMinor / 100 == amount / 100) || listOfNotNull(it.title, it.category, names[it.accountId], it.toAccountId?.let(names::get),
+        TransactionsState(rows.filter { f.matches(it, zone) && (needle.isEmpty() || amount != null && (if (exactCents) it.amountMinor == amount else it.amountMinor / 100 == amount / 100) || listOfNotNull(it.title, it.category, names[it.accountId], it.toAccountId?.let(names::get),
             it.sourceApp, it.sourceApp?.let(labels::get)).any { field -> field.contains(needle, ignoreCase = true) }) },
-            f, names, q, accountIcons(accounts))
+            f, names, q, accountIcons(accounts),
+            accountOptions = rows.flatMap { listOfNotNull(it.accountId, it.toAccountId) }.distinct().sortedBy { names[it]?.lowercase() },
+            categoryOptions = rows.map { it.category }.distinct().sortedBy { it.lowercase() },
+            appOptions = rows.map { it.sourceApp }.distinct().sortedWith(compareBy(nullsLast()) { app -> app?.let { labels[it] ?: it }?.lowercase() }))
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TransactionsState())
     fun search(value: String) { query.value = value }
     /** Lets search match a source app by the name the user sees. */
     fun appLabels(value: Map<String, String>) { appLabels.value = value }
-    fun filter(value: TransactionFilter) { filter.value = value }
+    fun filter(value: TransactionFilters) { filters.value = value }
     fun confirm(t: Transaction) = work {
         repository.upsert(t.copy(status = TransactionStatus.CONFIRMED))
         mutableEvents.emit(UiEvent.Message("Transaction confirmed", undo = t))

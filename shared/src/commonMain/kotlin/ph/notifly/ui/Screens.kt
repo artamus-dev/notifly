@@ -622,24 +622,9 @@ private fun utilizationColor(percent: Int) = when (utilizationLevel(percent)) {
     UtilizationLevel.ALERT -> MaterialTheme.accents.utilizationAlert
 }
 
-private fun TransactionFilter.display(): String = when (this) {
-    TransactionFilter.ALL -> "All"
-    TransactionFilter.NEEDS_REVIEW -> "Needs review"
-    TransactionFilter.INCOME -> "Income"
-    TransactionFilter.EXPENSE -> "Expense"
-    TransactionFilter.TRANSFER -> "Transfer"
-}
-
-private fun TransactionFilter.icon() = when (this) {
-    TransactionFilter.ALL -> Res.drawable.symbol_list
-    TransactionFilter.NEEDS_REVIEW -> Res.drawable.symbol_pending_actions
-    TransactionFilter.INCOME -> Res.drawable.symbol_south_west
-    TransactionFilter.EXPENSE -> Res.drawable.symbol_north_east
-    TransactionFilter.TRANSFER -> Res.drawable.symbol_swap_horiz
-}
-
 /**
- * Shows searchable transactions with status/type filters, editing, confirmation, and deletion actions.
+ * Shows searchable transactions with combinable status/type chips, editing, confirmation, and deletion actions.
+ * Date, account, category and app filters are set from the expanded search view; a chip on the list clears them.
  * Expanded search fills compact windows and docks on medium or wider windows; collapsing keeps the query.
  * Outside selection mode, Back clears a query when search is collapsed. [appLabels] also supplies search names.
  */
@@ -714,6 +699,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
             LaunchedEffect(locked) { if (locked) searchBar.animateToCollapsed() }
             if (!selectionMode && !locked) {
                 val results: @Composable ColumnScope.() -> Unit = {
+                    TransactionSearchFilters(s, appLabels, model::filter)
                     TransactionSearchResults(s, appLabels) { t ->
                         scope.launch { searchBar.animateToCollapsed() }
                         model.navigate("edit/${t.id}")
@@ -733,19 +719,39 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
         if (!searching) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Space.lg, vertical = Space.sm),
                 horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                TransactionFilter.entries.forEach { f ->
-                    FilterChip(
-                        selected = s.filter == f,
-                        onClick = { model.filter(f) },
-                        label = { Text(f.display()) },
-                        leadingIcon = { Icon(painterResource(f.icon()), contentDescription = null, Modifier.size(FilterChipDefaults.IconSize)) },
-                    )
+                val f = s.filters
+                val count = f.searchCount
+                if (count > 0) InputChip(
+                    selected = true,
+                    onClick = { model.filter(f.clearSearch()) },
+                    label = { Text(if (count == 1) "1 filter" else "$count filters") },
+                    trailingIcon = { Icon(painterResource(Res.drawable.symbol_clear), "Clear filters", Modifier.size(InputChipDefaults.IconSize)) },
+                )
+                @Composable
+                fun Chip(label: String, icon: DrawableResource, selected: Boolean, onClick: () -> Unit) = FilterChip(
+                    selected = selected, onClick = onClick, label = { Text(label) },
+                    leadingIcon = { Icon(painterResource(icon), contentDescription = null, Modifier.size(FilterChipDefaults.IconSize)) },
+                )
+                Chip("All", Res.drawable.symbol_list, !f.needsReview && f.types.isEmpty()) {
+                    model.filter(f.copy(needsReview = false, types = emptySet()))
+                }
+                Chip("Needs review", Res.drawable.symbol_pending_actions, f.needsReview) { model.filter(f.copy(needsReview = !f.needsReview)) }
+                TransactionType.entries.forEach { type ->
+                    Chip(type.filterLabel(), type.filterIcon(), type in f.types) {
+                        model.filter(f.copy(types = if (type in f.types) f.types - type else f.types + type))
+                    }
                 }
             }
         }
-        if (s.rows.isEmpty() && s.query.isNotBlank()) {
-            EmptyState("No matches for “${s.query.trim()}”", "Try a description, amount, category, account or app name.", Modifier.fillMaxSize()) {
-                FilledTonalButton(onClick = { searchField.clearText() }) { Text("Clear search") }
+        val filtering = s.filters != TransactionFilters()
+        if (s.rows.isEmpty() && (s.query.isNotBlank() || filtering)) {
+            val query = s.query.trim()
+            EmptyState(if (query.isEmpty()) "Nothing matches these filters" else "No matches for “$query”",
+                if (filtering) "Clear filters to see every transaction." else "Try a description, amount, category, account or app name.",
+                Modifier.fillMaxSize()) {
+                FilledTonalButton(onClick = { searchField.clearText(); model.filter(TransactionFilters()) }) {
+                    Text(when { query.isEmpty() -> "Clear filters"; filtering -> "Clear search and filters"; else -> "Clear search" })
+                }
             }
         } else if (s.rows.isEmpty()) {
             EmptyState("Nothing here yet", "Transactions parsed from your allowed apps will show up here.", Modifier.fillMaxSize())
@@ -828,9 +834,9 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
 @Composable
 private fun TransactionSearchResults(s: TransactionsState, appLabels: Map<String, String>, open: (Transaction) -> Unit) {
     when {
-        s.query.isBlank() -> Text("Search by description, amount, category, account or app.",
+        s.query.isBlank() && s.filters.searchCount == 0 -> Text("Search by description, amount, category, account or app.",
             Modifier.padding(Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        s.rows.isEmpty() -> Text("No matches for “${s.query.trim()}”.",
+        s.rows.isEmpty() -> Text(if (s.query.isBlank()) "Nothing matches these filters." else "No matches for “${s.query.trim()}”.",
             Modifier.padding(Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant)
         // Rows paint `surface`; mapping it to the search view's container keeps them from reading as slabs on the tint.
         else -> MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(surface = SearchBarDefaults.colors().containerColor)) {

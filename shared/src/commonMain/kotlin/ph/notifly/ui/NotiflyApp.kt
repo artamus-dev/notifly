@@ -353,7 +353,7 @@ fun NotiflyApp(
                     val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, bills = bills, billId = id, billDueOn = due, debts = debts) }; Events(m, handle)
                     EditorDestination("Record payment", snackbar, m, appLabels) { if (!nav.popBackStack()) navigate("bills") } }
                 composable("transactions?filter={filter}", arguments = listOf(navArgument("filter") { type = NavType.StringType; nullable = true; defaultValue = null })) {
-                    val filter = if (it.arguments?.read { if (contains("filter")) getStringOrNull("filter") else null } == "review") TransactionFilter.NEEDS_REVIEW else TransactionFilter.ALL
+                    val filter = if (it.arguments?.read { if (contains("filter")) getStringOrNull("filter") else null } == "review") TransactionFilters(needsReview = true) else TransactionFilters()
                     val m = viewModel { TransactionsModel(transactions, ledger, bills, filter, debts) }; Events(m, handle)
                     val editors = viewModel(key = "transaction-editors") { PaneEditors() }
                     val paneEditor: @Composable (Long) -> Unit = { id -> key(id) {

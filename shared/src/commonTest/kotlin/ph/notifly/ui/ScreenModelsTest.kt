@@ -257,7 +257,7 @@ class ScreenModelsTest {
             val states = mutableListOf<TransactionsState>()
             val job = launch { model.state.collect { states.add(it) } }
             runCurrent()
-            model.filter(TransactionFilter.TRANSFER)
+            model.filter(TransactionFilters(types = setOf(ph.notifly.domain.model.TransactionType.TRANSFER)))
             runCurrent()
             val rows = states.last().rows
             assertTrue(rows.isNotEmpty())
@@ -272,17 +272,36 @@ class ScreenModelsTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             val repository = DemoTransactions()
-            val model = TransactionsModel(repository, DemoLedger(repository), initialFilter = TransactionFilter.NEEDS_REVIEW)
+            val model = TransactionsModel(repository, DemoLedger(repository), initialFilters = TransactionFilters(needsReview = true))
             val states = mutableListOf<TransactionsState>()
             val job = launch { model.state.collect { states.add(it) } }
             runCurrent()
-            assertEquals(TransactionFilter.NEEDS_REVIEW, states.last().filter)
+            assertTrue(states.last().filters.needsReview)
             assertTrue(states.last().rows.isNotEmpty())
             assertTrue(states.last().rows.all { it.status == TransactionStatus.NEEDS_REVIEW })
             job.cancelAndJoin()
             model.viewModelScope.cancel()
             advanceUntilIdle()
         } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun transactionFiltersCombineDimensions() {
+        val zone = kotlinx.datetime.TimeZone.of("Asia/Manila")
+        // 23:30 UTC on Oct 31 is already Nov 1 in Manila.
+        val t = ph.notifly.domain.model.Transaction(title = "[TEST] filter", amountMinor = 100, type = ph.notifly.domain.model.TransactionType.TRANSFER,
+            status = TransactionStatus.NEEDS_REVIEW, category = "Food", occurredAt = kotlin.time.Instant.parse("2026-10-31T23:30:00Z"),
+            sourceApp = null, captureId = null, accountId = 1, toAccountId = 2)
+        val oct = kotlinx.datetime.LocalDate(2026, 10, 1)..kotlinx.datetime.LocalDate(2026, 10, 31)
+        val nov1 = kotlinx.datetime.LocalDate(2026, 11, 1)
+        assertTrue(TransactionFilters(needsReview = true, types = setOf(ph.notifly.domain.model.TransactionType.TRANSFER)).matches(t, zone))
+        assertFalse(TransactionFilters(needsReview = true, types = setOf(ph.notifly.domain.model.TransactionType.EXPENSE)).matches(t, zone))
+        assertTrue(TransactionFilters(accountIds = setOf(2)).matches(t, zone), "matches the destination account")
+        assertTrue(TransactionFilters(sourceApps = setOf(null, "com.example")).matches(t, zone), "null stands for manual")
+        assertFalse(TransactionFilters(sourceApps = setOf("com.example")).matches(t, zone))
+        assertFalse(TransactionFilters(categories = setOf("Food"), dates = oct).matches(t, zone))
+        assertTrue(TransactionFilters(categories = setOf("Food", "Bills"), dates = nov1..nov1).matches(t, zone))
+        assertEquals(2, TransactionFilters(needsReview = true, accountIds = setOf(1), dates = oct).searchCount)
+        assertEquals(TransactionFilters(needsReview = true), TransactionFilters(needsReview = true, accountIds = setOf(1), dates = oct).clearSearch())
     }
     @Test fun accountCreatedFromTheEditorIsPicked() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
