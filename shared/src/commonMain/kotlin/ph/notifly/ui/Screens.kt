@@ -1296,6 +1296,7 @@ fun SettingsScreen(
                 SettingsRow("Categories", "Customize income and expense categories", onClick = { model.navigate("categories") })
                 SettingsRow("Assign accounts", "Review captured transactions without an account", onClick = { model.navigate("account-review") })
                 SettingsRow("Budgets", "Set a monthly limit and split it across categories", onClick = { model.navigate("budgets") })
+                SettingsRow("Pay schedule", paySummary(s.paySchedule), onClick = { model.navigate("pay-schedule") })
                 BillReminderRow(s.billReminderDays, notificationsAllowed, requestNotifications, model::billReminders)
                 SettingsRow("Demo mode", "Explore with random sample transactions. Your own data is left untouched.",
                     checked = demo, onCheckedChange = onDemo)

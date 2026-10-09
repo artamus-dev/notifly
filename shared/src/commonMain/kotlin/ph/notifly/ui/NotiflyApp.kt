@@ -139,6 +139,7 @@ fun NotiflyApp(
     val realBills = koinInject<BillRepository>()
     val realDebts = koinInject<DebtRepository>()
     var demo by rememberSaveable { mutableStateOf(demo) }
+    var barsDarkOverride by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(demo) { onDemoChanged(demo) }
     val demoModel = viewModel { DemoDataModel() }
     val demoData = rememberDemoData(demo)
@@ -224,12 +225,12 @@ fun NotiflyApp(
         }; Unit }
     } }
     val topLevel = listOf("home", "transactions", "bills", "insights", "debts")
-    val railSecondary = listOf("settings", "debt/{id}", "accounts", "categories", "budgets", "allow-list", "finance-apps", "licenses", "log")
+    val railSecondary = listOf("settings", "debt/{id}", "accounts", "categories", "budgets", "pay-schedule", "allow-list", "finance-apps", "licenses", "log")
     // No default-palette frame while the persisted theme or security state is still loading.
     val loadedAppearance = appearance ?: return
     if (onboarded == null || pinSet == null) return
-    CompositionLocalProvider(LocalAppSnackbar provides snackbar) {
-    NotiflyTheme(loadedAppearance.palette, loadedAppearance.themeMode, onDarkChanged) {
+    CompositionLocalProvider(LocalAppSnackbar provides snackbar, LocalSystemBarsDark provides { barsDarkOverride = it }) {
+    NotiflyTheme(loadedAppearance.palette, loadedAppearance.themeMode, { dark -> onDarkChanged(barsDarkOverride ?: dark) }) {
         SideEffect { onReady() }
         val adaptiveType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
         val navigationSuiteType = when {
@@ -251,6 +252,10 @@ fun NotiflyApp(
             "budgets" to { onBack ->
                 val m = viewModel(key = "settings-pane-budgets") { BudgetsModel(ledger) }; Events(m, handle)
                 AppDestination("Budgets", snackbar, onBack = { m.discardDrafts(); onBack() }, sticky = true, maxWidth = FormWidth) { BudgetsScreen(m) }
+            },
+            "pay-schedule" to { onBack ->
+                val m = viewModel(key = "settings-pane-pay-schedule") { PayScheduleModel(preferences) }; Events(m, handle)
+                AppDestination("Pay schedule", snackbar, onBack = onBack, sticky = true, maxWidth = FormWidth) { PayScheduleScreen(m) }
             },
             "account-review" to { onBack ->
                 val m = viewModel(key = "settings-pane-account-review") { LedgerSettingsModel(ledger, apps) }; Events(m, handle)
@@ -291,6 +296,11 @@ fun NotiflyApp(
                     allowed.filter { it.listening }.map { it.label }, permissionAvailable, requestPermission) }
                 composable("insights") { val m = viewModel { InsightsModel(transactions, preferences, ledger, debts) }; Events(m, handle)
                     AppDestination("Insights", snackbar, actions = { SettingsAction() }, flexible = true, subtitle = if (demo) "Demo" else null) { InsightsScreen(m, appLabels) } }
+                composable("year/{year}", arguments = listOf(navArgument("year") { type = NavType.IntType })) {
+                    val year = it.arguments?.read { getInt("year") } ?: 0
+                    val m = viewModel(key = "year-$year") { YearModel(transactions, preferences, debts, year) }; Events(m, handle)
+                    YearReviewScreen(m, animationsEnabled) { if (!nav.popBackStack()) navigate("insights") }
+                }
                 composable("debts") { val m = viewModel { DebtsModel(debts, transactions, ledger, preferences) }; Events(m, handle)
                     DebtsScreen(m, snackbar, demo) }
                 composable("debt/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
@@ -400,6 +410,7 @@ fun NotiflyApp(
                             } })
                     } }
                 composable("budgets") { settingsPaneBodies.getValue("budgets").invoke { if (!nav.popBackStack()) navigate("home") } }
+                composable("pay-schedule") { settingsPaneBodies.getValue("pay-schedule").invoke { if (!nav.popBackStack()) navigate("settings") } }
                 composable("allow-list") { settingsPaneBodies.getValue("allow-list").invoke { if (!nav.popBackStack()) navigate("home") } }
                 composable("choose-apps") { val m = viewModel { AllowListModel(apps) }; Events(m, handle)
                     val finish = viewModel { OnboardingModel(preferences) }; Events(finish, handle)
@@ -608,7 +619,7 @@ private class PaneEditors : ViewModel() {
     fun release(key: String) { owners.remove(key)?.viewModelStore?.clear() }
     override fun onCleared() { owners.values.forEach { it.viewModelStore.clear() }; owners.clear() }
 }
-private val settingsPaneRoutes = setOf("accounts", "categories", "budgets", "account-review", "allow-list", "finance-apps", "log", "licenses")
+private val settingsPaneRoutes = setOf("accounts", "categories", "budgets", "pay-schedule", "account-review", "allow-list", "finance-apps", "log", "licenses")
 /** True while the navigation rail shows the add-transaction action, so screens hide their own FAB. */
 internal val LocalFabInRail = staticCompositionLocalOf { false }
 /** Scroll endings, FABs and snackbars clear the overlaid compact capsule; system insets stay with each screen. */

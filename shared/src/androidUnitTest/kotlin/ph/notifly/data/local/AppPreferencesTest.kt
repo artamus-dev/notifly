@@ -15,7 +15,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.LocalDate
 import org.junit.Test
+import ph.notifly.domain.model.PaySchedule
+import ph.notifly.domain.model.WeekendRule
 import ph.notifly.ui.theme.NotiflyPalette
 import ph.notifly.ui.theme.ThemeMode
 import kotlin.test.assertEquals
@@ -82,6 +85,21 @@ class AppPreferencesTest {
         val preferences = AppPreferences(failingStore(IllegalStateException("broken store")))
 
         assertFailsWith<IllegalStateException> { runBlocking { preferences.palette.first() } }
+    }
+
+    @Test fun paySchedulesRoundTripAndUnreadableValuesReadAsNone() = runBlocking {
+        val prefs = AppPreferences(memoryStore())
+        val weekly = PaySchedule.EveryWeeks(LocalDate(2026, 10, 5), 2, WeekendRule.FRIDAY_BEFORE)
+        prefs.setPaySchedule(weekly)
+        assertEquals(weekly, prefs.paySchedule.first())
+        val monthly = PaySchedule.MonthDays(listOf(15, 31), WeekendRule.AS_SCHEDULED)
+        prefs.setPaySchedule(monthly)
+        assertEquals(monthly, prefs.paySchedule.first())
+        prefs.setPaySchedule(null)
+        assertEquals(null, prefs.paySchedule.first())
+        assertEquals(null, decodePaySchedule("weeks:3:2026-10-05:FRIDAY_BEFORE"))
+        assertEquals(null, decodePaySchedule("days:0:FRIDAY_BEFORE"))
+        assertEquals(null, decodePaySchedule("garbage"))
     }
 
     @Test fun pinVerifiesLocksOutAndClearsBiometrics() = runBlocking {

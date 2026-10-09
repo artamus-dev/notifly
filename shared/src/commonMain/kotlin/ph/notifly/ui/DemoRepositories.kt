@@ -4,9 +4,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atTime
+import kotlinx.datetime.minus
 import kotlinx.datetime.plus
+import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import ph.notifly.domain.model.*
 import ph.notifly.domain.repository.*
@@ -69,9 +73,40 @@ fun demoRows(random: Random = Random.Default): List<Transaction> {
         debtRow(DEMO_FAMILY_PAYMENT, 50_000, TransactionType.EXPENSE, TransactionStatus.CONFIRMED, DEBT_PAYMENTS_CATEGORY, now - 9.days),
         debtRow(DEMO_LENT, 350_000, TransactionType.EXPENSE, TransactionStatus.CONFIRMED, LOAN_CATEGORY, now - 12.days),
     )
-    return (expenses + pending + cashIns + salary + freelance + refund + transfer + debtRows)
+    return (expenses + pending + cashIns + salary + freelance + refund + transfer + debtRows + demoHistory(now, random, ::pesos))
         .sortedByDescending { it.occurredAt }
         .mapIndexed { index, row -> row.copy(id = index + 1L) }
+}
+
+/** About a year of confirmed history, all dated before the randomised block so the top of every screen is unchanged. */
+private fun demoHistory(now: Instant, random: Random, pesos: (Int, Int) -> Long): List<Transaction> {
+    val zone = TimeZone.currentSystemDefault()
+    val cutoff = now.toLocalDateTime(zone).date.minus(29, DateTimeUnit.DAY)
+    val first = cutoff.minus(12, DateTimeUnit.MONTH).let { LocalDate(it.year, it.month, 1) }
+    fun row(title: String, minor: Long, type: TransactionType, category: String, date: LocalDate, app: String) =
+        Transaction(title = title, amountMinor = minor, type = type, status = TransactionStatus.CONFIRMED, category = category,
+            occurredAt = date.atTime(12, 0).toInstant(zone), sourceApp = app, captureId = null, accountId = if (app == GCASH) 1 else 2)
+    val out = mutableListOf<Transaction>()
+    var payday = cutoff
+    while (payday.dayOfWeek != DayOfWeek.MONDAY) payday = payday.minus(1, DateTimeUnit.DAY)
+    while (payday >= first) {
+        out += row("ACME Corp payroll", pesos(28000, 42000), TransactionType.INCOME, "Income", payday, GCASH)
+        payday = payday.minus(14, DateTimeUnit.DAY)
+    }
+    var month = first
+    while (month <= cutoff) {
+        val length = month.plus(1, DateTimeUnit.MONTH).minus(1, DateTimeUnit.DAY).day
+        listOf("Meralco" to (8 to (2200 to 4800)), "Globe Postpaid" to (15 to (999 to 1499))).forEach { (title, bill) ->
+            val date = LocalDate(month.year, month.month, minOf(bill.first, length))
+            if (date <= cutoff) out += row(title, pesos(bill.second.first, bill.second.second), TransactionType.EXPENSE, "Bills", date, GCASH)
+        }
+        repeat(15) {
+            val date = month.plus(random.nextInt(0, length), DateTimeUnit.DAY)
+            if (date <= cutoff) DEMO_EXPENSES.random(random).let { out += row(it.title, pesos(it.lowPesos, it.highPesos), TransactionType.EXPENSE, it.category, date, it.app) }
+        }
+        month = month.plus(1, DateTimeUnit.MONTH)
+    }
+    return out
 }
 
 /** Isolated, explicitly selected demo data; never inserted into the user's ledger. */

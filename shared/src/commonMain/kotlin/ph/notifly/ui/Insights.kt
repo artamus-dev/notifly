@@ -1,8 +1,11 @@
 package ph.notifly.ui
 
 import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.Month
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.daysUntil
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
@@ -36,10 +39,35 @@ data class WindowInsights(
     val dailyIncome: List<Long> = List(days) { 0L },
     val incomeCategories: List<CategorySpend> = emptyList(),
     val largestIncome: List<Transaction> = emptyList(),
+    val end: LocalDate = start.plus(days - 1, DateTimeUnit.DAY),
 ) {
     val dailyAverage get() = current.spent / days
     val dailyIncomeAverage get() = current.income / days
 }
+
+/** A span of spending or income: [from]..[to] inclusive, summed in [amount]. */
+data class Bar(val from: LocalDate, val to: LocalDate, val amount: Long)
+
+data class YearWeekday(val day: DayOfWeek, val spent: Long)
+
+data class FrequentPlace(val title: String, val count: Int, val total: Long)
+
+data class YearInsights(
+    val year: Int,
+    /** True for the current year: months after today are null and no-spend days count only up to today. */
+    val toDate: Boolean,
+    val flow: CashFlow,
+    val confirmed: Int,
+    val captured: Int,
+    /** Spending for each calendar month, January first; null for months after today. */
+    val monthlySpend: List<Long?>,
+    val categories: List<CategorySpend>,
+    val frequent: FrequentPlace?,
+    val largest: Transaction?,
+    val busiestWeekday: YearWeekday?,
+    val noSpendDays: Int,
+    val elapsedDays: Int,
+)
 
 data class MonthInsights(val flow: CashFlow, val day: Int, val length: Int, val categories: Map<String, Long> = emptyMap()) {
     val daysLeft get() = length - day + 1
@@ -80,12 +108,25 @@ private fun List<Transaction>.confirmedByDate(zone: TimeZone) = filter { it.stat
  * hold current-window expenses plus a [TRANSFER_FEES] share, in descending total order. [WindowInsights.largest] holds
  * up to three expenses, largest first. Use a positive [days] for a meaningful window and daily average.
  */
-fun windowInsights(rows: List<Transaction>, today: LocalDate, days: Int, zone: TimeZone): WindowInsights {
-    val start = today.minus(days - 1, DateTimeUnit.DAY)
-    val previousStart = start.minus(days, DateTimeUnit.DAY)
+fun windowInsights(rows: List<Transaction>, today: LocalDate, days: Int, zone: TimeZone): WindowInsights =
+    rangeInsights(rows, today.minus(days - 1, DateTimeUnit.DAY), today, zone)
+
+/**
+ * [windowInsights] for any [start]..[end] span. The comparison window starts at [previousStart] and runs for the
+ * same number of days, capped before [start]; by default that is the span immediately before [start].
+ */
+fun rangeInsights(
+    rows: List<Transaction>,
+    start: LocalDate,
+    end: LocalDate,
+    zone: TimeZone,
+    previousStart: LocalDate = start.minus(start.daysUntil(end) + 1, DateTimeUnit.DAY),
+): WindowInsights {
+    val days = start.daysUntil(end) + 1
+    val previousEnd = minOf(previousStart.plus(days - 1, DateTimeUnit.DAY), start.minus(1, DateTimeUnit.DAY))
     val dated = rows.confirmedByDate(zone)
-    val current = dated.filter { (date, _) -> date in start..today }
-    val previous = dated.filter { (date, _) -> date >= previousStart && date < start }.map { it.second }
+    val current = dated.filter { (date, _) -> date in start..end }
+    val previous = dated.filter { (date, _) -> date in previousStart..previousEnd }.map { it.second }
     val expenses = current.filter { it.second.type == TransactionType.EXPENSE }
     val byDay = expenses.groupBy({ it.first }, { it.second.amountMinor }).mapValues { it.value.sum() }
     val previousByCategory = previous.filter { it.type == TransactionType.EXPENSE }
@@ -97,6 +138,7 @@ fun windowInsights(rows: List<Transaction>, today: LocalDate, days: Int, zone: T
     return WindowInsights(
         days = days,
         start = start,
+        end = end,
         current = cashFlow(current.map { it.second }),
         previous = cashFlow(previous),
         daily = (0 until days).map { byDay[start.plus(it, DateTimeUnit.DAY)] ?: 0L },
@@ -127,4 +169,61 @@ fun monthInsights(rows: List<Transaction>, today: LocalDate, zone: TimeZone): Mo
     val categories = month.filter { it.type == TransactionType.EXPENSE }
         .groupBy { it.category }.mapValues { (_, rows) -> rows.sumOf { it.amountMinor } }
     return MonthInsights(cashFlow(month), today.day, length, categories)
+}
+
+/** Bars over [values] starting at [start]: single days up to 62, 7-day chunks up to 186, calendar months beyond. */
+fun barBuckets(values: List<Long>, start: LocalDate): List<Bar> {
+    fun dateAt(i: Int) = start.plus(i, DateTimeUnit.DAY)
+    val groups: List<IntRange> = when {
+        values.size <= 62 -> values.indices.map { it..it }
+        values.size <= 186 -> values.indices.chunked(7) { it.first()..it.last() }
+        else -> values.indices.groupBy { dateAt(it).year * 12 + dateAt(it).month.ordinal }.values.map { it.first()..it.last() }
+    }
+    return groups.map { Bar(dateAt(it.first), dateAt(it.last), values.subList(it.first, it.last + 1).sum()) }
+}
+
+/** Years that have at least one confirmed row, newest first. */
+fun insightYears(rows: List<Transaction>, zone: TimeZone): List<Int> =
+    rows.filter { it.status == TransactionStatus.CONFIRMED }
+        .map { it.occurredAt.toLocalDateTime(zone).date.year }.distinct().sortedDescending()
+
+/**
+ * Confirmed cash flow for calendar [year], through [today] when it is the current year. Transfers and fees follow
+ * [windowInsights]; NEEDS_REVIEW rows never count. Disbursements must already be removed from [rows].
+ */
+fun yearInsights(rows: List<Transaction>, year: Int, today: LocalDate, zone: TimeZone): YearInsights {
+    val toDate = year == today.year
+    val start = LocalDate(year, Month.JANUARY, 1)
+    val end = if (toDate) today else LocalDate(year, Month.DECEMBER, 31)
+    val yearRows = rows.filter { row ->
+        row.status == TransactionStatus.CONFIRMED && row.occurredAt.toLocalDateTime(zone).date.let { it.year == year && it <= end }
+    }
+    val dated = yearRows.confirmedByDate(zone)
+    val expenses = dated.filter { it.second.type == TransactionType.EXPENSE }
+    val spendByMonth = expenses.groupBy { it.first.month.ordinal }.mapValues { (_, list) -> list.sumOf { it.second.amountMinor } }
+    val categories = (expenses.groupBy { it.second.category }
+        .map { (category, list) -> CategorySpend(category, list.sumOf { it.second.amountMinor }, 0L) } +
+        CategorySpend(TRANSFER_FEES, dated.sumOf { it.second.feeMinor }, 0L))
+        .groupBy { it.category }.map { (category, shares) -> CategorySpend(category, shares.sumOf { it.spent }, 0L) }
+        .filter { it.spent > 0 }
+        .sortedByDescending { it.spent }
+    val elapsedDays = start.daysUntil(end) + 1
+    return YearInsights(
+        year = year,
+        toDate = toDate,
+        flow = cashFlow(dated.map { it.second }),
+        confirmed = yearRows.size,
+        captured = yearRows.count { it.captureId != null },
+        monthlySpend = List(12) { month -> if (toDate && month > today.month.ordinal) null else spendByMonth[month] ?: 0L },
+        categories = categories,
+        frequent = expenses.groupBy { it.second.title }
+            .map { (title, list) -> FrequentPlace(title, list.size, list.sumOf { it.second.amountMinor }) }
+            .maxWithOrNull(compareBy({ it.count }, { it.total })),
+        largest = expenses.maxByOrNull { it.second.amountMinor }?.second,
+        busiestWeekday = expenses.groupBy { it.first.dayOfWeek }
+            .map { (day, list) -> YearWeekday(day, list.sumOf { it.second.amountMinor }) }
+            .maxByOrNull { it.spent },
+        noSpendDays = elapsedDays - expenses.map { it.first }.distinct().size,
+        elapsedDays = elapsedDays,
+    )
 }
