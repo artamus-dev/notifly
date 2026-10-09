@@ -22,6 +22,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -431,7 +432,7 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
                                         selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                                         selectedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                     ),
-                                    modifier = Modifier.fillMaxWidth().semantics { role = Role.RadioButton },
+                                    modifier = Modifier.fillMaxWidth().semantics { role = Role.RadioButton; this.selected = selected },
                                     trailingContent = { RadioButton(selected = selected, onClick = null, enabled = !busy) },
                                     content = { Text(category.name) },
                                 )
