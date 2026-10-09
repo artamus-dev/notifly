@@ -104,6 +104,33 @@ class LedgerPersistenceTest {
         } finally { db.close() }
     }
 
+    @Test fun renamedExpenseCategoryKeepsBillAndLegacyReferencesForDeletion() = runTest {
+        val db = database()
+        try {
+            db.seedTestAccounts()
+            val dao = db.ledgerDao()
+            val sourceId = dao.saveCategory(Category(name = "Dining", type = TransactionType.EXPENSE))
+            val incomeId = dao.saveCategory(Category(name = "Dining", type = TransactionType.INCOME))
+            val legacyId = dao.upsert(transaction().copy(title = "[TEST] Legacy dining", category = "dining").toEntity())
+            val billId = db.billDao().upsert(BillEntity(name = "[TEST] Dining bill", amountMinor = 300, category = "DINING", accountId = 1,
+                startsOnDay = 0, repeats = "ONCE", settled = 0, status = "CONFIRMED", detected = false, sourceApp = null,
+                captureId = null, remindedForDay = null, createdAtMillis = 0))
+            dao.saveCategory(dao.categoryById(incomeId)!!.toDomain().copy(name = "Income dining"))
+            assertEquals("DINING", db.billDao().byId(billId)!!.category)
+            dao.saveCategory(dao.categoryById(sourceId)!!.toDomain().copy(name = "Restaurants"))
+            assertEquals("Restaurants", db.billDao().byId(billId)!!.category)
+            assertEquals(sourceId, dao.byId(legacyId)!!.categoryId)
+            assertEquals("Restaurants", dao.byId(legacyId)!!.category)
+            assertTrue(dao.pendingChanges().any { it.transactionId == legacyId })
+            assertEquals(LedgerRepository.CategoryUsage(1, 1), dao.categoryUsage(sourceId))
+            val destinationId = dao.categories().first { it.type == "EXPENSE" && it.name == "Food" }.id
+            dao.deleteCategory(sourceId, destinationId)
+            assertEquals("Food", db.billDao().byId(billId)!!.category)
+            assertEquals(destinationId, dao.byId(legacyId)!!.categoryId)
+            assertNull(dao.categoryById(sourceId))
+        } finally { db.close() }
+    }
+
     @Test fun deleteCategoryMovesRecordsAndBillsAndOnlyQueuesConfirmedRows() = runTest {
         val db = database()
         try {
