@@ -261,7 +261,7 @@ private fun DebtHero(status: DebtStatus, hidden: Boolean) {
 }
 
 @Composable
-private fun Fact(label: String, value: String, money: Boolean, hidden: Boolean, onClick: (() -> Unit)? = null) {
+internal fun Fact(label: String, value: String, money: Boolean, hidden: Boolean, onClick: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).then(if (onClick != null) Modifier.clickableRow(onClick) else Modifier).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

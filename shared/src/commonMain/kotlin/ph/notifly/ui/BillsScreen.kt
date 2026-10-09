@@ -56,7 +56,6 @@ import ph.notifly.ui.theme.tabular
 import kotlin.time.Instant
 
 private val WideButton = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-private const val SWIPE_THRESHOLD = 0.5f
 
 private fun monthTitle(month: LocalDate) = month.month.name.lowercase().replaceFirstChar { it.uppercase() } + " " + month.year
 private fun longMonth(month: Month) = month.name.lowercase().replaceFirstChar { it.uppercase() }
@@ -229,13 +228,16 @@ private fun BillRow(name: String, amountMinor: Long, due: LocalDate, today: Loca
 @Composable
 private fun DetectedRow(bill: Bill, appLabels: Map<String, String>, hidden: Boolean, model: BillsModel) {
     val source = bill.sourceApp?.let { appLabels[it] ?: it } ?: "Notifly"
+    var confirmDismiss by remember { mutableStateOf(false) }
     val state = rememberSwipeToDismissBoxState(confirmValueChange = { value ->
         when (value) {
             SwipeToDismissBoxValue.StartToEnd -> { model.confirm(bill); true }
-            SwipeToDismissBoxValue.EndToStart -> { model.dismiss(bill); true }
+            SwipeToDismissBoxValue.EndToStart -> { confirmDismiss = true; false }
             SwipeToDismissBoxValue.Settled -> false
         }
     }, positionalThreshold = { it * SWIPE_THRESHOLD })
+    // Undo restores the same id, and the list restores swipe state by key, so it would return dismissed.
+    LaunchedEffect(bill, confirmDismiss) { if (state.currentValue != SwipeToDismissBoxValue.Settled || confirmDismiss) state.reset() }
     SwipeToDismissBox(
         state = state,
         modifier = Modifier.semantics {
@@ -244,15 +246,7 @@ private fun DetectedRow(bill: Bill, appLabels: Map<String, String>, hidden: Bool
                 CustomAccessibilityAction("Dismiss ${bill.name} bill") { model.dismiss(bill); true },
             )
         },
-        backgroundContent = {
-            val confirm = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
-            Box(Modifier.fillMaxSize().clip(MaterialTheme.shapes.large)
-                .background(if (confirm) MaterialTheme.accents.confirmed else MaterialTheme.colorScheme.surfaceContainerHighest).padding(horizontal = 24.dp),
-                contentAlignment = if (confirm) Alignment.CenterStart else Alignment.CenterEnd) {
-                Icon(painterResource(if (confirm) Res.drawable.symbol_check else Res.drawable.symbol_clear), null,
-                    tint = if (confirm) MaterialTheme.accents.onConfirmed else MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
+        backgroundContent = { SwipeActionBackground(state) },
     ) {
         ListItem(
             onClick = { model.navigate("bill/${bill.id}") },
@@ -271,6 +265,13 @@ private fun DetectedRow(bill: Bill, appLabels: Map<String, String>, hidden: Bool
             content = { Text(bill.name, style = MaterialTheme.typography.titleMedium) },
         )
     }
+    if (confirmDismiss) AlertDialog(
+        onDismissRequest = { confirmDismiss = false },
+        title = { Text("Dismiss ${bill.name} bill?") },
+        text = { Text("You can undo this immediately after dismissing.") },
+        confirmButton = { TextButton(onClick = { confirmDismiss = false; model.dismiss(bill) }) { Text("Dismiss") } },
+        dismissButton = { TextButton(onClick = { confirmDismiss = false }) { Text("Cancel") } },
+    )
 }
 
 /** Shows months from 12 before through 24 after the current month, with totals and the selected day's occurrences. */
