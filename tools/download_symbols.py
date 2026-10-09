@@ -15,14 +15,18 @@ NAMES = (
     "schedule", "search", "settings", "south_west", "swap_horiz", "visibility", "visibility_off",
     "event_upcoming", "chevron_left", "chevron_right", "menu", "menu_open",
     "handshake", "link", "link_off", "more_vert",
+    "date_range", "payments", "close",
 )
+FILLED_NAMES = ("home", "pie_chart", "receipt_long", "event_upcoming", "handshake")
 target = Path("shared/src/commonMain/composeResources/drawable")
 target.mkdir(parents=True, exist_ok=True)
-for name in NAMES:
-    url = f"https://fonts.gstatic.com/s/i/short-term/release/materialsymbolsoutlined/{name}/default/24px.svg"
+for name, filled in [(name, False) for name in NAMES] + [(name, True) for name in FILLED_NAMES]:
+    variant = "fill1" if filled else "default"
+    url = f"https://fonts.gstatic.com/s/i/short-term/release/materialsymbolsoutlined/{name}/{variant}/24px.svg"
     path = re.search(r'<path d="([^"]+)"', urlopen(url).read().decode()).group(1)
     # Compose cannot resolve Android color resources. Fill is only a mask; Icon() tints it from the theme.
-    (target / f"symbol_{name}.xml").write_text(
+    suffix = "_filled" if filled else ""
+    (target / f"symbol_{name}{suffix}.xml").write_text(
         '<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp"\n'
         '    android:viewportWidth="960" android:viewportHeight="960">\n'
         f'    <group android:translateY="960"><path android:fillColor="#FF000000" android:pathData="{path}"/></group>\n'

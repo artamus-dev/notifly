@@ -4,6 +4,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -95,7 +96,6 @@ internal fun MoneyField(
     isError: Boolean = false,
     supportingText: (@Composable () -> Unit)? = null,
     placeholder: (@Composable () -> Unit)? = null,
-    prefix: (@Composable () -> Unit)? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
     keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
@@ -103,7 +103,7 @@ internal fun MoneyField(
         value = value,
         onValueChange = { amountInput(it, signed)?.let(onValueChange) },
         modifier = modifier.onFocusChanged { if (!it.isFocused) padCents(value).let { padded -> if (padded != value) onValueChange(padded) } },
-        label = label, placeholder = placeholder, prefix = prefix, supportingText = supportingText, isError = isError,
+        label = label, placeholder = placeholder, leadingIcon = { Text("₱", style = LocalTextStyle.current.tabular()) }, supportingText = supportingText, isError = isError,
         visualTransformation = GroupedAmount, keyboardOptions = keyboardOptions, keyboardActions = keyboardActions,
         textStyle = LocalTextStyle.current.tabular(), singleLine = true,
     )

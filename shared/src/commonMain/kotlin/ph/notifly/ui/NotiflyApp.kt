@@ -79,8 +79,8 @@ class DemoDataModel : ViewModel() {
     class Data(val seed: Int) {
         val captures = DemoCaptures()
         val transactions = DemoTransactions(demoRows(kotlin.random.Random(seed)))
-        val ledger = DemoLedger(transactions)
         val bills = DemoBills(demoRows(kotlin.random.Random(seed)))
+        val ledger = DemoLedger(transactions, bills)
         val debts = DemoDebts(demoRows(kotlin.random.Random(seed)))
         val apps = DemoAllowList()
     }
@@ -139,6 +139,7 @@ fun NotiflyApp(
     val realBills = koinInject<BillRepository>()
     val realDebts = koinInject<DebtRepository>()
     var demo by rememberSaveable { mutableStateOf(demo) }
+    var barsDarkOverride by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(demo) { onDemoChanged(demo) }
     val demoModel = viewModel { DemoDataModel() }
     val demoData = rememberDemoData(demo)
@@ -224,12 +225,12 @@ fun NotiflyApp(
         }; Unit }
     } }
     val topLevel = listOf("home", "transactions", "bills", "insights", "debts")
-    val railSecondary = listOf("appearance", "settings", "debt/{id}", "accounts", "categories", "budgets", "allow-list", "finance-apps", "licenses", "log")
+    val railSecondary = listOf("appearance", "settings", "debt/{id}", "accounts", "categories", "budgets", "pay-schedule", "allow-list", "finance-apps", "licenses", "log")
     // No default-palette frame while the persisted theme or security state is still loading.
     val loadedAppearance = appearance ?: return
     if (onboarded == null || pinSet == null) return
-    CompositionLocalProvider(LocalAppSnackbar provides snackbar) {
-    NotiflyTheme(loadedAppearance.palette, loadedAppearance.themeMode, onDarkChanged) {
+    CompositionLocalProvider(LocalAppSnackbar provides snackbar, LocalSystemBarsDark provides { barsDarkOverride = it }) {
+    NotiflyTheme(loadedAppearance.palette, loadedAppearance.themeMode, { dark -> onDarkChanged(barsDarkOverride ?: dark) }) {
         SideEffect { onReady() }
         val adaptiveType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
         val navigationSuiteType = when {
@@ -259,6 +260,10 @@ fun NotiflyApp(
             "budgets" to { onBack ->
                 val m = viewModel(key = "settings-pane-budgets") { BudgetsModel(ledger) }; Events(m, handle)
                 AppDestination("Budgets", snackbar, onBack = { m.discardDrafts(); onBack() }, sticky = true, maxWidth = FormWidth) { BudgetsScreen(m) }
+            },
+            "pay-schedule" to { onBack ->
+                val m = viewModel(key = "settings-pane-pay-schedule") { PayScheduleModel(preferences) }; Events(m, handle)
+                AppDestination("Pay schedule", snackbar, onBack = onBack, sticky = true, maxWidth = FormWidth) { PayScheduleScreen(m) }
             },
             "account-review" to { onBack ->
                 val m = viewModel(key = "settings-pane-account-review") { LedgerSettingsModel(ledger, apps) }; Events(m, handle)
@@ -299,6 +304,11 @@ fun NotiflyApp(
                     allowed.filter { it.listening }.map { it.label }, permissionAvailable, requestPermission) }
                 composable("insights") { val m = viewModel { InsightsModel(transactions, preferences, ledger, debts) }; Events(m, handle)
                     AppDestination("Insights", snackbar, actions = { SettingsAction() }, flexible = true, subtitle = if (demo) "Demo" else null) { InsightsScreen(m, appLabels) } }
+                composable("year/{year}", arguments = listOf(navArgument("year") { type = NavType.IntType })) {
+                    val year = it.arguments?.read { getInt("year") } ?: 0
+                    val m = viewModel(key = "year-$year") { YearModel(transactions, preferences, debts, year) }; Events(m, handle)
+                    YearReviewScreen(m, animationsEnabled) { if (!nav.popBackStack()) navigate("insights") }
+                }
                 composable("debts") { val m = viewModel { DebtsModel(debts, transactions, ledger, preferences) }; Events(m, handle)
                     DebtsScreen(m, snackbar, demo) }
                 composable("debt/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
@@ -317,7 +327,7 @@ fun NotiflyApp(
                     val id = it.arguments?.read { getLong("id") } ?: 0L
                     val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, debts = debts, payingDebtId = id) }; Events(m, handle)
                     EditorDestination("Record payment", snackbar, m, appLabels) { if (!nav.popBackStack()) navigate("debts") } }
-                composable("bills") { val m = viewModel { BillsModel(bills, transactions, ledger, preferences) }; Events(m, handle)
+                composable("bills") { val m = viewModel { BillsModel(bills, transactions, ledger, preferences, debts) }; Events(m, handle)
                     val editors = viewModel(key = "bill-editors") { PaneEditors() }
                     val paneEditor: @Composable (String) -> Unit = { args -> key(args) {
                         val id = args.substringBefore('?').removePrefix("bill/").toLongOrNull() ?: 0L
@@ -361,7 +371,7 @@ fun NotiflyApp(
                     val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, bills = bills, billId = id, billDueOn = due, debts = debts) }; Events(m, handle)
                     EditorDestination("Record payment", snackbar, m, appLabels) { if (!nav.popBackStack()) navigate("bills") } }
                 composable("transactions?filter={filter}", arguments = listOf(navArgument("filter") { type = NavType.StringType; nullable = true; defaultValue = null })) {
-                    val filter = if (it.arguments?.read { if (contains("filter")) getStringOrNull("filter") else null } == "review") TransactionFilter.NEEDS_REVIEW else TransactionFilter.ALL
+                    val filter = if (it.arguments?.read { if (contains("filter")) getStringOrNull("filter") else null } == "review") TransactionFilters(needsReview = true) else TransactionFilters()
                     val m = viewModel { TransactionsModel(transactions, ledger, bills, filter, debts) }; Events(m, handle)
                     val editors = viewModel(key = "transaction-editors") { PaneEditors() }
                     val paneEditor: @Composable (Long) -> Unit = { id -> key(id) {
@@ -409,6 +419,7 @@ fun NotiflyApp(
                     } }
                 composable("appearance") { settingsPaneBodies.getValue("appearance").invoke { if (!nav.popBackStack()) navigate("settings") } }
                 composable("budgets") { settingsPaneBodies.getValue("budgets").invoke { if (!nav.popBackStack()) navigate("home") } }
+                composable("pay-schedule") { settingsPaneBodies.getValue("pay-schedule").invoke { if (!nav.popBackStack()) navigate("settings") } }
                 composable("allow-list") { settingsPaneBodies.getValue("allow-list").invoke { if (!nav.popBackStack()) navigate("home") } }
                 composable("choose-apps") { val m = viewModel { AllowListModel(apps) }; Events(m, handle)
                     val finish = viewModel { OnboardingModel(preferences) }; Events(finish, handle)
@@ -452,19 +463,19 @@ fun NotiflyApp(
         LaunchedEffect(launchRoute, launchRouteKey) { if (launchRoute != null && onboarded == true) navigate(launchRoute) }
         val locked = pinSet == true && !session.unlocked
         val navItems = listOf(
-            Triple("home", "Home", Res.drawable.symbol_home),
-            Triple("insights", "Insights", Res.drawable.symbol_pie_chart),
-            Triple("transactions", "Transactions", Res.drawable.symbol_receipt_long),
-            Triple("bills", "Bills", Res.drawable.symbol_event_upcoming),
-            Triple("debts", "Debts", Res.drawable.symbol_handshake),
+            Triple("home", "Home", Res.drawable.symbol_home to Res.drawable.symbol_home_filled),
+            Triple("insights", "Insights", Res.drawable.symbol_pie_chart to Res.drawable.symbol_pie_chart_filled),
+            Triple("transactions", "Transactions", Res.drawable.symbol_receipt_long to Res.drawable.symbol_receipt_long_filled),
+            Triple("bills", "Bills", Res.drawable.symbol_event_upcoming to Res.drawable.symbol_event_upcoming_filled),
+            Triple("debts", "Debts", Res.drawable.symbol_handshake to Res.drawable.symbol_handshake_filled),
         )
         val compact = navigationSuiteType == NavigationSuiteType.NavigationBar
         val showRail = !compact && navigationSuiteType != NavigationSuiteType.None
         val railState = rememberWideNavigationRailState()
         LaunchedEffect(locked) { if (locked) railState.collapse() }
         val railExpanded = railState.targetValue == WideNavigationRailValue.Expanded
-        // The rail carries the add action, so Home and Transactions drop their own FAB beside it.
-        val fabInRail = showRail && route in listOf("home", "transactions", "bills")
+        // The rail carries the add action, so Transactions and Bills drop their own FAB beside it.
+        val fabInRail = showRail && route in listOf("transactions", "bills")
         val reviewCount by remember(transactions) { transactions.observeByStatus(TransactionStatus.NEEDS_REVIEW).map { it.size } }.collectAsState(0)
         val draftCount by remember(ledger) { ledger.observeDrafts().map { it.size } }.collectAsState(0)
         val billCount by remember(bills) { bills.observeBills().combine(localToday(), ::billsNeedingAttention) }.collectAsState(0)
@@ -502,23 +513,25 @@ fun NotiflyApp(
                             Icon(painterResource(if (railExpanded) Res.drawable.symbol_menu_open else Res.drawable.symbol_menu), toggleLabel)
                         }
                     } }
-                    if (fabInRail) ExtendedFloatingActionButton(onClick = { scope.launch { railState.collapse() }; handle(UiEvent.Navigate("edit/0")) }, expanded = railExpanded,
-                        icon = { Icon(painterResource(Res.drawable.symbol_add), if (railExpanded) null else "Add transaction") },
-                        text = { Text("Add transaction") }, modifier = Modifier.padding(start = 20.dp),
-                        containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
+                    if (fabInRail) Box(Modifier.padding(start = 20.dp)) {
+                        AddTransactionFab(label = if (route == "bills") "Add bill" else "Add transaction", expanded = railExpanded) {
+                            scope.launch { railState.collapse() }
+                            handle(UiEvent.Navigate(if (route == "bills") "bill/0" else "edit/0"))
+                        }
+                    }
                 }
             }) {
                 navItems.forEach { (target, label, icon) ->
                     WideNavigationRailItem(selected = route == target, onClick = { scope.launch { railState.collapse() }; navigate(target) }, railExpanded = railExpanded,
                         // The visible label names the item, so the icon stays silent.
-                        icon = { BadgedBox(badge = { attention(target)?.let { NavBadge(it) } }) { Icon(painterResource(icon), null) } },
+                        icon = { BadgedBox(badge = { attention(target)?.let { NavBadge(it) } }) { Icon(painterResource(if (route == target) icon.second else icon.first), null) } },
                         // One line that shrinks at large font scales, instead of breaking "Transactions" mid-word.
                         label = { Text(label, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = MaterialTheme.typography.labelMedium.fontSize)) })
                 }
             }
             Box(Modifier.weight(1f).then(if (showRail) Modifier.consumeWindowInsets(WideNavigationRailDefaults.windowInsets.only(WindowInsetsSides.Start)) else Modifier)) {
               CompositionLocalProvider(LocalFabInRail provides fabInRail, LocalAppLocked provides locked,
-                  LocalBottomNavigationClearance provides if (compact) 80.dp else 0.dp,
+                  LocalBottomNavigationClearance provides if (compact) 88.dp else 0.dp,
                   LocalOpenSettings provides { navigate("settings") }) {
                 Box(Modifier.fillMaxSize()) {
                     destinations(Modifier.fillMaxSize())
@@ -545,7 +558,7 @@ fun NotiflyApp(
 /** One moving pill connects the destinations; Material items retain tab semantics and ripple. */
 @Composable
 internal fun FloatingNavigationBar(
-    items: List<Triple<String, String, DrawableResource>>,
+    items: List<Triple<String, String, Pair<DrawableResource, DrawableResource>>>,
     route: String?,
     animationsEnabled: Boolean,
     onNavigate: (String) -> Unit,
@@ -553,7 +566,7 @@ internal fun FloatingNavigationBar(
 ) {
     val duration = if (animationsEnabled) 280 else 0
     val motion = tween<Dp>(duration, easing = FastOutSlowInEasing)
-    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Space.lg, vertical = Space.sm),
+    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = Space.lg, end = Space.lg, top = Space.sm, bottom = Space.lg),
         contentAlignment = Alignment.Center) {
         BoxWithConstraints(Modifier.widthIn(max = 360.dp).fillMaxWidth()) {
             val selectedWidth = maxWidth - 48.dp * (items.size - 1) - Space.lg
@@ -573,7 +586,7 @@ internal fun FloatingNavigationBar(
                                 selected = selected, onClick = { onNavigate(target) },
                                 modifier = Modifier.width(width).height(48.dp).semantics { contentDescription = label },
                                 iconPosition = NavigationItemIconPosition.Start,
-                                icon = { BadgedBox(badge = { badge(target) }) { Icon(painterResource(icon), null) } },
+                                icon = { BadgedBox(badge = { badge(target) }) { Icon(painterResource(if (selected) icon.second else icon.first), null) } },
                                 label = {
                                     AnimatedVisibility(selected,
                                         enter = expandHorizontally(tween(duration), expandFrom = Alignment.Start) + fadeIn(tween(duration)),
@@ -617,7 +630,7 @@ private class PaneEditors : ViewModel() {
     fun release(key: String) { owners.remove(key)?.viewModelStore?.clear() }
     override fun onCleared() { owners.values.forEach { it.viewModelStore.clear() }; owners.clear() }
 }
-private val settingsPaneRoutes = setOf("appearance", "accounts", "categories", "budgets", "account-review", "allow-list", "finance-apps", "log", "licenses")
+private val settingsPaneRoutes = setOf("appearance", "accounts", "categories", "budgets", "pay-schedule", "account-review", "allow-list", "finance-apps", "log", "licenses")
 /** True while the navigation rail shows the add-transaction action, so screens hide their own FAB. */
 internal val LocalFabInRail = staticCompositionLocalOf { false }
 /** Scroll endings, FABs and snackbars clear the overlaid compact capsule; system insets stay with each screen. */
@@ -687,7 +700,7 @@ private fun EditorDestination(title: String, snackbar: SnackbarHostState, model:
     AppDestination(if (s.viewing) "Transaction" else title, snackbar, maxWidth = FormWidth, sticky = true, onBack = { if (s.dirty) discard = true else exit() }) { EditorScreen(model, appLabels) }
     if (discard) AlertDialog(onDismissRequest = { discard = false }, title = { Text("Discard changes?") },
         text = { Text("Your edits to this transaction will be lost.") },
-        confirmButton = { TextButton(onClick = { discard = false; exit() }) { Text("Discard") } },
+        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { discard = false; exit() }) { Text("Discard") } },
         dismissButton = { TextButton(onClick = { discard = false }) { Text("Keep editing") } })
 }
 
@@ -710,11 +723,11 @@ internal fun ImportDestination(model: TransactionImportModel, snackbar: Snackbar
     }
     if (cancel && model.saving) AlertDialog(onDismissRequest = { cancel = false }, title = { Text("Cancel import?") },
         text = { Text("Stop importing and go back? Unfinished changes will be rolled back.") },
-        confirmButton = { TextButton(onClick = { cancel = false; scope.launch { model.cancelImport(); exit() } }) { Text("Cancel import") } },
+        confirmButton = { TextButton(onClick = { cancel = false; scope.launch { model.cancelImport(); exit() } }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Cancel import") } },
         dismissButton = { TextButton(onClick = { cancel = false }) { Text("Keep importing") } })
     if (discard) AlertDialog(onDismissRequest = { discard = false }, title = { Text("Discard import?") },
         text = { Text("Your selected file and account choices will be discarded. No transactions have been added.") },
-        confirmButton = { TextButton(onClick = { discard = false; exit() }) { Text("Discard") } },
+        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { discard = false; exit() }) { Text("Discard") } },
         dismissButton = { TextButton(onClick = { discard = false }) { Text("Keep assigning") } })
 }
 

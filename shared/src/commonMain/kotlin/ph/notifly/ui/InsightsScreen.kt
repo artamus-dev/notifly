@@ -11,11 +11,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -41,13 +43,19 @@ import io.github.koalaplot.core.pie.PieChart
 import io.github.koalaplot.core.style.KoalaPlotTheme
 import io.github.koalaplot.core.util.ExperimentalKoalaPlotApi
 import kotlin.math.abs
-import kotlinx.datetime.DateTimeUnit
+import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.plus
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.daysUntil
+import kotlinx.datetime.toLocalDateTime
+import ph.notifly.domain.model.PayPeriod
 import ph.notifly.ui.theme.accents
 import ph.notifly.ui.theme.tabular
 import ph.notifly.ui.theme.Space
 import ph.notifly.ui.theme.balance
+import ph.notifly.ui.theme.voice
 
 /**
  * Shows insights for the selected day window, then an Expenses or Income tab, then budgets for the
@@ -58,29 +66,44 @@ import ph.notifly.ui.theme.balance
 fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyMap()) {
     val s by model.state.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    // Charts and meters redraw from zero for new data: a visit, a tab switch or a window change.
-    val growth = remember(tab, s.days) { Animatable(0f) }
+    var picking by rememberSaveable { mutableStateOf(false) }
+    // Charts and meters redraw from zero for new data: a visit, a tab switch or a range change.
+    val growth = remember(tab, s.range) { Animatable(0f) }
     LaunchedEffect(growth) { growth.animateTo(1f, tween(700, easing = EmphasizedDecelerate)) }
     val grow: () -> Float = { growth.value }
     val w = s.selected ?: return
+    val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+    val span = rangeNoun(w, s.range)
+    val compared = comparedNoun(w, s.range)
+    val rolling = s.range as? InsightRange.Rolling
+    val pay = s.payPeriod.takeIf { s.range == InsightRange.PayCycle }
     val hidden = s.hideAmounts
     val categorySlots = categoryColorSlots(s.windows.flatMap { window ->
         (if (tab == 0) window.categories else window.incomeCategories).map { it.category }
     }, MaterialTheme.accents.categories.size)
+    if (picking) RangePickerDialog(s.range as? InsightRange.Custom, w, today, onDismiss = { picking = false }) { model.select(it) }
     val full = StaggeredGridItemSpan.FullLine
     LazyVerticalStaggeredGrid(StaggeredGridCells.Adaptive(360.dp), Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = Space.lg + LocalBottomNavigationClearance.current),
         verticalItemSpacing = Space.md, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
         item(span = full) {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                INSIGHT_WINDOWS.forEachIndexed { index, days ->
-                    SegmentedButton(
-                        selected = s.days == days,
-                        onClick = { model.days(days) },
-                        shape = SegmentedButtonDefaults.itemShape(index, INSIGHT_WINDOWS.size),
-                        label = { Text("$days days") },
-                    )
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                FilterChip(
+                    selected = s.range == InsightRange.PayCycle,
+                    onClick = { if (s.hasPaySchedule) model.select(InsightRange.PayCycle) else model.navigate("pay-schedule") },
+                    label = { Text(if (s.hasPaySchedule) "Pay period" else "Set pay period") },
+                    leadingIcon = { Icon(painterResource(Res.drawable.symbol_payments), null, Modifier.size(18.dp)) },
+                )
+                INSIGHT_WINDOWS.forEach { days ->
+                    FilterChip(selected = rolling?.days == days, onClick = { model.days(days) }, label = { Text("$days days") })
                 }
+                val custom = s.range as? InsightRange.Custom
+                FilterChip(
+                    selected = custom != null,
+                    onClick = { picking = true },
+                    label = { Text(custom?.let { "${shortDate(it.start)} – ${shortDate(it.end)}" } ?: "Custom") },
+                    leadingIcon = { Icon(painterResource(Res.drawable.symbol_date_range), null, Modifier.size(18.dp)) },
+                )
             }
         }
         if (s.pending > 0) item(span = full) {
@@ -93,8 +116,10 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
                 supportingContent = { Text("Confirm them to include them here", color = MaterialTheme.colorScheme.onTertiaryContainer) },
             )
         }
-        item { Box(Modifier.padding(top = 12.dp)) { CashFlowCard(w, hidden, s.loaded) } }
+        if (pay != null) item { Box(Modifier.padding(top = 12.dp)) { PayPeriodCard(pay, w, today, hidden) { model.navigate("pay-schedule") } } }
+        item { Box(Modifier.padding(top = 12.dp)) { CashFlowCard(w, span, compared, hidden, s.loaded) } }
         if (s.accounts.isNotEmpty()) item { Box(Modifier.padding(top = 12.dp)) { AccountsCard(s.accounts, hidden) } }
+        if (s.years.isNotEmpty()) item { Box(Modifier.padding(top = 12.dp)) { YearCard(s.years, s.yearConfirmed, today) { model.navigate("year/$it") } } }
         item(span = full) {
             PrimaryTabRow(selectedTabIndex = tab) {
                 listOf("Expenses", "Income").forEachIndexed { i, title ->
@@ -102,17 +127,18 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
                 }
             }
         }
+        val bucketEnd = if (w.end == today) "Today" else shortDate(w.end)
         if (tab == 0) {
             item { Box(Modifier.padding(top = 12.dp)) {
-                DailyBarsCard("Daily spending", w.daily, w.dailyAverage, w.start, w.days, "No spending in the last ${w.days} days",
+                DailyBarsCard(barCadence(w.days), "spending", barBuckets(w.daily, w.start), shortDate(w.start), bucketEnd, "No spending in $span",
                     MaterialTheme.colorScheme.primary, hidden, grow)
             } }
-            item { Box(Modifier.padding(top = 12.dp)) { PaceCard(s.windows, s.days, model::days, hidden) } }
+            if (rolling != null) item { Box(Modifier.padding(top = 12.dp)) { PaceCard(s.windows, rolling.days, model::days, hidden) } }
             item { Box(Modifier.padding(top = 12.dp)) {
-                CategoryCard("Spending by category", w.days, w.categories, w.current.spent, "spending", "spent", lowerIsBetter = true, hidden, grow, categorySlots)
+                CategoryCard("Spending by category", span, compared, w.categories, w.current.spent, "spending", "spent", lowerIsBetter = true, hidden, grow, categorySlots)
             } }
             if (w.largest.isNotEmpty()) {
-                item(span = full) { SectionHeader("Largest expenses · last ${w.days} days", topPadding = 12.dp) }
+                item(span = full) { SectionHeader("Largest expenses · $span", topPadding = 12.dp) }
                 items(w.largest, key = { it.id }, span = { full }) { t -> TransactionRow(t, appLabels, { model.navigate("edit/${t.id}") }, hideAmount = hidden) }
             }
             s.month?.let { month ->
@@ -121,17 +147,104 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
                 if (s.categoryBudgets.isNotEmpty() || s.groupBudgets.isNotEmpty()) item { CategoryBudgetCard(month, s.categoryBudgets, s.groupBudgets, hidden, grow) { model.navigate("budgets") } }
             }
         } else if (w.current.income == 0L) {
-            item(span = full) { EmptyState("No income in the last ${w.days} days", "Confirmed income shows up here.") }
+            item(span = full) { EmptyState("No income in $span", "Confirmed income shows up here.") }
         } else {
             item { Box(Modifier.padding(top = 12.dp)) {
-                DailyBarsCard("Daily income", w.dailyIncome, w.dailyIncomeAverage, w.start, w.days, "No income in the last ${w.days} days",
+                DailyBarsCard(barCadence(w.days), "income", barBuckets(w.dailyIncome, w.start), shortDate(w.start), bucketEnd, "No income in $span",
                     MaterialTheme.accents.income, hidden, grow)
             } }
             item { Box(Modifier.padding(top = 12.dp)) {
-                CategoryCard("Income by category", w.days, w.incomeCategories, w.current.income, "income", "received", lowerIsBetter = false, hidden, grow, categorySlots)
+                CategoryCard("Income by category", span, compared, w.incomeCategories, w.current.income, "income", "received", lowerIsBetter = false, hidden, grow, categorySlots)
             } }
-            item(span = full) { SectionHeader("Largest income · last ${w.days} days", topPadding = 12.dp) }
+            item(span = full) { SectionHeader("Largest income · $span", topPadding = 12.dp) }
             items(w.largestIncome, key = { it.id }, span = { full }) { t -> TransactionRow(t, appLabels, { model.navigate("edit/${t.id}") }, hideAmount = hidden) }
+        }
+    }
+}
+
+/** Words for the range as the figures describe it, e.g. "the last 7 days" or "Mar 1 – Apr 15". */
+private fun rangeNoun(w: WindowInsights, range: InsightRange) = when (range) {
+    is InsightRange.Rolling -> "the last ${w.days} days"
+    InsightRange.PayCycle -> "this pay period"
+    is InsightRange.Custom -> "${shortDate(w.start)} – ${shortDate(w.end)}"
+}
+
+/** The span the figures are compared with; a pay period compares with the same point in the last one. */
+private fun comparedNoun(w: WindowInsights, range: InsightRange) = when (range) {
+    is InsightRange.Rolling, is InsightRange.Custom -> "the previous ${w.days} days"
+    InsightRange.PayCycle -> "the same point last pay period"
+}
+
+private fun barCadence(days: Int) = when {
+    days <= 62 -> "Daily"
+    days <= 186 -> "Weekly"
+    else -> "Monthly"
+}
+
+private fun weekdayShort(date: LocalDate) = date.dayOfWeek.name.take(3).lowercase().replaceFirstChar { it.uppercase() }
+
+/** Stops the picker at today; [lastMillis] is today's UTC midnight, matching the picker's date millis. */
+internal class NotAfter(private val lastMillis: Long) : SelectableDates {
+    override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= lastMillis
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RangePickerDialog(current: InsightRange.Custom?, w: WindowInsights, today: LocalDate, onDismiss: () -> Unit, onPick: (InsightRange.Custom) -> Unit) {
+    val picker = rememberDateRangePickerState(
+        initialSelectedStartDateMillis = (current?.start ?: w.start).atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds(),
+        initialSelectedEndDateMillis = (current?.end ?: w.end).atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds(),
+        selectableDates = NotAfter(today.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds()),
+    )
+    DatePickerDialog(onDismissRequest = onDismiss,
+        confirmButton = { TextButton(enabled = picker.selectedStartDateMillis != null && picker.selectedEndDateMillis != null, onClick = {
+            val start = picker.selectedStartDateMillis ?: return@TextButton
+            val end = picker.selectedEndDateMillis ?: return@TextButton
+            onPick(InsightRange.Custom(Instant.fromEpochMilliseconds(start).toLocalDateTime(TimeZone.UTC).date,
+                Instant.fromEpochMilliseconds(end).toLocalDateTime(TimeZone.UTC).date))
+            onDismiss()
+        }) { Text("Done") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }) {
+        PickerTypography { DateRangePicker(state = picker, title = null, headline = null, showModeToggle = false) }
+    }
+}
+
+/** The pay period in view: when the next payday lands and what is left of the period's income until then. */
+@Composable
+private fun PayPeriodCard(pay: PayPeriod, w: WindowInsights, today: LocalDate, hidden: Boolean, edit: () -> Unit) {
+    val daysLeft = today.daysUntil(pay.next)
+    val left = w.current.income - w.current.spent
+    Card(Modifier.fillMaxWidth(), colors = brandCardColors()) {
+        Column(Modifier.padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Next payday", style = MaterialTheme.typography.labelMedium)
+                    Text("${weekdayShort(pay.next)} ${shortDate(pay.next)} · in $daysLeft ${if (daysLeft == 1) "day" else "days"}",
+                        style = MaterialTheme.typography.titleMedium.tabular())
+                }
+                TextButton(onClick = edit) { Text("Edit schedule") }
+            }
+            Text("Spent since ${shortDate(pay.start)}: ${money(w.current.spent)}", style = MaterialTheme.typography.bodySmall.tabular(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = hiddenMoneyModifier(hidden))
+            if (left > 0L) Text("${money(left)} left · about ${money(left / daysLeft)}/day until payday",
+                style = MaterialTheme.typography.bodyMedium.tabular(), modifier = hiddenMoneyModifier(hidden))
+        }
+    }
+}
+
+/** Entry to the year-in-review deck: a line for the newest year with confirmed rows, and a chip per year. */
+@Composable
+private fun YearCard(years: List<Int>, confirmed: Int, today: LocalDate, open: (Int) -> Unit) {
+    val latest = years.first()
+    Card(Modifier.fillMaxWidth(), colors = brandCardColors()) {
+        Column(Modifier.padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            Text("Year in review", style = MaterialTheme.typography.titleMedium)
+            Text(if (latest == today.year) "Your $latest so far" else "Your $latest", style = MaterialTheme.typography.voice)
+            Text("$confirmed confirmed ${if (confirmed == 1) "transaction" else "transactions"}", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                years.forEach { year -> AssistChip(onClick = { open(year) }, label = { Text("$year") }) }
+            }
         }
     }
 }
@@ -160,8 +273,8 @@ private fun Change(current: Long, previous: Long, compared: String?, lowerIsBett
     val neutral = MaterialTheme.colorScheme.onSurfaceVariant
     val (text, color) = when {
         change == null && current == 0L -> (if (compared == null) "—" else "Nothing in either period") to neutral
-        change == null -> (if (compared == null) "New" else "Nothing in the $compared") to neutral
-        change == 0L -> (if (compared == null) "No change" else "Same as the $compared") to neutral
+        change == null -> (if (compared == null) "New" else "Nothing in $compared") to neutral
+        change == 0L -> (if (compared == null) "No change" else "Same as $compared") to neutral
         else -> "${if (change > 0) "▲" else "▼"} ${abs(change)}%${compared?.let { " vs $it" }.orEmpty()}" to
             if ((change > 0) == lowerIsBetter) MaterialTheme.accents.expense else MaterialTheme.accents.income
     }
@@ -171,11 +284,11 @@ private fun Change(current: Long, previous: Long, compared: String?, lowerIsBett
 
 /** Shows signed net cash flow, income, and spending against the preceding equally sized window. */
 @Composable
-private fun CashFlowCard(w: WindowInsights, hidden: Boolean, loaded: Boolean) {
+private fun CashFlowCard(w: WindowInsights, span: String, compared: String, hidden: Boolean, loaded: Boolean) {
     val net = w.current.net
     Card(Modifier.fillMaxWidth(), colors = brandCardColors()) {
         Column(Modifier.padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-            Text("Net cash flow · last ${w.days} days", style = MaterialTheme.typography.titleMedium)
+            Text("Net cash flow · $span", style = MaterialTheme.typography.titleMedium)
             val color = when {
                 net > 0 -> MaterialTheme.accents.income
                 net < 0 -> MaterialTheme.accents.expense
@@ -183,7 +296,7 @@ private fun CashFlowCard(w: WindowInsights, hidden: Boolean, loaded: Boolean) {
             }
             CountUpMoney(net, "insights-net", loaded, hidden, color.copy(alpha = 0.55f), MaterialTheme.typography.balance,
                 prefix = if (net > 0) "+" else "", color = color)
-            Text("Previous ${w.days} days: ${signedMoney(w.previous.net)}", style = MaterialTheme.typography.bodySmall.tabular(),
+            Text("Net for $compared: ${signedMoney(w.previous.net)}", style = MaterialTheme.typography.bodySmall.tabular(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = hiddenMoneyModifier(hidden))
             HorizontalDivider(Modifier.padding(vertical = Space.md))
             Row(horizontalArrangement = Arrangement.spacedBy(Space.lg)) {
@@ -198,22 +311,31 @@ private fun CashFlowCard(w: WindowInsights, hidden: Boolean, loaded: Boolean) {
                     Change(w.current.spent, w.previous.spent, null)
                 }
             }
-            Text("Compared with the previous ${w.days} days. Transfer amounts aren't counted; fees count as spending.",
+            Text("Compared with $compared. Transfer amounts aren't counted; fees count as spending.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = Space.sm))
         }
     }
 }
 
-/** Bar per day for [values] (oldest first, [days] entries) with a dashed [average] line; tap a bar to read it. */
+/**
+ * One bar per bucket from [barBuckets] with a dashed average line; tap a bar to read its span. [cadence] is
+ * Daily, Weekly or Monthly and names the bars; [startLabel] and [endLabel] sit under the chart's ends.
+ */
 @Composable
-private fun DailyBarsCard(title: String, values: List<Long>, average: Long, start: LocalDate, days: Int, emptyText: String,
+private fun DailyBarsCard(cadence: String, noun: String, bars: List<Bar>, startLabel: String, endLabel: String, emptyText: String,
                           bar: Color, hidden: Boolean, grow: () -> Float) {
-    var picked by remember(title, days, start) { mutableStateOf<Int?>(null) }
+    val title = "$cadence $noun"
+    val values = bars.map { it.amount }
+    val days = values.size
+    var picked by remember(title, bars) { mutableStateOf<Int?>(null) }
     val peak = values.max()
-    val detail = picked?.let { "${shortDate(start.plus(it, DateTimeUnit.DAY))}: ${money(values[it])}" }
+    val average = values.sum() / days
+    val unit = when (cadence) { "Daily" -> "day"; "Weekly" -> "week"; else -> "month" }
+    fun span(bucket: Bar) = if (bucket.from == bucket.to) shortDate(bucket.from) else "${shortDate(bucket.from)} – ${shortDate(bucket.to)}"
+    val detail = picked?.let { "${span(bars[it])}: ${money(values[it])}" }
         ?: if (peak == 0L) emptyText
-        else "Average ${money(average)}/day (dashed line) · peak ${money(peak)} on ${shortDate(start.plus(values.indexOf(peak), DateTimeUnit.DAY))}"
+        else "Average ${money(average)} per $unit (dashed line) · peak ${money(peak)} ${if (unit == "day") "on" else "in"} ${span(bars[values.indexOf(peak)])}"
     val showsAmount = peak > 0L || picked != null
     val empty = MaterialTheme.colorScheme.surfaceContainerHighest
     val guide = MaterialTheme.colorScheme.outline
@@ -223,7 +345,7 @@ private fun DailyBarsCard(title: String, values: List<Long>, average: Long, star
             Text(detail, style = MaterialTheme.typography.bodySmall.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = if (showsAmount) hiddenMoneyModifier(hidden) else Modifier)
             Canvas(Modifier.fillMaxWidth().height(128.dp)
-                .pointerInput(days, start) {
+                .pointerInput(bars) {
                     detectTapGestures { tap ->
                         val index = (tap.x / size.width * days).toInt().coerceIn(0, days - 1)
                         picked = if (picked == index) null else index
@@ -256,8 +378,8 @@ private fun DailyBarsCard(title: String, values: List<Long>, average: Long, star
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(shortDate(start), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Today", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(startLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(endLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -309,7 +431,7 @@ private fun PaceCard(windows: List<WindowInsights>, selected: Int, select: (Int)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(money(w.current.spent), style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden))
-                        Change(w.current.spent, w.previous.spent, "previous ${w.days} days")
+                        Change(w.current.spent, w.previous.spent, "the previous ${w.days} days")
                     }
                 }
             }
@@ -362,16 +484,16 @@ private fun BudgetCard(m: MonthInsights, budget: Long?, hidden: Boolean, grow: (
 
 /** Splits [total] across [categories] with a donut and meters, each compared with the previous window; [noun] and [caption] word the unit. */
 @Composable
-private fun CategoryCard(title: String, days: Int, categories: List<CategorySpend>, total: Long, noun: String, caption: String,
+private fun CategoryCard(title: String, span: String, compared: String, categories: List<CategorySpend>, total: Long, noun: String, caption: String,
                          lowerIsBetter: Boolean, hidden: Boolean, grow: () -> Float, categorySlots: Map<String, Int>) {
     Card(Modifier.fillMaxWidth(), colors = brandCardColors()) {
         Column(Modifier.padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
-                Text("Last $days days · change vs the $days days before", style = MaterialTheme.typography.bodySmall,
+                Text("${span.replaceFirstChar { it.uppercase() }} · change vs $compared", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (categories.isEmpty()) Text("No $noun in the last $days days.")
+            if (categories.isEmpty()) Text("No $noun in $span.")
             if (categories.size > 1) ShareDonut(categories.map { it.category to it.spent }, caption, title, hidden, categorySlots)
             categories.forEachIndexed { i, c ->
                 Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {

@@ -19,6 +19,7 @@ import org.junit.runner.RunWith
 import ph.notifly.domain.model.Account
 import ph.notifly.domain.model.AccountType
 import ph.notifly.ui.theme.NotiflyTheme
+import ph.notifly.ui.theme.ThemeMode
 
 @RunWith(AndroidJUnit4::class)
 class TransactionEditorControlsTest {
@@ -60,6 +61,27 @@ class TransactionEditorControlsTest {
         val date = compose.onNodeWithText("Date").fetchSemanticsNode().boundsInRoot
         val time = compose.onNodeWithText("Time").fetchSemanticsNode().boundsInRoot
         assertEquals(date.top, time.top)
+    }
+
+    @Test fun cancellingDatePickerLeavesValuesUnchangedInLightTheme() = datePickerCancel(ThemeMode.LIGHT, 1f)
+    @Test fun cancellingDatePickerLeavesValuesUnchangedInDarkThemeAtLargeText() = datePickerCancel(ThemeMode.DARK, 1.5f)
+    private fun datePickerCancel(themeMode: ThemeMode, fontScale: Float) {
+        var date by mutableStateOf("2026-10-03")
+        var time by mutableStateOf("14:30")
+        compose.setContent {
+            NotiflyTheme(themeMode = themeMode) {
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+                    DateTimeFields(date, time, { date = it }, { time = it })
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Choose date").performClick()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.runOnIdle {
+            assertEquals("2026-10-03", date)
+            assertEquals("14:30", time)
+        }
     }
 
     @Test fun categoryAndSourceFilterCaseInsensitivelyAndEmptySearchRecovers() {

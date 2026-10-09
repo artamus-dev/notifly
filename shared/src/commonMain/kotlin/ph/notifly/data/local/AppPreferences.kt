@@ -14,7 +14,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.LocalDate
 import okio.IOException
+import ph.notifly.domain.model.PaySchedule
+import ph.notifly.domain.model.WeekendRule
 import ph.notifly.ui.theme.NotiflyPalette
 import ph.notifly.ui.theme.ThemeMode
 import kotlin.io.encoding.Base64
@@ -39,6 +42,22 @@ data class ManualBalance(val minor: Long, val setAt: Instant)
 
 data class Appearance(val palette: NotiflyPalette = NotiflyPalette.Ube, val themeMode: ThemeMode = ThemeMode.SYSTEM)
 
+/** `weeks:2:2026-10-05:FRIDAY_BEFORE` or `days:15,31:FRIDAY_BEFORE`; anything else reads back as no schedule. */
+internal fun PaySchedule.encode(): String = when (this) {
+    is PaySchedule.EveryWeeks -> "weeks:$weeks:$anchor:${weekend.name}"
+    is PaySchedule.MonthDays -> "days:${days.joinToString(",")}:${weekend.name}"
+}
+
+internal fun decodePaySchedule(text: String): PaySchedule? = runCatching {
+    val parts = text.split(':')
+    val weekend = WeekendRule.valueOf(parts.last())
+    when (parts.first()) {
+        "weeks" -> PaySchedule.EveryWeeks(LocalDate.parse(parts[2]), parts[1].toInt(), weekend)
+        "days" -> PaySchedule.MonthDays(parts[1].split(',').map { it.toInt() }, weekend)
+        else -> null
+    }
+}.getOrNull()
+
 class AppPreferences(private val store: DataStore<Preferences>) {
     private val paletteKey = stringPreferencesKey("palette")
     private val themeModeKey = stringPreferencesKey("theme_mode")
@@ -55,6 +74,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     private val monthlyBudgetKey = longPreferencesKey("monthly_budget_minor")
     private val billReminderDaysKey = intPreferencesKey("bill_reminder_days")
     private val billPromptDismissedKey = booleanPreferencesKey("bill_reminder_prompt_dismissed")
+    private val payScheduleKey = stringPreferencesKey("pay_schedule")
     private val data = store.data.catch { exception ->
         if (exception is IOException) emit(emptyPreferences()) else throw exception
     }
@@ -78,6 +98,8 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     /** Days before a bill's due date to remind (0 = the day itself), or null when reminders are off. */
     val billReminderDays = data.map { it[billReminderDaysKey] }
     val billPromptDismissed = data.map { it[billPromptDismissedKey] ?: false }
+    /** Null until the user sets a pay schedule, or when the stored value cannot be read. */
+    val paySchedule = data.map { prefs -> prefs[payScheduleKey]?.let(::decodePaySchedule) }
     /** Monthly limit per spending category, keyed by category name. */
     val categoryBudgets = data.map { prefs ->
         prefs.asMap().entries.filter { it.key.name.startsWith(CATEGORY_BUDGET_PREFIX) }
@@ -114,6 +136,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     suspend fun setBillReminderDays(days: Int?) { store.edit { if (days == null) it.remove(billReminderDaysKey) else it[billReminderDaysKey] = days } }
     /** Persists whether the Bills reminder prompt is dismissed; preference-write failures propagate. */
     suspend fun setBillPromptDismissed(value: Boolean) { store.edit { it[billPromptDismissedKey] = value } }
+    suspend fun setPaySchedule(value: PaySchedule?) { store.edit { if (value == null) it.remove(payScheduleKey) else it[payScheduleKey] = value.encode() } }
     /** Stores the monthly limit in minor units, or removes it when [minor] is null. */
     suspend fun setMonthlyBudget(minor: Long?) { store.edit { if (minor == null) it.remove(monthlyBudgetKey) else it[monthlyBudgetKey] = minor } }
     /** Stores a balance in minor units and its cutoff time for [packageName], or removes it when null. */

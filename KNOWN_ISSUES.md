@@ -44,6 +44,23 @@ IDs are `KI-NNN`, assigned in order and never reused.
 
 ## Open
 
+### KI-009: Search result titles truncate hard in the docked search on tablets
+
+- **Status:** Open
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Windows at least `WIDTH_DP_MEDIUM_LOWER_BOUND` wide (tablets, foldables, landscape)
+- **Found:** 2026-10-10
+- **Tracking:** none
+
+**Symptoms:** Open search on Transactions in a medium or wider window with
+filters applied. Row titles in the results can cut off after a few letters.
+
+**Cause:** Not investigated. Seen while verifying the Transactions filters;
+likely the result row's trailing amount and badges take the width.
+
+**Workaround:** None. The full title shows in the transaction details.
+
 ### KI-008: Crash reporting toggle can be on in a build without a Sentry DSN
 
 - **Status:** Open
@@ -64,7 +81,7 @@ shows the saved preference. The release workflow reads the repository's
 builds, rebuild and install the APK, then enable crash reporting. Existing APKs
 cannot pick up a newly configured build secret.
 
-### KI-007: Large category sets can reuse chart hues
+### KI-011: Large category sets can reuse chart hues
 
 - **Status:** Open
 - **Severity:** Low
@@ -81,7 +98,22 @@ cannot pick up a newly configured build secret.
 
 ## Limitations
 
-### KI-007: Pending line on Home still includes review items from locked accounts
+### KI-014: Pay schedule moves weekend paydays only, not public holidays
+
+- **Status:** Accepted
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Anyone who sets a pay schedule on Insights
+- **Found:** 2026-10-10
+- **Tracking:** none
+
+**Symptoms:** A payday that lands on a public holiday stays on its scheduled date, so the pay period on Insights can start a day or two before the money arrives.
+
+**Cause:** Weekend shifts are applied (`shared/src/commonMain/kotlin/ph/notifly/domain/model/PaySchedule.kt`), but holiday calendars aren't known to the app.
+
+**Workaround:** None. The pay period starts on the scheduled date.
+
+### KI-012: Pending line on Home still includes review items from locked accounts
 
 - **Status:** Accepted
 - **Severity:** Low
@@ -169,7 +201,7 @@ DataStore. See [`docs/PRIVACY.md`](docs/PRIVACY.md).
 
 **Workaround:** Reproduce early startup crashes with `adb logcat`.
 
-### KI-007: Shared images from some apps give no source app or account
+### KI-013: Shared images from some apps give no source app or account
 
 - **Status:** Accepted
 - **Severity:** Low
@@ -191,7 +223,66 @@ not trained on receipts, so some shares are logged as unrecognized. See
 **Workaround:** Pick the account in review, or create the transaction manually
 from the log entry.
 
+### KI-009: Debt payments on the Bills tab skip the calendar, summary and Paid history
+
+- **Status:** Accepted
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Bills tab, installment debts you owe
+- **Found:** 2026-10-10
+- **Tracking:** none
+
+**Symptoms:** The Bills tab lists each installment debt's next payment under
+"Debt payments", but the Calendar tab, the "Due in the next 30 days" total and
+the Paid history leave debts out. Open-balance debts have no schedule, so they
+neither appear there nor get a per-payment cost estimate in the debt editor.
+
+**Cause:** Debt payments are read live from the debt rather than stored as bills,
+so progress and reminders stay in one place (`BillsModel.debtDues`).
+
+**Workaround:** Open the Debts tab for the full schedule and payment history.
+
+### KI-010: A bill made by hand for a loan shows beside the debt's own payment
+
+- **Status:** Accepted
+- **Severity:** Low
+- **Area:** ledger
+- **Affects:** Users who created a bill for an installment debt before debts could appear on the Bills tab
+- **Found:** 2026-10-10
+- **Tracking:** none
+
+**Symptoms:** The loan is listed twice on the Bills tab and sends two due
+reminders. Paying the bill does not mark the debt's installment paid.
+
+**Cause:** Bills and debts are separate records with no link between them. Only a
+transaction linked to the debt counts toward it.
+
+**Workaround:** Delete the hand-made bill, or link its payment transaction to the
+debt with "Link existing" on the debt page.
+
 ## Resolved
+
+### KI-011: Hidden transaction amounts can be announced twice
+
+- **Status:** Fixed in v0.5.0 (working tree; release pending)
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Current Android UI when amounts are hidden
+- **Found:** 2026-10-10
+- **Tracking:** none
+
+**Symptoms:** A screen reader can hear “Amount hidden” in both the transaction
+row description and the merged amount child. `RowSemanticsTest` reproduces the
+extra announcement after enabling hiding; visible amounts still read once.
+
+**Cause:** The amount child combines `hiddenMoneyModifier` and a separate
+semantics-clearing modifier in `shared/src/commonMain/kotlin/ph/notifly/ui/Screens.kt`.
+
+**Resolution:** Clear the decorative amount child before its hidden-money semantics.
+The existing row readout keeps the hidden state once and the confirm action separate.
+Home review cards also clear their decorative child content.
+
+
 
 ### KI-005: Transactions docked search exposes a filter chip edge on medium+ widths
 

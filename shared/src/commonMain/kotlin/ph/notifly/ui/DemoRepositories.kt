@@ -4,9 +4,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atTime
+import kotlinx.datetime.minus
 import kotlinx.datetime.plus
+import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import ph.notifly.domain.model.*
 import ph.notifly.domain.repository.*
@@ -69,9 +73,40 @@ fun demoRows(random: Random = Random.Default): List<Transaction> {
         debtRow(DEMO_FAMILY_PAYMENT, 50_000, TransactionType.EXPENSE, TransactionStatus.CONFIRMED, DEBT_PAYMENTS_CATEGORY, now - 9.days),
         debtRow(DEMO_LENT, 350_000, TransactionType.EXPENSE, TransactionStatus.CONFIRMED, LOAN_CATEGORY, now - 12.days),
     )
-    return (expenses + pending + cashIns + salary + freelance + refund + transfer + debtRows)
+    return (expenses + pending + cashIns + salary + freelance + refund + transfer + debtRows + demoHistory(now, random, ::pesos))
         .sortedByDescending { it.occurredAt }
         .mapIndexed { index, row -> row.copy(id = index + 1L) }
+}
+
+/** About a year of confirmed history, all dated before the randomised block so the top of every screen is unchanged. */
+private fun demoHistory(now: Instant, random: Random, pesos: (Int, Int) -> Long): List<Transaction> {
+    val zone = TimeZone.currentSystemDefault()
+    val cutoff = now.toLocalDateTime(zone).date.minus(29, DateTimeUnit.DAY)
+    val first = cutoff.minus(12, DateTimeUnit.MONTH).let { LocalDate(it.year, it.month, 1) }
+    fun row(title: String, minor: Long, type: TransactionType, category: String, date: LocalDate, app: String) =
+        Transaction(title = title, amountMinor = minor, type = type, status = TransactionStatus.CONFIRMED, category = category,
+            occurredAt = date.atTime(12, 0).toInstant(zone), sourceApp = app, captureId = null, accountId = if (app == GCASH) 1 else 2)
+    val out = mutableListOf<Transaction>()
+    var payday = cutoff
+    while (payday.dayOfWeek != DayOfWeek.MONDAY) payday = payday.minus(1, DateTimeUnit.DAY)
+    while (payday >= first) {
+        out += row("ACME Corp payroll", pesos(28000, 42000), TransactionType.INCOME, "Income", payday, GCASH)
+        payday = payday.minus(14, DateTimeUnit.DAY)
+    }
+    var month = first
+    while (month <= cutoff) {
+        val length = month.plus(1, DateTimeUnit.MONTH).minus(1, DateTimeUnit.DAY).day
+        listOf("Meralco" to (8 to (2200 to 4800)), "Globe Postpaid" to (15 to (999 to 1499))).forEach { (title, bill) ->
+            val date = LocalDate(month.year, month.month, minOf(bill.first, length))
+            if (date <= cutoff) out += row(title, pesos(bill.second.first, bill.second.second), TransactionType.EXPENSE, "Bills", date, GCASH)
+        }
+        repeat(15) {
+            val date = month.plus(random.nextInt(0, length), DateTimeUnit.DAY)
+            if (date <= cutoff) DEMO_EXPENSES.random(random).let { out += row(it.title, pesos(it.lowPesos, it.highPesos), TransactionType.EXPENSE, it.category, date, it.app) }
+        }
+        month = month.plus(1, DateTimeUnit.MONTH)
+    }
+    return out
 }
 
 /** Isolated, explicitly selected demo data; never inserted into the user's ledger. */
@@ -162,7 +197,7 @@ class DemoCaptures : CaptureRepository {
     override suspend fun purgeExpired() { rows.value = rows.value.filter { it.capturedAt >= Clock.System.now() - kotlin.time.Duration.parse("24h") } }
 }
 
-class DemoLedger(private val transactions: TransactionRepository) : LedgerRepository {
+class DemoLedger(private val transactions: TransactionRepository, private val bills: DemoBills = DemoBills()) : LedgerRepository {
     private val accounts = MutableStateFlow(listOf(
         Account(1, "GCash wallet", AccountType.WALLET, linkedApps = setOf(GCASH)),
         Account(2, "Maya wallet", AccountType.WALLET, linkedApps = setOf(MAYA)),
@@ -198,11 +233,43 @@ class DemoLedger(private val transactions: TransactionRepository) : LedgerReposi
         require(category.name.isNotBlank() && category.type != TransactionType.TRANSFER)
         val old = categories.value.find { it.id == category.id }
         require(old?.name != "Other" || (category.name == "Other" && !category.archived))
+        val name = category.name.trim()
+        require(categories.value.none { it.id != category.id && it.type == category.type && it.name.equals(name, true) }) {
+            "A ${category.type.name.lowercase()} category with that name already exists. Choose another name."
+        }
         val id = category.id.takeIf { it > 0 } ?: (categories.value.maxOfOrNull { it.id } ?: 0) + 1
-        categories.value = categories.value.filterNot { it.id == id } + category.copy(id = id)
-        transactions.observeAll().first().filter { it.categoryId == id || (it.categoryId == null && it.category == old?.name && it.type == category.type) }
-            .forEach { transactions.upsert(it.copy(categoryId = id, category = category.name)) }
+        categories.value = categories.value.filterNot { it.id == id } + category.copy(id = id, name = name)
+        transactions.observeAll().first().filter { it.categoryId == id || (it.categoryId == null && it.category.equals(old?.name, true) && it.type == category.type) }
+            .forEach { transactions.upsert(it.copy(categoryId = id, category = name)) }
+        if (old != null && old.type == TransactionType.EXPENSE && old.name != name) bills.moveCategory(old.name, name)
         return id
+    }
+    override suspend fun categoryUsage(id: Long): LedgerRepository.CategoryUsage {
+        val source = categories.value.find { it.id == id } ?: error("Category no longer exists.")
+        val rows = transactions.observeAll().first()
+        return LedgerRepository.CategoryUsage(rows.count { it.type == source.type &&
+            (it.categoryId == id || (it.categoryId == null && it.category.equals(source.name, true))) },
+            if (source.type == TransactionType.EXPENSE) bills.observeBills().first().count { it.category.equals(source.name, true) } else 0)
+    }
+    override suspend fun deleteCategory(id: Long, destinationId: Long?) {
+        val source = categories.value.find { it.id == id } ?: error("Category no longer exists.")
+        require(source.name != "Other") { "Keep Other available." }
+        val usage = categoryUsage(id)
+        val destination = destinationId?.let { target -> categories.value.find { it.id == target } }
+        if (destinationId != null) require(destination != null && destination.id != source.id &&
+            destination.type == source.type && !destination.archived) { "Choose an active category of the same type." }
+        if (usage.transactions + usage.bills > 0) {
+            requireNotNull(destination) { "Choose a category to move these records to." }
+            require(destination.id != source.id && destination.type == source.type && !destination.archived) {
+                "Choose an active category of the same type."
+            }
+            transactions.observeAll().first().filter { it.type == source.type &&
+                (it.categoryId == id || (it.categoryId == null && it.category.equals(source.name, true))) }
+                .forEach { transactions.upsert(it.copy(categoryId = destination.id, category = destination.name)) }
+            if (source.type == TransactionType.EXPENSE) bills.moveCategory(source.name, destination.name)
+        }
+        categories.value = categories.value.filterNot { it.id == id }
+        budgetGroups.value = budgetGroups.value.map { it.copy(categoryIds = it.categoryIds - id) }
     }
     override suspend fun saveBudgetGroup(group: BudgetGroup): Long {
         group.validate()
@@ -273,6 +340,9 @@ class DemoBills(rows: List<Transaction> = emptyList()) : BillRepository {
     private var nextBillId = 8L
     private var nextPaymentId = 2L
     override fun observeBills() = bills
+    internal suspend fun moveCategory(source: String, destination: String) {
+        bills.value = bills.value.map { if (it.category.equals(source, true)) it.copy(category = destination) else it }
+    }
     override fun observePayments() = payments
     override suspend fun byId(id: Long) = bills.value.find { it.id == id }
     override suspend fun save(bill: Bill): Long {
