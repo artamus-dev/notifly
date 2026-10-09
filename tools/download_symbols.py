@@ -15,6 +15,7 @@ NAMES = (
     "schedule", "search", "settings", "south_west", "swap_horiz", "visibility", "visibility_off",
     "event_upcoming", "chevron_left", "chevron_right", "menu", "menu_open",
     "handshake", "link", "link_off", "more_vert",
+    "date_range", "payments", "close",
 )
 FILLED_NAMES = ("home", "pie_chart", "receipt_long", "event_upcoming", "handshake")
 target = Path("shared/src/commonMain/composeResources/drawable")

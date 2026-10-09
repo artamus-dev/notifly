@@ -18,4 +18,11 @@ class DemoRowsTest {
             assertTrue(rows.any { it.type == TransactionType.TRANSFER })
         }
     }
+
+    @Test fun demoHistoryReachesBackPastAYear() {
+        repeat(20) { seed ->
+            val rows = demoRows(Random(seed))
+            assertTrue((rows.maxOf { it.occurredAt } - rows.minOf { it.occurredAt }).inWholeDays > 300)
+        }
+    }
 }

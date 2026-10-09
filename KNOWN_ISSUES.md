@@ -81,7 +81,7 @@ shows the saved preference. The release workflow reads the repository's
 builds, rebuild and install the APK, then enable crash reporting. Existing APKs
 cannot pick up a newly configured build secret.
 
-### KI-007: Large category sets can reuse chart hues
+### KI-011: Large category sets can reuse chart hues
 
 - **Status:** Open
 - **Severity:** Low
@@ -98,7 +98,22 @@ cannot pick up a newly configured build secret.
 
 ## Limitations
 
-### KI-007: Pending line on Home still includes review items from locked accounts
+### KI-014: Pay schedule moves weekend paydays only, not public holidays
+
+- **Status:** Accepted
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Anyone who sets a pay schedule on Insights
+- **Found:** 2026-10-10
+- **Tracking:** none
+
+**Symptoms:** A payday that lands on a public holiday stays on its scheduled date, so the pay period on Insights can start a day or two before the money arrives.
+
+**Cause:** Weekend shifts are applied (`shared/src/commonMain/kotlin/ph/notifly/domain/model/PaySchedule.kt`), but holiday calendars aren't known to the app.
+
+**Workaround:** None. The pay period starts on the scheduled date.
+
+### KI-012: Pending line on Home still includes review items from locked accounts
 
 - **Status:** Accepted
 - **Severity:** Low
@@ -186,7 +201,7 @@ DataStore. See [`docs/PRIVACY.md`](docs/PRIVACY.md).
 
 **Workaround:** Reproduce early startup crashes with `adb logcat`.
 
-### KI-007: Shared images from some apps give no source app or account
+### KI-013: Shared images from some apps give no source app or account
 
 - **Status:** Accepted
 - **Severity:** Low

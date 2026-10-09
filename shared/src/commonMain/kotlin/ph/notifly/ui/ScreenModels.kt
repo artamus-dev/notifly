@@ -29,6 +29,7 @@ import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.atTime
+import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
@@ -69,9 +70,23 @@ data class LedgerState(val rows: List<Transaction> = emptyList(), val net: Long 
 )
 /** [days] is negative once the bill is overdue. */
 data class NextBill(val name: String, val amountMinor: Long, val days: Int)
+/** What Insights describes: the last [Rolling.days] days, the current pay period, or a picked start..end. */
+sealed interface InsightRange {
+    data class Rolling(val days: Int) : InsightRange
+    data object PayCycle : InsightRange
+    data class Custom(val start: LocalDate, val end: LocalDate) : InsightRange
+}
+
 data class InsightsState(
-    val days: Int = INSIGHT_WINDOWS.first(),
+    val range: InsightRange = InsightRange.Rolling(INSIGHT_WINDOWS.first()),
+    /** [range] against its comparison span; null when a pay period is requested but no schedule resolves it. */
+    val selected: WindowInsights? = null,
     val windows: List<WindowInsights> = emptyList(),
+    val payPeriod: PayPeriod? = null,
+    val hasPaySchedule: Boolean = false,
+    val years: List<Int> = emptyList(),
+    /** Confirmed rows in the newest of [years]. */
+    val yearConfirmed: Int = 0,
     val month: MonthInsights? = null,
     val budget: Long? = null,
     val pending: Int = 0,
@@ -81,9 +96,7 @@ data class InsightsState(
     /** True until the first real emission so the placeholder frame never shows figures. */
     val hideAmounts: Boolean = true,
     val loaded: Boolean = false,
-) {
-    val selected get() = windows.firstOrNull { it.days == days }
-}
+)
 class HomeModel(
     private val repository: TransactionRepository,
     apps: AllowListRepository,
@@ -181,21 +194,99 @@ internal fun groupBudgetInsights(groups: List<BudgetGroup>, categories: List<Cat
 
 class InsightsModel(repository: TransactionRepository, private val preferences: AppPreferences, ledger: LedgerRepository,
                     debts: DebtRepository? = null) : ScreenModel() {
-    /** Money that started a debt is borrowed or lent, not earned or spent, so Insights leaves it out. */
-    private val disbursements = debts?.observeDebts()?.map { list -> list.mapNotNull { it.disbursementTransactionId }.toSet() } ?: flowOf(emptySet())
-    private val days = MutableStateFlow(INSIGHT_WINDOWS.first())
+    private val disbursements = disbursementIds(debts)
+    /** Null follows the pay schedule: the pay period once one is set, otherwise the last 7 days. */
+    private val requested = MutableStateFlow<InsightRange?>(null)
     private val budgetData = combine(ledger.observeBudgetGroups(), ledger.observeCategories(), ledger.observeFinancialConfiguration()) { groups, categories, config ->
         groupBudgetInsights(groups, categories, config.plannedIncomeMinor)
     }
     val categoriesWithBudgets = ledger.observeCategories().map { categories -> categories.filter { it.type == TransactionType.EXPENSE && it.budgetMinor != null }.associate { it.name to it.budgetMinor!! } }
-    val state = combine(combine(repository.observeAll(), ledger.observeAccounts(), disbursements, ::Triple), days,
-        ledger.observeFinancialConfiguration().combine(preferences.hideAmounts, ::Pair), categoriesWithBudgets.combine(budgetData, ::Pair), localToday()) { (rows, accounts, excluded), d, (config, hide), (categoryBudgets, groupBudgets), today ->
+    val state = combine(combine(repository.observeAll(), ledger.observeAccounts(), disbursements, ::Triple), requested,
+        ledger.observeFinancialConfiguration().combine(preferences.hideAmounts, ::Pair), categoriesWithBudgets.combine(budgetData, ::Pair),
+        localToday().combine(preferences.paySchedule, ::Pair)) { (rows, accounts, excluded), request, (config, hide), (categoryBudgets, groupBudgets), (today, schedule) ->
         val zone = TimeZone.currentSystemDefault()
         val counted = rows.filter { it.id !in excluded }
-        InsightsState(d, INSIGHT_WINDOWS.map { windowInsights(counted, today, it, zone) }, monthInsights(counted, today, zone),
-            config.monthlyCapMinor, rows.count { it.status == TransactionStatus.NEEDS_REVIEW }, categoryBudgets, groupBudgets, accountBalances(accounts, rows), hide, loaded = true)
+        val payPeriod = schedule?.periodOn(today)
+        val range = when {
+            request == null -> if (payPeriod != null) InsightRange.PayCycle else InsightRange.Rolling(INSIGHT_WINDOWS.first())
+            request == InsightRange.PayCycle && payPeriod == null -> InsightRange.Rolling(INSIGHT_WINDOWS.first())
+            else -> request
+        }
+        val selected = when (range) {
+            is InsightRange.Rolling -> rangeInsights(counted, today.minus(range.days - 1, DateTimeUnit.DAY), today, zone)
+            InsightRange.PayCycle -> payPeriod?.let { rangeInsights(counted, it.start, today, zone, it.previousStart) }
+            is InsightRange.Custom -> rangeInsights(counted, range.start, range.end, zone)
+        }
+        val years = insightYears(counted, zone)
+        InsightsState(
+            range = range, selected = selected, windows = INSIGHT_WINDOWS.map { windowInsights(counted, today, it, zone) },
+            payPeriod = payPeriod, hasPaySchedule = schedule != null, years = years,
+            yearConfirmed = years.firstOrNull()?.let { yearInsights(counted, it, today, zone).confirmed } ?: 0,
+            month = monthInsights(counted, today, zone), budget = config.monthlyCapMinor,
+            pending = rows.count { it.status == TransactionStatus.NEEDS_REVIEW }, categoryBudgets = categoryBudgets, groupBudgets = groupBudgets,
+            accounts = accountBalances(accounts, rows), hideAmounts = hide, loaded = true,
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), InsightsState())
-    fun days(value: Int) { days.value = value }
+    fun select(range: InsightRange) { requested.value = range }
+    fun days(value: Int) = select(InsightRange.Rolling(value))
+}
+
+/** Money that started a debt is borrowed or lent, not earned or spent, so Insights and the year review leave it out. */
+internal fun disbursementIds(debts: DebtRepository?): Flow<Set<Long>> =
+    debts?.observeDebts()?.map { list -> list.mapNotNull { it.disbursementTransactionId }.toSet() } ?: flowOf(emptySet())
+
+data class YearState(val insights: YearInsights? = null, val hideAmounts: Boolean = true, val loaded: Boolean = false)
+
+/** The year review deck for [year]; rows match Insights: confirmed only, disbursements excluded. */
+class YearModel(repository: TransactionRepository, preferences: AppPreferences, debts: DebtRepository?, year: Int) : ScreenModel() {
+    val state = combine(repository.observeAll(), disbursementIds(debts), preferences.hideAmounts, localToday()) { rows, excluded, hide, today ->
+        YearState(yearInsights(rows.filter { it.id !in excluded }, year, today, TimeZone.currentSystemDefault()), hide, loaded = true)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), YearState())
+}
+
+enum class PayCadence { WEEKLY, BIWEEKLY, MONTHLY }
+
+/** The editor's inputs. [secondDay] is null for a single payday; 31 means the last day of the month. */
+data class PayScheduleDraft(
+    val cadence: PayCadence = PayCadence.BIWEEKLY,
+    val anchor: LocalDate? = null,
+    val firstDay: Int = 15,
+    val secondDay: Int? = 31,
+    val weekend: WeekendRule = WeekendRule.FRIDAY_BEFORE,
+) {
+    fun toSchedule(): PaySchedule? = when (cadence) {
+        PayCadence.WEEKLY -> anchor?.let { PaySchedule.EveryWeeks(it, 1, weekend) }
+        PayCadence.BIWEEKLY -> anchor?.let { PaySchedule.EveryWeeks(it, 2, weekend) }
+        PayCadence.MONTHLY -> PaySchedule.MonthDays(listOfNotNull(firstDay, secondDay).distinct(), weekend)
+    }
+}
+
+private fun PaySchedule.toDraft() = when (this) {
+    is PaySchedule.EveryWeeks -> PayScheduleDraft(if (weeks == 1) PayCadence.WEEKLY else PayCadence.BIWEEKLY, anchor, weekend = weekend)
+    is PaySchedule.MonthDays -> PayScheduleDraft(PayCadence.MONTHLY, firstDay = days.first(), secondDay = days.getOrNull(1), weekend = weekend)
+}
+
+class PayScheduleModel(private val preferences: AppPreferences) : ScreenModel() {
+    val saved = preferences.paySchedule.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    var draft by mutableStateOf(PayScheduleDraft())
+        private set
+    private var seeded = false
+
+    init {
+        work { preferences.paySchedule.first()?.let { if (!seeded) { seeded = true; draft = it.toDraft() } } }
+    }
+
+    fun update(change: PayScheduleDraft.() -> PayScheduleDraft) { seeded = true; draft = draft.change() }
+    fun save() = work {
+        val schedule = requireNotNull(draft.toSchedule()) { "Choose a payday first." }
+        preferences.setPaySchedule(schedule)
+        mutableEvents.emit(UiEvent.Message("Pay schedule saved"))
+    }
+    fun remove() = work {
+        preferences.setPaySchedule(null)
+        draft = PayScheduleDraft()
+        mutableEvents.emit(UiEvent.Message("Pay schedule removed"))
+    }
 }
 /** The monthly cap and expense categories; null until both have loaded. */
 data class BudgetGroupDraft(val id: Long, val name: String, val amount: String, val percent: Boolean, val categoryIds: Set<Long>)
@@ -586,7 +677,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
 
 data class SettingsState(val palette: NotiflyPalette = NotiflyPalette.Ube, val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val crashReporting: Boolean = false,
-    val pinSet: Boolean = false, val biometric: Boolean = false, val billReminderDays: Int? = null)
+    val pinSet: Boolean = false, val biometric: Boolean = false, val billReminderDays: Int? = null, val paySchedule: PaySchedule? = null)
 class SettingsModel(private val preferences: AppPreferences) : ScreenModel() {
     val state = combine(preferences.palette, preferences.themeMode, preferences.crashReporting) { palette, mode, crash ->
         SettingsState(palette, mode, crashReporting = crash)
@@ -594,6 +685,7 @@ class SettingsModel(private val preferences: AppPreferences) : ScreenModel() {
         .combine(preferences.pinSet) { s, pin -> s.copy(pinSet = pin) }
         .combine(preferences.biometricUnlock) { s, bio -> s.copy(biometric = bio) }
         .combine(preferences.billReminderDays) { s, days -> s.copy(billReminderDays = days) }
+        .combine(preferences.paySchedule) { s, schedule -> s.copy(paySchedule = schedule) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SettingsState())
     /** Asynchronously stores the reminder lead time in days, or disables reminders for null; non-cancellation failures become UI messages. */
     fun billReminders(days: Int?) = work { preferences.setBillReminderDays(days) }
