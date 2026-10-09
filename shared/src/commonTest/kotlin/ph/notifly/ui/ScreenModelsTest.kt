@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import kotlinx.datetime.plus
 import ph.notifly.domain.model.Account
 import ph.notifly.domain.model.AccountType
 import ph.notifly.domain.model.AllowedApp
@@ -93,6 +94,27 @@ class ScreenModelsTest {
             val local = saved.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault())
             assertEquals(14, local.hour)
             assertEquals(30, local.minute)
+        } finally { Dispatchers.resetMain() }
+    }
+    @Test fun dateEditResetsTimeButSameDateKeepsItAndTimeCanBeSetAfterward() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val repository = DemoTransactions()
+            val original = kotlin.time.Instant.parse("2026-05-04T18:27:00Z")
+            repository.upsert(repository.byId(2)!!.copy(occurredAt = original))
+            val editor = EditorModel(repository, 2, ledger = DemoLedger(repository), apps = DemoAllowList())
+            runCurrent()
+            val loaded = editor.state.value
+            val loadedLocal = original.toLocalDateTime(TimeZone.currentSystemDefault())
+            assertEquals(loadedLocal.date.toString(), loaded.date)
+            assertEquals("${loadedLocal.hour.toString().padStart(2, '0')}:${loadedLocal.minute.toString().padStart(2, '0')}", loaded.time)
+            editor.edit(time = "15:42")
+            editor.edit(date = editor.state.value.date)
+            assertEquals("15:42", editor.state.value.time)
+            editor.edit(date = loadedLocal.date.plus(1, kotlinx.datetime.DateTimeUnit.DAY).toString())
+            assertEquals("00:00", editor.state.value.time)
+            editor.edit(time = "09:18")
+            assertEquals("09:18", editor.state.value.time)
         } finally { Dispatchers.resetMain() }
     }
     @Test fun newEntryRightAfterReconcileMovesTheBalance() = runTest {

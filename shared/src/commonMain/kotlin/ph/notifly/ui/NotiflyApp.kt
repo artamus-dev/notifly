@@ -79,8 +79,8 @@ class DemoDataModel : ViewModel() {
     class Data(val seed: Int) {
         val captures = DemoCaptures()
         val transactions = DemoTransactions(demoRows(kotlin.random.Random(seed)))
-        val ledger = DemoLedger(transactions)
         val bills = DemoBills(demoRows(kotlin.random.Random(seed)))
+        val ledger = DemoLedger(transactions, bills)
         val debts = DemoDebts(demoRows(kotlin.random.Random(seed)))
         val apps = DemoAllowList()
     }

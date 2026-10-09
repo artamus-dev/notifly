@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.Flow
 import ph.notifly.domain.model.*
 
 interface LedgerRepository {
+    data class CategoryUsage(val transactions: Int, val bills: Int)
     suspend fun initialize()
     fun observeAccounts(): Flow<List<Account>>
     fun observeCategories(): Flow<List<Category>>
@@ -13,6 +14,8 @@ interface LedgerRepository {
     suspend fun saveAccount(account: Account): Long
     suspend fun deleteAccount(id: Long)
     suspend fun saveCategory(category: Category): Long
+    suspend fun categoryUsage(id: Long): CategoryUsage
+    suspend fun deleteCategory(id: Long, destinationId: Long? = null)
     suspend fun saveBudgetGroup(group: BudgetGroup): Long
     suspend fun saveFinancialConfiguration(config: FinancialConfiguration)
     suspend fun saveBudgetPlan(config: FinancialConfiguration, budgets: Map<Long, Long?>, groups: List<BudgetGroup>)

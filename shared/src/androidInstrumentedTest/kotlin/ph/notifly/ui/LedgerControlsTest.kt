@@ -90,6 +90,41 @@ class LedgerControlsTest {
         compose.waitUntil { runBlocking { ledger.observeCategories().first().any { it.name == "Coffee" } } }
         Assert.assertEquals(1_000L, runBlocking { ledger.observeCategories().first().first { it.id == original.id }.budgetMinor })
     }
+    @Test fun categoryDeleteMovesTransactionsAndBillsInLightTheme() = categoryDeleteFlow(ThemeMode.LIGHT, 1f)
+    @Test fun categoryDeleteMovesTransactionsAndBillsInDarkThemeAtLargeText() = categoryDeleteFlow(ThemeMode.DARK, 1.5f)
+    private fun categoryDeleteFlow(themeMode: ThemeMode, fontScale: Float) {
+        val transactions = DemoTransactions(emptyList())
+        val bills = DemoBills(emptyList())
+        val ledger = DemoLedger(transactions, bills)
+        val sourceId = runBlocking { ledger.saveCategory(Category(name = "[TEST] Dining", type = TransactionType.EXPENSE)) }
+        val destination = runBlocking { ledger.observeCategories().first().first { it.type == TransactionType.EXPENSE && it.name == "Food" } }
+        val transactionId = runBlocking { transactions.upsert(Transaction(title = "[TEST] Dining purchase", amountMinor = 250,
+            type = TransactionType.EXPENSE, status = TransactionStatus.NEEDS_REVIEW, category = "[TEST] Dining", categoryId = sourceId,
+            occurredAt = kotlin.time.Clock.System.now(), sourceApp = null, captureId = null, accountId = 1)) }
+        runBlocking { bills.save(Bill(name = "[TEST] Dining bill", amountMinor = 300, category = "[TEST] Dining",
+            accountId = 1, startsOn = kotlinx.datetime.LocalDate(2026, 10, 9), repeat = BillRepeat.ONCE,
+            status = TransactionStatus.CONFIRMED, createdAt = kotlin.time.Clock.System.now())) }
+        val model = LedgerSettingsModel(ledger, DemoAllowList())
+        compose.setContent {
+            NotiflyTheme(themeMode = themeMode) {
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+                    CategoryEditorScreen(model, sourceId, TransactionType.EXPENSE)
+                }
+            }
+        }
+        compose.waitUntil { model.state.value.loaded }
+        compose.onNodeWithText("Delete category").performClick()
+        compose.waitUntil { model.categoryDeletion.value?.usage != null }
+        compose.onNodeWithText("1 transaction · 1 bill attached.").assertIsDisplayed()
+        compose.onNodeWithText("Records will be moved to the selected category.", substring = true).assertExists()
+        compose.onNodeWithText("Move and delete").assertExists()
+        compose.onNodeWithText(destination.name).performClick()
+        compose.onNodeWithText("Move and delete").performClick()
+        compose.waitUntil { runBlocking { ledger.observeCategories().first().none { it.id == sourceId } } }
+        Assert.assertEquals(destination.id, runBlocking { transactions.byId(transactionId)!!.categoryId })
+        Assert.assertEquals(destination.name, runBlocking { bills.observeBills().first().single { it.name == "[TEST] Dining bill" }.category })
+    }
     private fun screenshot(name: String) {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         compose.onRoot().captureToImage().asAndroidBitmap().let { bitmap ->

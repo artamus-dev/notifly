@@ -162,7 +162,7 @@ class DemoCaptures : CaptureRepository {
     override suspend fun purgeExpired() { rows.value = rows.value.filter { it.capturedAt >= Clock.System.now() - kotlin.time.Duration.parse("24h") } }
 }
 
-class DemoLedger(private val transactions: TransactionRepository) : LedgerRepository {
+class DemoLedger(private val transactions: TransactionRepository, private val bills: DemoBills = DemoBills()) : LedgerRepository {
     private val accounts = MutableStateFlow(listOf(
         Account(1, "GCash wallet", AccountType.WALLET, linkedApps = setOf(GCASH)),
         Account(2, "Maya wallet", AccountType.WALLET, linkedApps = setOf(MAYA)),
@@ -198,11 +198,43 @@ class DemoLedger(private val transactions: TransactionRepository) : LedgerReposi
         require(category.name.isNotBlank() && category.type != TransactionType.TRANSFER)
         val old = categories.value.find { it.id == category.id }
         require(old?.name != "Other" || (category.name == "Other" && !category.archived))
+        val name = category.name.trim()
+        require(categories.value.none { it.id != category.id && it.type == category.type && it.name.equals(name, true) }) {
+            "A ${category.type.name.lowercase()} category with that name already exists. Choose another name."
+        }
         val id = category.id.takeIf { it > 0 } ?: (categories.value.maxOfOrNull { it.id } ?: 0) + 1
-        categories.value = categories.value.filterNot { it.id == id } + category.copy(id = id)
-        transactions.observeAll().first().filter { it.categoryId == id || (it.categoryId == null && it.category == old?.name && it.type == category.type) }
-            .forEach { transactions.upsert(it.copy(categoryId = id, category = category.name)) }
+        categories.value = categories.value.filterNot { it.id == id } + category.copy(id = id, name = name)
+        transactions.observeAll().first().filter { it.categoryId == id || (it.categoryId == null && it.category.equals(old?.name, true) && it.type == category.type) }
+            .forEach { transactions.upsert(it.copy(categoryId = id, category = name)) }
+        if (old != null && old.type == TransactionType.EXPENSE && old.name != name) bills.moveCategory(old.name, name)
         return id
+    }
+    override suspend fun categoryUsage(id: Long): LedgerRepository.CategoryUsage {
+        val source = categories.value.find { it.id == id } ?: error("Category no longer exists.")
+        val rows = transactions.observeAll().first()
+        return LedgerRepository.CategoryUsage(rows.count { it.type == source.type &&
+            (it.categoryId == id || (it.categoryId == null && it.category.equals(source.name, true))) },
+            if (source.type == TransactionType.EXPENSE) bills.observeBills().first().count { it.category.equals(source.name, true) } else 0)
+    }
+    override suspend fun deleteCategory(id: Long, destinationId: Long?) {
+        val source = categories.value.find { it.id == id } ?: error("Category no longer exists.")
+        require(source.name != "Other") { "Keep Other available." }
+        val usage = categoryUsage(id)
+        val destination = destinationId?.let { target -> categories.value.find { it.id == target } }
+        if (destinationId != null) require(destination != null && destination.id != source.id &&
+            destination.type == source.type && !destination.archived) { "Choose an active category of the same type." }
+        if (usage.transactions + usage.bills > 0) {
+            requireNotNull(destination) { "Choose a category to move these records to." }
+            require(destination.id != source.id && destination.type == source.type && !destination.archived) {
+                "Choose an active category of the same type."
+            }
+            transactions.observeAll().first().filter { it.type == source.type &&
+                (it.categoryId == id || (it.categoryId == null && it.category.equals(source.name, true))) }
+                .forEach { transactions.upsert(it.copy(categoryId = destination.id, category = destination.name)) }
+            if (source.type == TransactionType.EXPENSE) bills.moveCategory(source.name, destination.name)
+        }
+        categories.value = categories.value.filterNot { it.id == id }
+        budgetGroups.value = budgetGroups.value.map { it.copy(categoryIds = it.categoryIds - id) }
     }
     override suspend fun saveBudgetGroup(group: BudgetGroup): Long {
         group.validate()
@@ -273,6 +305,9 @@ class DemoBills(rows: List<Transaction> = emptyList()) : BillRepository {
     private var nextBillId = 8L
     private var nextPaymentId = 2L
     override fun observeBills() = bills
+    internal suspend fun moveCategory(source: String, destination: String) {
+        bills.value = bills.value.map { if (it.category.equals(source, true)) it.copy(category = destination) else it }
+    }
     override fun observePayments() = payments
     override suspend fun byId(id: Long) = bills.value.find { it.id == id }
     override suspend fun save(bill: Bill): Long {

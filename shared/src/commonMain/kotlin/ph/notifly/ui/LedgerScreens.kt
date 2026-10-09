@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.text.TextRange
@@ -41,6 +43,9 @@ class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListR
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), State())
     private val mutableBusy = MutableStateFlow(false)
     val busy = mutableBusy.asStateFlow()
+    data class CategoryDeletion(val usage: LedgerRepository.CategoryUsage? = null, val error: String? = null)
+    private val mutableCategoryDeletion = MutableStateFlow<CategoryDeletion?>(null)
+    val categoryDeletion = mutableCategoryDeletion.asStateFlow()
     fun save(account: Account) {
         if (mutableBusy.value) return
         mutableBusy.value = true
@@ -52,6 +57,26 @@ class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListR
         work { try { ledger.saveCategory(category); navigate("categories") } finally { mutableBusy.value = false } }
     }
     fun deleteAccount(id: Long) = work { ledger.deleteAccount(id); navigate("accounts") }
+    fun prepareCategoryDeletion(id: Long) {
+        mutableCategoryDeletion.value = CategoryDeletion()
+        work {
+            try { mutableCategoryDeletion.value = CategoryDeletion(usage = ledger.categoryUsage(id)) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { mutableCategoryDeletion.value = CategoryDeletion(error = e.message ?: "Couldn't check attached records.") }
+        }
+    }
+    fun deleteCategory(id: Long, destinationId: Long?) {
+        if (mutableBusy.value) return
+        mutableBusy.value = true
+        mutableCategoryDeletion.value = mutableCategoryDeletion.value?.copy(error = null)
+        work {
+            try { ledger.deleteCategory(id, destinationId); mutableCategoryDeletion.value = null; navigate("categories") }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: IllegalArgumentException) { mutableCategoryDeletion.value = mutableCategoryDeletion.value?.copy(error = e.message ?: "Choose a valid destination.") }
+            catch (e: Exception) { mutableCategoryDeletion.value = mutableCategoryDeletion.value?.copy(error = "Couldn't delete the category. Please try again.") }
+            finally { mutableBusy.value = false }
+        }
+    }
     fun discardDraft(id: Long) = work { ledger.deleteDraft(id) }
 }
 
@@ -328,9 +353,11 @@ fun CategoriesScreen(model: LedgerSettingsModel) {
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: TransactionType) {
     val s by model.state.collectAsState()
     val busy by model.busy.collectAsState()
+    val deletion by model.categoryDeletion.collectAsState()
     if (!s.loaded) { CircularProgressIndicator(); return }
     val original = s.categories.find { it.id == id }
     if (id != 0L && original == null) { Text("Category no longer exists."); return }
@@ -355,6 +382,8 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
         }
         if (nameError == null) model.save(Category(id, name.trim(), type, archived, original?.budgetMinor))
     }
+    var showDelete by remember(id) { mutableStateOf(false) }
+    var destinationId by remember(id) { mutableStateOf<Long?>(null) }
     StickyActionScaffold(actions = {
         Button(enabled = !busy, onClick = save, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(if (busy) "Saving…" else "Save category") }
     }, topBarAction = { TextButton(enabled = !busy, onClick = save) { Text(if (busy) "Saving…" else "Save category") }
@@ -365,6 +394,42 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
                 supportingText = nameError?.let { { Text(it) } }) }
             if (original != null) item { SettingsGroup { SettingsRow("Archived", "Preserve history and budgets; hide from new entries",
                 checked = archived, onCheckedChange = if (original.name != "Other") { { archived = it } } else null) } }
+            if (original != null && original.name != "Other") item {
+                TextButton(enabled = !busy, onClick = { showDelete = true; destinationId = null; model.prepareCategoryDeletion(id) }) {
+                    Text("Delete category", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+    }
+    if (showDelete) {
+        val usage = deletion?.usage
+        val attached = (usage?.transactions ?: 0) + (usage?.bills ?: 0)
+        ModalBottomSheet(onDismissRequest = { if (!busy) showDelete = false }) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Delete ${original!!.name}?", style = MaterialTheme.typography.titleLarge)
+                if (usage == null) CircularProgressIndicator()
+                else {
+                    Text("${usage.transactions} ${if (usage.transactions == 1) "transaction" else "transactions"} · ${usage.bills} ${if (usage.bills == 1) "bill" else "bills"} attached.")
+                    if (attached > 0) Text("Records will be moved to the selected category. The source category’s budget and group membership will be removed; the destination keeps its settings.")
+                    else Text("The source category’s budget and group membership will be removed.")
+                    if (attached > 0) {
+                        Text("Move records to", style = MaterialTheme.typography.titleSmall)
+                        s.categories.filter { it.id != id && it.type == type && !it.archived }.forEach { category ->
+                            ListItem(headlineContent = { Text(category.name) }, leadingContent = {
+                                RadioButton(selected = destinationId == category.id, onClick = { destinationId = category.id }, enabled = !busy)
+                            }, modifier = Modifier.clickable(enabled = !busy) { destinationId = category.id })
+                        }
+                    } else Text("This category has no attached records.")
+                }
+                deletion?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(onClick = { showDelete = false }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Cancel") }
+                    Button(onClick = { model.deleteCategory(id, destinationId) },
+                        enabled = !busy && usage != null && (attached == 0 || destinationId != null), modifier = Modifier.weight(1f)) {
+                        Text(if (busy) "Deleting…" else if (attached > 0) "Move and delete" else "Delete category")
+                    }
+                }
+            }
         }
     }
 }

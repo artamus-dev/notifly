@@ -476,7 +476,7 @@ fun BillEditorScreen(model: BillEditorModel, appLabels: Map<String, String> = em
                 pickerState.selectedDateMillis?.let { ms -> model.edit(due = Instant.fromEpochMilliseconds(ms).toLocalDateTime(TimeZone.UTC).date) }
                 showDate = false
             }) { Text("OK") } },
-            dismissButton = { TextButton(onClick = { showDate = false }) { Text("Cancel") } }) { DatePicker(state = pickerState) }
+            dismissButton = { TextButton(onClick = { showDate = false }) { Text("Cancel") } }) { PickerTypography { DatePicker(state = pickerState) } }
     }
     if (delete) AlertDialog(onDismissRequest = { delete = false }, title = { Text("Delete bill?") },
         text = { Text("Payments already recorded stay in your transactions.") },
