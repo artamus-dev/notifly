@@ -28,6 +28,11 @@
             android:name=".MainActivity"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
         </activity>
 
         <activity-alias android:name=".LauncherUbeSystem"
@@ -165,5 +170,7 @@
         <!-- Bypasses SentryInitProvider's auto-init; CrashReporting.start() gates
              init on the user's opt-in preference instead. -->
         <meta-data android:name="io.sentry.auto-init" android:value="false" />
+        <meta-data android:name="io.sentry.environment" android:value="${sentryEnvironment}" />
+        <meta-data android:name="io.sentry.auto-session-tracking.enable" android:value="true" />
     </application>
 </manifest>

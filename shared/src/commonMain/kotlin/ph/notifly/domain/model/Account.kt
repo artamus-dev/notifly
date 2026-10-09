@@ -22,12 +22,15 @@ data class Account(
     val archived: Boolean = false,
     val linkedApps: Set<String> = emptySet(),
     val creditLimitMinor: Long? = null,
+    /** "Lock funds": savings you don't plan to touch, shown on Home but left out of the headline balance and accounts total. */
+    val excludedFromBalance: Boolean = false,
 ) {
     /**
      * Checks account fields without changing them.
      * @throws IllegalArgumentException if the name is blank, a supplied last-four value is not four ASCII
      * digits, a supplied billing day is outside 1–31, or a supplied credit limit in centavos is not positive.
-     * Card type, billing days, and credit limit must all be null for non-card accounts.
+     * Card type, billing days, and credit limit must all be null for non-card accounts, and card debt can't be
+     * excluded from the balance: hiding what you owe would overstate what you have.
      */
     fun validate() {
         require(name.isNotBlank()) { "Enter an account name." }
@@ -35,6 +38,7 @@ data class Account(
         require(dueDate == null || dueDate in 1..31) { "Due day must be 1–31." }
         require(statementDate == null || statementDate in 1..31) { "Statement day must be 1–31." }
         require(creditLimitMinor == null || creditLimitMinor > 0) { "Enter a credit limit above zero." }
+        require(!excludedFromBalance || type != AccountType.CARD) { "Card debt can't be locked." }
         require(type == AccountType.CARD || (cardType == null && dueDate == null && statementDate == null && creditLimitMinor == null))
     }
 }
@@ -42,7 +46,29 @@ data class Account(
 data class Category(val id: Long = 0, val name: String, val type: TransactionType,
     val archived: Boolean = false, val budgetMinor: Long? = null)
 
-val DEFAULT_EXPENSE_CATEGORIES = listOf("Food", "Transport", "Bills", "Shopping", "Other")
+data class BudgetGroup(val id: Long = 0, val name: String, val fixedLimitMinor: Long? = null,
+    val incomeBasisPoints: Int? = null, val categoryIds: Set<Long> = emptySet()) {
+    fun limit(plannedIncomeMinor: Long?): Long? = when {
+        fixedLimitMinor != null -> fixedLimitMinor
+        incomeBasisPoints != null && plannedIncomeMinor != null -> plannedIncomeMinor / 10_000 * incomeBasisPoints + (plannedIncomeMinor % 10_000) * incomeBasisPoints / 10_000
+        else -> null
+    }
+    fun validate() {
+        require(name.isNotBlank()) { "Enter a group name." }
+        require((fixedLimitMinor != null) xor (incomeBasisPoints != null)) { "Choose a fixed limit or a percentage of planned income." }
+        require(fixedLimitMinor == null || fixedLimitMinor > 0) { "Enter a limit above zero." }
+        require(incomeBasisPoints == null || incomeBasisPoints in 1..10_000) { "Enter a percentage from 0.01% to 100%." }
+    }
+}
+
+data class FinancialConfiguration(val monthlyCapMinor: Long? = null, val plannedIncomeMinor: Long? = null) {
+    fun validate() {
+        require(monthlyCapMinor == null || monthlyCapMinor > 0) { "Enter a monthly allocation cap above zero." }
+        require(plannedIncomeMinor == null || plannedIncomeMinor > 0) { "Enter planned monthly income above zero." }
+    }
+}
+
+val DEFAULT_EXPENSE_CATEGORIES = listOf("Food", "Transport", "Bills", "Shopping", DEBT_PAYMENTS_CATEGORY, "Other")
 val DEFAULT_INCOME_CATEGORIES = listOf("Salary", "Business", "Interest", "Refunds", "Gifts", "Other")
 
 data class CapturedDraft(
@@ -50,6 +76,8 @@ data class CapturedDraft(
     val type: TransactionType, val inbound: Boolean?, val occurredAt: Instant, val sourceApp: String,
     val accountId: Long? = null, val toAccountId: Long? = null,
     val accountHint: String? = null,
+    /** Only a TRANSFER carries a fee. */
+    val feeMinor: Long = 0,
 )
 
 fun billingDate(year: Int, month: Int, day: Int): LocalDate {

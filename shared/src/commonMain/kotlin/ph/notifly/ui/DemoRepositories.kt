@@ -4,9 +4,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atTime
+import kotlinx.datetime.minus
 import kotlinx.datetime.plus
+import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import ph.notifly.domain.model.*
 import ph.notifly.domain.repository.*
@@ -18,6 +22,11 @@ import kotlin.time.Instant
 
 private const val GCASH = "com.globe.gcash.android"
 private const val MAYA = "com.paymaya"
+
+private const val DEMO_LOAN_IN = "Shopee SLoan cash out"
+private const val DEMO_LOAN_PAYMENT = "SLoan payment"
+private const val DEMO_FAMILY_PAYMENT = "GCash to Mama"
+private const val DEMO_LENT = "Sent to Jun"
 
 private class DemoExpense(val title: String, val category: String, val app: String, val lowPesos: Int, val highPesos: Int)
 
@@ -53,9 +62,51 @@ fun demoRows(random: Random = Random.Default): List<Transaction> {
     val transfer = Transaction(title = "GCash to Maya", amountMinor = pesos(2000, 5000), type = TransactionType.TRANSFER,
         status = TransactionStatus.CONFIRMED, category = "Transfer", occurredAt = ago(20), sourceApp = GCASH, captureId = null,
         fromApp = GCASH, toApp = MAYA, toAccountId = 2, accountId = 1)
-    return (expenses + pending + cashIns + salary + freelance + refund + transfer)
+    // Fixed debt activity that DemoDebts links by title: a loan that arrived, payments made and pending, money lent.
+    fun debtRow(title: String, minor: Long, type: TransactionType, status: TransactionStatus, category: String, at: Instant) =
+        Transaction(title = title, amountMinor = minor, type = type, status = status, category = category, occurredAt = at,
+            sourceApp = GCASH, captureId = null, accountId = 1)
+    val debtRows = listOf(
+        debtRow(DEMO_LOAN_IN, 1_800_000, TransactionType.INCOME, TransactionStatus.CONFIRMED, LOAN_CATEGORY, now - 150.days),
+        debtRow(DEMO_LOAN_PAYMENT, 185_000, TransactionType.EXPENSE, TransactionStatus.CONFIRMED, DEBT_PAYMENTS_CATEGORY, now - 26.days),
+        debtRow(DEMO_LOAN_PAYMENT, 185_000, TransactionType.EXPENSE, TransactionStatus.NEEDS_REVIEW, DEBT_PAYMENTS_CATEGORY, now - 1.days),
+        debtRow(DEMO_FAMILY_PAYMENT, 50_000, TransactionType.EXPENSE, TransactionStatus.CONFIRMED, DEBT_PAYMENTS_CATEGORY, now - 9.days),
+        debtRow(DEMO_LENT, 350_000, TransactionType.EXPENSE, TransactionStatus.CONFIRMED, LOAN_CATEGORY, now - 12.days),
+    )
+    return (expenses + pending + cashIns + salary + freelance + refund + transfer + debtRows + demoHistory(now, random, ::pesos))
         .sortedByDescending { it.occurredAt }
         .mapIndexed { index, row -> row.copy(id = index + 1L) }
+}
+
+/** About a year of confirmed history, all dated before the randomised block so the top of every screen is unchanged. */
+private fun demoHistory(now: Instant, random: Random, pesos: (Int, Int) -> Long): List<Transaction> {
+    val zone = TimeZone.currentSystemDefault()
+    val cutoff = now.toLocalDateTime(zone).date.minus(29, DateTimeUnit.DAY)
+    val first = cutoff.minus(12, DateTimeUnit.MONTH).let { LocalDate(it.year, it.month, 1) }
+    fun row(title: String, minor: Long, type: TransactionType, category: String, date: LocalDate, app: String) =
+        Transaction(title = title, amountMinor = minor, type = type, status = TransactionStatus.CONFIRMED, category = category,
+            occurredAt = date.atTime(12, 0).toInstant(zone), sourceApp = app, captureId = null, accountId = if (app == GCASH) 1 else 2)
+    val out = mutableListOf<Transaction>()
+    var payday = cutoff
+    while (payday.dayOfWeek != DayOfWeek.MONDAY) payday = payday.minus(1, DateTimeUnit.DAY)
+    while (payday >= first) {
+        out += row("ACME Corp payroll", pesos(28000, 42000), TransactionType.INCOME, "Income", payday, GCASH)
+        payday = payday.minus(14, DateTimeUnit.DAY)
+    }
+    var month = first
+    while (month <= cutoff) {
+        val length = month.plus(1, DateTimeUnit.MONTH).minus(1, DateTimeUnit.DAY).day
+        listOf("Meralco" to (8 to (2200 to 4800)), "Globe Postpaid" to (15 to (999 to 1499))).forEach { (title, bill) ->
+            val date = LocalDate(month.year, month.month, minOf(bill.first, length))
+            if (date <= cutoff) out += row(title, pesos(bill.second.first, bill.second.second), TransactionType.EXPENSE, "Bills", date, GCASH)
+        }
+        repeat(15) {
+            val date = month.plus(random.nextInt(0, length), DateTimeUnit.DAY)
+            if (date <= cutoff) DEMO_EXPENSES.random(random).let { out += row(it.title, pesos(it.lowPesos, it.highPesos), TransactionType.EXPENSE, it.category, date, it.app) }
+        }
+        month = month.plus(1, DateTimeUnit.MONTH)
+    }
+    return out
 }
 
 /** Isolated, explicitly selected demo data; never inserted into the user's ledger. */
@@ -75,10 +126,12 @@ class DemoTransactions(initial: List<Transaction> = listOf(
             .take(limit)
     }
     override suspend fun byId(id: Long) = rows.value.find { it.id == id }
-    override suspend fun importTransactions(transactions: List<Transaction>): Int {
+    override suspend fun importTransactions(transactions: List<Transaction>, onProgress: suspend (Int) -> Unit): Int {
+        onProgress(0)
         val known = rows.value.map { it.copy(id = 0, captureId = null, status = TransactionStatus.NEEDS_REVIEW) }.toMutableSet()
         val added = transactions.map { it.copy(id = 0, captureId = null, status = TransactionStatus.NEEDS_REVIEW) }.filter { known.add(it) }
         added.forEach { upsert(it) }
+        transactions.indices.forEach { onProgress(it + 1) }
         return added.size
     }
     override suspend fun upsert(transaction: Transaction): Long {
@@ -144,19 +197,23 @@ class DemoCaptures : CaptureRepository {
     override suspend fun purgeExpired() { rows.value = rows.value.filter { it.capturedAt >= Clock.System.now() - kotlin.time.Duration.parse("24h") } }
 }
 
-class DemoLedger(private val transactions: TransactionRepository) : LedgerRepository {
+class DemoLedger(private val transactions: TransactionRepository, private val bills: DemoBills = DemoBills()) : LedgerRepository {
     private val accounts = MutableStateFlow(listOf(
         Account(1, "GCash wallet", AccountType.WALLET, linkedApps = setOf(GCASH)),
         Account(2, "Maya wallet", AccountType.WALLET, linkedApps = setOf(MAYA)),
-        Account(3, "Everyday rewards credit card", AccountType.CARD, balanceMinor = 1750000, creditLimitMinor = 5000000),
-        Account(4, "Emergency savings", AccountType.BANK, balanceMinor = 2500000)))
+        Account(3, "Everyday rewards credit card", AccountType.CARD, cardType = "Visa", balanceMinor = 1750000, creditLimitMinor = 5000000),
+        Account(4, "Emergency savings", AccountType.BANK, balanceMinor = 2500000, excludedFromBalance = true)))
     private val categories = MutableStateFlow((DEFAULT_EXPENSE_CATEGORIES.map { it to TransactionType.EXPENSE } +
         (DEFAULT_INCOME_CATEGORIES + "Income").map { it to TransactionType.INCOME }).mapIndexed { i, (name, type) -> Category(i + 1L, name, type) })
+    private val budgetGroups = MutableStateFlow(emptyList<BudgetGroup>())
+    private val financialConfiguration = MutableStateFlow(FinancialConfiguration())
     private val drafts = MutableStateFlow(listOf(CapturedDraft(1, title = "Purchase awaiting account assignment",
         amountMinor = 12500, type = TransactionType.EXPENSE, inbound = false, occurredAt = Clock.System.now(), sourceApp = MAYA)))
     override suspend fun initialize() = Unit
     override fun observeAccounts() = accounts
     override fun observeCategories() = categories
+    override fun observeBudgetGroups() = budgetGroups
+    override fun observeFinancialConfiguration() = financialConfiguration
     override fun observeDrafts() = drafts
     override suspend fun saveAccount(account: Account): Long {
         account.validate()
@@ -176,11 +233,74 @@ class DemoLedger(private val transactions: TransactionRepository) : LedgerReposi
         require(category.name.isNotBlank() && category.type != TransactionType.TRANSFER)
         val old = categories.value.find { it.id == category.id }
         require(old?.name != "Other" || (category.name == "Other" && !category.archived))
+        val name = category.name.trim()
+        require(categories.value.none { it.id != category.id && it.type == category.type && it.name.equals(name, true) }) {
+            "A ${category.type.name.lowercase()} category with that name already exists. Choose another name."
+        }
         val id = category.id.takeIf { it > 0 } ?: (categories.value.maxOfOrNull { it.id } ?: 0) + 1
-        categories.value = categories.value.filterNot { it.id == id } + category.copy(id = id)
-        transactions.observeAll().first().filter { it.categoryId == id || (it.categoryId == null && it.category == old?.name && it.type == category.type) }
-            .forEach { transactions.upsert(it.copy(categoryId = id, category = category.name)) }
+        categories.value = categories.value.filterNot { it.id == id } + category.copy(id = id, name = name)
+        transactions.observeAll().first().filter { it.categoryId == id || (it.categoryId == null && it.category.equals(old?.name, true) && it.type == category.type) }
+            .forEach { transactions.upsert(it.copy(categoryId = id, category = name)) }
+        if (old != null && old.type == TransactionType.EXPENSE && old.name != name) bills.moveCategory(old.name, name)
         return id
+    }
+    override suspend fun categoryUsage(id: Long): LedgerRepository.CategoryUsage {
+        val source = categories.value.find { it.id == id } ?: error("Category no longer exists.")
+        val rows = transactions.observeAll().first()
+        return LedgerRepository.CategoryUsage(rows.count { it.type == source.type &&
+            (it.categoryId == id || (it.categoryId == null && it.category.equals(source.name, true))) },
+            if (source.type == TransactionType.EXPENSE) bills.observeBills().first().count { it.category.equals(source.name, true) } else 0)
+    }
+    override suspend fun deleteCategory(id: Long, destinationId: Long?) {
+        val source = categories.value.find { it.id == id } ?: error("Category no longer exists.")
+        require(source.name != "Other") { "Keep Other available." }
+        val usage = categoryUsage(id)
+        val destination = destinationId?.let { target -> categories.value.find { it.id == target } }
+        if (destinationId != null) require(destination != null && destination.id != source.id &&
+            destination.type == source.type && !destination.archived) { "Choose an active category of the same type." }
+        if (usage.transactions + usage.bills > 0) {
+            requireNotNull(destination) { "Choose a category to move these records to." }
+            require(destination.id != source.id && destination.type == source.type && !destination.archived) {
+                "Choose an active category of the same type."
+            }
+            transactions.observeAll().first().filter { it.type == source.type &&
+                (it.categoryId == id || (it.categoryId == null && it.category.equals(source.name, true))) }
+                .forEach { transactions.upsert(it.copy(categoryId = destination.id, category = destination.name)) }
+            if (source.type == TransactionType.EXPENSE) bills.moveCategory(source.name, destination.name)
+        }
+        categories.value = categories.value.filterNot { it.id == id }
+        budgetGroups.value = budgetGroups.value.map { it.copy(categoryIds = it.categoryIds - id) }
+    }
+    override suspend fun saveBudgetGroup(group: BudgetGroup): Long {
+        group.validate()
+        budgetGroups.value = budgetGroups.value.filterNot { it.id == group.id } + group.copy(id = group.id.takeIf { it > 0 } ?: ((budgetGroups.value.maxOfOrNull { it.id } ?: 0) + 1))
+        return budgetGroups.value.last().id
+    }
+    override suspend fun saveFinancialConfiguration(config: FinancialConfiguration) { config.validate(); financialConfiguration.value = config }
+    override suspend fun saveBudgetPlan(config: FinancialConfiguration, budgets: Map<Long, Long?>, groups: List<BudgetGroup>) {
+        val memberships = groups.flatMap { it.categoryIds }
+        require(memberships.distinct().size == memberships.size) { "A category can belong to one budget group." }
+        groups.forEach(BudgetGroup::validate)
+        val nextCategories = categories.value.map { category ->
+            if (groups.any { category.id in it.categoryIds }) category.copy(budgetMinor = null)
+            else if (category.id in budgets) category.copy(budgetMinor = budgets[category.id]) else category
+        }
+        config.validate()
+        var allocation = nextCategories.filter { it.type == TransactionType.EXPENSE && it.id !in memberships }
+            .sumOf { it.budgetMinor ?: 0L }
+        groups.forEach { group ->
+            val limit = group.limit(config.plannedIncomeMinor) ?: error("Set planned monthly income before using percentage budget groups.")
+            require(allocation <= Long.MAX_VALUE - limit) { "Budget allocations are too large." }
+            allocation += limit
+        }
+        require(config.monthlyCapMinor == null || allocation <= config.monthlyCapMinor) {
+            "Groups and category budgets add up to more than the monthly allocation cap. Raise it or lower an allocation."
+        }
+        var nextId = maxOf(budgetGroups.value.maxOfOrNull { it.id } ?: 0L, groups.maxOfOrNull { it.id } ?: 0L)
+        val nextGroups = groups.map { group -> group.copy(id = group.id.takeIf { it > 0 } ?: ++nextId) }
+        categories.value = nextCategories
+        budgetGroups.value = nextGroups
+        financialConfiguration.value = config
     }
     override suspend fun deleteDraft(id: Long) { drafts.value = drafts.value.filterNot { it.id == id } }
     override suspend fun confirmDraft(id: Long, transaction: Transaction): Long {
@@ -220,6 +340,9 @@ class DemoBills(rows: List<Transaction> = emptyList()) : BillRepository {
     private var nextBillId = 8L
     private var nextPaymentId = 2L
     override fun observeBills() = bills
+    internal suspend fun moveCategory(source: String, destination: String) {
+        bills.value = bills.value.map { if (it.category.equals(source, true)) it.copy(category = destination) else it }
+    }
     override fun observePayments() = payments
     override suspend fun byId(id: Long) = bills.value.find { it.id == id }
     override suspend fun save(bill: Bill): Long {
@@ -272,5 +395,59 @@ class DemoBills(rows: List<Transaction> = emptyList()) : BillRepository {
         payments.value = payments.value.filterNot { it.id == paymentId }
         byId(payment.billId)?.let { save(it.copy(settled = maxOf(0, it.settled - 1))) }
     }
+    override suspend fun markReminded(id: Long, due: LocalDate) { byId(id)?.let { save(it.copy(remindedFor = due)) } }
+}
+
+/**
+ * Isolated demo debts relative to today: an installment loan due soon with a payment still in review,
+ * an overdue salary loan, a family IOU, money lent out, and one paid off. [rows] supplies linked transactions.
+ */
+class DemoDebts(private val rows: List<Transaction> = emptyList()) : DebtRepository {
+    private val now = Clock.System.now()
+    private val today = now.toLocalDateTime(TimeZone.currentSystemDefault()).date
+    private fun row(title: String, status: TransactionStatus = TransactionStatus.CONFIRMED) = rows.find { it.title == title && it.status == status }?.id
+    private fun months(n: Int, days: Int) = today.plus(n, DateTimeUnit.MONTH).plus(days, DateTimeUnit.DAY)
+    private val debts = MutableStateFlow(listOf(
+        Debt(1, "SLoan", "Shopee SLoan", DebtDirection.I_OWE, DebtKind.INSTALLMENT, 1_800_000, 2_220_000, paidBeforeMinor = 740_000,
+            installmentMinor = 185_000, installmentCount = 12, repeat = BillRepeat.MONTHLY, firstDueOn = months(-5, 4),
+            disbursementTransactionId = row(DEMO_LOAN_IN), createdAt = now),
+        Debt(2, "BPI Salary Loan", "BPI", DebtDirection.I_OWE, DebtKind.INSTALLMENT, 5_000_000, 6_240_000, paidBeforeMinor = 520_000,
+            installmentMinor = 260_000, installmentCount = 24, repeat = BillRepeat.MONTHLY, firstDueOn = months(-2, -3), createdAt = now),
+        Debt(3, "Mama", "Mama", DebtDirection.I_OWE, DebtKind.OPEN, 500_000, 500_000, createdAt = now),
+        Debt(4, "Jun", "Jun", DebtDirection.OWED_TO_ME, DebtKind.OPEN, 350_000, 350_000, disbursementTransactionId = row(DEMO_LENT), createdAt = now),
+        Debt(5, "Home Credit phone", "Home Credit", DebtDirection.I_OWE, DebtKind.INSTALLMENT, 800_000, 900_000, paidBeforeMinor = 900_000,
+            installmentMinor = 150_000, installmentCount = 6, repeat = BillRepeat.MONTHLY, firstDueOn = months(-8, 0), createdAt = now),
+    ))
+    private val payments = MutableStateFlow(listOfNotNull(
+        row(DEMO_LOAN_PAYMENT)?.let { DebtPayment(1, 1, it, now) },
+        row(DEMO_LOAN_PAYMENT, TransactionStatus.NEEDS_REVIEW)?.let { DebtPayment(2, 1, it, now) },
+        row(DEMO_FAMILY_PAYMENT)?.let { DebtPayment(3, 3, it, now) },
+    ))
+    private var nextDebtId = 6L
+    private var nextPaymentId = 4L
+    private fun tied(transactionId: Long, excludingDebt: Long = 0) =
+        payments.value.any { it.transactionId == transactionId } || debts.value.any { it.id != excludingDebt && it.disbursementTransactionId == transactionId }
+    override fun observeDebts() = debts
+    override fun observePayments() = payments
+    override suspend fun byId(id: Long) = debts.value.find { it.id == id }
+    override suspend fun save(debt: Debt): Long {
+        debt.validate()
+        val id = debt.id.takeIf { it > 0 } ?: nextDebtId++
+        debt.disbursementTransactionId?.let { require(!tied(it, id)) { "That transaction is already tied to a debt." } }
+        debts.value = debts.value.filterNot { it.id == id } + debt.copy(id = id)
+        return id
+    }
+    override suspend fun delete(id: Long) {
+        debts.value = debts.value.filterNot { it.id == id }
+        payments.value = payments.value.filterNot { it.debtId == id }
+    }
+    override suspend fun link(debtId: Long, transactionId: Long): Long {
+        requireNotNull(byId(debtId)) { "That debt no longer exists." }
+        require(!tied(transactionId)) { "That transaction is already tied to a debt." }
+        val id = nextPaymentId++
+        payments.value = payments.value + DebtPayment(id, debtId, transactionId, Clock.System.now())
+        return id
+    }
+    override suspend fun unlink(transactionId: Long) { payments.value = payments.value.filterNot { it.transactionId == transactionId } }
     override suspend fun markReminded(id: Long, due: LocalDate) { byId(id)?.let { save(it.copy(remindedFor = due)) } }
 }

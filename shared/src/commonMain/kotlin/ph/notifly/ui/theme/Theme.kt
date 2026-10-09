@@ -3,6 +3,7 @@ package ph.notifly.ui.theme
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
@@ -18,6 +19,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import kotlin.math.max
+import kotlin.math.min
 import notifly.shared.generated.resources.*
 import org.jetbrains.compose.resources.Font
 
@@ -26,6 +32,39 @@ val LocalNotiflyAccents = staticCompositionLocalOf {
 }
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+@Composable
+internal fun ThemeMode.isDark(): Boolean = when (this) {
+    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
+}
+
+@Composable
+internal expect fun platformDynamicColorScheme(dark: Boolean): ColorScheme?
+
+/** Keep financial semantics on the same accessible role pairs as the system theme. */
+internal fun ColorScheme.financialAccents(): NotiflyAccents {
+    // Android's dynamic container foregrounds can be too pale for chart tracks.
+    fun chartColour(colour: Color): Color = (0..10).firstNotNullOf { step ->
+        val candidate = lerp(colour, onSurface, step / 10f)
+        candidate.takeIf {
+            listOf(surfaceContainerHigh, surfaceContainerHighest).all { background ->
+                val first = candidate.luminance()
+                val second = background.luminance()
+                (max(first, second) + 0.05f) / (min(first, second) + 0.05f) >= 3f
+            }
+        }
+    }
+    return NotiflyAccents(
+        income = primary, incomeContainer = primaryContainer, onIncomeContainer = onPrimaryContainer,
+        expense = onSurface, expenseContainer = surfaceContainerHigh, onExpenseContainer = onSurface,
+        confirmed = primary, onConfirmed = onPrimary,
+        utilizationAttention = primary, utilizationWarning = secondary, utilizationAlert = tertiary,
+        chart = listOf(primary, secondary, tertiary, onPrimaryContainer, onSecondaryContainer).map(::chartColour),
+        categories = listOf(primary, secondary, tertiary, onSurfaceVariant, onPrimaryContainer, onSecondaryContainer, onTertiaryContainer).map(::chartColour),
+    )
+}
 
 /** Reach for income/expense colours via `MaterialTheme.accents`. */
 val MaterialTheme.accents: NotiflyAccents
@@ -105,15 +144,12 @@ fun NotiflyTheme(
     onDarkChanged: (Boolean) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
-    val dark = when (themeMode) {
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
-    }
+    val dark = themeMode.isDark()
+    val dynamicScheme = if (palette == NotiflyPalette.Wallpaper) platformDynamicColorScheme(dark) else null
     SideEffect { onDarkChanged(dark) }
-    CompositionLocalProvider(LocalNotiflyAccents provides accentsFor(palette, dark)) {
+    CompositionLocalProvider(LocalNotiflyAccents provides (dynamicScheme?.financialAccents() ?: accentsFor(palette, dark))) {
         MaterialExpressiveTheme(
-            colorScheme = schemeFor(palette, dark),
+            colorScheme = dynamicScheme ?: schemeFor(palette, dark),
             typography = notiflyTypography(),
             shapes = NotiflyShapes,
             content = content,

@@ -44,27 +44,56 @@ IDs are `KI-NNN`, assigned in order and never reused.
 
 ## Open
 
-### KI-005: Transactions docked search shows the collapsed bar edge on medium+ widths
+### KI-011: Large category sets can reuse chart hues
 
 - **Status:** Open
 - **Severity:** Low
 - **Area:** ui
-- **Affects:** Windows at least `WIDTH_DP_MEDIUM_LOWER_BOUND` wide (tablets, foldables, landscape)
-- **Found:** 2026-10-04
-- **Tracking:** #30 (Allowed apps fix only)
+- **Affects:** v0.4.1+, Insights with more than eight categories of one transaction type within a single time window
+- **Found:** 2026-10-07
+- **Tracking:** none
 
-**Symptoms:** Open search on Transactions in a medium or wider window. The
-edge of the collapsed search bar can show behind the expanded popup.
+**Symptoms:** In one window with more than eight categories, some categories share a hue in the donut and legend. Categories shown together in a window get distinct hues up to eight.
 
-**Cause:** `ExpandedDockedSearchBar` does not size itself to the collapsed bar.
-Allowed apps was fixed in `cbe0f30` (#30) by measuring the bar with
-`onSizeChanged` and passing that width to the popup. The Transactions call site
-(`shared/src/commonMain/kotlin/ph/notifly/ui/Screens.kt`, in
-`TransactionsScreen`) still passes no width.
+**Cause:** The generated categorical palette has eight hues (`tools/generate_colors.py`). `categoryColorSlots` in `shared/src/commonMain/kotlin/ph/notifly/ui/InsightsScreen.kt` keeps categories that share a window on different hues; a window with more than eight categories must reuse them. Expand the generator palette to lift the limit.
 
-**Workaround:** None.
+**Workaround:** Use category labels and amounts to identify shares.
 
 ## Limitations
+
+### KI-014: Pay schedule moves weekend paydays only, not public holidays
+
+- **Status:** Accepted
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Anyone who sets a pay schedule on Insights
+- **Found:** 2026-10-10
+- **Tracking:** none
+
+**Symptoms:** A payday that lands on a public holiday stays on its scheduled date, so the pay period on Insights can start a day or two before the money arrives.
+
+**Cause:** Weekend shifts are applied (`shared/src/commonMain/kotlin/ph/notifly/domain/model/PaySchedule.kt`), but holiday calendars aren't known to the app.
+
+**Workaround:** None. The pay period starts on the scheduled date.
+
+### KI-012: Pending line on Home still includes review items from locked accounts
+
+- **Status:** Accepted
+- **Severity:** Low
+- **Area:** ledger
+- **Affects:** Accounts with "Lock funds" on that have transactions needing review
+- **Found:** 2026-10-07
+- **Tracking:** none
+
+**Symptoms:** The headline balance leaves out locked accounts, but the
+"pending · not counted" line below it totals every transaction needing review,
+including ones on a locked account.
+
+**Cause:** `pendingTotal` in `ui/Screens.kt` sums all review rows; the same rows
+drive the review count and prompts, which must stay complete.
+
+**Workaround:** Confirm or dismiss the review items; the line then disappears.
+
 
 ### KI-001: iOS cannot capture notifications
 
@@ -135,7 +164,149 @@ DataStore. See [`docs/PRIVACY.md`](docs/PRIVACY.md).
 
 **Workaround:** Reproduce early startup crashes with `adb logcat`.
 
+### KI-013: Shared images from some apps give no source app or account
+
+- **Status:** Accepted
+- **Severity:** Low
+- **Area:** platform
+- **Affects:** Android, shared-image import
+- **Found:** 2026-10-07
+- **Tracking:** none
+
+**Symptoms:** A draft from a shared image asks "Choose an account", and the log
+shows "Shared image" as its source.
+
+**Cause:** The source app is taken only when every signal agrees (file owner,
+filename shape, a single bank named in the text). Some apps share through a
+generic provider with a generic filename, so no signal exists. Receipts without
+labelled rows (Amount, Total) fall back to the notification classifier, which was
+not trained on receipts, so some shares are logged as unrecognized. See
+`docs/SHARE_IMAGE_IMPORT.md`.
+
+**Workaround:** Pick the account in review, or create the transaction manually
+from the log entry.
+
+### KI-015: Debt payments on the Bills tab skip the calendar, summary and Paid history
+
+- **Status:** Accepted
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Bills tab, installment debts you owe
+- **Found:** 2026-10-10
+- **Tracking:** none
+
+_Renumbered from KI-009, which was also used by the search-title entry._
+
+**Symptoms:** The Bills tab lists each installment debt's next payment under
+"Debt payments", but the Calendar tab, the "Due in the next 30 days" total and
+the Paid history leave debts out. Open-balance debts have no schedule, so they
+neither appear there nor get a per-payment cost estimate in the debt editor.
+
+**Cause:** Debt payments are read live from the debt rather than stored as bills,
+so progress and reminders stay in one place (`BillsModel.debtDues`).
+
+**Workaround:** Open the Debts tab for the full schedule and payment history.
+
+### KI-010: A bill made by hand for a loan shows beside the debt's own payment
+
+- **Status:** Accepted
+- **Severity:** Low
+- **Area:** ledger
+- **Affects:** Users who created a bill for an installment debt before debts could appear on the Bills tab
+- **Found:** 2026-10-10
+- **Tracking:** none
+
+**Symptoms:** The loan is listed twice on the Bills tab and sends two due
+reminders. Paying the bill does not mark the debt's installment paid.
+
+**Cause:** Bills and debts are separate records with no link between them. Only a
+transaction linked to the debt counts toward it.
+
+**Workaround:** Delete the hand-made bill, or link its payment transaction to the
+debt with "Link existing" on the debt page.
+
 ## Resolved
+
+### KI-009: Search result titles truncate hard in the docked search on tablets
+
+- **Status:** Fixed in the next release (unreleased)
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Windows at least `WIDTH_DP_MEDIUM_LOWER_BOUND` wide (tablets, foldables, landscape)
+- **Found:** 2026-10-10
+- **Tracking:** none
+
+**Symptoms:** Open search on Transactions in a medium or wider window with
+filters applied. Row titles in the results could cut off after a few letters.
+
+**Cause:** Search results never stacked the amount under the title, unlike the
+Home recent list, so the trailing amount and date took the width
+(`shared/src/commonMain/kotlin/ph/notifly/ui/Screens.kt`, `TransactionSearchResults`).
+
+**Fix:** Search results stack the amount under the title in narrow rows, using the
+same `TransactionRowStackWidth` threshold as Home.
+
+### KI-008: Crash reporting toggle can be on in a build without a Sentry DSN
+
+- **Status:** Fixed in the next release (unreleased)
+- **Severity:** Medium
+- **Area:** build
+- **Affects:** APKs built without `sentryDsn` or `SENTRY_DSN`
+- **Found:** 2026-10-09
+- **Tracking:** none
+
+**Symptoms:** Crash reporting is enabled in Settings, but no crash reports arrive.
+
+**Cause:** `app/build.gradle.kts` defaults the compiled DSN to an empty string.
+`CrashReporting.setEnabled` keeps Sentry disabled for a blank DSN, while Settings
+showed the saved preference.
+
+**Fix:** Settings shows "Not available in this build" in place of the switch when
+the build has no DSN (`app/src/main/kotlin/ph/notifly/android/MainActivity.kt`,
+`SettingsScreen`). Builds with a DSN are unchanged. Release APKs still need the
+`SENTRY_DSN` repository secret to send reports.
+
+### KI-016: Hidden transaction amounts can be announced twice
+
+- **Status:** Fixed in v0.5.0 (working tree; release pending)
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Current Android UI when amounts are hidden
+- **Found:** 2026-10-10
+- **Tracking:** none
+
+_Renumbered from KI-011, which was also used by the chart-hue entry._
+
+**Symptoms:** A screen reader can hear “Amount hidden” in both the transaction
+row description and the merged amount child. `RowSemanticsTest` reproduces the
+extra announcement after enabling hiding; visible amounts still read once.
+
+**Cause:** The amount child combines `hiddenMoneyModifier` and a separate
+semantics-clearing modifier in `shared/src/commonMain/kotlin/ph/notifly/ui/Screens.kt`.
+
+**Resolution:** Clear the decorative amount child before its hidden-money semantics.
+The existing row readout keeps the hidden state once and the confirm action separate.
+Home review cards also clear their decorative child content.
+
+
+
+### KI-005: Transactions docked search exposes a filter chip edge on medium+ widths
+
+- **Status:** Fixed in the next release (unreleased)
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Windows at least `WIDTH_DP_MEDIUM_LOWER_BOUND` wide (tablets, foldables, landscape)
+- **Found:** 2026-10-04
+- **Tracking:** #30 (Allowed apps fix only)
+
+**Symptoms:** Open search on Transactions in a medium or wider window. The
+edge of a filter chip can show behind the expanded popup.
+
+**Cause:** The exposed edge is a filter chip behind the popup. Filters were hidden
+only while both search and the software keyboard were open.
+
+**Fix:** Filters now hide whenever search is expanded, including with a hardware
+keyboard or when the software keyboard is dismissed.
 
 ### KI-006: Budge import turns each transfer into a separate expense and income row
 
@@ -155,3 +326,24 @@ totals once reviewed.
 **Fix:** Out/In rows on the same date and paid state now merge into one
 TRANSFER; an Out larger than its In by up to PHP 100 becomes the fee. Rows with
 no partner stay as plain expense or income.
+
+### KI-007: CSV import adds nothing when a category in the file is archived
+
+- **Status:** Fixed in the next release (unreleased)
+- **Severity:** High
+- **Area:** ledger
+- **Affects:** Notifly and Budge CSV imports whose categories match an archived category
+- **Found:** 2026-10-07
+- **Tracking:** none
+
+**Symptoms:** After tapping Import, the dialog stayed open and nothing was
+added. The only feedback was a generic failure snackbar hidden behind the dialog.
+
+**Cause:** `TransactionDao.validated` rejects archived categories for new rows,
+so one matching row rolled back the whole import
+(`shared/src/commonMain/kotlin/ph/notifly/data/local/TransactionDao.kt`). The
+dialog sent the error to a snackbar instead of showing it.
+
+**Fix:** Imports keep a matching archived category, as edits of existing rows
+already may, and the category stays archived. Import failures now show inside
+the dialog and name the failing row and reason.

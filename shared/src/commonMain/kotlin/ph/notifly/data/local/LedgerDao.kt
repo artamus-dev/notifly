@@ -2,7 +2,9 @@ package ph.notifly.data.local
 
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import ph.notifly.domain.model.*
+import ph.notifly.domain.repository.LedgerRepository
 import kotlin.time.Instant
 
 @Entity(tableName = "accounts", indices = [Index(value = ["nameKey"], unique = true)])
@@ -11,7 +13,7 @@ data class AccountEntity(
     val type: String, val cardType: String?, val lastFour: String?, val freeTransfer: Boolean,
     val balanceMinor: Long, val balanceAsOfMillis: Long, val dueDate: Int?, val statementDate: Int?,
     val archived: Boolean = false, val legacyPackage: String? = null, val preferencesImported: Boolean = false,
-    val creditLimitMinor: Long? = null,
+    val creditLimitMinor: Long? = null, val excludedFromBalance: Boolean = false,
 )
 
 @Entity(tableName = "account_apps", primaryKeys = ["accountId", "packageName"], foreignKeys = [
@@ -23,12 +25,30 @@ data class CategoryEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String, val nameKey: String, val type: String, val archived: Boolean = false,
     val budgetMinor: Long? = null, val preferencesImported: Boolean = false)
 
+@Entity(tableName = "budget_groups")
+data class BudgetGroupEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val name: String,
+    val fixedLimitMinor: Long?, val incomeBasisPoints: Int?)
+
+@Entity(tableName = "budget_group_categories", primaryKeys = ["categoryId"], foreignKeys = [
+    ForeignKey(entity = BudgetGroupEntity::class, parentColumns = ["id"], childColumns = ["groupId"], onDelete = ForeignKey.CASCADE),
+    ForeignKey(entity = CategoryEntity::class, parentColumns = ["id"], childColumns = ["categoryId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("groupId")])
+data class BudgetGroupCategoryEntity(val categoryId: Long, val groupId: Long)
+
+@Entity(tableName = "financial_config")
+data class FinancialConfigEntity(@PrimaryKey val id: Int = 1, val monthlyCapMinor: Long? = null, val plannedIncomeMinor: Long? = null,
+    @ColumnInfo(defaultValue = "0") val legacyMonthlyBudgetImported: Boolean = false)
+
+@Entity(tableName = "record_identity_aliases", primaryKeys = ["entityType", "recordId", "originId"])
+data class RecordIdentityAliasEntity(val entityType: String, val recordId: Long, val originId: String)
+
 // Structured drafts deliberately outlive the optional 24-hour raw capture log.
 @Entity(tableName = "captured_drafts")
 data class CapturedDraftEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0,
     val captureId: Long?, val title: String, val amountMinor: Long, val type: String,
     val inbound: Boolean?, val occurredAtMillis: Long, val sourceApp: String,
-    val accountId: Long?, val toAccountId: Long?, val accountHint: String?)
+    val accountId: Long?, val toAccountId: Long?, val accountHint: String?,
+    @androidx.room.ColumnInfo(defaultValue = "0") val feeMinor: Long = 0)
 
 /**
  * Restores an account using only [links] with its ID, collapsing duplicate package names.
@@ -36,13 +56,16 @@ data class CapturedDraftEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0
  */
 fun AccountEntity.toDomain(links: List<AccountAppEntity>) = Account(id, name, AccountType.valueOf(type),
     cardType, lastFour, freeTransfer, balanceMinor, Instant.fromEpochMilliseconds(balanceAsOfMillis),
-    dueDate, statementDate, archived, links.filter { it.accountId == id }.map { it.packageName }.toSet(), creditLimitMinor)
+    dueDate, statementDate, archived, links.filter { it.accountId == id }.map { it.packageName }.toSet(), creditLimitMinor,
+    excludedFromBalance)
 fun CategoryEntity.toDomain() = Category(id, name, TransactionType.valueOf(type), archived, budgetMinor)
+fun BudgetGroupEntity.toDomain(members: List<BudgetGroupCategoryEntity>) = BudgetGroup(id, name, fixedLimitMinor,
+    incomeBasisPoints, members.map { it.categoryId }.toSet())
 fun CapturedDraftEntity.toDomain() = CapturedDraft(id, captureId, title, amountMinor,
     TransactionType.valueOf(type), inbound, Instant.fromEpochMilliseconds(occurredAtMillis), sourceApp,
-    accountId, toAccountId, accountHint)
+    accountId, toAccountId, accountHint, feeMinor)
 fun CapturedDraft.toEntity() = CapturedDraftEntity(id, captureId, title, amountMinor, type.name,
-    inbound, occurredAt.toEpochMilliseconds(), sourceApp, accountId, toAccountId, accountHint)
+    inbound, occurredAt.toEpochMilliseconds(), sourceApp, accountId, toAccountId, accountHint, feeMinor)
 
 @Dao
 interface LedgerDao : TransactionDao {
@@ -53,6 +76,97 @@ interface LedgerDao : TransactionDao {
     @Query("SELECT * FROM account_apps") suspend fun links(): List<AccountAppEntity>
     @Query("SELECT * FROM categories ORDER BY archived, id") fun observeCategories(): Flow<List<CategoryEntity>>
     @Query("SELECT * FROM categories") suspend fun categories(): List<CategoryEntity>
+    @Query("SELECT COUNT(*) FROM transactions WHERE type = :type AND (categoryId = :id OR (categoryId IS NULL AND category = :name COLLATE NOCASE))")
+    suspend fun categoryTransactionCount(id: Long, name: String, type: String): Int
+    @Query("SELECT COUNT(*) FROM bills WHERE category = :name COLLATE NOCASE") suspend fun categoryBillCount(name: String): Int
+    @Query("SELECT * FROM transactions WHERE type = :type AND (categoryId = :id OR (categoryId IS NULL AND category = :sourceName COLLATE NOCASE))")
+    suspend fun categoryTransactions(id: Long, sourceName: String, type: String): List<TransactionEntity>
+    @Query("UPDATE transactions SET categoryId = :destinationId, category = :destinationName WHERE type = :type AND (categoryId = :id OR (categoryId IS NULL AND category = :sourceName COLLATE NOCASE))")
+    suspend fun moveCategoryTransactions(id: Long, sourceName: String, type: String, destinationId: Long, destinationName: String)
+    @Query("UPDATE bills SET category = :destinationName WHERE category = :sourceName COLLATE NOCASE") suspend fun moveCategoryBills(sourceName: String, destinationName: String)
+    @Query("DELETE FROM categories WHERE id = :id") suspend fun removeCategory(id: Long)
+    @Query("SELECT * FROM budget_groups ORDER BY id") fun observeBudgetGroups(): Flow<List<BudgetGroupEntity>>
+    @Query("SELECT * FROM budget_group_categories") fun observeBudgetGroupCategories(): Flow<List<BudgetGroupCategoryEntity>>
+    @Query("SELECT * FROM financial_config WHERE id = 1") fun observeFinancialConfig(): Flow<FinancialConfigEntity?>
+    @Query("SELECT * FROM financial_config WHERE id = 1") suspend fun financialConfig(): FinancialConfigEntity?
+    @Upsert suspend fun saveBudgetGroup(group: BudgetGroupEntity): Long
+    @Upsert suspend fun saveFinancialConfig(config: FinancialConfigEntity)
+    @Query("DELETE FROM budget_group_categories WHERE groupId = :groupId") suspend fun clearGroupCategories(groupId: Long)
+    @Insert suspend fun insertGroupCategories(members: List<BudgetGroupCategoryEntity>)
+    @Query("DELETE FROM budget_groups WHERE id = :id") suspend fun deleteBudgetGroup(id: Long)
+    @Query("SELECT * FROM budget_group_categories WHERE categoryId = :categoryId") suspend fun categoryGroup(categoryId: Long): BudgetGroupCategoryEntity?
+    @androidx.room.Transaction
+    suspend fun importMonthlyBudgetPreference(value: Long?) {
+        val current = financialConfig() ?: FinancialConfigEntity()
+        if (!current.legacyMonthlyBudgetImported) saveFinancialConfig(current.copy(monthlyCapMinor = value, legacyMonthlyBudgetImported = true))
+    }
+    @androidx.room.Transaction
+    suspend fun initializeFinancialConfig() { if (financialConfig() == null) saveFinancialConfig(FinancialConfigEntity()) }
+    @androidx.room.Transaction
+    suspend fun saveGroup(group: BudgetGroup): Long {
+        group.validate()
+        val categories = categories().filter { it.type == "EXPENSE" }.associateBy { it.id }
+        require(group.categoryIds.all { it in categories }) { "Choose existing expense categories." }
+        group.categoryIds.forEach { id ->
+            val existing = categoryGroup(id)
+            require(existing == null || existing.groupId == group.id) { "A category can belong to one budget group." }
+        }
+        val id = if (group.id == 0L) saveBudgetGroup(BudgetGroupEntity(name = group.name.trim(), fixedLimitMinor = group.fixedLimitMinor,
+            incomeBasisPoints = group.incomeBasisPoints)) else {
+            saveBudgetGroup(BudgetGroupEntity(group.id, group.name.trim(), group.fixedLimitMinor, group.incomeBasisPoints)); group.id
+        }
+        clearGroupCategories(id)
+        insertGroupCategories(group.categoryIds.map { BudgetGroupCategoryEntity(it, id) })
+        group.categoryIds.forEach { categoryId ->
+            val category = categories.getValue(categoryId)
+            if (category.budgetMinor != null) upsertCategory(category.copy(budgetMinor = null, preferencesImported = true))
+        }
+        return id
+    }
+    @androidx.room.Transaction
+    suspend fun saveBudgetPlan(config: FinancialConfiguration, budgets: Map<Long, Long?>, groups: List<BudgetGroup>) {
+        config.validate()
+        require(groups.flatMap { it.categoryIds }.distinct().size == groups.sumOf { it.categoryIds.size }) {
+            "A category can belong to one budget group."
+        }
+        val currentCategories = categories().associateBy { it.id }
+        require(budgets.keys.all { it in currentCategories }) { "A category no longer exists. Reload budgets and try again." }
+        budgets.forEach { (id, amount) ->
+            val category = currentCategories.getValue(id)
+            require(category.type == "EXPENSE" && (amount == null || amount > 0))
+            upsertCategory(category.copy(budgetMinor = amount, preferencesImported = true))
+        }
+        val groupIds = groups.mapNotNull { it.id.takeIf { id -> id > 0 } }.toSet()
+        val existingGroups = observeBudgetGroups().first()
+        existingGroups.filter { it.id !in groupIds }.forEach { deleteBudgetGroup(it.id) }
+        existingGroups.filter { it.id in groupIds }.forEach { clearGroupCategories(it.id) }
+        groups.forEach { saveGroup(it) }
+        saveFinancialConfiguration(config)
+    }
+    @androidx.room.Transaction
+    suspend fun saveFinancialConfiguration(config: FinancialConfiguration) {
+        config.validate()
+        val groups = observeBudgetGroups().first()
+        val memberships = observeBudgetGroupCategories().first().groupBy { it.groupId }
+        val grouped = memberships.values.flatten().map { it.categoryId }.toSet()
+        var allocated = 0L
+        categories().filter { it.type == "EXPENSE" && it.id !in grouped }.forEach { category ->
+            val amount = category.budgetMinor ?: return@forEach
+            require(allocated <= Long.MAX_VALUE - amount) { "Budget allocations are too large." }
+            allocated += amount
+        }
+        groups.forEach { entity ->
+            val amount = entity.toDomain(memberships[entity.id].orEmpty()).limit(config.plannedIncomeMinor)
+                ?: error("Set planned monthly income before using percentage budget groups.")
+            require(allocated <= Long.MAX_VALUE - amount) { "Budget allocations are too large." }
+            allocated += amount
+        }
+        require(config.monthlyCapMinor == null || allocated <= config.monthlyCapMinor) {
+            "Groups and category budgets add up to more than the monthly allocation cap. Raise it or lower an allocation."
+        }
+        saveFinancialConfig(FinancialConfigEntity(monthlyCapMinor = config.monthlyCapMinor,
+            plannedIncomeMinor = config.plannedIncomeMinor, legacyMonthlyBudgetImported = true))
+    }
     @Query("SELECT * FROM captured_drafts ORDER BY occurredAtMillis DESC") fun observeDrafts(): Flow<List<CapturedDraftEntity>>
     @Query("SELECT * FROM captured_drafts") suspend fun drafts(): List<CapturedDraftEntity>
     @Query("SELECT * FROM captured_drafts WHERE id = :id") suspend fun draft(id: Long): CapturedDraftEntity?
@@ -90,7 +204,7 @@ interface LedgerDao : TransactionDao {
             account.type.name, account.cardType?.trim()?.takeIf { it.isNotEmpty() }, account.lastFour,
             account.freeTransfer, account.balanceMinor, account.balanceAsOf.toEpochMilliseconds(), account.dueDate,
             account.statementDate, account.archived, previous?.legacyPackage, previous?.preferencesImported ?: true,
-            account.creditLimitMinor))
+            account.creditLimitMinor, account.excludedFromBalance))
         val id = account.id.takeIf { it != 0L } ?: inserted
         clearLinks(id)
         insertLinks(account.linkedApps.map { AccountAppEntity(id, it) })
@@ -112,12 +226,46 @@ interface LedgerDao : TransactionDao {
         require(previous == null || previous.type == category.type.name)
         require(previous?.name != "Other" || (category.name == "Other" && !category.archived)) { "Keep Other available." }
         val name = category.name.trim()
+        require(categories().none { it.id != category.id && it.type == category.type.name && it.nameKey.equals(name, true) }) {
+            "A ${category.type.name.lowercase()} category with that name already exists. Choose another name."
+        }
         val inserted = upsertCategory(CategoryEntity(category.id, name, name.lowercase(), category.type.name,
             category.archived, category.budgetMinor, previous?.preferencesImported ?: true))
         val id = category.id.takeIf { it != 0L } ?: inserted
-        renameTransactions(id, name)
-        if (previous?.name != null && previous.name != name) enqueueCategoryRename(id)
+        if (previous != null && previous.name != name) {
+            moveCategoryTransactions(id, previous.name, previous.type, id, name)
+            if (previous.type == "EXPENSE") moveCategoryBills(previous.name, name)
+            enqueueCategoryRename(id)
+        } else renameTransactions(id, name)
         return id
+    }
+
+    suspend fun categoryUsage(id: Long): LedgerRepository.CategoryUsage {
+        val source = categoryById(id) ?: error("Category no longer exists.")
+        return LedgerRepository.CategoryUsage(categoryTransactionCount(id, source.name, source.type),
+            if (source.type == "EXPENSE") categoryBillCount(source.name) else 0)
+    }
+
+    @androidx.room.Transaction
+    suspend fun deleteCategory(id: Long, destinationId: Long?) {
+        val source = categoryById(id) ?: error("Category no longer exists.")
+        require(source.name != "Other") { "Keep Other available." }
+        val usage = categoryUsage(id)
+        val destination = destinationId?.let { categoryById(it) }
+        if (destinationId != null) require(destination != null && destination.id != source.id &&
+            destination.type == source.type && !destination.archived) { "Choose an active category of the same type." }
+        if (usage.transactions + usage.bills > 0) {
+            requireNotNull(destination) { "Choose a category to move these records to." }
+            require(destination.id != source.id && destination.type == source.type && !destination.archived) {
+                "Choose an active category of the same type."
+            }
+            val affected = categoryTransactions(id, source.name, source.type)
+            moveCategoryTransactions(id, source.name, source.type, destination.id, destination.name)
+            if (source.type == "EXPENSE") moveCategoryBills(source.name, destination.name)
+            affected.filter { it.status == "CONFIRMED" && it.currency == "PHP" }
+                .forEach { enqueue(PendingChangeEntity(transactionId = it.id, operation = "UPSERT")) }
+        }
+        removeCategory(id)
     }
 
     @androidx.room.Transaction
@@ -131,6 +279,7 @@ interface LedgerDao : TransactionDao {
 
     @androidx.room.Transaction
     suspend fun importPreferences(balances: Map<String, ManualBalance>, budgets: Map<String, Long>) {
+        seedCategories()
         balances.forEach { (pkg, balance) ->
             val existing = accounts().find { it.legacyPackage == pkg }
             if (existing == null) {
@@ -153,7 +302,9 @@ interface LedgerDao : TransactionDao {
 
     @androidx.room.Transaction
     suspend fun seedCategories() {
-        DEFAULT_EXPENSE_CATEGORIES.forEach { categoryForName(it, "EXPENSE") }
-        DEFAULT_INCOME_CATEGORIES.forEach { categoryForName(it, "INCOME") }
+        if (categories().none { it.type == "EXPENSE" }) DEFAULT_EXPENSE_CATEGORIES.forEach { categoryForName(it, "EXPENSE") }
+        if (categories().none { it.type == "INCOME" }) DEFAULT_INCOME_CATEGORIES.forEach { categoryForName(it, "INCOME") }
+        categoryForName("Other", "EXPENSE")
+        categoryForName("Other", "INCOME")
     }
 }

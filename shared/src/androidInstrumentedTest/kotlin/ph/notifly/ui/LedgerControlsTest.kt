@@ -27,6 +27,16 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class LedgerControlsTest {
     @get:Rule val compose = createComposeRule()
+    @Test fun categoryFiltersShowAndKeepTheSelectedType() {
+        val model = LedgerSettingsModel(DemoLedger(DemoTransactions()), DemoAllowList())
+        compose.setContent { NotiflyTheme { CategoriesScreen(model) } }
+        compose.waitUntil { model.state.value.loaded }
+        compose.onNodeWithText("Expense").assertIsSelected()
+        compose.onNode(hasText("Income") and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Selected)).performClick().assertIsSelected()
+        compose.onNodeWithText("Expense").assertIsNotSelected()
+        compose.onNode(hasText("Income") and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Selected)).performClick().assertIsSelected()
+    }
+
     @Test fun creditLimitValidatesSavesAndCanBeRemoved() {
         val ledger = DemoLedger(DemoTransactions())
         val id = runBlocking { ledger.saveAccount(Account(name = "Test credit card", type = AccountType.CARD)) }
@@ -48,27 +58,82 @@ class LedgerControlsTest {
         compose.waitUntil { runBlocking { ledger.observeAccounts().first().first { it.id == id }.creditLimitMinor == null } }
     }
 
-    @Test fun categoryEditorWaitsForCapAndThenChecksIt() {
-        val ledger = DemoLedger(DemoTransactions())
-        val model = LedgerSettingsModel(ledger, DemoAllowList())
-        var loaded by mutableStateOf(false)
-        var cap by mutableStateOf<Long?>(null)
+    @Test fun repeatedAccountSaveReturnsToTheSameInvalidName() {
+        val model = LedgerSettingsModel(DemoLedger(DemoTransactions()), DemoAllowList())
+        lateinit var focusManager: FocusManager
         compose.setContent {
+            focusManager = LocalFocusManager.current
+            NotiflyTheme { AccountEditorScreen(model, 3) }
+        }
+        compose.waitUntil { model.state.value.loaded }
+        compose.onNodeWithText("Name").performTextReplacement("")
+        compose.onNodeWithText("Save account").performClick()
+        compose.onNodeWithText("Name").assertIsFocused()
+        compose.runOnIdle { focusManager.clearFocus(force = true) }
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(8)
+        compose.onNodeWithText("Save account").performClick()
+        compose.onNodeWithText("Name").assertIsDisplayed().assertIsFocused()
+    }
+
+    @Test fun categoryEditorPreservesBudgetWhileEditingMetadata() {
+        val ledger = DemoLedger(DemoTransactions())
+        val original = runBlocking { ledger.observeCategories().first().first { it.type == TransactionType.EXPENSE && it.name != "Other" } }
+        runBlocking { ledger.saveCategory(original.copy(budgetMinor = 1_000)) }
+        val model = LedgerSettingsModel(ledger, DemoAllowList())
+        lateinit var focusManager: FocusManager
+        compose.setContent {
+            focusManager = LocalFocusManager.current
             NotiflyTheme {
-                CategoryEditorScreen(model, 0, TransactionType.EXPENSE, cap, monthlyBudgetLoaded = loaded)
+                CategoryEditorScreen(model, original.id, TransactionType.EXPENSE)
             }
         }
         compose.waitUntil { model.state.value.loaded }
-        compose.onNodeWithText("Save category").assertDoesNotExist()
-        compose.runOnIdle { cap = 1_000; loaded = true }
-        compose.onNodeWithText("Name").performTextInput("Coffee")
-        compose.onNodeWithText("Monthly budget (PHP, optional)").performTextInput("20")
-        compose.onNodeWithText("Save category").assertIsDisplayed().performClick()
-        compose.onNodeWithText("Only ₱10.00 of your ₱10.00 monthly budget is unallocated.").assertExists()
-        Assert.assertFalse(runBlocking { ledger.observeCategories().first().any { it.name == "Coffee" } })
-        compose.runOnIdle { cap = null }
+        compose.onNodeWithText("Name").performTextReplacement("")
         compose.onNodeWithText("Save category").performClick()
+        compose.onNodeWithText("Enter a category name.").assertExists()
+        compose.onNodeWithText("Name").assertIsFocused()
+        compose.runOnIdle { focusManager.clearFocus(force = true) }
+        compose.onNodeWithText("Save category").performClick()
+        compose.onNodeWithText("Name").assertIsFocused().performTextReplacement("Coffee")
+        compose.onNodeWithText("Monthly budget (PHP, optional)").assertDoesNotExist()
+        compose.onNodeWithText("Save category").assertIsDisplayed().performClick()
         compose.waitUntil { runBlocking { ledger.observeCategories().first().any { it.name == "Coffee" } } }
+        Assert.assertEquals(1_000L, runBlocking { ledger.observeCategories().first().first { it.id == original.id }.budgetMinor })
+    }
+    @Test fun categoryDeleteMovesTransactionsAndBillsInLightTheme() = categoryDeleteFlow(ThemeMode.LIGHT, 1f)
+    @Test fun categoryDeleteMovesTransactionsAndBillsInDarkThemeAtLargeText() = categoryDeleteFlow(ThemeMode.DARK, 1.5f)
+    private fun categoryDeleteFlow(themeMode: ThemeMode, fontScale: Float) {
+        val transactions = DemoTransactions(emptyList())
+        val bills = DemoBills(emptyList())
+        val ledger = DemoLedger(transactions, bills)
+        val sourceId = runBlocking { ledger.saveCategory(Category(name = "[TEST] Dining", type = TransactionType.EXPENSE)) }
+        val destination = runBlocking { ledger.observeCategories().first().first { it.type == TransactionType.EXPENSE && it.name == "Food" } }
+        val transactionId = runBlocking { transactions.upsert(Transaction(title = "[TEST] Dining purchase", amountMinor = 250,
+            type = TransactionType.EXPENSE, status = TransactionStatus.NEEDS_REVIEW, category = "[TEST] Dining", categoryId = sourceId,
+            occurredAt = kotlin.time.Clock.System.now(), sourceApp = null, captureId = null, accountId = 1)) }
+        runBlocking { bills.save(Bill(name = "[TEST] Dining bill", amountMinor = 300, category = "[TEST] Dining",
+            accountId = 1, startsOn = kotlinx.datetime.LocalDate(2026, 10, 9), repeat = BillRepeat.ONCE,
+            status = TransactionStatus.CONFIRMED, createdAt = kotlin.time.Clock.System.now())) }
+        val model = LedgerSettingsModel(ledger, DemoAllowList())
+        compose.setContent {
+            NotiflyTheme(themeMode = themeMode) {
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+                    CategoryEditorScreen(model, sourceId, TransactionType.EXPENSE)
+                }
+            }
+        }
+        compose.waitUntil { model.state.value.loaded }
+        compose.onNodeWithText("Delete category").performClick()
+        compose.waitUntil { model.categoryDeletion.value?.usage != null }
+        compose.onNodeWithText("1 transaction · 1 bill attached.").assertIsDisplayed()
+        compose.onNodeWithText("Records will be moved to the selected category.", substring = true).assertExists()
+        compose.onNodeWithText("Move and delete").assertExists()
+        compose.onNodeWithText(destination.name).performClick()
+        compose.onNodeWithText("Move and delete").performClick()
+        compose.waitUntil { runBlocking { ledger.observeCategories().first().none { it.id == sourceId } } }
+        Assert.assertEquals(destination.id, runBlocking { transactions.byId(transactionId)!!.categoryId })
+        Assert.assertEquals(destination.name, runBlocking { bills.observeBills().first().single { it.name == "[TEST] Dining bill" }.category })
     }
     private fun screenshot(name: String) {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -373,6 +438,7 @@ class LedgerControlsTest {
         val editor = EditorModel(transactions, 1, ledger = ledger, apps = DemoAllowList())
         compose.setContent { NotiflyTheme { Surface(Modifier.fillMaxSize()) { EditorScreen(editor) } } }
         compose.waitUntil { editor.state.value.accounts.size == 4 }
+        compose.runOnIdle { editor.startEditing() }
         compose.onNodeWithText("From account").performScrollTo().performClick()
         compose.onAllNodesWithText("Archived from").assertCountEquals(2)
         compose.onNode(hasText("Archived destination").and(hasAnyAncestor(isPopup()))).assertDoesNotExist()

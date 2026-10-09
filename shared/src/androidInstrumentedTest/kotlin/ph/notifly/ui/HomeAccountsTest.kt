@@ -129,6 +129,35 @@ class HomeAccountsTest {
         compose.onNodeWithText("Utilization hidden").assertExists()
     }
 
+    @Test fun hiddenUtilizationUsesNeutralColorAcrossThresholdsAndThemes() {
+        var dark by mutableStateOf(false)
+        var neutral = androidx.compose.ui.graphics.Color.Unspecified
+        accountRows.value = listOf(Account(999, "[TEST] Card", AccountType.CARD,
+            balanceMinor = 35_000L, creditLimitMinor = 100_000L))
+        compose.setContent {
+            NotiflyTheme(themeMode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT) {
+                neutral = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
+                HomeScreen(model)
+            }
+        }
+        compose.waitUntil { model.state.value.loaded }
+        compose.runOnIdle { model.hideAmounts(true) }
+        compose.waitUntil { model.state.value.hideAmounts }
+        listOf(false, true).forEach { theme ->
+            compose.runOnIdle { dark = theme }
+            listOf(35, 36, 50, 75).forEach { percent ->
+                compose.runOnIdle { accountRows.value = listOf(accountRows.value.single().copy(balanceMinor = percent * 1_000L)) }
+                compose.waitUntil { model.state.value.accounts.single().creditUtilizationPercent == percent }
+                compose.onNodeWithText("Utilization hidden", useUnmergedTree = true)
+                    .performScrollTo().performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action ->
+                        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                        Assert.assertTrue(action(layouts))
+                        Assert.assertEquals(neutral, layouts.single().layoutInput.style.color)
+                    }
+            }
+        }
+    }
+
     @Test fun crossColumnRowAccessibleMovesDoneBackAndReopening() {
         start()
         grid().performScrollToIndex(2)

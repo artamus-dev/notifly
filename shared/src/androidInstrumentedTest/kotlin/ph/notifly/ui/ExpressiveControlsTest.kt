@@ -1,5 +1,12 @@
 package ph.notifly.ui
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.ime
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -61,10 +68,100 @@ class ExpressiveControlsTest {
         val model = DemoTransactions().let { HomeModel(it, DemoAllowList(), AppPreferences(store), DemoLedger(it)) }
         compose.setContent { NotiflyTheme { HomeScreen(model) } }
         compose.waitUntil { model.state.value.rows.isNotEmpty() }
-        compose.onNodeWithContentDescription("Add transaction").assertExists()
+        compose.onNodeWithContentDescription("Add").assertExists()
         // Two panes on expanded windows; the first scrollable is the balance and accounts.
         compose.onAllNodes(hasScrollAction()).onFirst().performScrollToIndex(3)
-        compose.onNodeWithContentDescription("Add transaction").assertExists()
+        compose.onNodeWithContentDescription("Add").assertExists()
+    }
+
+    @Test fun homeMenuReusesAllSixDestinationsAndClosesAfterSelection() {
+        val store = object : DataStore<Preferences> {
+            override val data = flowOf(emptyPreferences())
+            override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences) = transform(emptyPreferences())
+        }
+        val source = DemoTransactions()
+        val model = HomeModel(source, DemoAllowList(), AppPreferences(store), DemoLedger(source))
+        val routes = mutableListOf<String>()
+        compose.setContent {
+            androidx.compose.runtime.LaunchedEffect(model) { model.events.collect { if (it is UiEvent.Navigate) routes.add(it.route) } }
+            NotiflyTheme { HomeScreen(model) }
+        }
+        compose.waitUntil { model.state.value.loaded }
+        listOf("Transactions", "Bills", "Accounts").forEach { label ->
+            val card = compose.onNode(hasContentDescription("$label, ", substring = true))
+            card.assertHasClickAction()
+            val semantics = card.fetchSemanticsNode().config
+            assertEquals(emptyList<androidx.compose.ui.text.AnnotatedString>(),
+                semantics.getOrElse(SemanticsProperties.Text) { emptyList() })
+            val descriptions = semantics[SemanticsProperties.ContentDescription]
+            assertEquals(1, descriptions.size)
+            org.junit.Assert.assertTrue(descriptions.single().matches(Regex("$label, \\d+ to review")))
+            assertEquals(if (descriptions.single() == "$label, 0 to review") "All clear" else "Needs review",
+                semantics[SemanticsProperties.StateDescription])
+        }
+        listOf("Transaction" to "edit/0", "Bill" to "bill/0", "Debt" to "debt-edit/0",
+            "Account" to "account/0", "Category" to "categories", "Budget" to "budgets").forEach { (label, route) ->
+            compose.onNodeWithContentDescription("Add").performClick()
+            compose.onNodeWithText(label).assertIsDisplayed().performClick()
+            compose.waitUntil { routes.lastOrNull() == route }
+            compose.onNodeWithContentDescription("Add").assertExists()
+            compose.onNodeWithContentDescription("Close add menu").assertDoesNotExist()
+        }
+    }
+
+    @Test fun roundedSettingsGroupRejectsCornerTaps() {
+        var clicks = 0
+        compose.setContent { NotiflyTheme { SettingsGroup { SettingsRow("Rounded setting", onClick = { clicks++ }) } } }
+        compose.onNodeWithText("Rounded setting").performTouchInput { click(androidx.compose.ui.geometry.Offset(1f, 1f)) }
+        compose.runOnIdle { assertEquals(0, clicks) }
+        compose.onNodeWithText("Rounded setting").performClick()
+        compose.runOnIdle { assertEquals(1, clicks) }
+    }
+
+    @Test fun hidingNextBillPreservesWrappedRowHeight() {
+        var hidden by mutableStateOf(false)
+        compose.setContent {
+            NotiflyTheme {
+                androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.width(220.dp)) {
+                    NextBillLine(NextBill("[TEST] Electricity", 123456789L, -2), 0, hidden) {}
+                    androidx.compose.material3.Text("Below bill")
+                }
+            }
+        }
+        val before = compose.onNodeWithText("Below bill").fetchSemanticsNode().boundsInRoot
+        compose.runOnIdle { hidden = true }
+        compose.onNodeWithContentDescription("Amount hidden").assertExists()
+        assertEquals(before, compose.onNodeWithText("Below bill").fetchSemanticsNode().boundsInRoot)
+        compose.runOnIdle { hidden = false }
+        assertEquals(before, compose.onNodeWithText("Below bill").fetchSemanticsNode().boundsInRoot)
+    }
+
+    @Test fun moneyFieldGroupsWhileEditingAndPadsOnBlur() {
+        var value by mutableStateOf("")
+        lateinit var focus: androidx.compose.ui.focus.FocusManager
+        compose.setContent {
+            focus = androidx.compose.ui.platform.LocalFocusManager.current
+            NotiflyTheme { MoneyField(value, { value = it }, label = { androidx.compose.material3.Text("Amount") }) }
+        }
+        compose.onNode(hasSetTextAction()).performTextReplacement("1,234.5")
+        compose.runOnIdle { assertEquals("1234.5", value) }
+        compose.onNodeWithText("₱", useUnmergedTree = true).assertExists()
+        compose.runOnIdle { focus.clearFocus(force = true) }
+        compose.runOnIdle { assertEquals("1234.50", value) }
+    }
+
+    @Test fun connectedButtonsKeepSingleSelectionAtLargeText() {
+        var selected by mutableStateOf(0)
+        compose.setContent {
+            val density = LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides androidx.compose.ui.unit.Density(density.density, 1.5f)) {
+                NotiflyTheme { Segments(listOf("Once", "Weekly", "Monthly", "Yearly"), selected) { selected = it } }
+            }
+        }
+        compose.onNodeWithText("Monthly").assertIsDisplayed().performClick().assertIsSelected()
+        compose.onNodeWithText("Once").assertIsNotSelected()
+        compose.onNodeWithText("Monthly").performClick().assertIsSelected()
+        compose.runOnIdle { assertEquals(2, selected) }
     }
 
     @Test fun hideAmountsToggleObscuresHomeFigures() {
@@ -81,13 +178,17 @@ class ExpressiveControlsTest {
         // Recent rows are in the last scrollable: the only one on phones, the side pane on expanded windows.
         compose.onAllNodes(hasScrollAction()).onLast().performScrollToNode(full)
         compose.onNode(full).assertExists()
+        compose.onAllNodes(hasScrollAction()).onFirst().performScrollToIndex(0)
         compose.onNodeWithContentDescription("Hide amounts").performClick()
         compose.waitUntil { model.state.value.hideAmounts }
+        compose.onAllNodes(hasScrollAction()).onLast().performScrollToNode(hasContentDescription("SM Supermarket", substring = true))
         compose.onNode(full).assertDoesNotExist()
         compose.onNode(hasContentDescription("SM Supermarket", substring = true) and hasContentDescription("Needs review", substring = true)).assertExists()
         compose.onAllNodesWithContentDescription("Amount hidden").onFirst().assertExists()
+        compose.onAllNodes(hasScrollAction()).onFirst().performScrollToIndex(0)
         compose.onNodeWithContentDescription("Hide amounts").performClick()
         compose.waitUntil { !model.state.value.hideAmounts }
+        compose.onAllNodes(hasScrollAction()).onLast().performScrollToNode(full)
         compose.onNode(full).assertExists()
     }
 
@@ -114,6 +215,26 @@ class ExpressiveControlsTest {
         compose.onNodeWithContentDescription("Choose time").performClick()
         compose.onNodeWithText("OK").performClick()
         compose.runOnIdle { assertEquals("14:30", time); assertEquals(1, updates) }
+    }
+
+    @Test fun expandedSearchHidesFiltersAfterKeyboardDismissal() {
+        val source = DemoTransactions()
+        val model = TransactionsModel(source, DemoLedger(source))
+        var keyboard: SoftwareKeyboardController? = null
+        var imeVisible = false
+        compose.setContent {
+            keyboard = LocalSoftwareKeyboardController.current
+            imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+            NotiflyTheme { TransactionsScreen(model) }
+        }
+        compose.onNodeWithText("All").assertExists()
+        compose.onNode(hasSetTextAction()).performClick()
+        compose.onAllNodesWithContentDescription("Close search").onLast().assertExists()
+        compose.runOnIdle { keyboard?.hide() }
+        compose.waitUntil { !imeVisible }
+        compose.onNodeWithText("All").assertDoesNotExist()
+        compose.onAllNodesWithContentDescription("Close search").onLast().performClick()
+        compose.onNodeWithText("All").assertExists()
     }
 
     @Test fun bulkDeleteRequiresConfirmation() {

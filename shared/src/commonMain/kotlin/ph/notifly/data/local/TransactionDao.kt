@@ -6,6 +6,8 @@ import androidx.room.Upsert
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import kotlinx.coroutines.flow.Flow
+import ph.notifly.domain.model.disbursementType
+import ph.notifly.domain.model.paymentType
 
 @Dao
 interface TransactionDao {
@@ -29,16 +31,24 @@ interface TransactionDao {
     suspend fun all(): List<TransactionEntity>
 
     @androidx.room.Transaction
-    suspend fun importDrafts(entities: List<TransactionEntity>): Int {
+    suspend fun importDrafts(entities: List<TransactionEntity>, onProgress: suspend (Int) -> Unit = {}): Int {
+        onProgress(0)
         fun TransactionEntity.draft() = copy(id = 0, captureId = null, status = "NEEDS_REVIEW")
         // ponytail: dedupe loads the ledger into memory; persist import fingerprints if large ledgers make this costly.
         val known = all().map { it.draft() }.toMutableSet()
         var inserted = 0
-        entities.forEach { entity ->
-            require(entity.title.isNotBlank() && entity.amountMinor > 0 && entity.currency == "PHP")
-            require(entity.type in listOf("INCOME", "EXPENSE", "TRANSFER") && entity.category.isNotBlank())
-            val draft = validated(entity.draft())
+        entities.forEachIndexed { index, entity ->
+            val draft = try {
+                require(entity.title.isNotBlank() && entity.amountMinor > 0 && entity.currency == "PHP")
+                require(entity.type in listOf("INCOME", "EXPENSE", "TRANSFER") && entity.category.isNotBlank())
+                validated(entity.draft(), importing = true)
+            } catch (e: IllegalArgumentException) {
+                // Name the row and keep only our own validation text; never echo cell contents.
+                val reason = e.message?.takeIf { it != "Failed requirement." } ?: "Check its fields."
+                throw IllegalArgumentException("Transaction ${index + 1} of ${entities.size} can't be imported. $reason", e)
+            }
             if (known.add(draft)) { upsert(draft); inserted++ }
+            onProgress(index + 1)
         }
         return inserted
     }
@@ -48,6 +58,10 @@ interface TransactionDao {
     @Query("SELECT * FROM categories WHERE nameKey = :key AND type = :type")
     suspend fun categoryByName(key: String, type: String): CategoryEntity?
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertCategory(category: CategoryEntity): Long
+    @Query("SELECT d.direction FROM debt_payments p JOIN debts d ON d.id = p.debtId WHERE p.transactionId = :id")
+    suspend fun debtPaymentDirections(id: Long): List<String>
+    @Query("SELECT direction FROM debts WHERE disbursementTransactionId = :id")
+    suspend fun debtDisbursementDirections(id: Long): List<String>
 
     suspend fun categoryForName(name: String, type: String): CategoryEntity {
         val key = name.trim().lowercase()
@@ -56,13 +70,19 @@ interface TransactionDao {
         return requireNotNull(categoryByName(key, type))
     }
 
-    suspend fun validated(entity: TransactionEntity): TransactionEntity {
+    /** [importing] lets drafts keep an archived category, as edits of existing rows may; imports restore history. */
+    suspend fun validated(entity: TransactionEntity, importing: Boolean = false): TransactionEntity {
         require(entity.title.isNotBlank() && entity.amountMinor > 0 && entity.currency == "PHP")
         require(entity.type in listOf("INCOME", "EXPENSE", "TRANSFER"))
         require(entity.feeMinor >= 0 && entity.amountMinor <= Long.MAX_VALUE - entity.feeMinor)
         require(entity.type == "TRANSFER" || entity.feeMinor == 0L)
         require(entity.status in listOf("CONFIRMED", "NEEDS_REVIEW"))
         val previous = if (entity.id != 0L) byId(entity.id) else null
+        if (previous != null && previous.type != entity.type) {
+            val linked = debtPaymentDirections(entity.id).any { ph.notifly.domain.model.DebtDirection.valueOf(it).paymentType.name != entity.type } ||
+                debtDisbursementDirections(entity.id).any { ph.notifly.domain.model.DebtDirection.valueOf(it).disbursementType.name != entity.type }
+            require(!linked) { "This transaction is tied to a debt. Unlink it before changing its type." }
+        }
         val account = requireNotNull(accountById(entity.accountId)) { "Choose an account." }
         require(!account.archived || previous?.accountId == account.id) { "Choose an active account." }
         if (entity.type == "TRANSFER") {
@@ -75,7 +95,7 @@ interface TransactionDao {
         val category = if (entity.categoryId != null) requireNotNull(categoryById(entity.categoryId)) { "Choose an existing category." }
             else categoryForName(entity.category, entity.type)
         require(category != null && category.type == entity.type)
-        require(!category.archived || previous?.categoryId == category.id) { "Choose an active category." }
+        require(!category.archived || importing || previous?.categoryId == category.id) { "Choose an active category." }
         return entity.copy(category = category.name, categoryId = category.id)
     }
 

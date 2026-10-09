@@ -53,7 +53,7 @@ internal fun PinDialog(onDismiss: () -> Unit, onDone: (String) -> Unit) {
     AlertDialog(onDismissRequest = onDismiss,
         title = { Text("Remove app PIN") },
         text = { PinField(pin, "Current PIN") },
-        confirmButton = { TextButton(onClick = { onDone(pin.text.toString()) }, enabled = pin.text.length == PIN_LENGTH) { Text("Remove") } },
+        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { onDone(pin.text.toString()) }, enabled = pin.text.length == PIN_LENGTH) { Text("Remove") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 

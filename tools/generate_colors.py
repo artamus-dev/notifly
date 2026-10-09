@@ -31,8 +31,9 @@ ACCENTS = (
     "expense", "expense_container", "on_expense_container",
     "confirmed", "on_confirmed",
 )
-# Chart slices: one hue (the brand allows no second accent), largest share first, so the ramp runs
-# away from the card surface. Dark tops out at primary's tone so no slice outshines the One Light.
+UTILIZATION = ("utilization_attention", "utilization_warning", "utilization_alert")
+# Chart slices use the primary hue ramp. Category charts have a separate categorical palette;
+# their distinct hues are an approved data-visualization exception to Ube's single-hue brand rule.
 # Each mode's steps pass the dataviz ordinal check against surface_container_high.
 CHART_TONES = {"light": (20, 30, 40, 50, 60), "dark": (80, 70, 60, 50, 40)}
 # Ube is the brand palette (docs/brand/ube.css): its roles are pinned to the
@@ -103,7 +104,7 @@ out = [
     " * Material Color Utilities tonal spot, standard contrast, harmonized semantic colors;",
     " * Ube pins its roles to the brand swatches.",
     " */",
-    "enum class NotiflyPalette { Ube, Evergreen, Slate, Clay }",
+    "enum class NotiflyPalette { Ube, Evergreen, Slate, Clay, Wallpaper }",
     "",
     "val NotiflyPalette.hint: String",
     '    get() = when (this) {',
@@ -111,6 +112,7 @@ out = [
     '        NotiflyPalette.Evergreen -> "Green"',
     '        NotiflyPalette.Slate -> "Blue"',
     '        NotiflyPalette.Clay -> "Terracotta"',
+    '        NotiflyPalette.Wallpaper -> "Uses your wallpaper colours"',
     "    }",
     "",
     "/** [confirmed] fills the tick a user's confirmation earns; pending stays an outlined ring. */",
@@ -118,8 +120,11 @@ out = [
     "    val income: Color, val incomeContainer: Color, val onIncomeContainer: Color,",
     "    val expense: Color, val expenseContainer: Color, val onExpenseContainer: Color,",
     "    val confirmed: Color, val onConfirmed: Color,",
+    "    val utilizationAttention: Color, val utilizationWarning: Color, val utilizationAlert: Color,",
     "    /** Ordinal one-hue ramp for chart slices, largest share first. */",
     "    val chart: List<Color>,",
+    "    /** Categorical hues; an approved chart exception to Ube's single-hue styling. */",
+    "    val categories: List<Color>,",
     ")",
     "",
 ]
@@ -128,7 +133,10 @@ for name, seed in SEEDS.items():
     theme = theme_from_color(
         seed, 0.0, Variant.TONALSPOT,
         [CustomColor("#1E6B45", "income", True),
-         CustomColor("#BA1A1A", "expense", True)],
+         CustomColor("#BA1A1A", "expense", True),
+         CustomColor("#005AC1", "utilization_attention", True),
+         CustomColor("#8A5100", "utilization_warning", True),
+         CustomColor("#BA1A1A", "utilization_alert", True)],
     )
     for mode in ("light", "dark"):
         scheme = getattr(theme.schemes, mode)
@@ -153,11 +161,26 @@ for name, seed in SEEDS.items():
             "on_expense_container": expense["on_color_container"],
             "confirmed": theme.schemes.light.primary, "on_confirmed": theme.schemes.light.on_primary,
         }
+        for role in UTILIZATION:
+            accents[role] = custom[role]["color"]
         out.append(f"private val {name}{mode.title()}Accents = NotiflyAccents(")
         for role in ACCENTS:
             out.append(f"    {color(brand.get(role, accents[role]))},")
+        for role in UTILIZATION:
+            out.append(f"    {color(accents[role])},")
         ramp = TonalPalette(Hct(brand.get("primary", scheme.primary)))
         out.append(f"    listOf({', '.join(color(ramp.get(t)) for t in CHART_TONES[mode])}),")
+        base = Hct(seed)
+        category_tone = 55 if mode == "light" else 78
+        category_chroma = max(38, min(55, base.chroma))
+        category_colors = []
+        for index in range(8):
+            category_hct = Hct(seed)
+            category_hct.hue = (base.hue + index * 47) % 360
+            category_hct.chroma = category_chroma
+            category_hct.tone = category_tone
+            category_colors.append(category_hct.hex)
+        out.append(f"    listOf({', '.join(color(value) for value in category_colors)}),")
         out.append(")")
         out.append("")
 
@@ -168,6 +191,7 @@ out += [
 for name in SEEDS:
     out.append(f"        NotiflyPalette.{name} -> if (dark) {name}Dark else {name}Light")
 out += [
+    "        NotiflyPalette.Wallpaper -> if (dark) UbeDark else UbeLight",
     "    }",
     "",
     "internal fun accentsFor(palette: NotiflyPalette, dark: Boolean = false): NotiflyAccents =",
@@ -175,7 +199,7 @@ out += [
 ]
 for name in SEEDS:
     out.append(f"        NotiflyPalette.{name} -> if (dark) {name}DarkAccents else {name}LightAccents")
-out += ["    }", ""]
+out += ["        NotiflyPalette.Wallpaper -> if (dark) UbeDarkAccents else UbeLightAccents", "    }", ""]
 
 Path("shared/src/commonMain/kotlin/ph/notifly/ui/theme/Color.kt").write_text(
     "\n".join(out), encoding="utf-8"

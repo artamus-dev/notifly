@@ -2,6 +2,83 @@
 
 Generated from published GitHub releases. Do not edit by hand.
 
+## [v0.6.0](https://github.com/kryoware/notifly/releases/tag/v0.6.0) — 2026-10-09
+
+<!-- Release notes generated using configuration in .github/release.yml at v0.6.0 -->
+
+## What's Changed
+### ✨ Features
+* feat: add debt tracker tab and move Settings to a top-bar gear by @kryoware in https://github.com/kryoware/notifly/pull/55
+* feat(sentry): add release registration and health tracking by @kryoware in https://github.com/kryoware/notifly/pull/56
+* feat: add read-only transaction details and hide archived Home accounts by @kryoware in https://github.com/kryoware/notifly/pull/58
+### 🐛 Fixes
+* fix: prevent crashes when swipe-confirming search results by @kryoware in https://github.com/kryoware/notifly/pull/57
+* fix: improve date controls and category management by @kryoware in https://github.com/kryoware/notifly/pull/61
+* fix(navigation): Fill selected icons and increase bottom spacing by @kryoware in https://github.com/kryoware/notifly/pull/60
+### 📝 Documentation
+* docs: add pull request template by @kryoware in https://github.com/kryoware/notifly/pull/59
+
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.5.1...v0.6.0
+
+## [v0.5.1](https://github.com/kryoware/notifly/releases/tag/v0.5.1) — 2026-10-09
+
+<!-- Release notes generated using configuration in .github/release.yml at v0.5.1 -->
+
+## What's Changed
+### ✨ Features
+* refactor(importer): update importer ui and adapt for wide screens by @kryoware in https://github.com/kryoware/notifly/pull/54
+* feat(ui): animated floating navigation on compact screens by @kryoware in https://github.com/kryoware/notifly/pull/53
+
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.5.0...v0.5.1
+
+## [v0.5.0](https://github.com/kryoware/notifly/releases/tag/v0.5.0) — 2026-10-08
+
+## What's Changed
+### ✨ Features
+* feat: add budget groups and improve form validation feedback by @kryoware in https://github.com/kryoware/notifly/pull/44
+* feat: Import shared receipt images as transaction drafts (on-device OCR) by @kryoware in https://github.com/kryoware/notifly/pull/48
+* feat: add account fund controls and card network marks by @kryoware in https://github.com/kryoware/notifly/pull/45
+
+### 🐛 Fixes
+* fix: show import errors in dialog and allow archived categories by @kryoware in https://github.com/kryoware/notifly/pull/42
+
+### 🛠️ Other Changes
+* ci: validate wrapper, report every failure, add Dependabot by @kryoware in https://github.com/kryoware/notifly/pull/46
+* chore(deps): bump the actions group with 5 updates by @dependabot[bot] in https://github.com/kryoware/notifly/pull/49
+* chore(deps): bump the gradle-minor group with 19 updates by @dependabot[bot] in https://github.com/kryoware/notifly/pull/50
+* chore(deps): bump composeMultiplatform from 1.13.0-alpha01 to 1.13.0-alpha02 by @dependabot[bot] in https://github.com/kryoware/notifly/pull/51
+
+## New Contributors
+* @dependabot[bot] made their first contribution in https://github.com/kryoware/notifly/pull/49
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.4.1...v0.5.0
+
+## [v0.4.1](https://github.com/kryoware/notifly/releases/tag/v0.4.1) — 2026-10-07
+
+## What's Changed
+* fix: restore changes lost to merge conflict resolution by @kryoware in https://github.com/kryoware/notifly/pull/36
+* fix(licenses): merge same-project artifacts in the licences list by @kryoware in https://github.com/kryoware/notifly/pull/37
+* docs: refresh project guidance and retire stale artifacts by @kryoware in https://github.com/kryoware/notifly/pull/39
+* fix(import): Budge zero amounts, unpaid rows and transfer pairing by @kryoware in https://github.com/kryoware/notifly/pull/38
+
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.4.0...v0.4.1
+
+## [v0.4.0](https://github.com/kryoware/notifly/releases/tag/v0.4.0) — 2026-10-04
+
+## What's Changed
+* feat(ui): tablet list-detail panes for bills, settings and log by @kryoware in https://github.com/kryoware/notifly/pull/31
+* ci(release): sync app version and changelog with published releases by @kryoware in https://github.com/kryoware/notifly/pull/33
+* feat(ui): insights income tab, count-up balances, dot badges, optional transfer description by @kryoware in https://github.com/kryoware/notifly/pull/32
+* docs: add KNOWN_ISSUES.md and known-issue tracking workflow by @kryoware in https://github.com/kryoware/notifly/pull/35
+* feat(ui): add M3 navigation rail, attention badges, and search bars by @kryoware in https://github.com/kryoware/notifly/pull/30
+* feat(home): refine dashboard, add credit limits, drop sign-in by @kryoware in https://github.com/kryoware/notifly/pull/34
+
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.3.0...v0.4.0
+
 ## [v0.3.0](https://github.com/kryoware/notifly/releases/tag/v0.3.0) — 2026-10-04
 
 ## What's Changed
@@ -9,26 +86,5 @@ Generated from published GitHub releases. Do not edit by hand.
 * fix: add foldable panes and fix same-day balance, demo state, and TalkBack rows by @kryoware in https://github.com/kryoware/notifly/pull/29
 * ci: fetch classifier model from private release by @kryoware in https://github.com/kryoware/notifly/pull/27
 
+
 **Full Changelog**: https://github.com/kryoware/notifly/commits/v0.3.0
-
-## [v0.2.0](https://github.com/kryoware/notifly/releases/tag/v0.2.0) — 2026-10-04
-
-## What's Changed
-* fix(insights): group by scope and set money with tabular figures by @kryoware in https://github.com/kryoware/notifly/pull/3
-* feat(ui): a home screen toggle to hide money amounts by @kryoware in https://github.com/kryoware/notifly/pull/4
-* chore: add AboutLibraries license metadata by @kryoware in https://github.com/kryoware/notifly/pull/5
-* feat(ui): add open source licenses screen by @kryoware in https://github.com/kryoware/notifly/pull/6
-* feat: add bills, transfer fees, inline budgets, and tablet layouts by @kryoware in https://github.com/kryoware/notifly/pull/26
-
-**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.1.0-alpha...v0.2.0
-
-## [v0.1.0-alpha](https://github.com/kryoware/notifly/releases/tag/v0.1.0-alpha) — 2026-09-26
-
-## What's Changed
-* feat: Implement local-first notification capture, review, and sync foundations by @kryoware in https://github.com/kryoware/notifly/pull/1
-* Material 3 Expressive redesign, Insights rebuild, app lock, account balances and transfer detection by @kryoware in https://github.com/kryoware/notifly/pull/2
-
-## New Contributors
-* @kryoware made their first contribution in https://github.com/kryoware/notifly/pull/1
-
-**Full Changelog**: https://github.com/kryoware/notifly/commits/v0.1.0-alpha

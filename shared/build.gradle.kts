@@ -57,6 +57,7 @@ kotlin {
             implementation(compose.preview)
             implementation(libs.koin.android)
             implementation(libs.sentry.android)
+            implementation(libs.mlkit.text.recognition)
         }
         androidUnitTest.dependencies {
             implementation(libs.robolectric)
@@ -81,6 +82,13 @@ aboutLibraries {
     }
 }
 
+// exportLibraryDefinitions writes into composeResources; Gradle 9 rejects the implicit dependency.
+tasks.configureEach {
+    if (name.startsWith("copyNonXmlValueResources")) {
+        dependsOn("exportLibraryDefinitions")
+    }
+}
+
 dependencies {
     add("debugImplementation", "androidx.compose.ui:ui-test-manifest:1.13.0-alpha02")
     // Room's KSP processor must be added for every target that uses the DB.
@@ -93,6 +101,7 @@ dependencies {
 android {
     namespace = "ph.notifly.shared"
     compileSdk = libs.versions.compileSdk.get().toInt()
+    compileSdkMinor = libs.versions.compileSdkMinor.get().toInt()
     defaultConfig {
         minSdk = libs.versions.minSdk.get().toInt()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

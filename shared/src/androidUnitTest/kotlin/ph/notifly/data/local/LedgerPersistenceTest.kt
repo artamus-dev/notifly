@@ -11,6 +11,7 @@ import org.robolectric.RobolectricTestRunner
 import ph.notifly.data.repository.CaptureRepositoryImpl
 import ph.notifly.data.repository.TransactionRepositoryImpl
 import ph.notifly.domain.model.*
+import ph.notifly.domain.repository.LedgerRepository
 import kotlin.test.*
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -36,6 +37,24 @@ class LedgerPersistenceTest {
             assertEquals(5000000L, dao.accountById(id)!!.creditLimitMinor)
             dao.saveAccount(saved.copy(creditLimitMinor = null))
             assertNull(dao.accountById(id)!!.creditLimitMinor)
+        } finally { db.close() }
+    }
+
+    @Test fun lockedFundsFlagRoundTripsAndDefaultsToCounted() = runTest {
+        val db = database()
+        try {
+            val dao = db.ledgerDao()
+            val id = dao.saveAccount(Account(name = "Savings", type = AccountType.BANK))
+            val saved = dao.accountById(id)!!.toDomain(emptyList())
+            assertFalse(saved.excludedFromBalance)
+            dao.saveAccount(saved.copy(excludedFromBalance = true))
+            assertTrue(dao.accountById(id)!!.toDomain(emptyList()).excludedFromBalance)
+            // Reconciling a balance must not silently put the account back into the headline.
+            dao.saveAccount(dao.accountById(id)!!.toDomain(emptyList()).copy(balanceMinor = 100))
+            assertTrue(dao.accountById(id)!!.toDomain(emptyList()).excludedFromBalance)
+            assertFailsWith<IllegalArgumentException> {
+                dao.saveAccount(Account(name = "Card", type = AccountType.CARD, excludedFromBalance = true))
+            }
         } finally { db.close() }
     }
 
@@ -71,12 +90,101 @@ class LedgerPersistenceTest {
         } finally { db.close() }
     }
 
+    @Test fun categoryNamesAreTrimmedUniqueWithinTypeIncludingArchived() = runTest {
+        val db = database()
+        try {
+            db.seedTestAccounts()
+            val dao = db.ledgerDao()
+            val id = dao.saveCategory(Category(name = "  Dining  ", type = TransactionType.EXPENSE, archived = true))
+            assertEquals("Dining", dao.categoryById(id)!!.name)
+            dao.saveCategory(dao.categoryById(id)!!.toDomain())
+            assertFailsWith<IllegalArgumentException> { dao.saveCategory(Category(name = " dining ", type = TransactionType.EXPENSE)) }
+            assertFailsWith<IllegalArgumentException> { dao.saveCategory(dao.categoryById(id)!!.toDomain().copy(name = "OTHER")) }
+            assertTrue(dao.saveCategory(Category(name = "Dining", type = TransactionType.INCOME)) > 0)
+        } finally { db.close() }
+    }
+
+    @Test fun renamedExpenseCategoryKeepsBillAndLegacyReferencesForDeletion() = runTest {
+        val db = database()
+        try {
+            db.seedTestAccounts()
+            val dao = db.ledgerDao()
+            val sourceId = dao.saveCategory(Category(name = "Dining", type = TransactionType.EXPENSE))
+            val incomeId = dao.saveCategory(Category(name = "Dining", type = TransactionType.INCOME))
+            val legacyId = dao.upsert(transaction().copy(title = "[TEST] Legacy dining", category = "dining").toEntity())
+            val billId = db.billDao().upsert(BillEntity(name = "[TEST] Dining bill", amountMinor = 300, category = "DINING", accountId = 1,
+                startsOnDay = 0, repeats = "ONCE", settled = 0, status = "CONFIRMED", detected = false, sourceApp = null,
+                captureId = null, remindedForDay = null, createdAtMillis = 0))
+            dao.saveCategory(dao.categoryById(incomeId)!!.toDomain().copy(name = "Income dining"))
+            assertEquals("DINING", db.billDao().byId(billId)!!.category)
+            dao.saveCategory(dao.categoryById(sourceId)!!.toDomain().copy(name = "Restaurants"))
+            assertEquals("Restaurants", db.billDao().byId(billId)!!.category)
+            assertEquals(sourceId, dao.byId(legacyId)!!.categoryId)
+            assertEquals("Restaurants", dao.byId(legacyId)!!.category)
+            assertTrue(dao.pendingChanges().any { it.transactionId == legacyId })
+            assertEquals(LedgerRepository.CategoryUsage(1, 1), dao.categoryUsage(sourceId))
+            val destinationId = dao.categories().first { it.type == "EXPENSE" && it.name == "Food" }.id
+            dao.deleteCategory(sourceId, destinationId)
+            assertEquals("Food", db.billDao().byId(billId)!!.category)
+            assertEquals(destinationId, dao.byId(legacyId)!!.categoryId)
+            assertNull(dao.categoryById(sourceId))
+        } finally { db.close() }
+    }
+
+    @Test fun deleteCategoryMovesRecordsAndBillsAndOnlyQueuesConfirmedRows() = runTest {
+        val db = database()
+        try {
+            db.seedTestAccounts()
+            val dao = db.ledgerDao()
+            val sourceId = dao.saveCategory(Category(name = "Dining", type = TransactionType.EXPENSE, budgetMinor = 500))
+            val destinationId = dao.categories().first { it.type == "EXPENSE" && it.name == "Food" }.id
+            dao.saveGroup(BudgetGroup(name = "Dining group", fixedLimitMinor = 1000, categoryIds = setOf(sourceId)))
+            val repository = TransactionRepositoryImpl(db.transactionDao())
+            val confirmedId = repository.upsert(transaction().copy(title = "[TEST] Confirmed dining", category = "Dining", categoryId = sourceId))
+            val pendingId = repository.upsert(transaction().copy(title = "[TEST] Pending dining", status = TransactionStatus.NEEDS_REVIEW,
+                category = "Dining", categoryId = sourceId, amountMinor = 250))
+            db.billDao().upsert(BillEntity(name = "[TEST] Dining bill", amountMinor = 300, category = "Dining", accountId = 1,
+                startsOnDay = 0, repeats = "ONCE", settled = 0, status = "CONFIRMED", detected = false, sourceApp = null,
+                captureId = null, remindedForDay = null, createdAtMillis = 0))
+            assertEquals(LedgerRepository.CategoryUsage(2, 1), dao.categoryUsage(sourceId))
+            assertFailsWith<IllegalArgumentException> { dao.deleteCategory(sourceId, null) }
+            assertNotNull(dao.categoryById(sourceId))
+            dao.deleteCategory(sourceId, destinationId)
+            val confirmed = repository.byId(confirmedId)!!
+            val pending = repository.byId(pendingId)!!
+            assertEquals(destinationId, confirmed.categoryId)
+            assertEquals("Food", confirmed.category)
+            assertEquals(100L, confirmed.amountMinor)
+            assertEquals(TransactionStatus.CONFIRMED, confirmed.status)
+            assertEquals(destinationId, pending.categoryId)
+            assertEquals(TransactionStatus.NEEDS_REVIEW, pending.status)
+            assertEquals("Food", db.billDao().byId(1)!!.category)
+            assertTrue(dao.pendingChanges().any { it.transactionId == confirmedId })
+            assertFalse(dao.pendingChanges().any { it.transactionId == pendingId })
+            assertNull(dao.categoryById(sourceId))
+            assertFalse(dao.observeBudgetGroupCategories().first().any { it.categoryId == sourceId })
+            val shoppingId = dao.categories().first { it.type == "EXPENSE" && it.name == "Shopping" }.id
+            dao.deleteCategory(shoppingId, null)
+            dao.seedCategories()
+            assertNull(dao.categories().find { it.name == "Dining" && it.type == "EXPENSE" })
+            assertNull(dao.categoryById(shoppingId))
+            val otherId = dao.categories().first { it.name == "Other" && it.type == "EXPENSE" }.id
+            assertFailsWith<IllegalArgumentException> { dao.deleteCategory(otherId, null) }
+            val invalidDestinationSource = dao.saveCategory(Category(name = "[TEST] Invalid destination source", type = TransactionType.EXPENSE))
+            val rollbackId = repository.upsert(transaction().copy(title = "[TEST] Rollback", category = "[TEST] Invalid destination source", categoryId = invalidDestinationSource))
+            val incomeDestination = dao.categories().first { it.type == "INCOME" && it.name == "Salary" }.id
+            assertFailsWith<IllegalArgumentException> { dao.deleteCategory(invalidDestinationSource, incomeDestination) }
+            assertNotNull(dao.categoryById(invalidDestinationSource))
+            assertEquals(invalidDestinationSource, repository.byId(rollbackId)!!.categoryId)
+        } finally { db.close() }
+    }
+
     @Test fun unresolvedDraftsSurviveRawExpiryAndConfirmExactlyOnce() = runTest {
         val db = database()
         try {
             db.seedTestAccounts()
             val captures = CaptureRepositoryImpl(db.rawCaptureDao())
-            val at = Clock.System.now() - 25.hours
+            val at = Clock.System.now() - (RawCapture.RETENTION_HOURS + 1).hours
             val capture = RawCapture(sourceApp = "Bank", capturedAt = at, body = "private notification",
                 result = CaptureResult.NEEDS_REVIEW, reason = "Choose account", fingerprint = "draft-fingerprint")
             val draft = CapturedDraft(title = "Purchase", amountMinor = 1234, type = TransactionType.EXPENSE,

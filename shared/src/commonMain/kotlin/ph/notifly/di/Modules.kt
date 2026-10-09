@@ -19,10 +19,11 @@ val sharedModule: Module = module {
     single<ph.notifly.domain.repository.LedgerRepository> { ph.notifly.data.repository.LedgerRepositoryImpl(get<AppDatabase>().ledgerDao(), get()) }
     single<TransactionRepository> { TransactionRepositoryImpl(get<AppDatabase>().transactionDao(), get(), get<AppDatabase>().billDao(), get()) }
     single<CaptureRepository> {
-        val hours = if (getProperty("debug", false)) RawCapture.DEBUG_RETENTION_HOURS else RawCapture.RETENTION_HOURS
+        val hours = RawCapture.RETENTION_HOURS
         CaptureRepositoryImpl(get<AppDatabase>().rawCaptureDao(), preferences = get(), retention = hours.hours)
     }
     single<ph.notifly.domain.repository.BillRepository> { ph.notifly.data.repository.BillRepositoryImpl(get<AppDatabase>().billDao()) }
+    single<ph.notifly.domain.repository.DebtRepository> { ph.notifly.data.repository.DebtRepositoryImpl(get<AppDatabase>().debtDao()) }
     single<AllowListRepository> { AllowListRepositoryImpl(get<AppDatabase>().allowedAppDao()) }
 }
 

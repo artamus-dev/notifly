@@ -41,6 +41,14 @@ fun NotiflyMark(modifier: Modifier = Modifier, size: Dp = 24.dp, tint: Color = M
     Icon(painterResource(Res.drawable.notifly_mark), contentDescription = null, modifier = modifier.size(size), tint = tint)
 }
 
+/** The app's own avatar, for rows no other app produced. */
+@Composable
+internal fun NotiflyAvatar(size: Dp = 40.dp) {
+    Box(Modifier.size(size).background(MaterialTheme.colorScheme.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+        NotiflyMark(size = size * 0.6f, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+    }
+}
+
 @Composable
 internal fun Wordmark(suffix: String? = null) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {

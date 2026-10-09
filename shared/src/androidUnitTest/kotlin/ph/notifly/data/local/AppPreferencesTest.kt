@@ -15,7 +15,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.LocalDate
 import org.junit.Test
+import ph.notifly.domain.model.PaySchedule
+import ph.notifly.domain.model.WeekendRule
 import ph.notifly.ui.theme.NotiflyPalette
 import ph.notifly.ui.theme.ThemeMode
 import kotlin.test.assertEquals
@@ -49,16 +52,16 @@ class AppPreferencesTest {
                 storage = OkioStorage(FileSystem.SYSTEM, PreferencesSerializer) { file.toOkioPath() }))
             assertEquals(Appearance(), first.appearance.first())
             assertEquals(emptyList(), first.homeAccountOrder.first())
-            first.setPalette(NotiflyPalette.Clay)
+            first.setPalette(NotiflyPalette.Wallpaper)
             first.setThemeMode(ThemeMode.DARK)
             first.setHomeAccountOrder(listOf(8L, 3L, 12L))
             firstScope.coroutineContext[kotlinx.coroutines.Job]!!.cancel()
             firstScope.coroutineContext[kotlinx.coroutines.Job]!!.join()
             val reopened = AppPreferences(PreferenceDataStoreFactory.create(scope = secondScope,
                 storage = OkioStorage(FileSystem.SYSTEM, PreferencesSerializer) { file.toOkioPath() }))
-            assertEquals(NotiflyPalette.Clay, reopened.palette.first())
+            assertEquals(NotiflyPalette.Wallpaper, reopened.palette.first())
             assertEquals(ThemeMode.DARK, reopened.themeMode.first())
-            assertEquals(Appearance(NotiflyPalette.Clay, ThemeMode.DARK), reopened.appearance.first())
+            assertEquals(Appearance(NotiflyPalette.Wallpaper, ThemeMode.DARK), reopened.appearance.first())
             assertEquals(listOf(8L, 3L, 12L), reopened.homeAccountOrder.first())
         } finally {
             firstScope.cancel()
@@ -82,6 +85,21 @@ class AppPreferencesTest {
         val preferences = AppPreferences(failingStore(IllegalStateException("broken store")))
 
         assertFailsWith<IllegalStateException> { runBlocking { preferences.palette.first() } }
+    }
+
+    @Test fun paySchedulesRoundTripAndUnreadableValuesReadAsNone() = runBlocking {
+        val prefs = AppPreferences(memoryStore())
+        val weekly = PaySchedule.EveryWeeks(LocalDate(2026, 10, 5), 2, WeekendRule.FRIDAY_BEFORE)
+        prefs.setPaySchedule(weekly)
+        assertEquals(weekly, prefs.paySchedule.first())
+        val monthly = PaySchedule.MonthDays(listOf(15, 31), WeekendRule.AS_SCHEDULED)
+        prefs.setPaySchedule(monthly)
+        assertEquals(monthly, prefs.paySchedule.first())
+        prefs.setPaySchedule(null)
+        assertEquals(null, prefs.paySchedule.first())
+        assertEquals(null, decodePaySchedule("weeks:3:2026-10-05:FRIDAY_BEFORE"))
+        assertEquals(null, decodePaySchedule("days:0:FRIDAY_BEFORE"))
+        assertEquals(null, decodePaySchedule("garbage"))
     }
 
     @Test fun pinVerifiesLocksOutAndClearsBiometrics() = runBlocking {

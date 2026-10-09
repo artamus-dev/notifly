@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.text.SpanStyle
@@ -72,6 +74,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.lerp
@@ -103,7 +106,6 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toLocalDateTime
 import ph.notifly.domain.model.*
-import ph.notifly.ui.theme.NotiflyPalette
 import ph.notifly.ui.theme.ThemeMode
 import ph.notifly.ui.theme.hint
 import ph.notifly.ui.theme.accents
@@ -114,10 +116,36 @@ import ph.notifly.ui.theme.tray
 
 private val FAB_HEIGHT = 56.dp
 private val FAB_MARGIN = 16.dp
-internal val FAB_CLEARANCE = FAB_HEIGHT + FAB_MARGIN * 2
-private const val SWIPE_THRESHOLD = 0.5f
+internal val FAB_CLEARANCE: androidx.compose.ui.unit.Dp
+    @Composable get() = FAB_HEIGHT + FAB_MARGIN * 2 + LocalBottomNavigationClearance.current
+/** Account tiles Home shows before "Show all". */
+private const val HOME_ACCOUNT_LIMIT = 6
+internal const val SWIPE_THRESHOLD = 0.6f
+
+/** Shared by swipeable rows: confirm from the start, a delete that deepens toward [SWIPE_THRESHOLD] from the end. */
+@Composable
+internal fun SwipeActionBackground(state: SwipeToDismissBoxState) {
+    val toConfirm = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+    var width by remember { mutableFloatStateOf(0f) }
+    val offset = try { state.requireOffset() } catch (_: IllegalStateException) { 0f }
+    val fraction = if (width == 0f) 0f else (abs(offset) / (width * SWIPE_THRESHOLD)).coerceIn(0f, 1f)
+    val scheme = MaterialTheme.colorScheme
+    val accents = MaterialTheme.accents
+    Box(
+        Modifier.fillMaxSize().onSizeChanged { width = it.width.toFloat() }.clip(MaterialTheme.shapes.large)
+            .background(if (state.currentValue == SwipeToDismissBoxValue.Settled && state.targetValue == SwipeToDismissBoxValue.Settled) scheme.surface
+                else if (toConfirm) accents.confirmed else lerp(scheme.errorContainer, scheme.error, fraction))
+            .padding(horizontal = Space.xxl),
+        contentAlignment = if (toConfirm) Alignment.CenterStart else Alignment.CenterEnd,
+    ) { Icon(if (toConfirm) painterResource(Res.drawable.symbol_check) else painterResource(Res.drawable.symbol_delete),
+        contentDescription = null, tint = if (toConfirm) accents.onConfirmed
+        else lerp(scheme.onErrorContainer, scheme.onError, fraction)) }
+}
 // The brand's full-width call to action.
 private val WideButton = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+
+/** Rows narrower than this stack the amount under the title so the title keeps its width. */
+internal val TransactionRowStackWidth = 420.dp
 
 /**
  * Displays a transaction; [selectionMode] routes taps to [onToggleSelection] and hides confirmation.
@@ -150,9 +178,11 @@ fun TransactionRow(
     val needsReview = transaction.status == TransactionStatus.NEEDS_REVIEW
     val sourceApp = transaction.sourceApp?.let { appLabels[it] ?: it }
     val occurredOn = transaction.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault()).date
-    // The avatar is the account, so only a transfer's destination needs naming in text.
+    // Manual rows show the app's mark; others show the account, so only a transfer's destination needs naming in text.
+    val manual = transaction.sourceApp == null
     val supportingText = listOfNotNull(
         transaction.toAccountId?.let { "$accountName → ${accountNames[it].orEmpty()}" } ?: transaction.category.takeIf { it.isNotBlank() },
+        accountName.takeIf { manual && transaction.toAccountId == null && it.isNotBlank() },
         sourceApp?.let { "via $it" }).joinToString(" · ")
     // One readout in a fixed order; the slots below are cleared so TalkBack doesn't read them a second time.
     val description = listOfNotNull(
@@ -167,6 +197,7 @@ fun TransactionRow(
         Crossfade(selected, Modifier.clearAndSetSemantics {}, label = "avatar") { checked ->
             if (checked) Icon(painterResource(Res.drawable.symbol_check_circle), contentDescription = null,
                 Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
+            else if (manual) NotiflyAvatar()
             else AppIcon(accountIcons[transaction.accountId] ?: transaction.sourceApp, accountName.ifBlank { sourceApp ?: transaction.title })
         }
     }
@@ -177,7 +208,7 @@ fun TransactionRow(
     val colors = ListItemDefaults.colors(containerColor = container, selectedContainerColor = container)
     val amount: @Composable () -> Unit = {
         Text((if (transaction.type == TransactionType.INCOME) "+" else if (transaction.type == TransactionType.EXPENSE) "−" else "") + money(transaction.amountMinor),
-            style = MaterialTheme.typography.titleMedium.tabular(), color = color, modifier = hiddenMoneyModifier(hideAmount).clearAndSetSemantics {})
+            style = MaterialTheme.typography.titleMedium.tabular(), color = color, modifier = Modifier.clearAndSetSemantics {}.then(hiddenMoneyModifier(hideAmount)))
     }
     val supporting: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
@@ -235,17 +266,22 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                listeningApps: List<String> = emptyList(), accessOn: Boolean = true, requestAccess: () -> Unit = {}) {
     val s by model.state.collectAsState()
     val saving by model.savingOrder.collectAsState(false)
-    val currentAccounts by rememberUpdatedState(s.accounts)
+    // Archived accounts keep naming their rows but get no tile; both totals still count them.
+    val homeAccounts = remember(s.accounts) { s.accounts.filterNot { it.account.archived } }
+    val currentAccounts by rememberUpdatedState(homeAccounts)
     val pendingRows = s.rows.filter { it.status == TransactionStatus.NEEDS_REVIEW }
     val pendingTotal = pendingRows.sumOf { when (it.type) { TransactionType.INCOME -> it.amountMinor; TransactionType.EXPENSE -> -it.amountMinor; TransactionType.TRANSFER -> -it.feeMinor } }
     val gridState = rememberLazyGridState()
     val drag = remember(gridState) { HomeAccountDrag(gridState) }
     var reordering by remember { mutableStateOf(false) }
+    var showAllAccounts by rememberSaveable { mutableStateOf(false) }
+    // Locked balances stay masked until their lock is tapped; not saved, so they mask again next launch.
+    var revealedIds by rememberSaveable(stateSaver = IdSetSaver) { mutableStateOf<Set<Long>>(emptySet()) }
     var openAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
     val openAccount = openAccountId?.let { id -> s.accounts.find { it.account.id == id } }
     val accounts = drag.order?.let { preview ->
-        homeAccountOrder(s.accounts, preview.map { it.account.id })
-    } ?: s.accounts
+        homeAccountOrder(homeAccounts, preview.map { it.account.id })
+    } ?: homeAccounts
     val balances = remember(accounts) { accounts.map { it.estimate } }
     val density = LocalDensity.current
     val edge = with(density) { 64.dp.toPx() }
@@ -256,9 +292,9 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             drag.scrollAtEdge(edge, scrollStep)
         }
     }
-    LaunchedEffect(s.accounts.map { it.account.id }.toSet()) {
-        if (drag.draggedId != null && drag.order?.map { it.account.id }?.toSet() != s.accounts.map { it.account.id }.toSet()) drag.cancel()
-        if (s.accounts.size < 2) reordering = false
+    LaunchedEffect(homeAccounts.map { it.account.id }.toSet()) {
+        if (drag.draggedId != null && drag.order?.map { it.account.id }?.toSet() != homeAccounts.map { it.account.id }.toSet()) drag.cancel()
+        if (homeAccounts.size < 2) reordering = false
     }
     fun finishReordering() { drag.cancel(); reordering = false }
     ReorderBackHandler(reordering, ::finishReordering)
@@ -270,19 +306,12 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             details = { openAccountId = null; model.navigate("account/$id") },
             adjust = { target, record -> model.adjustBalance(id, target, record) }, reset = { model.setBalance(id, null) })
     }
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         topBar = {
-            TopAppBar(title = { Wordmark(if (demo) "DEMO" else null) }, actions = {
-                IconTooltip("Hide amounts") {
-                    IconToggleButton(checked = s.hideAmounts, onCheckedChange = model::hideAmounts, enabled = s.loaded) {
-                        Icon(painterResource(if (s.hideAmounts) Res.drawable.symbol_visibility_off else Res.drawable.symbol_visibility),
-                            contentDescription = "Hide amounts")
-                    }
-                }
-            })
+            TopAppBar(title = { Wordmark(if (demo) "DEMO" else null) }, actions = { SettingsAction() })
         },
-        snackbarHost = { if (snackbar != null) SnackbarHost(snackbar) },
-        floatingActionButton = { if (!LocalFabInRail.current) AddTransactionFab(expanded = !gridState.canScrollBackward) { model.navigate("edit/0") } }
+        snackbarHost = { if (snackbar != null) AppSnackbarHost(snackbar) },
     ) { padding ->
       // On two panes, recent activity moves beside the balance and accounts instead of below them.
       val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
@@ -295,7 +324,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             state = gridState, horizontalArrangement = Arrangement.spacedBy(Space.md),
             contentPadding = PaddingValues(bottom = FAB_CLEARANCE)) {
             item(key = "balance", span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.padding(bottom = Space.sm)) { BalanceHero(s.net, pendingRows.size, pendingTotal, s.hideAmounts, s.loaded) }
+                Box(Modifier.padding(bottom = Space.sm)) { BalanceHero(s.net, pendingRows.size, pendingTotal, s.locked, s.lockedAccounts, s.hideAmounts, s.loaded, model::hideAmounts) }
             }
             item(key = "reviews", span = { GridItemSpan(maxLineSpan) }) {
                 HomeReviews(pendingRows.size, s.detectedBills, s.drafts, model::navigate)
@@ -305,11 +334,12 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             }
             if (accounts.isNotEmpty()) {
                 item(key = "accounts-heading", span = { GridItemSpan(maxLineSpan) }) {
-                    AccountsHeader(accounts.sumOf { it.netValue }, s.hideAmounts, s.loaded, accounts.size >= 2, reordering) {
+                    AccountsHeader(s.net, s.hideAmounts, s.loaded, accounts.size >= 2, reordering,
+                        autoSort = { drag.cancel(); model.autoSortAccounts() }) {
                         if (reordering) finishReordering() else { openAccountId = null; reordering = true }
                     }
                 }
-                items(accounts, key = { "account:" + it.account.id }) { account ->
+                items(if (showAllAccounts || reordering) accounts else accounts.take(HOME_ACCOUNT_LIMIT), key = { "account:" + it.account.id }) { account ->
                     val id = account.account.id
                     val index = accounts.indexOfFirst { it.account.id == id }
                     val dragging = drag.draggedId == id
@@ -334,10 +364,18 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                                 }
                             }
                         }
-                    AccountTile(account, balances, s.hideAmounts, s.loaded, reordering, tileModifier,
+                    AccountTile(account, balances, s.hideAmounts, s.loaded, reordering, id in revealedIds,
+                        toggleReveal = { revealedIds = if (id in revealedIds) revealedIds - id else revealedIds + id }, tileModifier,
                         handleModifier = Modifier.onGloballyPositioned { drag.handles[id] = it },
                         edit = { openAccountId = account.account.id })
                     DisposableEffect(id) { onDispose { drag.handles.remove(id) } }
+                }
+                if (accounts.size > HOME_ACCOUNT_LIMIT && !reordering) item(key = "accounts-more", span = { GridItemSpan(maxLineSpan) }) {
+                    TextButton(onClick = { showAllAccounts = !showAllAccounts }, modifier = Modifier.padding(top = Space.sm)) {
+                        Text(if (showAllAccounts) "Show fewer" else "Show all ${accounts.size} accounts")
+                        Icon(painterResource(Res.drawable.symbol_expand_more), contentDescription = null,
+                            modifier = Modifier.padding(start = Space.xs).size(18.dp).rotate(if (showAllAccounts) 180f else 0f))
+                    }
                 }
             }
             if (!twoPane) item(key = "recent", span = { GridItemSpan(maxLineSpan) }) {
@@ -359,6 +397,8 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             } })
       }
     }
+    HomeAddMenu(model::navigate)
+    }
 }
 
 /** Shows the first five supplied rows, or capture setup guidance when empty; amounts stack below text under 420 dp. */
@@ -366,7 +406,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
 private fun HomeRecent(s: LedgerState, appLabels: Map<String, String>, accessOn: Boolean,
                        listeningApps: List<String>, requestAccess: () -> Unit, model: HomeModel) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val stackAmount = maxWidth < 420.dp
+    val stackAmount = maxWidth < TransactionRowStackWidth
     Column {
         SectionHeader("Recent") {
             if (s.rows.isNotEmpty()) TextButton(onClick = { model.navigate("transactions") }) { Text("See all") }
@@ -399,26 +439,68 @@ private fun HomeRecent(s: LedgerState, appLabels: Map<String, String>, accessOn:
 /** Shows review counts with navigation always enabled; [accounts] counts drafts awaiting account assignment. */
 @Composable
 private fun HomeReviews(transactions: Int, bills: Int, accounts: Int, navigate: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(top = Space.xs, bottom = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-        listOf(Triple("Transactions", transactions, "transactions?filter=review"),
-            Triple("Bills", bills, "bills"), Triple("Accounts", accounts, "account-review")).forEach { (label, count, route) ->
-            val active = count > 0
-            Surface(onClick = { navigate(route) }, modifier = Modifier.weight(1f).semantics {
-                contentDescription = "$label, $count to review"
-                stateDescription = if (active) "Needs review" else "All clear"
-            }, shape = MaterialTheme.shapes.tray,
-                color = if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-                contentColor = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) {
-                Column(Modifier.padding(horizontal = Space.sm, vertical = Space.md), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-                        if (active) StatusMark(confirmed = false, size = 16.dp)
-                        else Icon(painterResource(Res.drawable.symbol_check_circle), null, Modifier.size(16.dp))
-                        Text(count.toString(), style = MaterialTheme.typography.titleMedium.tabular())
+    Column {
+        SectionHeader("Review")
+        Row(Modifier.fillMaxWidth().padding(bottom = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            listOf(Triple("Transactions", transactions, "transactions?filter=review") to Res.drawable.symbol_receipt_long,
+                Triple("Bills", bills, "bills") to Res.drawable.symbol_event_upcoming,
+                Triple("Accounts", accounts, "account-review") to Res.drawable.symbol_account_balance_wallet).forEach { (action, icon) ->
+                val (label, count, route) = action
+                val active = count > 0
+                Surface(onClick = { navigate(route) }, modifier = Modifier.weight(1f).semantics {
+                    contentDescription = "$label, $count to review"
+                    stateDescription = if (active) "Needs review" else "All clear"
+                }, shape = MaterialTheme.shapes.tray,
+                    color = if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                    contentColor = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) {
+                    Column(Modifier.clearAndSetSemantics {}.padding(horizontal = Space.sm, vertical = Space.md), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                            Icon(painterResource(icon), null, Modifier.size(20.dp))
+                            Text(count.toString(), style = MaterialTheme.typography.titleMedium.tabular())
+                        }
+                        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                            autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 12.sp))
                     }
-                    Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1,
-                        autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 12.sp))
-                    Text(if (active) "To review" else "All clear", style = MaterialTheme.typography.bodySmall)
                 }
+            }
+        }
+    }
+}
+
+/** Home's existing creation routes, plus category and budget management, behind one Material FAB. */
+@Composable
+private fun HomeAddMenu(navigate: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = expanded, onBackCompleted = { expanded = false })
+    Box(Modifier.fillMaxSize()) {
+        if (expanded) Box(Modifier.matchParentSize()
+            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f))
+            .clickable(onClickLabel = "Close add menu") { expanded = false })
+        FloatingActionButtonMenu(expanded = expanded,
+            modifier = Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(16.dp).offset(y = -LocalBottomNavigationClearance.current),
+            button = {
+                IconTooltip(if (expanded) "Close add menu" else "Add") {
+                    ToggleFloatingActionButton(checked = expanded, onCheckedChange = { expanded = it },
+                        modifier = Modifier.semantics {
+                            contentDescription = if (expanded) "Close add menu" else "Add"
+                            stateDescription = if (expanded) "Expanded" else "Collapsed"
+                        }) {
+                        Icon(painterResource(if (expanded) Res.drawable.symbol_clear else Res.drawable.symbol_add), null)
+                    }
+                }
+            }) {
+            listOf(
+                Triple("Transaction", "edit/0", Res.drawable.symbol_receipt_long),
+                Triple("Bill", "bill/0", Res.drawable.symbol_event_upcoming),
+                Triple("Debt", "debt-edit/0", Res.drawable.symbol_handshake),
+                Triple("Account", "account/0", Res.drawable.symbol_account_balance_wallet),
+                Triple("Category", "categories", Res.drawable.symbol_list),
+                Triple("Budget", "budgets", Res.drawable.symbol_pie_chart),
+            ).forEach { (label, route, icon) ->
+                FloatingActionButtonMenuItem(onClick = { expanded = false; navigate(route) },
+                    icon = { Icon(painterResource(icon), null) }, text = { Text(label) })
             }
         }
     }
@@ -431,7 +513,7 @@ internal fun AddTransactionFab(label: String = "Add transaction", expanded: Bool
         onClick = onClick,
         expanded = expanded,
         // M3 1.5 clears the text slot's semantics, so the name must sit on the button itself.
-        modifier = Modifier.semantics { contentDescription = label },
+        modifier = Modifier.offset(y = -LocalBottomNavigationClearance.current).semantics { contentDescription = label },
         containerColor = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary,
         icon = { Icon(painterResource(Res.drawable.symbol_add), contentDescription = null) },
@@ -439,14 +521,25 @@ internal fun AddTransactionFab(label: String = "Add transaction", expanded: Bool
     )
 }
 
-/** Only confirmed money moves the headline; review items sit in their own line below it. */
+/** Only confirmed money moves the headline; review items and locked accounts sit in their own lines below it. */
 @Composable
-private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, hidden: Boolean, loaded: Boolean) {
+private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, locked: Long, lockedAccounts: Int, hidden: Boolean, loaded: Boolean,
+                        setHidden: (Boolean) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxWidth().animateContentSize(), shape = MaterialTheme.shapes.extraLarge,
         color = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer) {
-        Column(Modifier.padding(Space.xl)) {
-            Text("Confirmed balance", style = MaterialTheme.typography.labelLarge)
+        Column(Modifier.padding(start = Space.xl, end = Space.md, top = Space.md, bottom = Space.xl)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Confirmed balance", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                IconTooltip("Hide amounts") {
+                    IconToggleButton(checked = hidden, onCheckedChange = setHidden, enabled = loaded,
+                        colors = IconButtonDefaults.iconToggleButtonColors(contentColor = scheme.onPrimaryContainer,
+                            checkedContentColor = scheme.onPrimaryContainer)) {
+                        Icon(painterResource(if (hidden) Res.drawable.symbol_visibility_off else Res.drawable.symbol_visibility),
+                            contentDescription = "Hide amounts")
+                    }
+                }
+            }
             AnimatedMoney(net, hidden, "home-net", loaded, style = MaterialTheme.typography.balance,
                 autoSize = TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = 44.sp),
                 modifier = Modifier.fillMaxWidth().padding(top = Space.md, bottom = Space.xs))
@@ -455,20 +548,28 @@ private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, hidden: Boo
                 AnimatedMoney(pendingTotal, hidden, "home-pending", loaded, style = MaterialTheme.typography.bodySmall.tabular())
                 Text("pending · not counted", style = MaterialTheme.typography.bodySmall)
             }
+            if (lockedAccounts > 0) Row(Modifier.padding(top = if (pending > 0) Space.xs else Space.sm), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                Icon(painterResource(Res.drawable.symbol_lock), contentDescription = null, modifier = Modifier.size(16.dp))
+                AnimatedMoney(locked, hidden, "home-locked", loaded, style = MaterialTheme.typography.bodySmall.tabular())
+                Text("locked in $lockedAccounts ${if (lockedAccounts == 1) "account" else "accounts"}", style = MaterialTheme.typography.bodySmall)
+            }
         }
     }
 }
 
-/** Displays the net account [total] in centavos and offers [reorder] when reordering is available or already active. */
+/** Displays the net account [total] in centavos, which leaves out locked accounts like the headline, and offers [reorder] when reordering is available or already active. */
 @Composable
-private fun AccountsHeader(total: Long, hidden: Boolean, loaded: Boolean, canReorder: Boolean, reordering: Boolean, reorder: () -> Unit) {
+private fun AccountsHeader(total: Long, hidden: Boolean, loaded: Boolean, canReorder: Boolean, reordering: Boolean,
+                           autoSort: () -> Unit, reorder: () -> Unit) {
     Column {
         SectionHeader("Accounts") {
+            if (reordering) TextButton(onClick = autoSort) { Text("Sort automatically") }
             if (canReorder || reordering) TextButton(onClick = reorder) { Text(if (reordering) "Done" else "Reorder") }
         }
         AnimatedMoney(total, hidden, "home-accounts", loaded, style = MaterialTheme.typography.titleMedium.tabular(),
             modifier = Modifier.padding(horizontal = Space.xs), maxLines = Int.MAX_VALUE)
-        Text(if (reordering) "Drag a handle to move an account. Moves are saved on this device."
+        Text(if (reordering) "Drag a handle to move an account. Moves are saved on this device. Automatic order puts cards first and locked accounts last."
             else "Estimated from confirmed transactions. Tap an account for its history or to adjust its balance.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = Space.xs))
@@ -477,78 +578,99 @@ private fun AccountsHeader(total: Long, hidden: Boolean, loaded: Boolean, canReo
 
 /**
  * Shows an account estimate and card utilization, obscuring both when [hidden].
+ * A locked account also stays obscured until [revealed]; its lock button calls [toggleReveal].
  * [balances] contains all displayed estimates in centavos so tiles reserve the same number of balance lines.
- * Reordering replaces the [edit] tap action with a drag handle using [handleModifier].
+ * Reordering replaces the [edit] tap action, and the lock or card mark, with a drag handle using [handleModifier].
  */
 @Composable
-private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: Boolean, loaded: Boolean, reordering: Boolean, modifier: Modifier,
-                        handleModifier: Modifier, edit: () -> Unit) {
+private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: Boolean, loaded: Boolean, reordering: Boolean,
+                        revealed: Boolean, toggleReveal: () -> Unit, modifier: Modifier, handleModifier: Modifier, edit: () -> Unit) {
     val card = account.account.type == AccountType.CARD
+    val locked = account.account.excludedFromBalance
+    val masked = hidden || (locked && !revealed)
     val percent = account.creditUtilizationPercent
     val source = account.manual?.let { "Updated ${shortDate(it.setAt.toLocalDateTime(TimeZone.currentSystemDefault()).date)}" }
         ?: "From confirmed transactions"
-    Surface(modifier = modifier.fillMaxWidth()
-        .then(if (reordering) Modifier else Modifier.clickable(onClickLabel = "Show ${account.account.name} transactions", onClick = edit))
+    val name = account.account.name
+    Surface(modifier = modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)
+        .then(if (reordering) Modifier else Modifier.clickable(onClickLabel = "Show $name transactions", onClick = edit))
         .semantics(mergeDescendants = true) {},
         shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(Space.md)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(start = Space.md, end = Space.xs, top = Space.xs, bottom = Space.md)) {
         val balanceStyle = MaterialTheme.typography.titleMedium.tabular()
         val measurer = rememberTextMeasurer()
-        val balanceLines = remember(balances, constraints.maxWidth, balanceStyle) {
+        val textWidth = constraints.maxWidth - with(LocalDensity.current) { Space.sm.roundToPx() }
+        val balanceLines = remember(balances, textWidth, balanceStyle) {
             balances.maxOfOrNull { value ->
                 measurer.measure(money(value), style = balanceStyle,
-                    constraints = androidx.compose.ui.unit.Constraints(maxWidth = constraints.maxWidth)).lineCount
+                    constraints = androidx.compose.ui.unit.Constraints(maxWidth = textWidth.coerceAtLeast(0))).lineCount
             } ?: 1
         }
-        Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        Column {
+            // Logo, name and the trailing control share one 48dp row; the trailing slot is always reserved.
             Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween) {
-                AppIcon(account.account.linkedApps.firstOrNull().orEmpty(), account.account.name)
-                if (reordering) Box(handleModifier.size(48.dp), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(Res.drawable.symbol_drag_indicator), contentDescription = "Drag to reorder",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                AppIcon(account.account.linkedApps.minOrNull(), name, size = 28.dp, circle = false)
+                Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f))
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    when {
+                        reordering -> Box(handleModifier.size(48.dp), contentAlignment = Alignment.Center) {
+                            Icon(painterResource(Res.drawable.symbol_drag_indicator), contentDescription = "Drag to reorder",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        locked -> IconToggleButton(checked = revealed, onCheckedChange = { toggleReveal() }, enabled = !hidden) {
+                            Icon(painterResource(if (revealed && !hidden) Res.drawable.symbol_lock_open else Res.drawable.symbol_lock),
+                                contentDescription = if (revealed && !hidden) "Hide $name balance" else "Show $name balance",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        card -> CardNetworkMark(account.account.cardType, describe = true)
+                    }
                 }
             }
-            Text(account.account.name, style = MaterialTheme.typography.titleMedium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            AnimatedMoney(account.estimate, hidden, "account-${account.account.id}", loaded, style = balanceStyle,
-                modifier = Modifier.fillMaxWidth(), minLines = balanceLines, maxLines = Int.MAX_VALUE)
-            Text(if (account.account.archived) "Archived" else if (card) "Debt owed" else "Balance",
-                style = MaterialTheme.typography.labelMedium, maxLines = 1,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(if (card && percent != null) {
-                if (hidden) "Utilization hidden" else "${if (percent >= 1000) "999+" else percent}% of limit used"
-            } else if (card) "Add a credit limit" else source,
-                style = MaterialTheme.typography.bodySmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (card && percent != null && !hidden) LinearProgressIndicator(
-                progress = { percent.coerceAtMost(100) / 100f }, modifier = Modifier.fillMaxWidth().height(4.dp),
-                color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                drawStopIndicator = {})
-            else Spacer(Modifier.height(4.dp))
+            Column(Modifier.padding(end = Space.sm), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                AnimatedMoney(account.estimate, masked, "account-${account.account.id}", loaded, style = balanceStyle,
+                    modifier = Modifier.fillMaxWidth(), minLines = balanceLines, maxLines = Int.MAX_VALUE)
+                Text(listOfNotNull("Archived".takeIf { account.account.archived }, "Locked".takeIf { locked })
+                    .joinToString(" · ").ifEmpty { if (card) "Debt owed" else "Balance" },
+                    style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (card && percent != null) {
+                    if (masked) "Utilization hidden" else "${utilizationLevel(percent).label()} · ${if (percent >= 1000) "999+" else percent}% of limit used"
+                } else if (card) "Add a credit limit" else source,
+                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (!masked && percent != null) utilizationColor(percent) else MaterialTheme.colorScheme.onSurfaceVariant)
+                // Every tile reserves the bar slot, spaced like the bottom padding, so rows line up.
+                Box(Modifier.padding(top = Space.sm).fillMaxWidth().height(4.dp)) {
+                    if (card && percent != null && !masked) LinearProgressIndicator(
+                        progress = { percent.coerceAtMost(100) / 100f }, modifier = Modifier.fillMaxSize(),
+                        color = utilizationColor(percent), trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        drawStopIndicator = {})
+                }
+            }
         }
         }
     }
 }
 
-private fun TransactionFilter.display(): String = when (this) {
-    TransactionFilter.ALL -> "All"
-    TransactionFilter.NEEDS_REVIEW -> "Needs review"
-    TransactionFilter.INCOME -> "Income"
-    TransactionFilter.EXPENSE -> "Expense"
-    TransactionFilter.TRANSFER -> "Transfer"
+private fun UtilizationLevel.label() = when (this) {
+    UtilizationLevel.NORMAL -> "Within range"
+    UtilizationLevel.ATTENTION -> "Attention"
+    UtilizationLevel.WARNING -> "Warning"
+    UtilizationLevel.ALERT -> "Alert"
 }
 
-private fun TransactionFilter.icon() = when (this) {
-    TransactionFilter.ALL -> Res.drawable.symbol_list
-    TransactionFilter.NEEDS_REVIEW -> Res.drawable.symbol_pending_actions
-    TransactionFilter.INCOME -> Res.drawable.symbol_south_west
-    TransactionFilter.EXPENSE -> Res.drawable.symbol_north_east
-    TransactionFilter.TRANSFER -> Res.drawable.symbol_swap_horiz
+@Composable
+private fun utilizationColor(percent: Int) = when (utilizationLevel(percent)) {
+    UtilizationLevel.NORMAL -> MaterialTheme.colorScheme.primary
+    UtilizationLevel.ATTENTION -> MaterialTheme.accents.utilizationAttention
+    UtilizationLevel.WARNING -> MaterialTheme.accents.utilizationWarning
+    UtilizationLevel.ALERT -> MaterialTheme.accents.utilizationAlert
 }
 
 /**
- * Shows searchable transactions with status/type filters, editing, confirmation, and deletion actions.
+ * Shows searchable transactions with combinable status/type chips, editing, confirmation, and deletion actions.
+ * Date, account, category and app filters are set from the expanded search view; a chip on the list clears them.
  * Expanded search fills compact windows and docks on medium or wider windows; collapsing keeps the query.
  * Outside selection mode, Back clears a query when search is collapsed. [appLabels] also supplies search names.
  */
@@ -559,6 +681,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
     val listState = rememberLazyListState()
     var selectedIds by rememberSaveable(stateSaver = IdSetSaver) { mutableStateOf<Set<Long>>(emptySet()) }
     var confirmBulkDelete by rememberSaveable { mutableStateOf(false) }
+    var deleteTarget by remember { mutableStateOf<Transaction?>(null) }
     val selectionMode = selectedIds.isNotEmpty()
     val selectedRows = s.rows.filter { it.id in selectedIds }
     LaunchedEffect(s.rows) { selectedIds = selectedIds.intersect(s.rows.map { it.id }.toSet()) }
@@ -603,21 +726,26 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                     Icon(painterResource(Res.drawable.symbol_clear), contentDescription = "Cancel selection")
                 } } },
                 actions = {
+                    TextButton(onClick = {
+                        selectedIds = if (s.rows.all { it.id in selectedIds }) selectedIds - s.rows.map { it.id }.toSet()
+                            else selectedIds + s.rows.map { it.id }
+                    }) { Text(if (s.rows.all { it.id in selectedIds }) "Clear all" else "Select all") }
                     IconTooltip("Confirm selected transactions") { IconButton(onClick = { model.confirmAll(selectedRows); selectedIds = emptySet() },
                         enabled = selectedRows.any { it.status == TransactionStatus.NEEDS_REVIEW }) {
                         Icon(painterResource(Res.drawable.symbol_check), contentDescription = "Confirm selected transactions")
                     } }
                     IconTooltip("Delete selected transactions") { IconButton(onClick = { confirmBulkDelete = true }) {
-                        Icon(painterResource(Res.drawable.symbol_delete), contentDescription = "Delete selected transactions")
+                        Icon(painterResource(Res.drawable.symbol_delete), contentDescription = "Delete selected transactions", tint = MaterialTheme.colorScheme.error)
                     } }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-            ) else AppBarWithSearch(searchBar, searchInput)
+            ) else AppBarWithSearch(searchBar, searchInput, actions = { SettingsAction() })
         }
             val locked = LocalAppLocked.current
             LaunchedEffect(locked) { if (locked) searchBar.animateToCollapsed() }
             if (!selectionMode && !locked) {
                 val results: @Composable ColumnScope.() -> Unit = {
+                    TransactionSearchFilters(s, appLabels, model::filter)
                     TransactionSearchResults(s, appLabels) { t ->
                         scope.launch { searchBar.animateToCollapsed() }
                         model.navigate("edit/${t.id}")
@@ -629,29 +757,47 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                 else ExpandedFullScreenSearchBar(searchBar, searchInput, content = results)
             }
         },
-        snackbarHost = { if (snackbar != null) SnackbarHost(snackbar) },
+        snackbarHost = { if (snackbar != null) AppSnackbarHost(snackbar) },
         floatingActionButton = { if (!selectionMode && !LocalFabInRail.current) AddTransactionFab(expanded = !listState.canScrollBackward) { model.navigate("edit/0") } }
     ) { padding ->
-    val density = LocalDensity.current
-    val imeVisible = WindowInsets.ime.getBottom(density) > 0
     val searching = searchBar.currentValue == SearchBarValue.Expanded
     Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-        if (!(searchBar.currentValue == SearchBarValue.Expanded && imeVisible)) {
+        if (!searching) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Space.lg, vertical = Space.sm),
                 horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                TransactionFilter.entries.forEach { f ->
-                    FilterChip(
-                        selected = s.filter == f,
-                        onClick = { model.filter(f) },
-                        label = { Text(f.display()) },
-                        leadingIcon = { Icon(painterResource(f.icon()), contentDescription = null, Modifier.size(FilterChipDefaults.IconSize)) },
-                    )
+                val f = s.filters
+                val count = f.searchCount
+                if (count > 0) InputChip(
+                    selected = true,
+                    onClick = { model.filter(f.clearSearch()) },
+                    label = { Text(if (count == 1) "1 filter" else "$count filters") },
+                    trailingIcon = { Icon(painterResource(Res.drawable.symbol_clear), "Clear filters", Modifier.size(InputChipDefaults.IconSize)) },
+                )
+                @Composable
+                fun Chip(label: String, icon: DrawableResource, selected: Boolean, onClick: () -> Unit) = FilterChip(
+                    selected = selected, onClick = onClick, label = { Text(label) },
+                    leadingIcon = { Icon(painterResource(icon), contentDescription = null, Modifier.size(FilterChipDefaults.IconSize)) },
+                )
+                Chip("All", Res.drawable.symbol_list, !f.needsReview && f.types.isEmpty()) {
+                    model.filter(f.copy(needsReview = false, types = emptySet()))
+                }
+                Chip("Needs review", Res.drawable.symbol_pending_actions, f.needsReview) { model.filter(f.copy(needsReview = !f.needsReview)) }
+                TransactionType.entries.forEach { type ->
+                    Chip(type.filterLabel(), type.filterIcon(), type in f.types) {
+                        model.filter(f.copy(types = if (type in f.types) f.types - type else f.types + type))
+                    }
                 }
             }
         }
-        if (s.rows.isEmpty() && s.query.isNotBlank()) {
-            EmptyState("No matches for “${s.query.trim()}”", "Try a description, amount, category, account or app name.", Modifier.fillMaxSize()) {
-                FilledTonalButton(onClick = { searchField.clearText() }) { Text("Clear search") }
+        val filtering = s.filters != TransactionFilters()
+        if (s.rows.isEmpty() && (s.query.isNotBlank() || filtering)) {
+            val query = s.query.trim()
+            EmptyState(if (query.isEmpty()) "Nothing matches these filters" else "No matches for “$query”",
+                if (filtering) "Clear filters to see every transaction." else "Try a description, amount, category, account or app name.",
+                Modifier.fillMaxSize()) {
+                FilledTonalButton(onClick = { searchField.clearText(); model.filter(TransactionFilters()) }) {
+                    Text(when { query.isEmpty() -> "Clear filters"; filtering -> "Clear search and filters"; else -> "Clear search" })
+                }
             }
         } else if (s.rows.isEmpty()) {
             EmptyState("Nothing here yet", "Transactions parsed from your allowed apps will show up here.", Modifier.fillMaxSize())
@@ -674,17 +820,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                     if (selectionMode) {
                         row()
                     } else {
-                        val dismissState = rememberSwipeToDismissBoxState(confirmValueChange = { value ->
-                            when (value) {
-                                SwipeToDismissBoxValue.StartToEnd -> {
-                                    if (t.status != TransactionStatus.NEEDS_REVIEW) return@rememberSwipeToDismissBoxState false
-                                    model.confirm(t)
-                                    true
-                                }
-                                SwipeToDismissBoxValue.EndToStart -> { model.delete(t); true }
-                                SwipeToDismissBoxValue.Settled -> false
-                            }
-                        }, positionalThreshold = { it * SWIPE_THRESHOLD })
+                        val dismissState = rememberSwipeToDismissBoxState(positionalThreshold = { it * SWIPE_THRESHOLD })
                         // Swipe state is saveable and LazyColumn restores it by key, so an undone delete
                         // (same id) would come back already dismissed.
                         LaunchedEffect(t) {
@@ -693,6 +829,17 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                         SwipeToDismissBox(
                             state = dismissState,
                             enableDismissFromStartToEnd = t.status == TransactionStatus.NEEDS_REVIEW,
+                            onDismiss = { direction ->
+                                scope.launch {
+                                    // Reset before confirmation removes the swipe anchor from this row.
+                                    dismissState.reset()
+                                    when (direction) {
+                                        SwipeToDismissBoxValue.StartToEnd -> model.confirm(t)
+                                        SwipeToDismissBoxValue.EndToStart -> deleteTarget = t
+                                        SwipeToDismissBoxValue.Settled -> Unit
+                                    }
+                                }
+                            },
                             modifier = Modifier.semantics {
                                 customActions = buildList {
                                     if (t.status == TransactionStatus.NEEDS_REVIEW)
@@ -700,22 +847,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                                     add(CustomAccessibilityAction("Delete transaction") { model.delete(t); true })
                                 }
                             },
-                            backgroundContent = {
-                                val toConfirm = dismissState.dismissDirection == SwipeToDismissBoxValue.StartToEnd
-                                var width by remember { mutableFloatStateOf(0f) }
-                                val offset = try { dismissState.requireOffset() } catch (_: IllegalStateException) { 0f }
-                                val fraction = if (width == 0f) 0f else (abs(offset) / (width * SWIPE_THRESHOLD)).coerceIn(0f, 1f)
-                                val scheme = MaterialTheme.colorScheme
-                                val accents = MaterialTheme.accents
-                                Box(
-                                    Modifier.fillMaxSize().onSizeChanged { width = it.width.toFloat() }.clip(MaterialTheme.shapes.large)
-                                        .background(if (toConfirm) accents.confirmed else lerp(scheme.errorContainer, scheme.error, fraction))
-                                        .padding(horizontal = Space.xxl),
-                                    contentAlignment = if (toConfirm) Alignment.CenterStart else Alignment.CenterEnd,
-                                ) { Icon(if (toConfirm) painterResource(Res.drawable.symbol_check) else painterResource(Res.drawable.symbol_delete),
-                                    contentDescription = null, tint = if (toConfirm) accents.onConfirmed
-                                    else lerp(scheme.onErrorContainer, scheme.onError, fraction)) }
-                            },
+                            backgroundContent = { SwipeActionBackground(dismissState) },
                             content = { row() },
                         )
                     }
@@ -724,11 +856,18 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
         }
     }
     }
+    deleteTarget?.let { target -> AlertDialog(
+        onDismissRequest = { deleteTarget = null },
+        title = { Text("Delete transaction?") },
+        text = { Text("You can undo this immediately after deleting.") },
+        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { deleteTarget = null; model.delete(target) }) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Cancel") } },
+    ) }
     if (confirmBulkDelete) AlertDialog(
         onDismissRequest = { confirmBulkDelete = false },
         title = { Text("Delete ${selectedRows.size} transactions?") },
         text = { Text("This action cannot be undone.") },
-        confirmButton = { TextButton(onClick = {
+        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = {
             model.deleteAll(selectedRows)
             selectedIds = emptySet()
             confirmBulkDelete = false
@@ -741,15 +880,19 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
 @Composable
 private fun TransactionSearchResults(s: TransactionsState, appLabels: Map<String, String>, open: (Transaction) -> Unit) {
     when {
-        s.query.isBlank() -> Text("Search by description, amount, category, account or app.",
+        s.query.isBlank() && s.filters.searchCount == 0 -> Text("Search by description, amount, category, account or app.",
             Modifier.padding(Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        s.rows.isEmpty() -> Text("No matches for “${s.query.trim()}”.",
+        s.rows.isEmpty() -> Text(if (s.query.isBlank()) "Nothing matches these filters." else "No matches for “${s.query.trim()}”.",
             Modifier.padding(Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant)
         // Rows paint `surface`; mapping it to the search view's container keeps them from reading as slabs on the tint.
         else -> MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(surface = SearchBarDefaults.colors().containerColor)) {
-            LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.sm)) {
-                items(s.rows, key = { it.id }) { t ->
-                    TransactionRow(t, appLabels, { open(t) }, accountNames = s.accountNames, accountIcons = s.accountIcons)
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val stackAmount = maxWidth < TransactionRowStackWidth
+                LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.sm)) {
+                    items(s.rows, key = { it.id }) { t ->
+                        TransactionRow(t, appLabels, { open(t) }, accountNames = s.accountNames, accountIcons = s.accountIcons,
+                            stackAmount = stackAmount)
+                    }
                 }
             }
         }
@@ -767,6 +910,24 @@ internal fun CategoryField(value: String, categories: List<String>, onValueChang
  * Picks an ISO date and an `HH:mm` time, displaying time in the device's clock format.
  * Callbacks run only on confirmation; canceling preserves the supplied values.
  */
+@Composable
+internal fun PickerTypography(content: @Composable () -> Unit) {
+    val geist = androidx.compose.ui.text.font.FontFamily(
+        org.jetbrains.compose.resources.Font(Res.font.geist_regular),
+        org.jetbrains.compose.resources.Font(Res.font.geist_medium, androidx.compose.ui.text.font.FontWeight.Medium),
+        org.jetbrains.compose.resources.Font(Res.font.geist_semibold, androidx.compose.ui.text.font.FontWeight.SemiBold),
+    )
+    fun androidx.compose.ui.text.TextStyle.geist() = copy(fontFamily = geist)
+    val current = MaterialTheme.typography
+    MaterialTheme(typography = current.copy(
+        displayLarge = current.displayLarge.geist(), displayMedium = current.displayMedium.geist(), displaySmall = current.displaySmall.geist(),
+        headlineLarge = current.headlineLarge.geist(), headlineMedium = current.headlineMedium.geist(), headlineSmall = current.headlineSmall.geist(),
+        titleLarge = current.titleLarge.geist(), titleMedium = current.titleMedium.geist(), titleSmall = current.titleSmall.geist(),
+        bodyLarge = current.bodyLarge.geist(), bodyMedium = current.bodyMedium.geist(), bodySmall = current.bodySmall.geist(),
+        labelLarge = current.labelLarge.geist(), labelMedium = current.labelMedium.geist(), labelSmall = current.labelSmall.geist(),
+    ), content = content)
+}
+
 @Composable
 internal fun DateTimeFields(date: String, time: String, onDate: (String) -> Unit, onTime: (String) -> Unit,
                            dateError: String? = null, timeError: String? = null,
@@ -816,7 +977,7 @@ internal fun DateTimeFields(date: String, time: String, onDate: (String) -> Unit
                 }) { Text("OK") }
             },
             dismissButton = { TextButton(onClick = { showDate = false }) { Text("Cancel") } },
-        ) { DatePicker(state = pickerState) }
+        ) { PickerTypography { DatePicker(state = pickerState) } }
     }
     if (showTime) {
         var displayMode by remember { mutableStateOf(TimePickerDisplayMode.Picker) }
@@ -842,10 +1003,46 @@ internal fun DateTimeFields(date: String, time: String, onDate: (String) -> Unit
                 displayMode = displayMode,
             ) },
         ) {
-            BoxWithConstraints {
-                if (displayMode == TimePickerDisplayMode.Picker && maxHeight >= TimePickerDialogDefaults.MinHeightForTimePicker)
-                    TimePicker(state = timeState)
-                else TimeInput(state = timeState)
+            PickerTypography {
+                BoxWithConstraints {
+                    if (displayMode == TimePickerDisplayMode.Picker && maxHeight >= TimePickerDialogDefaults.MinHeightForTimePicker)
+                        TimePicker(state = timeState)
+                    else TimeInput(state = timeState)
+                }
+            }
+        }
+    }
+}
+
+/** Read-only facts of a confirmed transaction; nothing renders until it loads. */
+@Composable
+private fun TransactionDetails(s: EditorState, appLabels: Map<String, String>, modifier: Modifier, delete: () -> Unit) {
+    val t = s.original ?: return
+    val local = t.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault())
+    fun accountName(id: Long?) = s.accounts.find { it.id == id }?.name.orEmpty()
+    LazyColumn(modifier.padding(horizontal = Space.lg), contentPadding = PaddingValues(vertical = Space.lg)) {
+        item {
+            Fact("Type", t.type.name.lowercase().replaceFirstChar { it.uppercase() }, false, false)
+            if (t.title.isNotBlank()) Fact("Description", t.title, false, false)
+            Fact("Amount", money(t.amountMinor), true, false)
+            if (t.type == TransactionType.TRANSFER) {
+                Fact("From account", accountName(t.accountId), false, false)
+                Fact("To account", accountName(t.toAccountId), false, false)
+                Fact("Transfer fee", money(t.feeMinor), true, false)
+            } else {
+                Fact("Account", accountName(t.accountId), false, false)
+                Fact("Category", t.category, false, false)
+                s.debts.find { it.id == s.debtId }?.let { Fact("Debt", it.name, false, false) }
+            }
+            Fact("Date", "${shortDate(local.date)}, ${local.date.year}", false, false)
+            Fact("Time", formatTime(s.time, is24HourClock()), false, false)
+            Fact("Source", t.sourceApp?.let { appLabels[it] ?: it } ?: "Manual", false, false)
+            s.sourceText?.let {
+                Text("Source notification (device only): $it", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = Space.sm))
+            }
+            TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = delete, modifier = Modifier.padding(top = Space.lg)) {
+                Text("Delete transaction")
             }
         }
     }
@@ -862,7 +1059,7 @@ fun EditorScreen(model: EditorModel, appLabels: Map<String, String> = emptyMap()
     val feeFocus = remember { FocusRequester() }
     val listState = rememberLazyListState()
     val reviewing = s.original?.status == TransactionStatus.NEEDS_REVIEW || s.fromDraft
-    LaunchedEffect(Unit) { if (s.original == null) titleFocus.requestFocus() }
+    LaunchedEffect(Unit) { if (s.original == null && !s.viewing) titleFocus.requestFocus() }
     LaunchedEffect(s.titleError, s.amountError, s.dateError, s.timeError, s.feeError, s.accountError, s.toAccountError) {
         when {
             s.titleError != null -> { listState.animateScrollToItem(2); titleFocus.requestFocus() }
@@ -873,11 +1070,19 @@ fun EditorScreen(model: EditorModel, appLabels: Map<String, String> = emptyMap()
         }
     }
     val confirming = s.original?.status == TransactionStatus.NEEDS_REVIEW || s.fromDraft
+    // An existing captured row keeps its captureId, but editing it is a save, not a confirmation.
+    val capturing = confirming || (s.original == null && s.captureId != null)
     val saveLabel = if (s.type == TransactionType.TRANSFER) {
-        if (confirming || s.captureId != null) "Confirm transfer" else "Save transfer"
-    } else if (confirming || s.captureId != null) "Confirm transaction" else "Save transaction"
+        if (capturing) "Confirm transfer" else "Save transfer"
+    } else if (capturing) "Confirm transaction" else "Save transaction"
     val saveEnabled = s.ready && !s.saving
-    StickyActionScaffold(actions = {
+    if (s.viewing) {
+        StickyActionScaffold(actions = {
+            Button(onClick = model::startEditing, enabled = s.original != null, modifier = WideButton) {
+                Text(if (s.type == TransactionType.TRANSFER) "Edit transfer" else "Edit transaction")
+            }
+        }) { contentModifier -> TransactionDetails(s, appLabels, contentModifier) { delete = true } }
+    } else StickyActionScaffold(actions = {
             // Confirming is the one moment money starts to count, so it takes the confirmed tick's colour.
             Button(onClick = model::save, enabled = saveEnabled, modifier = WideButton,
                 colors = if (confirming) ButtonDefaults.buttonColors(containerColor = MaterialTheme.accents.confirmed,
@@ -900,16 +1105,8 @@ fun EditorScreen(model: EditorModel, appLabels: Map<String, String> = emptyMap()
             }
         }
         item {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                TransactionType.entries.forEachIndexed { index, type ->
-                    SegmentedButton(
-                        selected = s.type == type,
-                        onClick = { model.edit(type = type) },
-                        shape = SegmentedButtonDefaults.itemShape(index, TransactionType.entries.size),
-                        label = { Text(type.name.lowercase().replaceFirstChar { it.uppercase() }) },
-                    )
-                }
-            }
+            Segments(TransactionType.entries.map { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } },
+                TransactionType.entries.indexOf(s.type)) { model.edit(type = TransactionType.entries[it]) }
         }
         item {
             OutlinedTextField(s.title, { model.edit(title = it) }, label = { Text(if (s.type == TransactionType.TRANSFER) "Description (optional)" else "Description") },
@@ -919,7 +1116,7 @@ fun EditorScreen(model: EditorModel, appLabels: Map<String, String> = emptyMap()
                 keyboardActions = KeyboardActions(onNext = { amountFocus.requestFocus() }))
         }
         item {
-            OutlinedTextField(s.amount, { model.edit(amount = it) }, label = { Text(if (s.type == TransactionType.TRANSFER) "Amount to transfer (PHP)" else "Amount (PHP)") },
+            MoneyField(s.amount, { model.edit(amount = it) }, label = { Text(if (s.type == TransactionType.TRANSFER) "Amount to transfer (PHP)" else "Amount (PHP)") },
                 isError = s.amountError != null, supportingText = s.amountError?.let { { Text(it) } },
                 placeholder = { Text("0.00") },
                 modifier = Modifier.fillMaxWidth().focusRequester(amountFocus),
@@ -952,9 +1149,9 @@ fun EditorScreen(model: EditorModel, appLabels: Map<String, String> = emptyMap()
         if (s.type == TransactionType.TRANSFER) item {
             val origin = s.accounts.find { it.id == s.accountId }
             if (s.feeRequired) {
-                OutlinedTextField(s.fee, { model.edit(fee = it) }, label = { Text("Transfer fee (PHP) · Required") },
+                MoneyField(s.fee, { model.edit(fee = it) }, label = { Text("Transfer fee (PHP) · Required") },
                     supportingText = { Text(s.feeError ?: "Charged to ${origin?.name}. Enter 0 if this transfer was free.") },
-                    isError = s.feeError != null, placeholder = { Text("0.00") }, singleLine = true,
+                    isError = s.feeError != null, placeholder = { Text("0.00") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth().focusRequester(feeFocus))
             } else Text(if (origin?.freeTransfer == true) "Free transfer · No fee" else "Choose a From account to set the fee.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -965,7 +1162,17 @@ fun EditorScreen(model: EditorModel, appLabels: Map<String, String> = emptyMap()
                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
             }
         } else item {
-            CategoryField(s.category, s.categories.filter { it.type == s.type && (!it.archived || it.id == s.original?.categoryId) }.map { it.name }) { model.edit(category = it) }
+            // One item, so the field indices the error scroll targets stay put.
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                CategoryField(s.category, s.categories.filter { it.type == s.type && (!it.archived || it.id == s.original?.categoryId) }.map { it.name }) { model.edit(category = it) }
+                val payable = s.debts.filter { it.direction.paymentType == s.type && (it.paidOffAt == null || it.id == s.debtId) }
+                if (payable.isNotEmpty() || s.debtId != null) {
+                    val options = listOf<Debt?>(null) + payable
+                    ChoiceField("Debt", s.debts.find { it.id == s.debtId }?.name ?: "None", options,
+                        supporting = if (s.type == TransactionType.EXPENSE) "Pays down a debt you owe" else "Repays money owed to you",
+                        label = { it?.name ?: "None" }) { model.edit(debtId = it?.id) }
+                }
+            }
         }
         item { DateTimeFields(s.date, s.time, onDate = { model.edit(date = it) }, onTime = { model.edit(time = it) },
             dateError = s.dateError, timeError = s.timeError,
@@ -978,7 +1185,7 @@ fun EditorScreen(model: EditorModel, appLabels: Map<String, String> = emptyMap()
                 ListItem(headlineContent = { Text("Source details") }, supportingContent = { Text("Selected source: $sourceLabel") },
                     trailingContent = { Icon(painterResource(Res.drawable.symbol_expand_more), null,
                         Modifier.rotate(if (sourceExpanded) 180f else 0f)) },
-                    modifier = Modifier.clickable { sourceExpanded = !sourceExpanded }
+                    modifier = Modifier.clip(MaterialTheme.shapes.large).clickable { sourceExpanded = !sourceExpanded }
                         .semantics { stateDescription = if (sourceExpanded) "Expanded" else "Collapsed" })
                 AnimatedVisibility(sourceExpanded) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1004,15 +1211,15 @@ fun EditorScreen(model: EditorModel, appLabels: Map<String, String> = emptyMap()
             }
         }
         if (s.original != null) item {
-            TextButton(onClick = { delete = true }) {
-                Text("Delete transaction", color = MaterialTheme.colorScheme.error)
+            TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { delete = true }) {
+                Text("Delete transaction")
             }
         }
     }
     }
     if (delete) AlertDialog(onDismissRequest = { delete = false }, title = { Text("Delete transaction?") },
         text = { Text("You can undo this immediately after deleting.") },
-        confirmButton = { TextButton(onClick = { delete = false; model.delete() }) { Text("Delete") } },
+        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { delete = false; model.delete() }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { delete = false }) { Text("Cancel") } })
 }
 
@@ -1043,7 +1250,7 @@ private fun formatTime(value: String, is24Hour: Boolean): String {
 /** One rounded card per group; rows inside stay square and touch, so only the card's outer corners round. */
 @Composable
 internal fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
-    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+    Surface(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(content = content)
     }
 }
@@ -1104,6 +1311,7 @@ fun SettingsScreen(
     isDebugBuild: Boolean,
     biometricAvailable: Boolean = false,
     authenticateBiometric: (onSuccess: () -> Unit) -> Unit = {},
+    crashReportingAvailable: Boolean = false,
     demo: Boolean = false,
     onDemo: (Boolean) -> Unit = {},
     transactions: ph.notifly.domain.repository.TransactionRepository? = null,
@@ -1122,7 +1330,7 @@ fun SettingsScreen(
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = Space.lg),
         verticalArrangement = Arrangement.spacedBy(Space.xs),
-        contentPadding = PaddingValues(bottom = Space.xxl),
+        contentPadding = PaddingValues(bottom = Space.xxl + LocalBottomNavigationClearance.current),
     ) {
         item { SettingsSection("General") }
         item {
@@ -1131,6 +1339,7 @@ fun SettingsScreen(
                 SettingsRow("Categories", "Customize income and expense categories", onClick = { model.navigate("categories") })
                 SettingsRow("Assign accounts", "Review captured transactions without an account", onClick = { model.navigate("account-review") })
                 SettingsRow("Budgets", "Set a monthly limit and split it across categories", onClick = { model.navigate("budgets") })
+                SettingsRow("Pay schedule", paySummary(s.paySchedule), onClick = { model.navigate("pay-schedule") })
                 BillReminderRow(s.billReminderDays, notificationsAllowed, requestNotifications, model::billReminders)
                 SettingsRow("Demo mode", "Explore with random sample transactions. Your own data is left untouched.",
                     checked = demo, onCheckedChange = onDemo)
@@ -1139,7 +1348,7 @@ fun SettingsScreen(
 
         if (transactions != null) {
             item { SettingsSection("Your data") }
-            item { SettingsGroup { TransactionDataControls(transactions, demo || !allowDataTransfer, ledger, onDataMessage) } }
+            item { SettingsGroup { TransactionDataControls(transactions, demo || !allowDataTransfer, ledger, onImport = { model.navigate("import") }, onMessage = onDataMessage) } }
         }
 
         item { SettingsSection("Security") }
@@ -1160,35 +1369,8 @@ fun SettingsScreen(
         item { SettingsSection("Appearance") }
         item {
             SettingsGroup {
-                    Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                        Text("Theme mode", style = MaterialTheme.typography.titleMedium)
-                        ThemeModeChoices(s.themeMode, model::themeMode)
-                    }
-                run {
-                    var expanded by remember { mutableStateOf(false) }
-                    ExposedDropdownMenuBox(
-                        expanded = expanded,
-                        onExpandedChange = { expanded = !expanded },
-                        modifier = Modifier.padding(20.dp),
-                    ) {
-                        OutlinedTextField(
-                            value = "${s.palette.name} · ${s.palette.hint}",
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("Color palette") },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
-                            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
-                        )
-                        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                            NotiflyPalette.entries.forEach { palette ->
-                                DropdownMenuItem(
-                                    text = { Text("${palette.name} · ${palette.hint}") },
-                                    onClick = { expanded = false; model.palette(palette) },
-                                )
-                            }
-                        }
-                    }
-                }
+                SettingsRow("Look & feel", "${s.palette.name} · ${s.themeMode.name.lowercase().replaceFirstChar(Char::uppercase)}",
+                    onClick = { model.navigate("appearance") })
             }
         }
 
@@ -1213,12 +1395,16 @@ fun SettingsScreen(
             SettingsGroup {
                 SettingsRow("Help", "Guides for setting up capture", onClick = { uriHandler.openUri(HELP_URL) }, external = true)
                 SettingsRow("Report a bug", "Tell us what went wrong", onClick = { uriHandler.openUri(BUG_REPORT_URL) }, external = true)
-                SettingsRow(
-                    "Send crash reports",
-                    "Reports contain stack traces and device info only — never notification text.",
-                    checked = s.crashReporting,
-                    onCheckedChange = model::crashReporting,
-                )
+                if (crashReportingAvailable) {
+                    SettingsRow(
+                        "Send crash reports",
+                        "Reports contain stack traces and device info only — never notification text.",
+                        checked = s.crashReporting,
+                        onCheckedChange = model::crashReporting,
+                    )
+                } else {
+                    SettingsRow("Send crash reports", "Not available in this build")
+                }
             }
         }
 
@@ -1255,9 +1441,9 @@ internal fun BillReminderRow(days: Int?, notificationsAllowed: Boolean, requestN
     val options = listOf<Int?>(null, 0, 1, 3)
     fun label(d: Int?) = when (d) { null -> "Off"; 0 -> "On the day"; 1 -> "1 day before"; else -> "$d days before" }
     var open by remember { mutableStateOf(false) }
-    SettingsRow("Bill reminders", label(days) + if (!notificationsAllowed && days != null) " · Notifications blocked" else "",
+    SettingsRow("Bill and debt reminders", label(days) + if (!notificationsAllowed && days != null) " · Notifications blocked" else "",
         onClick = { open = true })
-    if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text("Bill reminders") },
+    if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text("Bill and debt reminders") },
         text = { Column(Modifier.selectableGroup()) {
             options.forEach { option ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
@@ -1280,21 +1466,74 @@ fun BudgetsScreen(model: BudgetsModel) {
     // Archived categories stay listed while they hold a budget, since it still counts toward the cap.
     val categories = s.categories.filter { !it.archived || it.budgetMinor != null }
     val monthly = model.monthlyDraft ?: s.monthly?.let(::amountText).orEmpty()
+    val plannedIncome = model.plannedIncomeDraft ?: s.plannedIncome?.let(::amountText).orEmpty()
+    LaunchedEffect(s.groups) { model.loadGroups(s.groups) }
+    val groups = model.groupDrafts.orEmpty()
     val edits = model.categoryDrafts
     fun text(category: Category) = edits[category.id] ?: category.budgetMinor?.let(::amountText).orEmpty()
     fun invalid(text: String) = text.isNotBlank() && parseAmountMinor(text) == null
     var attempted by remember { mutableStateOf(false) }
+    var saveAttempt by remember { mutableIntStateOf(0) }
+    // Centavo padding on blur must not cancel validation when focus moves to an error.
+    fun clearErrorForEdit(before: String, after: String) {
+        if (after != before && after != padCents(before)) attempted = false
+    }
+    val formState = rememberLazyListState()
+    val incomeFocus = remember { FocusRequester() }
+    val capFocus = remember { FocusRequester() }
+    val groupFocus = remember(groups.map { it.id }) { groups.associate { it.id to List(3) { FocusRequester() } } }
+    val membershipBring = remember(groups.map { it.id }) { groups.associate { it.id to BringIntoViewRequester() } }
+    val categoryFocus = remember(categories.map { it.id }) { categories.associate { it.id to FocusRequester() } }
     val busy by model.busy.collectAsState()
     val cap = parseAmountMinor(monthly)
-    val amounts = categories.mapNotNull { parseAmountMinor(text(it)) }
+    val income = parseAmountMinor(plannedIncome)
+    val memberships = groups.flatMap { it.categoryIds }
+    val groupedIds = memberships.toSet()
+    val duplicateIds = memberships.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
+    val incomeError = invalid(plannedIncome) || groups.any { it.percent } && income == null
+    val parsedGroups = groups.mapNotNull { draft ->
+        val fixed = if (draft.percent) null else parseAmountMinor(draft.amount)
+        val points = if (draft.percent) runCatching { draft.amount.toBasisPoints() }.getOrNull() else null
+        if (draft.name.isBlank() || (draft.percent && points == null) || (!draft.percent && fixed == null)) null
+        else BudgetGroup(draft.id.takeIf { it > 0 } ?: 0, draft.name, fixed, points, draft.categoryIds)
+    }
+    val validGroups = parsedGroups.size == groups.size && memberships.size == groupedIds.size
+    val amounts = categories.filter { it.id !in groupedIds }.mapNotNull { parseAmountMinor(text(it)) } + groups.mapNotNull { draft ->
+        if (draft.percent) {
+            val points = runCatching { draft.amount.toBasisPoints() }.getOrNull()
+            if (income == null || points == null) null else income / 10_000 * points + (income % 10_000) * points / 10_000
+        } else parseAmountMinor(draft.amount)
+    }
     val allocated = amounts.fold(0L) { sum, minor -> if (sum > Long.MAX_VALUE - minor) Long.MAX_VALUE else sum + minor }
-    val over = cap != null && amounts.fold(cap) { remaining, minor ->
-        if (remaining < 0L || minor > remaining) -1L else remaining - minor
-    } < 0L
+    val over = cap != null && allocated > cap
+    val firstInvalid = if (!attempted) null else when {
+        incomeError -> Triple(1, incomeFocus, null)
+        invalid(monthly) || over -> Triple(2, capFocus, null)
+        // Items 0–4 are the intro, income, cap, allocation and group header.
+        else -> groups.mapIndexedNotNull { index, group ->
+            val field = when {
+                group.name.isBlank() -> 0
+                if (group.percent) runCatching { group.amount.toBasisPoints() }.isFailure else parseAmountMinor(group.amount) == null -> 1
+                group.categoryIds.any { it in duplicateIds } -> 2
+                else -> null
+            }
+            field?.let { Triple(5 + index, groupFocus.getValue(group.id)[it], if (it == 2) membershipBring.getValue(group.id) else null) }
+        }.firstOrNull() ?: categories.mapIndexedNotNull { index, category ->
+            if (category.id !in groupedIds && invalid(text(category))) Triple(6 + groups.size + index, categoryFocus.getValue(category.id), null) else null
+        }.firstOrNull()
+    }
+    LaunchedEffect(saveAttempt, firstInvalid) {
+        firstInvalid?.let { (index, focus, bring) ->
+            formState.animateScrollToItem(index)
+            focus.requestFocus()
+            bring?.bringIntoView()
+        }
+    }
     val save: () -> Unit = {
+        saveAttempt++
         attempted = true
-        if (!invalid(monthly) && !over && categories.none { invalid(text(it)) })
-            model.save(cap, categories.associate { it.id to parseAmountMinor(text(it)) })
+        if (!invalid(monthly) && !incomeError && !over && validGroups && categories.none { it.id !in groupedIds && invalid(text(it)) })
+            model.save(cap, income, categories.associate { it.id to if (it.id in groupedIds) null else parseAmountMinor(text(it)) }, parsedGroups)
     }
     val saveLabel = if (busy) "Saving…" else "Save budgets"
     StickyActionScaffold(actions = {
@@ -1303,30 +1542,78 @@ fun BudgetsScreen(model: BudgetsModel) {
     }) { contentModifier ->
             LazyColumn(
                 contentModifier.padding(horizontal = 16.dp),
+                state = formState,
                 contentPadding = PaddingValues(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 item {
-                    Text("Limits reset on the 1st of each month. Only confirmed expenses count toward them.",
+                    Text("Monthly allocations reset on the 1st. Only confirmed expenses count toward them.",
                         Modifier.padding(vertical = 8.dp))
                 }
+                item { MoneyField(plannedIncome, { clearErrorForEdit(plannedIncome, it); model.plannedIncomeDraft = it },
+                    label = { Text("Planned monthly income") }, Modifier.fillMaxWidth().focusRequester(incomeFocus),
+                    isError = attempted && incomeError, supportingText = when {
+                        attempted && invalid(plannedIncome) -> ({ Text(AMOUNT_ERROR) })
+                        attempted && incomeError -> ({ Text("Set positive planned monthly income to use a percentage.") })
+                        else -> null
+                    }) }
                 item {
-                    MoneyField(monthly, { model.monthlyDraft = it; attempted = false }, label = { Text("Monthly budget") }, Modifier.fillMaxWidth(),
-                        prefix = { Text("₱") }, isError = attempted && (invalid(monthly) || over),
+                    MoneyField(monthly, { clearErrorForEdit(monthly, it); model.monthlyDraft = it }, label = { Text("Monthly budget") }, Modifier.fillMaxWidth().focusRequester(capFocus),
+                        isError = attempted && (invalid(monthly) || over),
                         supportingText = when {
                             attempted && invalid(monthly) -> { { Text(AMOUNT_ERROR) } }
-                            attempted && over -> { { Text("Category budgets add up to more than this. Raise it or lower a category.") } }
+                            attempted && over -> { { Text("Group and category allocations exceed this cap. Raise it or lower an allocation.") } }
                             else -> null
                         })
                 }
                 item { Allocation(allocated, cap) }
+                item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    Text("Shared groups", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { model.addGroup(); attempted = false }) { Text("Add group") }
+                } }
+                items(groups, key = { "group-${it.id}" }) { group ->
+                    val focus = groupFocus.getValue(group.id)
+                    val duplicateCategory = categories.firstOrNull { it.id in group.categoryIds && it.id in duplicateIds }?.id
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(group.name, { model.updateGroup(group.copy(name = it)); attempted = false },
+                                label = { Text("Group name") }, modifier = Modifier.weight(1f).focusRequester(focus[0]), singleLine = true,
+                                isError = attempted && group.name.isBlank(), supportingText = if (attempted && group.name.isBlank()) ({ Text("Enter a group name.") }) else null)
+                            TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { model.removeGroup(group.id); attempted = false }) { Text("Remove") }
+                        }
+                        if (group.percent) OutlinedTextField(group.amount, { model.updateGroup(group.copy(amount = it)); attempted = false },
+                            label = { Text("Percent of planned income") }, suffix = { Text("%") }, modifier = Modifier.fillMaxWidth().focusRequester(focus[1]),
+                            isError = attempted && (runCatching { group.amount.toBasisPoints() }.isFailure || income == null),
+                            supportingText = if (attempted && income == null) ({ Text("Set planned monthly income to use a percentage.") })
+                                else if (attempted && runCatching { group.amount.toBasisPoints() }.isFailure) ({ Text("Enter a percentage from 0.01% to 100% with up to two decimals.") }) else null)
+                        else MoneyField(group.amount, { clearErrorForEdit(group.amount, it); model.updateGroup(group.copy(amount = it)) },
+                            label = { Text("Fixed monthly limit") }, modifier = Modifier.fillMaxWidth().focusRequester(focus[1]),
+                            isError = attempted && parseAmountMinor(group.amount) == null,
+                            supportingText = if (attempted && parseAmountMinor(group.amount) == null) ({ Text(AMOUNT_ERROR) }) else null)
+                        Text("Choose categories. Their individual limits will be cleared when you save.", style = MaterialTheme.typography.bodySmall)
+                        categories.forEach { category -> FilterChip(category.id in group.categoryIds, {
+                            model.updateGroup(group.copy(categoryIds = if (category.id in group.categoryIds) group.categoryIds - category.id else group.categoryIds + category.id))
+                            attempted = false
+                        }, label = { Column {
+                            Text(category.name + if (category.budgetMinor != null) " · individual limit clears" else "")
+                            if (attempted && category.id in group.categoryIds && category.id in duplicateIds)
+                                Text("Each category can belong to one group.", style = MaterialTheme.typography.bodySmall)
+                        } }, modifier = if (category.id == duplicateCategory) Modifier.focusRequester(focus[2]).focusProperties { canFocus = true }.bringIntoViewRequester(membershipBring.getValue(group.id)) else Modifier,
+                            colors = if (attempted && category.id in group.categoryIds && category.id in duplicateIds)
+                                FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer) else FilterChipDefaults.filterChipColors()) }
+                        FilterChip(group.percent, { model.updateGroup(group.copy(percent = !group.percent, amount = "")); attempted = false },
+                            label = { Text("Use percent of planned income") })
+                    }
+                }
                 item { SectionHeader("Categories", topPadding = 8.dp) }
                 if (categories.isEmpty()) item { Text("Add a spending category to give it a budget.") }
                 items(categories, key = { it.id }) { category ->
                     val value = text(category)
-                    MoneyField(value, { edits[category.id] = it; attempted = false },
-                        label = { Text(category.name + if (category.archived) " · Archived" else "") }, Modifier.fillMaxWidth(),
-                        prefix = { Text("₱") }, isError = attempted && invalid(value),
+                    if (category.id in groupedIds) Text("${category.name} · Shared group", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else MoneyField(value, { clearErrorForEdit(value, it); edits[category.id] = it },
+                        label = { Text(category.name + if (category.archived) " · Archived" else "") }, Modifier.fillMaxWidth().focusRequester(categoryFocus.getValue(category.id)),
+                        isError = attempted && invalid(value),
                         supportingText = if (attempted && invalid(value)) { { Text(AMOUNT_ERROR) } } else null)
                 }
             }
@@ -1630,12 +1917,7 @@ internal fun ThemeModeChoices(selected: ThemeMode, choose: (ThemeMode) -> Unit) 
                     Text(labels[index], Modifier.padding(start = 16.dp))
                 }
             }
-        } else SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            ThemeMode.entries.forEachIndexed { index, mode ->
-                SegmentedButton(selected == mode, onClick = { choose(mode) }, modifier = Modifier.weight(1f),
-                    shape = SegmentedButtonDefaults.itemShape(index, labels.size), label = { Text(labels[index], maxLines = 1) })
-            }
-        }
+        } else Segments(labels, ThemeMode.entries.indexOf(selected)) { choose(ThemeMode.entries[it]) }
     }
 }
 private val IdSetSaver = Saver<Set<Long>, Any>(save = { it.toLongArray() }, restore = { (it as LongArray).toSet() })

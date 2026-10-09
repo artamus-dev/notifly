@@ -20,10 +20,40 @@ import org.junit.*
 import org.junit.runner.RunWith
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.ui.theme.*
+import notifly.shared.generated.resources.*
 
 @RunWith(AndroidJUnit4::class)
 class NavigationRefinementsTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun floatingTabsKeepTouchTargetsAndSelectionAtLargeText() {
+        val items = listOf(
+            Triple("home", "Home", Res.drawable.symbol_home to Res.drawable.symbol_home_filled),
+            Triple("insights", "Insights", Res.drawable.symbol_pie_chart to Res.drawable.symbol_pie_chart_filled),
+            Triple("transactions", "Transactions", Res.drawable.symbol_receipt_long to Res.drawable.symbol_receipt_long_filled),
+            Triple("bills", "Bills", Res.drawable.symbol_event_upcoming to Res.drawable.symbol_event_upcoming_filled),
+            Triple("debts", "Debts", Res.drawable.symbol_handshake to Res.drawable.symbol_handshake_filled),
+        )
+        var route by mutableStateOf("home")
+        var animations by mutableStateOf(true)
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1.3f)) {
+                NotiflyTheme {
+                    Box(Modifier.width(320.dp)) {
+                        FloatingNavigationBar(items, route, animations, { route = it })
+                    }
+                }
+            }
+        }
+        items.forEach { (_, label, _) ->
+            compose.onNodeWithContentDescription(label).assertIsDisplayed().assertWidthIsAtLeast(48.dp)
+                .assertHeightIsAtLeast(48.dp).performTouchInput { click() }.assertIsSelected()
+        }
+        compose.runOnIdle { animations = false }
+        compose.onNodeWithContentDescription("Transactions").performTouchInput { click() }.assertIsSelected()
+        compose.onNodeWithContentDescription("Debts").assertIsNotSelected()
+    }
 
     @Test fun themeChoicesFillWidthAndBecomeRadioRowsAtLargeText() {
         var large by mutableStateOf(false)

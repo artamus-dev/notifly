@@ -59,6 +59,8 @@ internal fun AccountSheet(account: AccountBalance, rows: List<Transaction>, acco
                     Text(account.manual?.let { "${if (card) "Debt" else "Balance"} set ${shortDate(it.setAt.toLocalDateTime(TimeZone.currentSystemDefault()).date)}, plus confirmed transactions since" }
                         ?: "Estimated from confirmed transactions",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (account.account.excludedFromBalance) Text("Locked · not counted in your Home balance",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(Modifier.padding(top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                         FilledTonalButton(onClick = { adjusting = true }) { Text("Adjust balance") }
                         OutlinedButton(onClick = details) { Text(if (card) "Edit account & limit" else "Edit account") }
@@ -191,7 +193,7 @@ internal fun AdjustBalanceDialog(account: AccountBalance, hidden: Boolean, dismi
                 Text("Enter what the app shows now.")
                 MoneyField(
                     value = text, onValueChange = { text = it; invalid = false },
-                    label = { Text(if (card) "Debt owed" else "Balance") }, prefix = { Text("₱") }, signed = true, isError = invalid,
+                    label = { Text(if (card) "Debt owed" else "Balance") }, signed = true, isError = invalid,
                     supportingText = when {
                         invalid -> { { Text("Enter an amount with at most two decimal places.") } }
                         hidden || target == null -> null
@@ -213,7 +215,7 @@ internal fun AdjustBalanceDialog(account: AccountBalance, hidden: Boolean, dismi
         }) { Text("Save") } },
         dismissButton = {
             Row {
-                if (account.manual != null) TextButton(onClick = reset) { Text("Reset") }
+                if (account.manual != null) TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = reset) { Text("Reset") }
                 TextButton(onClick = dismiss) { Text("Cancel") }
             }
         },

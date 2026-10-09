@@ -71,6 +71,13 @@ shared/   commonMain: domain, data, ui (Compose), di
 Layering is Data → Domain → Presentation. Domain is pure Kotlin with no platform
 imports. Repositories are interfaces in domain, implemented in data.
 
+## Pull requests
+
+Write PR bodies from `.github/pull_request_template.md`: keep its sections, use a
+conventional-commit title, and delete checklist lines that do not apply. GitHub
+skips the template when a body is passed (`gh pr create --body`), so fill it in
+yourself.
+
 ## Generated evidence
 
 When a user asks to generate or collect screenshots or videos for a PR or an
@@ -144,3 +151,17 @@ and tokens govern implementation. Use demo mode with seeded fake data as the
 interaction reference. It does not demonstrate unbuilt flows such as genuine
 sync progress. The historical `docs/prototype.html`, removed in `3cbed37`, can
 be recovered for original flow context, but is not the current visual spec.
+
+## Agent skills
+
+### Issue tracker
+
+Use GitHub Issues in `kryoware/notifly`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Use the five default triage labels. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Use a single-context glossary and ADR layout. See `docs/agents/domain.md`.

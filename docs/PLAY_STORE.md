@@ -30,6 +30,12 @@ by default, and Google requires this declaration regardless of opt-in status.
 Do not declare Personal info, Financial info, or Messages as collected: those
 never leave the device (see `PRIVACY.md`).
 
+Shared-image import uses ML Kit text recognition (bundled model). Images and
+recognised text stay on the device, but ML Kit sends Google usage metrics and may
+download updates, with no opt-out. Declare *Diagnostics* (performance data) as
+collected by Google for that SDK, not optional, and check the current ML Kit
+data-disclosure page before each release.
+
 ## Release gates
 
 - Publish the final privacy-policy URL and operator contact information.

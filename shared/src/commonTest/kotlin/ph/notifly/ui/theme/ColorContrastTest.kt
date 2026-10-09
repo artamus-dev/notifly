@@ -21,6 +21,7 @@ class ColorContrastTest {
                     assertContrast(palette, dark, "onSurface", scheme.onSurface, surface)
                     assertContrast(palette, dark, "onSurfaceVariant", scheme.onSurfaceVariant, surface)
                 }
+                assertContrast(palette, dark, "preview cents", scheme.onSurfaceVariant, scheme.surfaceContainerHigh)
                 listOf(
                     "primary" to (scheme.onPrimary to scheme.primary),
                     "primaryContainer" to (scheme.onPrimaryContainer to scheme.primaryContainer),

@@ -19,15 +19,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: Lint, Test & Build
+  setup:
+    name: Setup & License Catalog
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       HAS_MODEL: ${{ secrets.NOTIFLY_MODEL_TOKEN != '' }}
+      # Tame heap on 7 GB CI runners to avoid OOM.
+      GRADLE_OPTS: >-
+        -Dorg.gradle.jvmargs=-Xmx2560M
+        -Dkotlin.daemon.jvmargs=-Xmx2048M
 
     steps:
       - name: Checkout
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -39,28 +44,163 @@ jobs:
         run: bash tools/fetch_model.sh
 
       - name: Set up JDK
-        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: platform-tools
 
-      - name: Make Gradle executable
-        run: chmod +x ./gradlew
-
       - name: Regenerate license catalog
-        run: ./gradlew :shared:exportLibraryDefinitions --rerun-tasks
+        run: ./gradlew :shared:exportLibraryDefinitions
+
+  lint:
+    name: Lint
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HAS_MODEL: ${{ secrets.NOTIFLY_MODEL_TOKEN != '' }}
+      GRADLE_OPTS: >-
+        -Dorg.gradle.jvmargs=-Xmx2560M
+        -Dkotlin.daemon.jvmargs=-Xmx2048M
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch classifier model
+        if: env.HAS_MODEL == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.NOTIFLY_MODEL_TOKEN }}
+        run: bash tools/fetch_model.sh
+
+      - name: Set up JDK
+        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools
 
       - name: Run lint
-        run: ./gradlew lint
+        run: ./gradlew :app:lintDebug :shared:lintDebug
+
+      - name: Upload lint reports
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: lint-reports
+          path: |
+            */build/reports/lint-results*.html
+            */build/reports/lint-results*.xml
+          retention-days: 7
+          if-no-files-found: ignore
+
+  test:
+    name: Unit Tests
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HAS_MODEL: ${{ secrets.NOTIFLY_MODEL_TOKEN != '' }}
+      GRADLE_OPTS: >-
+        -Dorg.gradle.jvmargs=-Xmx2560M
+        -Dkotlin.daemon.jvmargs=-Xmx2048M
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch classifier model
+        if: env.HAS_MODEL == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.NOTIFLY_MODEL_TOKEN }}
+        run: bash tools/fetch_model.sh
+
+      - name: Set up JDK
+        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools
 
       - name: Run unit tests
-        run: ./gradlew test
+        run: ./gradlew :shared:testDebugUnitTest :app:testDebugUnitTest
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: test-reports
+          path: |
+            */build/reports/tests/
+            */build/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  build:
+    name: Build Debug APK
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HAS_MODEL: ${{ secrets.NOTIFLY_MODEL_TOKEN != '' }}
+      GRADLE_OPTS: >-
+        -Dorg.gradle.jvmargs=-Xmx2560M
+        -Dkotlin.daemon.jvmargs=-Xmx2048M
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch classifier model
+        if: env.HAS_MODEL == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.NOTIFLY_MODEL_TOKEN }}
+        run: bash tools/fetch_model.sh
+
+      - name: Set up JDK
+        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools
 
       - name: Build debug APK
-        run: ./gradlew assembleDebug
+        run: ./gradlew :app:assembleDebug

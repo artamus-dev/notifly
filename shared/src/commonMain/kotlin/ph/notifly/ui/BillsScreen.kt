@@ -56,7 +56,6 @@ import ph.notifly.ui.theme.tabular
 import kotlin.time.Instant
 
 private val WideButton = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-private const val SWIPE_THRESHOLD = 0.5f
 
 private fun monthTitle(month: LocalDate) = month.month.name.lowercase().replaceFirstChar { it.uppercase() } + " " + month.year
 private fun longMonth(month: Month) = month.name.lowercase().replaceFirstChar { it.uppercase() }
@@ -97,8 +96,8 @@ fun BillsScreen(model: BillsModel, appLabels: Map<String, String> = emptyMap(), 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = { MediumFlexibleTopAppBar(title = { Text("Bills") }, subtitle = if (demo) { { Text("Demo") } } else null,
-            scrollBehavior = scrollBehavior) },
-        snackbarHost = { if (snackbar != null) SnackbarHost(snackbar) },
+            actions = { SettingsAction() }, scrollBehavior = scrollBehavior) },
+        snackbarHost = { if (snackbar != null) AppSnackbarHost(snackbar) },
         floatingActionButton = {
             AddTransactionFab("Add bill", expanded = tab == 1 || !listState.canScrollBackward) {
                 model.navigate(if (tab == 1) "bill/0?due=$selectedDay" else "bill/0")
@@ -132,7 +131,7 @@ private fun UpcomingTab(model: BillsModel, s: BillsState, appLabels: Map<String,
     val active = s.due.all
     val showPrompt = s.reminderDays == null && !s.promptDismissed && active.isNotEmpty()
     if (!s.loaded) return
-    if (active.isEmpty() && s.detected.isEmpty()) {
+    if (active.isEmpty() && s.detected.isEmpty() && s.debtDues.isEmpty()) {
         EmptyState("Nothing due.", "Add a bill, or let Notifly spot due notices from your allowed apps.", Modifier.fillMaxSize())
         return
     }
@@ -163,6 +162,15 @@ private fun UpcomingTab(model: BillsModel, s: BillsState, appLabels: Map<String,
                     BillRow(row.bill.name, row.bill.amountMinor, row.dueOn, s.today, row.bill.repeat, s.hideAmounts,
                         open = { model.navigate("bill/${row.bill.id}") }, pay = { pay(row) })
                 }
+            }
+        }
+        if (s.debtDues.isNotEmpty()) {
+            item { SectionHeader("Debt payments") }
+            items(s.debtDues.size, key = { "debt:" + s.debtDues[it].first.debt.id }) { i ->
+                val (status, due) = s.debtDues[i]
+                BillRow(status.debt.name, due.amountMinor, due.dueOn, s.today, status.debt.repeat ?: BillRepeat.MONTHLY, s.hideAmounts,
+                    open = { model.navigate("debt/${status.debt.id}") }, pay = { model.navigate("pay-debt/${status.debt.id}") },
+                    payLabel = "Record ${status.debt.name} payment")
             }
         }
     }
@@ -201,7 +209,7 @@ private fun DateStamp(date: LocalDate) {
 /** One bill occurrence. [pay] shows the ring button; [paidText] marks the row paid instead. */
 @Composable
 private fun BillRow(name: String, amountMinor: Long, due: LocalDate, today: LocalDate, repeat: BillRepeat, hidden: Boolean,
-                    open: () -> Unit, pay: (() -> Unit)? = null, paidText: String? = null) {
+                    open: () -> Unit, pay: (() -> Unit)? = null, paidText: String? = null, payLabel: String = "Mark $name paid") {
     val overdue = paidText == null && due < today
     val words = paidText ?: dueWords(due, today)
     ListItem(
@@ -217,8 +225,8 @@ private fun BillRow(name: String, amountMinor: Long, due: LocalDate, today: Loca
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (paidText == null) Text(money(amountMinor), style = MaterialTheme.typography.titleMedium.tabular(), modifier = hiddenMoneyModifier(hidden))
-                if (pay != null) IconTooltip("Mark $name paid") {
-                    IconButton(onClick = pay, modifier = Modifier.size(48.dp).semantics { contentDescription = "Mark $name paid" }) { StatusMark(confirmed = false) }
+                if (pay != null) IconTooltip(payLabel) {
+                    IconButton(onClick = pay, modifier = Modifier.size(48.dp).semantics { contentDescription = payLabel }) { StatusMark(confirmed = false) }
                 } else Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { StatusMark(confirmed = true) }
             }
         },
@@ -229,13 +237,16 @@ private fun BillRow(name: String, amountMinor: Long, due: LocalDate, today: Loca
 @Composable
 private fun DetectedRow(bill: Bill, appLabels: Map<String, String>, hidden: Boolean, model: BillsModel) {
     val source = bill.sourceApp?.let { appLabels[it] ?: it } ?: "Notifly"
+    var confirmDismiss by remember { mutableStateOf(false) }
     val state = rememberSwipeToDismissBoxState(confirmValueChange = { value ->
         when (value) {
             SwipeToDismissBoxValue.StartToEnd -> { model.confirm(bill); true }
-            SwipeToDismissBoxValue.EndToStart -> { model.dismiss(bill); true }
+            SwipeToDismissBoxValue.EndToStart -> { confirmDismiss = true; false }
             SwipeToDismissBoxValue.Settled -> false
         }
     }, positionalThreshold = { it * SWIPE_THRESHOLD })
+    // Undo restores the same id, and the list restores swipe state by key, so it would return dismissed.
+    LaunchedEffect(bill, confirmDismiss) { if (state.currentValue != SwipeToDismissBoxValue.Settled || confirmDismiss) state.reset() }
     SwipeToDismissBox(
         state = state,
         modifier = Modifier.semantics {
@@ -244,15 +255,7 @@ private fun DetectedRow(bill: Bill, appLabels: Map<String, String>, hidden: Bool
                 CustomAccessibilityAction("Dismiss ${bill.name} bill") { model.dismiss(bill); true },
             )
         },
-        backgroundContent = {
-            val confirm = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
-            Box(Modifier.fillMaxSize().clip(MaterialTheme.shapes.large)
-                .background(if (confirm) MaterialTheme.accents.confirmed else MaterialTheme.colorScheme.surfaceContainerHighest).padding(horizontal = 24.dp),
-                contentAlignment = if (confirm) Alignment.CenterStart else Alignment.CenterEnd) {
-                Icon(painterResource(if (confirm) Res.drawable.symbol_check else Res.drawable.symbol_clear), null,
-                    tint = if (confirm) MaterialTheme.accents.onConfirmed else MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
+        backgroundContent = { SwipeActionBackground(state) },
     ) {
         ListItem(
             onClick = { model.navigate("bill/${bill.id}") },
@@ -271,6 +274,13 @@ private fun DetectedRow(bill: Bill, appLabels: Map<String, String>, hidden: Bool
             content = { Text(bill.name, style = MaterialTheme.typography.titleMedium) },
         )
     }
+    if (confirmDismiss) AlertDialog(
+        onDismissRequest = { confirmDismiss = false },
+        title = { Text("Dismiss ${bill.name} bill?") },
+        text = { Text("You can undo this immediately after dismissing.") },
+        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { confirmDismiss = false; model.dismiss(bill) }) { Text("Dismiss") } },
+        dismissButton = { TextButton(onClick = { confirmDismiss = false }) { Text("Cancel") } },
+    )
 }
 
 /** Shows months from 12 before through 24 after the current month, with totals and the selected day's occurrences. */
@@ -351,7 +361,7 @@ private fun DayCell(date: LocalDate, inMonth: Boolean, today: Boolean, selected:
         if (paid > 0) append(", $paid paid")
     }
     val scheme = MaterialTheme.colorScheme
-    Column(modifier.heightIn(min = 48.dp).clickable(onClick = onClick).semantics { contentDescription = description; this.selected = selected },
+    Column(modifier.heightIn(min = 48.dp).clip(MaterialTheme.shapes.small).clickable(onClick = onClick).semantics { contentDescription = description; this.selected = selected },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Box(Modifier.size(28.dp).background(if (selected) scheme.primaryContainer else scheme.surface, CircleShape), contentAlignment = Alignment.Center) {
             Text(date.day.toString(), style = MaterialTheme.typography.bodyMedium.tabular(),
@@ -440,7 +450,7 @@ fun BillEditorScreen(model: BillEditorModel, appLabels: Map<String, String> = em
             }
             item { OutlinedTextField(s.name, { model.edit(name = it) }, label = { Text("Name") }, singleLine = true, isError = s.nameError != null,
                 supportingText = s.nameError?.let { { Text(it) } }, modifier = Modifier.fillMaxWidth()) }
-            item { OutlinedTextField(s.amount, { model.edit(amount = it) }, label = { Text("Amount") }, prefix = { Text("₱") }, singleLine = true,
+            item { MoneyField(s.amount, { model.edit(amount = it) }, label = { Text("Amount") },
                 isError = s.amountError != null, supportingText = s.amountError?.let { { Text(it) } }, placeholder = { Text("0.00") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth()) }
             item {
@@ -450,23 +460,16 @@ fun BillEditorScreen(model: BillEditorModel, appLabels: Map<String, String> = em
             }
             item {
                 Text("Repeats", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(bottom = 4.dp))
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    BillRepeat.entries.forEachIndexed { i, r ->
-                        SegmentedButton(selected = s.repeat == r, onClick = { model.edit(repeat = r) },
-                            shape = SegmentedButtonDefaults.itemShape(i, BillRepeat.entries.size), label = {
-                                Text(if (r == BillRepeat.ONCE) "Once" else r.label(), maxLines = 1,
-                                    autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = MaterialTheme.typography.labelMedium.fontSize))
-                            })
-                    }
-                }
+                Segments(BillRepeat.entries.map { if (it == BillRepeat.ONCE) "Once" else it.label() },
+                    BillRepeat.entries.indexOf(s.repeat)) { model.edit(repeat = BillRepeat.entries[it]) }
             }
             item { CategoryField(s.category, s.categories) { model.edit(category = it) } }
             item {
                 ChoiceField("Pay from account", s.accounts.find { it.id == s.accountId }?.name ?: "Any account", listOf<Account?>(null) + s.accounts,
                     label = { it?.name ?: "Any account" }) { model.edit(accountId = it?.id) }
             }
-            if (reviewing) item { TextButton(onClick = model::dismiss) { Text("Dismiss") } }
-            else if (s.original != null) item { TextButton(onClick = { delete = true }) { Text("Delete bill", color = MaterialTheme.colorScheme.error) } }
+            if (reviewing) item { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = model::dismiss) { Text("Dismiss") } }
+            else if (s.original != null) item { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { delete = true }) { Text("Delete bill") } }
         }
     }
     if (showDate) {
@@ -476,11 +479,11 @@ fun BillEditorScreen(model: BillEditorModel, appLabels: Map<String, String> = em
                 pickerState.selectedDateMillis?.let { ms -> model.edit(due = Instant.fromEpochMilliseconds(ms).toLocalDateTime(TimeZone.UTC).date) }
                 showDate = false
             }) { Text("OK") } },
-            dismissButton = { TextButton(onClick = { showDate = false }) { Text("Cancel") } }) { DatePicker(state = pickerState) }
+            dismissButton = { TextButton(onClick = { showDate = false }) { Text("Cancel") } }) { PickerTypography { DatePicker(state = pickerState) } }
     }
     if (delete) AlertDialog(onDismissRequest = { delete = false }, title = { Text("Delete bill?") },
         text = { Text("Payments already recorded stay in your transactions.") },
-        confirmButton = { TextButton(onClick = { delete = false; model.delete() }) { Text("Delete") } },
+        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { delete = false; model.delete() }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { delete = false }) { Text("Cancel") } })
 }
 
@@ -489,7 +492,7 @@ fun BillEditorScreen(model: BillEditorModel, appLabels: Map<String, String> = em
 internal fun NextBillLine(next: NextBill?, detected: Int, hidden: Boolean, open: () -> Unit) {
     if (next == null && detected == 0) return
     val text = if (detected > 0) "$detected detected ${if (detected == 1) "bill" else "bills"} to review"
-    else next!!.let { "Next bill · ${it.name} ${if (hidden) "" else money(it.amountMinor) + " "}· " + when {
+    else next!!.let { "Next bill · ${it.name} ${money(it.amountMinor)} · " + when {
         it.days < 0 -> "Overdue by ${-it.days} ${if (it.days == -1) "day" else "days"}"
         it.days == 0 -> "today"; it.days == 1 -> "tomorrow"; else -> "in ${it.days} days" } }
     ListItem(onClick = open, modifier = Modifier.padding(top = 8.dp).clip(MaterialTheme.shapes.large),

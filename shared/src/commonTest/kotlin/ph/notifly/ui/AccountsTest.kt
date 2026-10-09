@@ -30,7 +30,8 @@ class AccountsTest {
             AccountBalance(Account(1, "Alpha", AccountType.BANK), -50L),
             AccountBalance(Account(2, "Beta", AccountType.WALLET, archived = true), 100L),
             AccountBalance(Account(3, "New account", AccountType.CARD), 500L))
-        assertEquals(accounts, homeAccountOrder(accounts, emptyList()))
+        // No saved order: the card first, then by name.
+        assertEquals(listOf(3L, 1L, 2L), homeAccountOrder(accounts, emptyList()).map { it.account.id })
         assertEquals(listOf(2L, 1L, 3L), homeAccountOrder(accounts, listOf(9L, 2L, 2L, 1L)).map { it.account.id })
         assertEquals(listOf(accounts[1], accounts[2]), homeAccountOrder(accounts.drop(1), listOf(2L, 1L)))
         assertEquals(emptyList(), homeAccountOrder(emptyList(), listOf(2L, 1L)))
@@ -51,6 +52,32 @@ class AccountsTest {
         assertEquals(listOf(8000L, 3800L), balances.map { it.estimate })
         assertEquals(4200L, balances.sumOf { it.netValue })
         assertEquals(5000L, accountBalances(listOf(bank, card), emptyList()).sumOf { it.netValue })
+    }
+    @Test fun lockedAccountsLeaveTheHeadlineButNotTheirOwnEstimate() {
+        val savings = Account(3, "Savings", AccountType.BANK, balanceMinor = 50000, balanceAsOf = at, excludedFromBalance = true)
+        val rows = listOf(row(1, 1000, TransactionType.EXPENSE), row(3, 2000, TransactionType.INCOME),
+            row(1, 4000, TransactionType.TRANSFER, to = 3), row(3, 99999, TransactionType.INCOME, TransactionStatus.NEEDS_REVIEW))
+        val balances = accountBalances(listOf(bank, card, savings), rows)
+        assertEquals(listOf(5000L, 5000L, 56000L), balances.map { it.estimate })
+        assertEquals(0L, balances.countedNet())
+        assertEquals(56000L, balances.lockedNet())
+        assertEquals(balances.sumOf { it.netValue }, balances.countedNet() + balances.lockedNet())
+        assertEquals(0L, accountBalances(listOf(bank), emptyList()).lockedNet())
+        assertEquals(10000L, accountBalances(listOf(bank), emptyList()).countedNet())
+    }
+    @Test fun automaticOrderPutsCardsFirstAndLockedAccountsLastByName() {
+        fun tile(id: Long, name: String, type: AccountType, locked: Boolean = false) =
+            AccountBalance(Account(id, name, type, excludedFromBalance = locked), 0L)
+        val accounts = listOf(tile(1, "savings", AccountType.BANK, locked = true), tile(2, "Wallet", AccountType.WALLET),
+            tile(3, "Zeta card", AccountType.CARD), tile(4, "alpha bank", AccountType.BANK), tile(5, "Bravo card", AccountType.CARD),
+            tile(6, "Emergency", AccountType.BANK, locked = true))
+        assertEquals(listOf(5L, 3L, 4L, 2L, 6L, 1L), homeAccountOrder(accounts, emptyList()).map { it.account.id })
+        // A saved order wins; accounts it doesn't know follow the automatic order after it.
+        assertEquals(listOf(2L, 1L, 5L, 3L, 4L, 6L), homeAccountOrder(accounts, listOf(2L, 1L)).map { it.account.id })
+    }
+    @Test fun cardDebtCannotBeLocked() {
+        assertFailsWith<IllegalArgumentException> { card.copy(excludedFromBalance = true).validate() }
+        bank.copy(excludedFromBalance = true).validate()
     }
     @Test fun transferFeeLeavesOnlyTheOriginAccount() {
         val other = Account(3, "Other bank", AccountType.BANK, balanceMinor = 0, balanceAsOf = at)

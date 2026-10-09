@@ -18,6 +18,13 @@ erases stored bodies. Expired captures are removed during maintenance and when
 capture or log viewing resumes; operating-system scheduling may delay maintenance.
 You can clear the notification log separately from your transactions.
 
+You can also share one screenshot or receipt image to Notifly. Its text is read on
+your device with Google ML Kit's bundled recognizer; the image is held in memory
+only, is never saved by Notifly, and neither it nor the recognised text is sent
+anywhere. The recognised text follows the same raw-text rules as notifications.
+ML Kit itself sends Google usage metrics and may download updates; this cannot
+be turned off, and it is separate from the opt-in crash reporter below.
+
 Non-reversible notification fingerprints are retained locally to prevent duplicate
 transactions after the log is cleared. They contain no raw text and are removed
 when app data is cleared or the app is uninstalled.
@@ -31,7 +38,9 @@ retention, and account-deletion procedure before cloud sync is enabled.
 
 Notifly includes an opt-in crash reporter (Sentry), off by default. It does not
 initialize until you turn on "Send crash reports" in Settings, and stops
-transmitting immediately if you turn it back off. When enabled, a crash or
+transmitting immediately if you turn it back off. Builds without a Sentry
+project configured show the setting as "Not available in this build" and never
+send reports. When enabled, a crash or
 error report sent to Sentry contains: the exception type, a stack trace, device
 model, and OS/app version. It never contains: notification bodies, exception
 messages (stripped before sending, since a message can quote parsed

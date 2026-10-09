@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import kotlinx.datetime.plus
 import ph.notifly.domain.model.Account
 import ph.notifly.domain.model.AccountType
 import ph.notifly.domain.model.AllowedApp
@@ -48,6 +49,27 @@ class ScreenModelsTest {
             val editor = EditorModel(transactions, 2, DemoCaptures(), ledger = DemoLedger(transactions), apps = DemoAllowList())
             runCurrent()
             assertEquals("PHP 500.00 hold placed by SHELL.", editor.state.value.sourceText)
+        } finally { Dispatchers.resetMain() }
+    }
+    @Test fun confirmedTransactionOpensReadOnlyAndEditingKeepsItConfirmed() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val repository = DemoTransactions()
+            val id = 1L
+            val editor = EditorModel(repository, id, ledger = DemoLedger(repository), apps = DemoAllowList())
+            assertTrue(editor.state.value.viewing)
+            runCurrent()
+            assertTrue(editor.state.value.viewing)
+            editor.startEditing()
+            assertFalse(editor.state.value.viewing)
+            editor.edit(title = "[TEST] Edited")
+            editor.save()
+            runCurrent()
+            assertEquals(TransactionStatus.CONFIRMED, repository.byId(id)?.status)
+            assertEquals("[TEST] Edited", repository.byId(id)?.title)
+            val review = EditorModel(repository, 2, ledger = DemoLedger(repository), apps = DemoAllowList())
+            runCurrent()
+            assertFalse(review.state.value.viewing)
         } finally { Dispatchers.resetMain() }
     }
     @Test fun spokenListNamesTwoAppsThenCounts() {
@@ -93,6 +115,27 @@ class ScreenModelsTest {
             val local = saved.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault())
             assertEquals(14, local.hour)
             assertEquals(30, local.minute)
+        } finally { Dispatchers.resetMain() }
+    }
+    @Test fun dateEditResetsTimeButSameDateKeepsItAndTimeCanBeSetAfterward() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val repository = DemoTransactions()
+            val original = kotlin.time.Instant.parse("2026-05-04T18:27:00Z")
+            repository.upsert(repository.byId(2)!!.copy(occurredAt = original))
+            val editor = EditorModel(repository, 2, ledger = DemoLedger(repository), apps = DemoAllowList())
+            runCurrent()
+            val loaded = editor.state.value
+            val loadedLocal = original.toLocalDateTime(TimeZone.currentSystemDefault())
+            assertEquals(loadedLocal.date.toString(), loaded.date)
+            assertEquals("${loadedLocal.hour.toString().padStart(2, '0')}:${loadedLocal.minute.toString().padStart(2, '0')}", loaded.time)
+            editor.edit(time = "15:42")
+            editor.edit(date = editor.state.value.date)
+            assertEquals("15:42", editor.state.value.time)
+            editor.edit(date = loadedLocal.date.plus(1, kotlinx.datetime.DateTimeUnit.DAY).toString())
+            assertEquals("00:00", editor.state.value.time)
+            editor.edit(time = "09:18")
+            assertEquals("09:18", editor.state.value.time)
         } finally { Dispatchers.resetMain() }
     }
     @Test fun newEntryRightAfterReconcileMovesTheBalance() = runTest {
@@ -214,7 +257,7 @@ class ScreenModelsTest {
             val states = mutableListOf<TransactionsState>()
             val job = launch { model.state.collect { states.add(it) } }
             runCurrent()
-            model.filter(TransactionFilter.TRANSFER)
+            model.filter(TransactionFilters(types = setOf(ph.notifly.domain.model.TransactionType.TRANSFER)))
             runCurrent()
             val rows = states.last().rows
             assertTrue(rows.isNotEmpty())
@@ -229,17 +272,36 @@ class ScreenModelsTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             val repository = DemoTransactions()
-            val model = TransactionsModel(repository, DemoLedger(repository), initialFilter = TransactionFilter.NEEDS_REVIEW)
+            val model = TransactionsModel(repository, DemoLedger(repository), initialFilters = TransactionFilters(needsReview = true))
             val states = mutableListOf<TransactionsState>()
             val job = launch { model.state.collect { states.add(it) } }
             runCurrent()
-            assertEquals(TransactionFilter.NEEDS_REVIEW, states.last().filter)
+            assertTrue(states.last().filters.needsReview)
             assertTrue(states.last().rows.isNotEmpty())
             assertTrue(states.last().rows.all { it.status == TransactionStatus.NEEDS_REVIEW })
             job.cancelAndJoin()
             model.viewModelScope.cancel()
             advanceUntilIdle()
         } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun transactionFiltersCombineDimensions() {
+        val zone = kotlinx.datetime.TimeZone.of("Asia/Manila")
+        // 23:30 UTC on Oct 31 is already Nov 1 in Manila.
+        val t = ph.notifly.domain.model.Transaction(title = "[TEST] filter", amountMinor = 100, type = ph.notifly.domain.model.TransactionType.TRANSFER,
+            status = TransactionStatus.NEEDS_REVIEW, category = "Food", occurredAt = kotlin.time.Instant.parse("2026-10-31T23:30:00Z"),
+            sourceApp = null, captureId = null, accountId = 1, toAccountId = 2)
+        val oct = kotlinx.datetime.LocalDate(2026, 10, 1)..kotlinx.datetime.LocalDate(2026, 10, 31)
+        val nov1 = kotlinx.datetime.LocalDate(2026, 11, 1)
+        assertTrue(TransactionFilters(needsReview = true, types = setOf(ph.notifly.domain.model.TransactionType.TRANSFER)).matches(t, zone))
+        assertFalse(TransactionFilters(needsReview = true, types = setOf(ph.notifly.domain.model.TransactionType.EXPENSE)).matches(t, zone))
+        assertTrue(TransactionFilters(accountIds = setOf(2)).matches(t, zone), "matches the destination account")
+        assertTrue(TransactionFilters(sourceApps = setOf(null, "com.example")).matches(t, zone), "null stands for manual")
+        assertFalse(TransactionFilters(sourceApps = setOf("com.example")).matches(t, zone))
+        assertFalse(TransactionFilters(categories = setOf("Food"), dates = oct).matches(t, zone))
+        assertTrue(TransactionFilters(categories = setOf("Food", "Bills"), dates = nov1..nov1).matches(t, zone))
+        assertEquals(2, TransactionFilters(needsReview = true, accountIds = setOf(1), dates = oct).searchCount)
+        assertEquals(TransactionFilters(needsReview = true), TransactionFilters(needsReview = true, accountIds = setOf(1), dates = oct).clearSearch())
     }
     @Test fun accountCreatedFromTheEditorIsPicked() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))

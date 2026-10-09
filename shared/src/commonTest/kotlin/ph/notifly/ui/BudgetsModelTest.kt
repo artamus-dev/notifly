@@ -1,113 +1,140 @@
 package ph.notifly.ui
 
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.emptyPreferences
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.test.*
-import ph.notifly.data.local.AppPreferences
-import ph.notifly.domain.model.Category
+import ph.notifly.domain.model.BudgetGroup
+import ph.notifly.domain.model.FinancialConfiguration
 import ph.notifly.domain.model.TransactionType
-import ph.notifly.domain.repository.LedgerRepository
-import kotlin.test.*
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BudgetsModelTest {
-    private fun preferences() = AppPreferences(object : DataStore<Preferences> {
-        private val state = MutableStateFlow(emptyPreferences())
-        override val data = state
-        override suspend fun updateData(transform: suspend (Preferences) -> Preferences) =
-            transform(state.value).also { state.value = it }
-    })
-
-    @Test fun navigationDuringSaveStillWritesEveryCategory() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        try {
-            val preferences = preferences()
-            preferences.setMonthlyBudget(10_000)
-            val delegate = DemoLedger(DemoTransactions())
-            val categories = delegate.observeCategories().first().filter { it.type == TransactionType.EXPENSE }.take(2)
-            categories.forEach { delegate.saveCategory(it.copy(budgetMinor = 5_000)) }
-            val resume = CompletableDeferred<Unit>()
-            val ledger = object : LedgerRepository by delegate {
-                override suspend fun saveCategory(category: Category): Long {
-                    resume.await()
-                    return delegate.saveCategory(category)
-                }
-            }
-            val model = BudgetsModel(preferences, ledger)
-            val save = model.save(4_000, categories.associate { it.id to 2_000L })
-            runCurrent()
-            assertEquals(10_000L, preferences.monthlyBudget.first())
-            save.cancel()
-            resume.complete(Unit)
-            save.join()
-            runCurrent()
-            val saved = delegate.observeCategories().first().filter { it.id in categories.map(Category::id) }
-            assertTrue(saved.all { it.budgetMinor == 2_000L })
-            assertEquals(4_000L, saved.sumOf { it.budgetMinor ?: 0L })
-            assertEquals(4_000L, preferences.monthlyBudget.first())
-            model.viewModelScope.cancel()
-            runCurrent()
-        } finally { Dispatchers.resetMain() }
+    @Test fun demoGroupIdsStayUniqueWhenRemovingAndAddingGroups() = runTest {
+        val ledger = DemoLedger(DemoTransactions())
+        val config = FinancialConfiguration()
+        ledger.saveBudgetPlan(config, emptyMap(), listOf(
+            BudgetGroup(name = "First", fixedLimitMinor = 100),
+            BudgetGroup(name = "Retained", fixedLimitMinor = 100)))
+        val original = ledger.observeBudgetGroups().first()
+        val retained = original.last()
+        ledger.saveBudgetPlan(config, emptyMap(), listOf(retained,
+            BudgetGroup(name = "New", fixedLimitMinor = 100),
+            BudgetGroup(name = "Another new", fixedLimitMinor = 100)))
+        val saved = ledger.observeBudgetGroups().first()
+        assertEquals(retained, saved.first())
+        assertEquals(saved.size, saved.map { it.id }.distinct().size)
+        assertTrue(saved.drop(1).all { it.id > original.maxOf { group -> group.id } })
+        ledger.saveBudgetPlan(config, emptyMap(), listOf(BudgetGroup(name = "New first", fixedLimitMinor = 100), retained))
+        val reordered = ledger.observeBudgetGroups().first()
+        assertEquals(retained, reordered.last())
+        assertTrue(reordered.first().id > saved.maxOf { it.id })
     }
 
-    @Test fun categoryFailureRestoresEarlierWritesAndLeavesMonthlyCapUnchanged() = runTest {
+    @Test fun savingTwiceKeepsGroupsEvenWhenSavedGroupsDoNotChange() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val ledger = DemoLedger(DemoTransactions())
+        val model = BudgetsModel(ledger)
         try {
-            val preferences = preferences()
-            preferences.setMonthlyBudget(10_000)
-            val delegate = DemoLedger(DemoTransactions())
-            val categories = delegate.observeCategories().first().filter { it.type == TransactionType.EXPENSE }.take(2)
-            categories.forEachIndexed { index, category -> delegate.saveCategory(category.copy(budgetMinor = 5_000L + index * 1_000L)) }
-            val initial = categories.map { category -> delegate.observeCategories().first().first { it.id == category.id } }
-            val ledger = object : LedgerRepository by delegate {
-                override suspend fun saveCategory(category: Category): Long {
-                    if (category.id == initial[1].id && category.budgetMinor == 2_000L) error("write failed")
-                    return delegate.saveCategory(category)
-                }
-            }
-            val model = BudgetsModel(preferences, ledger)
-            model.save(4_000, initial.associate { it.id to 2_000L }).join()
-            val saved = delegate.observeCategories().first().filter { it.id in initial.map(Category::id) }
-            assertEquals(initial.associate { it.id to it.budgetMinor }, saved.associate { it.id to it.budgetMinor })
-            assertEquals(10_000L, preferences.monthlyBudget.first())
-            model.viewModelScope.cancel()
-            runCurrent()
-        } finally { Dispatchers.resetMain() }
+            val category = ledger.observeCategories().first().first { it.type == TransactionType.EXPENSE }
+            val group = BudgetGroup(name = "Shared", fixedLimitMinor = 500, categoryIds = setOf(category.id))
+            model.loadGroups(emptyList())
+            model.addGroup()
+            model.save(1_000, 10_000, emptyMap(), listOf(group)).join()
+            val saved = ledger.observeBudgetGroups().first()
+            assertEquals(saved.single().id, model.groupDrafts!!.single().id)
+            model.save(1_000, 20_000, emptyMap(), saved).join()
+            assertEquals(saved.single().id, model.groupDrafts!!.single().id)
+            val drafts = model.groupDrafts!!.map { BudgetGroup(it.id, it.name, 500, null, it.categoryIds) }
+            model.save(1_000, 20_000, emptyMap(), drafts).join()
+            assertEquals(saved, ledger.observeBudgetGroups().first())
+        } finally { model.viewModelScope.cancel(); runCurrent(); Dispatchers.resetMain() }
     }
 
-    @Test fun renamedCategoryKeepsItsEditAndSameNameReplacementDoesNotReceiveIt() = runTest {
+    @Test fun removingThenAddingGroupsNeverReusesAnotherDraftIdOrReordersEdits() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val model = BudgetsModel(DemoLedger(DemoTransactions()))
         try {
-            val ledger = DemoLedger(DemoTransactions())
-            val original = ledger.observeCategories().first().first { it.name == "Food" }
-            val model = BudgetsModel(preferences(), ledger)
-            val save = model.save(5_000, mapOf(original.id to 2_000L))
-            ledger.saveCategory(original.copy(name = "Meals"))
-            val replacement = ledger.saveCategory(Category(name = "Food", type = TransactionType.EXPENSE))
-            save.join()
-            val saved = ledger.observeCategories().first()
-            assertEquals(2_000L, saved.first { it.id == original.id }.budgetMinor)
-            assertEquals("Meals", saved.first { it.id == original.id }.name)
-            assertNull(saved.first { it.id == replacement }.budgetMinor)
-            model.viewModelScope.cancel()
-        } finally { Dispatchers.resetMain() }
+            model.loadGroups(emptyList())
+            model.addGroup(); model.addGroup()
+            model.removeGroup(model.groupDrafts!!.first().id)
+            model.addGroup()
+            val before = model.groupDrafts!!
+            assertEquals(2, before.map { it.id }.distinct().size)
+            model.updateGroup(before.first().copy(name = "Edited"))
+            assertEquals(before.map { it.id }, model.groupDrafts!!.map { it.id })
+            assertEquals("Edited", model.groupDrafts!!.first().name)
+        } finally { model.viewModelScope.cancel(); runCurrent(); Dispatchers.resetMain() }
     }
 
-    @Test fun missingCategoryRejectsSaveBeforeChangingCap() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        try {
-            val preferences = preferences()
-            preferences.setMonthlyBudget(10_000)
-            val model = BudgetsModel(preferences, DemoLedger(DemoTransactions()))
-            val event = backgroundScope.async(start = CoroutineStart.UNDISPATCHED) { model.events.first() }
-            model.save(2_000, mapOf(Long.MAX_VALUE to 1_000L)).join()
-            assertEquals(10_000L, preferences.monthlyBudget.first())
-            assertEquals(UiEvent.Message("A category no longer exists. Reload budgets and try again."), event.await())
-            model.viewModelScope.cancel()
-        } finally { Dispatchers.resetMain() }
+    @Test fun percentageParsingRejectsOverflowAndInvalidBoundaries() {
+        assertEquals(1, "0.01".toBasisPoints())
+        assertEquals(10_000, "100.00".toBasisPoints())
+        assertEquals(3_525, "35,25".toBasisPoints())
+        listOf("42949673", "2147483648", "0", "100.01", "101", "1.234", "-1", "").forEach {
+            assertFailsWith<IllegalArgumentException>(it) { it.toBasisPoints() }
+        }
+    }
+
+    @Test fun insightsKeepsSameNamedGroupsAndHandlesRoundedZeroLimits() {
+        val groups = listOf(
+            BudgetGroup(id = 1, name = "Shared", incomeBasisPoints = 1, categoryIds = setOf(1)),
+            BudgetGroup(id = 2, name = "Shared", fixedLimitMinor = 5, categoryIds = setOf(2)))
+        val insights = groupBudgetInsights(groups, emptyList(), 1)
+        assertEquals(listOf(1L, 2L), insights.map { it.id })
+        assertEquals(listOf(0L, 5L), insights.map { it.limit })
+        assertEquals(0L, budgetUtilizationOrder(0, 0))
+        assertEquals(Long.MAX_VALUE, budgetUtilizationOrder(1, 0))
+        assertTrue(budgetUtilizationOrder(1, 0) > budgetUtilizationOrder(1, 5))
+    }
+
+    @Test fun categoriesSharingAWindowGetDistinctHuesIndependentOfOrdering() {
+        val expense = listOf("Food", "Transport", "Bills", "Shopping", "Other")
+        val income = listOf("Salary", "Business", "Interest", "Refunds", "Gifts", "Other")
+        listOf(expense, income).forEach { names ->
+            val slots = categoryColorSlots(listOf(names), 8)
+            assertEquals(names.size, slots.values.distinct().size)
+            assertEquals(slots, categoryColorSlots(listOf(names.reversed()), 8))
+        }
+        val windows = listOf(expense, income, listOf("Food", "Gifts", "Rent"))
+        val slots = categoryColorSlots(windows, 8)
+        windows.forEach { window -> assertEquals(window.size, window.map { slots.getValue(it) }.distinct().size) }
+        assertEquals(slots, categoryColorSlots(windows.reversed(), 8))
+    }
+
+    @Test fun savingGroupClearsIndividualLimitAndKeepsCombinedAllocationWithinCap() = runTest {
+        val ledger = DemoLedger(DemoTransactions())
+        val categories = ledger.observeCategories().first { it.isNotEmpty() }.filter { it.type == TransactionType.EXPENSE }.take(2)
+        ledger.saveCategory(categories[0].copy(budgetMinor = 300))
+        ledger.saveCategory(categories[1].copy(budgetMinor = 400))
+        ledger.saveBudgetPlan(FinancialConfiguration(900, 10_000), mapOf(categories[0].id to 300L, categories[1].id to 400L),
+            listOf(BudgetGroup(name = "Essentials", fixedLimitMinor = 500, categoryIds = setOf(categories[0].id))))
+        assertNull(ledger.observeCategories().first().first { it.id == categories[0].id }.budgetMinor)
+        assertEquals(400L, ledger.observeCategories().first().first { it.id == categories[1].id }.budgetMinor)
+        assertEquals(FinancialConfiguration(900, 10_000), ledger.observeFinancialConfiguration().first())
+        assertEquals(500L, ledger.observeBudgetGroups().first().single().limit(10_000))
+    }
+
+    @Test fun invalidCombinedCapLeavesCategoriesUnchanged() = runTest {
+        val ledger = DemoLedger(DemoTransactions())
+        val category = ledger.observeCategories().first { it.isNotEmpty() }.first { it.type == TransactionType.EXPENSE }
+        ledger.saveCategory(category.copy(budgetMinor = 700))
+        assertFailsWith<IllegalArgumentException> {
+            ledger.saveBudgetPlan(FinancialConfiguration(900, 10_000), mapOf(category.id to 700),
+                listOf(BudgetGroup(name = "Shared", fixedLimitMinor = 300, categoryIds = emptySet())))
+        }
+        assertEquals(700L, ledger.observeCategories().first().first { it.id == category.id }.budgetMinor)
+        assertEquals(emptyList(), ledger.observeBudgetGroups().first())
     }
 }
