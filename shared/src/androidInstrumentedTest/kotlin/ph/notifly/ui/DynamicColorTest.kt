@@ -32,6 +32,7 @@ class DynamicColorTest {
             schemes.forEach { scheme ->
                 assertEquals(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S, scheme != null)
                 if (scheme != null) {
+                    assertContrast(scheme.onSurfaceVariant, scheme.surfaceContainerHigh)
                     val accents = scheme.financialAccents()
                     listOf(scheme.surface, scheme.surfaceContainerLow).forEach { surface ->
                         assertContrast(accents.income, surface)

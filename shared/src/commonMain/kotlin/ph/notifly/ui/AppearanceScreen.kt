@@ -120,7 +120,7 @@ private fun ThemePreview(modifier: Modifier = Modifier) {
                     Text("Coffee", style = MaterialTheme.typography.titleMedium)
                     Text("Food & drinks", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(splitMoney("−₱180.00", MaterialTheme.accents.expense.copy(alpha = 0.55f)),
+                Text(splitMoney("−₱180.00", MaterialTheme.colorScheme.onSurfaceVariant),
                     style = MaterialTheme.typography.titleMedium.tabular(), color = MaterialTheme.accents.expense)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
