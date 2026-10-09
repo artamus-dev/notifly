@@ -478,7 +478,7 @@ fun DebtEditorScreen(model: DebtEditorModel) {
                 pickerState.selectedDateMillis?.let { ms -> model.edit(firstDue = Instant.fromEpochMilliseconds(ms).toLocalDateTime(TimeZone.UTC).date) }
                 showDate = false
             }) { Text("OK") } },
-            dismissButton = { TextButton(onClick = { showDate = false }) { Text("Cancel") } }) { DatePicker(state = pickerState) }
+            dismissButton = { TextButton(onClick = { showDate = false }) { Text("Cancel") } }) { PickerTypography { DatePicker(state = pickerState) } }
     }
 }
 

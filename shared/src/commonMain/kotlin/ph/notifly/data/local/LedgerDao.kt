@@ -4,6 +4,7 @@ import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import ph.notifly.domain.model.*
+import ph.notifly.domain.repository.LedgerRepository
 import kotlin.time.Instant
 
 @Entity(tableName = "accounts", indices = [Index(value = ["nameKey"], unique = true)])
@@ -75,6 +76,15 @@ interface LedgerDao : TransactionDao {
     @Query("SELECT * FROM account_apps") suspend fun links(): List<AccountAppEntity>
     @Query("SELECT * FROM categories ORDER BY archived, id") fun observeCategories(): Flow<List<CategoryEntity>>
     @Query("SELECT * FROM categories") suspend fun categories(): List<CategoryEntity>
+    @Query("SELECT COUNT(*) FROM transactions WHERE type = :type AND (categoryId = :id OR (categoryId IS NULL AND category = :name COLLATE NOCASE))")
+    suspend fun categoryTransactionCount(id: Long, name: String, type: String): Int
+    @Query("SELECT COUNT(*) FROM bills WHERE category = :name COLLATE NOCASE") suspend fun categoryBillCount(name: String): Int
+    @Query("SELECT * FROM transactions WHERE type = :type AND (categoryId = :id OR (categoryId IS NULL AND category = :sourceName COLLATE NOCASE))")
+    suspend fun categoryTransactions(id: Long, sourceName: String, type: String): List<TransactionEntity>
+    @Query("UPDATE transactions SET categoryId = :destinationId, category = :destinationName WHERE type = :type AND (categoryId = :id OR (categoryId IS NULL AND category = :sourceName COLLATE NOCASE))")
+    suspend fun moveCategoryTransactions(id: Long, sourceName: String, type: String, destinationId: Long, destinationName: String)
+    @Query("UPDATE bills SET category = :destinationName WHERE category = :sourceName COLLATE NOCASE") suspend fun moveCategoryBills(sourceName: String, destinationName: String)
+    @Query("DELETE FROM categories WHERE id = :id") suspend fun removeCategory(id: Long)
     @Query("SELECT * FROM budget_groups ORDER BY id") fun observeBudgetGroups(): Flow<List<BudgetGroupEntity>>
     @Query("SELECT * FROM budget_group_categories") fun observeBudgetGroupCategories(): Flow<List<BudgetGroupCategoryEntity>>
     @Query("SELECT * FROM financial_config WHERE id = 1") fun observeFinancialConfig(): Flow<FinancialConfigEntity?>
@@ -216,12 +226,46 @@ interface LedgerDao : TransactionDao {
         require(previous == null || previous.type == category.type.name)
         require(previous?.name != "Other" || (category.name == "Other" && !category.archived)) { "Keep Other available." }
         val name = category.name.trim()
+        require(categories().none { it.id != category.id && it.type == category.type.name && it.nameKey.equals(name, true) }) {
+            "A ${category.type.name.lowercase()} category with that name already exists. Choose another name."
+        }
         val inserted = upsertCategory(CategoryEntity(category.id, name, name.lowercase(), category.type.name,
             category.archived, category.budgetMinor, previous?.preferencesImported ?: true))
         val id = category.id.takeIf { it != 0L } ?: inserted
-        renameTransactions(id, name)
-        if (previous?.name != null && previous.name != name) enqueueCategoryRename(id)
+        if (previous != null && previous.name != name) {
+            moveCategoryTransactions(id, previous.name, previous.type, id, name)
+            if (previous.type == "EXPENSE") moveCategoryBills(previous.name, name)
+            enqueueCategoryRename(id)
+        } else renameTransactions(id, name)
         return id
+    }
+
+    suspend fun categoryUsage(id: Long): LedgerRepository.CategoryUsage {
+        val source = categoryById(id) ?: error("Category no longer exists.")
+        return LedgerRepository.CategoryUsage(categoryTransactionCount(id, source.name, source.type),
+            if (source.type == "EXPENSE") categoryBillCount(source.name) else 0)
+    }
+
+    @androidx.room.Transaction
+    suspend fun deleteCategory(id: Long, destinationId: Long?) {
+        val source = categoryById(id) ?: error("Category no longer exists.")
+        require(source.name != "Other") { "Keep Other available." }
+        val usage = categoryUsage(id)
+        val destination = destinationId?.let { categoryById(it) }
+        if (destinationId != null) require(destination != null && destination.id != source.id &&
+            destination.type == source.type && !destination.archived) { "Choose an active category of the same type." }
+        if (usage.transactions + usage.bills > 0) {
+            requireNotNull(destination) { "Choose a category to move these records to." }
+            require(destination.id != source.id && destination.type == source.type && !destination.archived) {
+                "Choose an active category of the same type."
+            }
+            val affected = categoryTransactions(id, source.name, source.type)
+            moveCategoryTransactions(id, source.name, source.type, destination.id, destination.name)
+            if (source.type == "EXPENSE") moveCategoryBills(source.name, destination.name)
+            affected.filter { it.status == "CONFIRMED" && it.currency == "PHP" }
+                .forEach { enqueue(PendingChangeEntity(transactionId = it.id, operation = "UPSERT")) }
+        }
+        removeCategory(id)
     }
 
     @androidx.room.Transaction
@@ -235,6 +279,7 @@ interface LedgerDao : TransactionDao {
 
     @androidx.room.Transaction
     suspend fun importPreferences(balances: Map<String, ManualBalance>, budgets: Map<String, Long>) {
+        seedCategories()
         balances.forEach { (pkg, balance) ->
             val existing = accounts().find { it.legacyPackage == pkg }
             if (existing == null) {
@@ -257,7 +302,9 @@ interface LedgerDao : TransactionDao {
 
     @androidx.room.Transaction
     suspend fun seedCategories() {
-        DEFAULT_EXPENSE_CATEGORIES.forEach { categoryForName(it, "EXPENSE") }
-        DEFAULT_INCOME_CATEGORIES.forEach { categoryForName(it, "INCOME") }
+        if (categories().none { it.type == "EXPENSE" }) DEFAULT_EXPENSE_CATEGORIES.forEach { categoryForName(it, "EXPENSE") }
+        if (categories().none { it.type == "INCOME" }) DEFAULT_INCOME_CATEGORIES.forEach { categoryForName(it, "INCOME") }
+        categoryForName("Other", "EXPENSE")
+        categoryForName("Other", "INCOME")
     }
 }

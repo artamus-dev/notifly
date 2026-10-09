@@ -855,6 +855,24 @@ internal fun CategoryField(value: String, categories: List<String>, onValueChang
  * Callbacks run only on confirmation; canceling preserves the supplied values.
  */
 @Composable
+internal fun PickerTypography(content: @Composable () -> Unit) {
+    val geist = androidx.compose.ui.text.font.FontFamily(
+        org.jetbrains.compose.resources.Font(Res.font.geist_regular),
+        org.jetbrains.compose.resources.Font(Res.font.geist_medium, androidx.compose.ui.text.font.FontWeight.Medium),
+        org.jetbrains.compose.resources.Font(Res.font.geist_semibold, androidx.compose.ui.text.font.FontWeight.SemiBold),
+    )
+    fun androidx.compose.ui.text.TextStyle.geist() = copy(fontFamily = geist)
+    val current = MaterialTheme.typography
+    MaterialTheme(typography = current.copy(
+        displayLarge = current.displayLarge.geist(), displayMedium = current.displayMedium.geist(), displaySmall = current.displaySmall.geist(),
+        headlineLarge = current.headlineLarge.geist(), headlineMedium = current.headlineMedium.geist(), headlineSmall = current.headlineSmall.geist(),
+        titleLarge = current.titleLarge.geist(), titleMedium = current.titleMedium.geist(), titleSmall = current.titleSmall.geist(),
+        bodyLarge = current.bodyLarge.geist(), bodyMedium = current.bodyMedium.geist(), bodySmall = current.bodySmall.geist(),
+        labelLarge = current.labelLarge.geist(), labelMedium = current.labelMedium.geist(), labelSmall = current.labelSmall.geist(),
+    ), content = content)
+}
+
+@Composable
 internal fun DateTimeFields(date: String, time: String, onDate: (String) -> Unit, onTime: (String) -> Unit,
                            dateError: String? = null, timeError: String? = null,
                            focusDateError: Boolean = false, focusTimeError: Boolean = false, note: String? = null) {
@@ -903,7 +921,7 @@ internal fun DateTimeFields(date: String, time: String, onDate: (String) -> Unit
                 }) { Text("OK") }
             },
             dismissButton = { TextButton(onClick = { showDate = false }) { Text("Cancel") } },
-        ) { DatePicker(state = pickerState) }
+        ) { PickerTypography { DatePicker(state = pickerState) } }
     }
     if (showTime) {
         var displayMode by remember { mutableStateOf(TimePickerDisplayMode.Picker) }
@@ -929,16 +947,8 @@ internal fun DateTimeFields(date: String, time: String, onDate: (String) -> Unit
                 displayMode = displayMode,
             ) },
         ) {
-            BoxWithConstraints {
-                val geist = androidx.compose.ui.text.font.FontFamily(
-                    org.jetbrains.compose.resources.Font(Res.font.geist_regular),
-                    org.jetbrains.compose.resources.Font(Res.font.geist_medium, androidx.compose.ui.text.font.FontWeight.Medium),
-                    org.jetbrains.compose.resources.Font(Res.font.geist_semibold, androidx.compose.ui.text.font.FontWeight.SemiBold),
-                )
-                MaterialTheme(typography = MaterialTheme.typography.copy(
-                    displayLarge = MaterialTheme.typography.displayLarge.copy(fontFamily = geist),
-                    headlineLarge = MaterialTheme.typography.headlineLarge.copy(fontFamily = geist),
-                )) {
+            PickerTypography {
+                BoxWithConstraints {
                     if (displayMode == TimePickerDisplayMode.Picker && maxHeight >= TimePickerDialogDefaults.MinHeightForTimePicker)
                         TimePicker(state = timeState)
                     else TimeInput(state = timeState)
