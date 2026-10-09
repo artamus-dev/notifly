@@ -28,7 +28,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
@@ -60,12 +62,6 @@ jobs:
           fi
           bash tools/fetch_model.sh
 
-      - name: Make Gradle executable
-        run: chmod +x ./gradlew
-
-      - name: Regenerate license catalog
-        run: ./gradlew :shared:exportLibraryDefinitions --rerun-tasks
-
       - name: Build signed release
         env:
           KEYSTORE_FILE: ${{ github.workspace }}/release.keystore
@@ -76,7 +72,11 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ secrets.SENTRY_ORG || 'kryoware' }}
           SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT || 'fundflow-android' }}
-        run: ./gradlew bundleRelease assembleRelease
+          # Tame heap on 7 GB CI runners to avoid OOM.
+          GRADLE_OPTS: >-
+            -Dorg.gradle.jvmargs=-Xmx2560M
+            -Dkotlin.daemon.jvmargs=-Xmx2048M
+        run: ./gradlew :shared:exportLibraryDefinitions bundleRelease assembleRelease
 
       - name: Name APK
         run: cp app/build/outputs/apk/release/app-release.apk "notifly-${{ github.ref_name }}.apk"
@@ -103,6 +103,11 @@ jobs:
           files: |
             app/build/outputs/bundle/release/*.aab
             notifly-${{ github.ref_name }}.apk
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
 
       - name: Register Sentry release
         env:
