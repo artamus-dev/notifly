@@ -27,6 +27,16 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class LedgerControlsTest {
     @get:Rule val compose = createComposeRule()
+    @Test fun categoryFiltersShowAndKeepTheSelectedType() {
+        val model = LedgerSettingsModel(DemoLedger(DemoTransactions()), DemoAllowList())
+        compose.setContent { NotiflyTheme { CategoriesScreen(model) } }
+        compose.waitUntil { model.state.value.loaded }
+        compose.onNodeWithText("Expense").assertIsSelected()
+        compose.onNode(hasText("Income") and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Selected)).performClick().assertIsSelected()
+        compose.onNodeWithText("Expense").assertIsNotSelected()
+        compose.onNode(hasText("Income") and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Selected)).performClick().assertIsSelected()
+    }
+
     @Test fun creditLimitValidatesSavesAndCanBeRemoved() {
         val ledger = DemoLedger(DemoTransactions())
         val id = runBlocking { ledger.saveAccount(Account(name = "Test credit card", type = AccountType.CARD)) }

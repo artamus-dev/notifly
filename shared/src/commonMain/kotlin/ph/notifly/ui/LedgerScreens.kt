@@ -3,6 +3,8 @@ package ph.notifly.ui
 import org.jetbrains.compose.resources.painterResource
 import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.symbol_clear
+import notifly.shared.generated.resources.symbol_check
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.lazy.LazyColumn
@@ -328,12 +330,12 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
             } }
             if (original != null) item { SettingsGroup { SettingsRow("Archived", "Keep history; hide from new transactions", checked = archived, onCheckedChange = { archived = it }) } }
             error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
-            if (original != null) item { TextButton(onClick = { deleting = true }, enabled = !busy) { Text("Delete unused account") } }
+            if (original != null) item { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { deleting = true }, enabled = !busy) { Text("Delete unused account") } }
         }
     }
     if (deleting) AlertDialog(onDismissRequest = { deleting = false }, title = { Text("Delete account?") },
         text = { Text("Accounts with transactions or captured drafts must be archived instead.") },
-        confirmButton = { TextButton(onClick = { deleting = false; model.deleteAccount(id) }) { Text("Delete") } },
+        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { deleting = false; model.deleteAccount(id) }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } })
 }
 
@@ -347,7 +349,10 @@ fun CategoriesScreen(model: LedgerSettingsModel) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
         item { Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             listOf(TransactionType.INCOME, TransactionType.EXPENSE).forEach { item ->
-                FilterChip(type == item, { type = item }, label = { Text(item.name.lowercase().replaceFirstChar { it.uppercase() }) })
+                FilterChip(type == item, { type = item },
+                    shape = MaterialTheme.shapes.small,
+                    leadingIcon = if (type == item) { { Icon(painterResource(Res.drawable.symbol_check), null, Modifier.size(FilterChipDefaults.IconSize)) } } else null,
+                    label = { Text(item.name.lowercase().replaceFirstChar { it.uppercase() }) })
             }
         } }
         item { Button(onClick = { model.navigate("category/0/${type.name}") }, Modifier.fillMaxWidth()) { Text("Add category") } }
@@ -401,8 +406,8 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
             if (original != null) item { SettingsGroup { SettingsRow("Archived", "Preserve history and budgets; hide from new entries",
                 checked = archived, onCheckedChange = if (original.name != "Other") { { archived = it } } else null) } }
             if (original != null && original.name != "Other") item {
-                TextButton(enabled = !busy, onClick = { showDelete = true; destinationId = null; model.prepareCategoryDeletion(id) }) {
-                    Text("Delete category", color = MaterialTheme.colorScheme.error)
+                TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), enabled = !busy, onClick = { showDelete = true; destinationId = null; model.prepareCategoryDeletion(id) }) {
+                    Text("Delete category")
                 }
             }
         }
@@ -445,6 +450,7 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedButton(onClick = { showDelete = false }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Cancel") }
                     Button(onClick = { model.deleteCategory(id, destinationId) },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
                         enabled = !busy && usage != null && (attached == 0 || destinationId != null), modifier = Modifier.weight(1f)) {
                         Text(if (busy) "Deleting…" else if (attached > 0) "Move and delete" else "Delete category")
                     }
@@ -465,11 +471,11 @@ fun AccountReviewScreen(model: LedgerSettingsModel) {
             Column {
                 SettingsRow(draft.title, "${money(draft.amountMinor)} · ${draft.type.name.lowercase()}" + (draft.accountHint?.let { " · Ending $it" } ?: ""),
                     onClick = { model.navigate("draft/${draft.id}") })
-                TextButton(onClick = { discard = draft }) { Text("Discard draft") }
+                TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { discard = draft }) { Text("Discard draft") }
             }
         }
     }
     discard?.let { draft -> AlertDialog(onDismissRequest = { discard = null }, title = { Text("Discard draft?") },
-        confirmButton = { TextButton(onClick = { model.discardDraft(draft.id); discard = null }) { Text("Discard") } },
+        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { model.discardDraft(draft.id); discard = null }) { Text("Discard") } },
         dismissButton = { TextButton(onClick = { discard = null }) { Text("Cancel") } }) }
 }

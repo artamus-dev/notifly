@@ -278,7 +278,7 @@ private fun DetectedRow(bill: Bill, appLabels: Map<String, String>, hidden: Bool
         onDismissRequest = { confirmDismiss = false },
         title = { Text("Dismiss ${bill.name} bill?") },
         text = { Text("You can undo this immediately after dismissing.") },
-        confirmButton = { TextButton(onClick = { confirmDismiss = false; model.dismiss(bill) }) { Text("Dismiss") } },
+        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { confirmDismiss = false; model.dismiss(bill) }) { Text("Dismiss") } },
         dismissButton = { TextButton(onClick = { confirmDismiss = false }) { Text("Cancel") } },
     )
 }
@@ -361,7 +361,7 @@ private fun DayCell(date: LocalDate, inMonth: Boolean, today: Boolean, selected:
         if (paid > 0) append(", $paid paid")
     }
     val scheme = MaterialTheme.colorScheme
-    Column(modifier.heightIn(min = 48.dp).clickable(onClick = onClick).semantics { contentDescription = description; this.selected = selected },
+    Column(modifier.heightIn(min = 48.dp).clip(MaterialTheme.shapes.small).clickable(onClick = onClick).semantics { contentDescription = description; this.selected = selected },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Box(Modifier.size(28.dp).background(if (selected) scheme.primaryContainer else scheme.surface, CircleShape), contentAlignment = Alignment.Center) {
             Text(date.day.toString(), style = MaterialTheme.typography.bodyMedium.tabular(),
@@ -450,7 +450,7 @@ fun BillEditorScreen(model: BillEditorModel, appLabels: Map<String, String> = em
             }
             item { OutlinedTextField(s.name, { model.edit(name = it) }, label = { Text("Name") }, singleLine = true, isError = s.nameError != null,
                 supportingText = s.nameError?.let { { Text(it) } }, modifier = Modifier.fillMaxWidth()) }
-            item { OutlinedTextField(s.amount, { model.edit(amount = it) }, label = { Text("Amount") }, prefix = { Text("₱") }, singleLine = true,
+            item { MoneyField(s.amount, { model.edit(amount = it) }, label = { Text("Amount") },
                 isError = s.amountError != null, supportingText = s.amountError?.let { { Text(it) } }, placeholder = { Text("0.00") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth()) }
             item {
@@ -460,23 +460,16 @@ fun BillEditorScreen(model: BillEditorModel, appLabels: Map<String, String> = em
             }
             item {
                 Text("Repeats", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(bottom = 4.dp))
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    BillRepeat.entries.forEachIndexed { i, r ->
-                        SegmentedButton(selected = s.repeat == r, onClick = { model.edit(repeat = r) },
-                            shape = SegmentedButtonDefaults.itemShape(i, BillRepeat.entries.size), label = {
-                                Text(if (r == BillRepeat.ONCE) "Once" else r.label(), maxLines = 1,
-                                    autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = MaterialTheme.typography.labelMedium.fontSize))
-                            })
-                    }
-                }
+                Segments(BillRepeat.entries.map { if (it == BillRepeat.ONCE) "Once" else it.label() },
+                    BillRepeat.entries.indexOf(s.repeat)) { model.edit(repeat = BillRepeat.entries[it]) }
             }
             item { CategoryField(s.category, s.categories) { model.edit(category = it) } }
             item {
                 ChoiceField("Pay from account", s.accounts.find { it.id == s.accountId }?.name ?: "Any account", listOf<Account?>(null) + s.accounts,
                     label = { it?.name ?: "Any account" }) { model.edit(accountId = it?.id) }
             }
-            if (reviewing) item { TextButton(onClick = model::dismiss) { Text("Dismiss") } }
-            else if (s.original != null) item { TextButton(onClick = { delete = true }) { Text("Delete bill", color = MaterialTheme.colorScheme.error) } }
+            if (reviewing) item { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = model::dismiss) { Text("Dismiss") } }
+            else if (s.original != null) item { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { delete = true }) { Text("Delete bill") } }
         }
     }
     if (showDate) {
@@ -490,7 +483,7 @@ fun BillEditorScreen(model: BillEditorModel, appLabels: Map<String, String> = em
     }
     if (delete) AlertDialog(onDismissRequest = { delete = false }, title = { Text("Delete bill?") },
         text = { Text("Payments already recorded stay in your transactions.") },
-        confirmButton = { TextButton(onClick = { delete = false; model.delete() }) { Text("Delete") } },
+        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { delete = false; model.delete() }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { delete = false }) { Text("Cancel") } })
 }
 
@@ -499,7 +492,7 @@ fun BillEditorScreen(model: BillEditorModel, appLabels: Map<String, String> = em
 internal fun NextBillLine(next: NextBill?, detected: Int, hidden: Boolean, open: () -> Unit) {
     if (next == null && detected == 0) return
     val text = if (detected > 0) "$detected detected ${if (detected == 1) "bill" else "bills"} to review"
-    else next!!.let { "Next bill · ${it.name} ${if (hidden) "" else money(it.amountMinor) + " "}· " + when {
+    else next!!.let { "Next bill · ${it.name} ${money(it.amountMinor)} · " + when {
         it.days < 0 -> "Overdue by ${-it.days} ${if (it.days == -1) "day" else "days"}"
         it.days == 0 -> "today"; it.days == 1 -> "tomorrow"; else -> "in ${it.days} days" } }
     ListItem(onClick = open, modifier = Modifier.padding(top = 8.dp).clip(MaterialTheme.shapes.large),

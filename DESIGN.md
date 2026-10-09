@@ -192,7 +192,9 @@ These map to `MaterialTheme.shapes`: `small` = chip (10), `medium` = card (24), 
 - **Shape:** Pill (fully rounded).
 - **Primary:** Lilac fill with Halaya Deep text in dark; Ube fill with Gata text in light. 16dp horizontal padding minimum.
 - **Tonal / Text:** Plum High or secondary container fill; text buttons in Lilac. Material states and ripple apply.
-- **FAB:** One only, 20dp radius, Lilac fill. Never stack FABs.
+- **FAB:** Home uses one Material FAB menu with Transaction, Bill, Debt, Account, Category, and Budget actions. The last two open existing management screens. Other feature FABs keep their single action.
+- **Choice groups:** Use connected Material toggle buttons for the existing single-choice selectors; wrap at narrow widths and preserve radio selection semantics.
+- **Destructive actions:** Use error-role text and icons for delete, remove, unlink, reset, dismiss, and discard actions, including confirmation buttons. Filled destructive buttons use error/onError.
 
 ### Chips
 - **Style:** 10dp radius, 1dp Line border at rest; selected fills with Halaya and Lilac text, border removed.
@@ -205,6 +207,7 @@ These map to `MaterialTheme.shapes`: `small` = chip (10), `medium` = card (24), 
 - **Internal Padding:** 18dp to 22dp.
 
 ### Inputs / Fields
+- **Money:** All monetary inputs use `MoneyField`: ₱ prefix, live thousands commas, and two decimal places on blur. Store plain numeric text and parse exact `Long` centavos; retain each field’s zero and signed-value rules. Percentage fields remain percentages.
 - **Style:** Material 3 defaults, themed through colour roles. Validation rejects empty description (except transfers, which default to 'From → To') and non-positive amount with inline error text.
 
 ### Validation Rule
@@ -221,7 +224,7 @@ Avatar (40dp, app icon or initial) crossfades to a check-circle when selected. T
 Open ring (tertiary, 2dp stroke, 64% of box) when pending; filled `accents.confirmed` (Ube) circle with a Gata check when confirmed. Decorative; rows announce status in words.
 
 ### Home balance and review row (signature)
-Halaya container with "Confirmed balance" and an animated split-money headline. Pending money has its own "pending · not counted" line. Below it, three equal review actions stay visible in this order: Transactions, Bills, Accounts. Active counts use secondaryContainer and an open ring; zero counts use surfaceContainer, a check, and "All clear".
+Halaya container with "Confirmed balance" and an animated split-money headline. Pending money has its own "pending · not counted" line. Below it, a "Review" header introduces three equal actions: Transactions, Bills, Accounts. Each shows its existing feature icon and review count, without supporting copy. Active counts use secondaryContainer; zero counts use surfaceContainer. Accessible labels retain the review state. Hiding amounts preserves text and layout slots, including the next-bill preview; masked utilization stays neutral.
 
 Account tiles keep the same line slots, ellipsize names to one line, and animate balance changes. Credit cards show confirmed debt as a percentage of an optional credit limit; hiding amounts also hides utilization. When the adaptive window supports two panes, Home uses equal preferred pane widths and independent scrolling, with Recent on the right. Hinge-aware scaffolding keeps content clear of separating folds.
 

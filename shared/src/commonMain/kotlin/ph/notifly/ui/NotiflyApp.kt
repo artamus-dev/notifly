@@ -465,8 +465,8 @@ fun NotiflyApp(
         val railState = rememberWideNavigationRailState()
         LaunchedEffect(locked) { if (locked) railState.collapse() }
         val railExpanded = railState.targetValue == WideNavigationRailValue.Expanded
-        // The rail carries the add action, so Home and Transactions drop their own FAB beside it.
-        val fabInRail = showRail && route in listOf("home", "transactions", "bills")
+        // The rail carries the add action, so Transactions and Bills drop their own FAB beside it.
+        val fabInRail = showRail && route in listOf("transactions", "bills")
         val reviewCount by remember(transactions) { transactions.observeByStatus(TransactionStatus.NEEDS_REVIEW).map { it.size } }.collectAsState(0)
         val draftCount by remember(ledger) { ledger.observeDrafts().map { it.size } }.collectAsState(0)
         val billCount by remember(bills) { bills.observeBills().combine(localToday(), ::billsNeedingAttention) }.collectAsState(0)
@@ -504,10 +504,12 @@ fun NotiflyApp(
                             Icon(painterResource(if (railExpanded) Res.drawable.symbol_menu_open else Res.drawable.symbol_menu), toggleLabel)
                         }
                     } }
-                    if (fabInRail) ExtendedFloatingActionButton(onClick = { scope.launch { railState.collapse() }; handle(UiEvent.Navigate("edit/0")) }, expanded = railExpanded,
-                        icon = { Icon(painterResource(Res.drawable.symbol_add), if (railExpanded) null else "Add transaction") },
-                        text = { Text("Add transaction") }, modifier = Modifier.padding(start = 20.dp),
-                        containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
+                    if (fabInRail) Box(Modifier.padding(start = 20.dp)) {
+                        AddTransactionFab(label = if (route == "bills") "Add bill" else "Add transaction", expanded = railExpanded) {
+                            scope.launch { railState.collapse() }
+                            handle(UiEvent.Navigate(if (route == "bills") "bill/0" else "edit/0"))
+                        }
+                    }
                 }
             }) {
                 navItems.forEach { (target, label, icon) ->
@@ -689,7 +691,7 @@ private fun EditorDestination(title: String, snackbar: SnackbarHostState, model:
     AppDestination(if (s.viewing) "Transaction" else title, snackbar, maxWidth = FormWidth, sticky = true, onBack = { if (s.dirty) discard = true else exit() }) { EditorScreen(model, appLabels) }
     if (discard) AlertDialog(onDismissRequest = { discard = false }, title = { Text("Discard changes?") },
         text = { Text("Your edits to this transaction will be lost.") },
-        confirmButton = { TextButton(onClick = { discard = false; exit() }) { Text("Discard") } },
+        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { discard = false; exit() }) { Text("Discard") } },
         dismissButton = { TextButton(onClick = { discard = false }) { Text("Keep editing") } })
 }
 
@@ -712,11 +714,11 @@ internal fun ImportDestination(model: TransactionImportModel, snackbar: Snackbar
     }
     if (cancel && model.saving) AlertDialog(onDismissRequest = { cancel = false }, title = { Text("Cancel import?") },
         text = { Text("Stop importing and go back? Unfinished changes will be rolled back.") },
-        confirmButton = { TextButton(onClick = { cancel = false; scope.launch { model.cancelImport(); exit() } }) { Text("Cancel import") } },
+        confirmButton = { TextButton(onClick = { cancel = false; scope.launch { model.cancelImport(); exit() } }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Cancel import") } },
         dismissButton = { TextButton(onClick = { cancel = false }) { Text("Keep importing") } })
     if (discard) AlertDialog(onDismissRequest = { discard = false }, title = { Text("Discard import?") },
         text = { Text("Your selected file and account choices will be discarded. No transactions have been added.") },
-        confirmButton = { TextButton(onClick = { discard = false; exit() }) { Text("Discard") } },
+        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { discard = false; exit() }) { Text("Discard") } },
         dismissButton = { TextButton(onClick = { discard = false }) { Text("Keep assigning") } })
 }
 

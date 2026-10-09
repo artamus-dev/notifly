@@ -6,6 +6,9 @@ import org.jetbrains.compose.resources.painterResource
 import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.*
 
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,6 +23,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -196,7 +200,7 @@ internal fun DebtDetailActions(model: DebtsModel, status: DebtStatus) {
     }
     if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text("Delete ${debt.name}?") },
         text = { Text("Linked payments stay in your transactions.") },
-        confirmButton = { TextButton(onClick = { confirmDelete = false; model.delete(debt) }) { Text("Delete") } },
+        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { confirmDelete = false; model.delete(debt) }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } })
 }
 
@@ -262,7 +266,7 @@ private fun DebtHero(status: DebtStatus, hidden: Boolean) {
 
 @Composable
 internal fun Fact(label: String, value: String, money: Boolean, hidden: Boolean, onClick: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).then(if (onClick != null) Modifier.clickableRow(onClick) else Modifier).padding(horizontal = 4.dp),
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (onClick != null) Modifier.clickableRow(onClick) else Modifier).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, style = MaterialTheme.typography.bodyMedium.tabular(), textAlign = androidx.compose.ui.text.style.TextAlign.End,
@@ -271,7 +275,8 @@ internal fun Fact(label: String, value: String, money: Boolean, hidden: Boolean,
     }
 }
 
-private fun Modifier.clickableRow(onClick: () -> Unit) = clickable(onClick = onClick)
+@Composable
+private fun Modifier.clickableRow(onClick: () -> Unit) = clip(MaterialTheme.shapes.small).clickable(onClick = onClick)
 
 @Composable
 private fun DebtFacts(model: DebtsModel, s: DebtsState, status: DebtStatus) {
@@ -317,7 +322,7 @@ private fun PaymentRow(t: Transaction, direction: DebtDirection, hidden: Boolean
                 Text(sign + money(t.amountMinor), style = MaterialTheme.typography.titleMedium.tabular(),
                     color = if (direction == DebtDirection.I_OWE) MaterialTheme.accents.expense else MaterialTheme.accents.income,
                     modifier = hiddenMoneyModifier(hidden))
-                IconTooltip("Unlink payment") { IconButton(onClick = unlink) { Icon(painterResource(Res.drawable.symbol_link_off), "Unlink payment") } }
+                IconTooltip("Unlink payment") { IconButton(onClick = unlink) { Icon(painterResource(Res.drawable.symbol_link_off), "Unlink payment", tint = MaterialTheme.colorScheme.error) } }
             }
         },
     )
@@ -486,11 +491,21 @@ fun DebtEditorScreen(model: DebtEditorModel) {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Segments(labels: List<String>, selected: Int, choose: (Int) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+internal fun Segments(labels: List<String>, selected: Int, choose: (Int) -> Unit) {
+    FlowRow(Modifier.fillMaxWidth().selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
         labels.forEachIndexed { i, label ->
-            SegmentedButton(selected = selected == i, onClick = { choose(i) }, shape = SegmentedButtonDefaults.itemShape(i, labels.size), label = { Text(label, maxLines = 1) })
+            ToggleButton(checked = selected == i, onCheckedChange = { choose(i) }, shapes = when (i) {
+                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                labels.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+            }, modifier = Modifier.semantics {
+                role = androidx.compose.ui.semantics.Role.RadioButton
+                this.selected = selected == i
+            }) { Text(label, maxLines = 1) }
         }
     }
 }
@@ -506,7 +521,7 @@ private fun MoneylessField(value: String, onChange: (String) -> Unit, label: Str
 @Composable
 private fun AmountField(value: String, onChange: (String) -> Unit, label: String, error: String?, focus: FocusRequester,
                         modifier: Modifier = Modifier.fillMaxWidth(), supporting: String? = null) {
-    OutlinedTextField(value, { amountInput(it, signed = false)?.let(onChange) }, label = { Text(label) }, prefix = { Text("₱") }, singleLine = true,
+    MoneyField(value, onChange, label = { Text(label) },
         isError = error != null, supportingText = (error ?: supporting)?.let { { Text(it) } }, placeholder = { Text("0.00") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = modifier.focusRequester(focus))
 }
