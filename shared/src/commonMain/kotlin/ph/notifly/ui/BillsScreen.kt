@@ -131,7 +131,7 @@ private fun UpcomingTab(model: BillsModel, s: BillsState, appLabels: Map<String,
     val active = s.due.all
     val showPrompt = s.reminderDays == null && !s.promptDismissed && active.isNotEmpty()
     if (!s.loaded) return
-    if (active.isEmpty() && s.detected.isEmpty()) {
+    if (active.isEmpty() && s.detected.isEmpty() && s.debtDues.isEmpty()) {
         EmptyState("Nothing due.", "Add a bill, or let Notifly spot due notices from your allowed apps.", Modifier.fillMaxSize())
         return
     }
@@ -162,6 +162,15 @@ private fun UpcomingTab(model: BillsModel, s: BillsState, appLabels: Map<String,
                     BillRow(row.bill.name, row.bill.amountMinor, row.dueOn, s.today, row.bill.repeat, s.hideAmounts,
                         open = { model.navigate("bill/${row.bill.id}") }, pay = { pay(row) })
                 }
+            }
+        }
+        if (s.debtDues.isNotEmpty()) {
+            item { SectionHeader("Debt payments") }
+            items(s.debtDues.size, key = { "debt:" + s.debtDues[it].first.debt.id }) { i ->
+                val (status, due) = s.debtDues[i]
+                BillRow(status.debt.name, due.amountMinor, due.dueOn, s.today, status.debt.repeat ?: BillRepeat.MONTHLY, s.hideAmounts,
+                    open = { model.navigate("debt/${status.debt.id}") }, pay = { model.navigate("pay-debt/${status.debt.id}") },
+                    payLabel = "Record ${status.debt.name} payment")
             }
         }
     }
@@ -200,7 +209,7 @@ private fun DateStamp(date: LocalDate) {
 /** One bill occurrence. [pay] shows the ring button; [paidText] marks the row paid instead. */
 @Composable
 private fun BillRow(name: String, amountMinor: Long, due: LocalDate, today: LocalDate, repeat: BillRepeat, hidden: Boolean,
-                    open: () -> Unit, pay: (() -> Unit)? = null, paidText: String? = null) {
+                    open: () -> Unit, pay: (() -> Unit)? = null, paidText: String? = null, payLabel: String = "Mark $name paid") {
     val overdue = paidText == null && due < today
     val words = paidText ?: dueWords(due, today)
     ListItem(
@@ -216,8 +225,8 @@ private fun BillRow(name: String, amountMinor: Long, due: LocalDate, today: Loca
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (paidText == null) Text(money(amountMinor), style = MaterialTheme.typography.titleMedium.tabular(), modifier = hiddenMoneyModifier(hidden))
-                if (pay != null) IconTooltip("Mark $name paid") {
-                    IconButton(onClick = pay, modifier = Modifier.size(48.dp).semantics { contentDescription = "Mark $name paid" }) { StatusMark(confirmed = false) }
+                if (pay != null) IconTooltip(payLabel) {
+                    IconButton(onClick = pay, modifier = Modifier.size(48.dp).semantics { contentDescription = payLabel }) { StatusMark(confirmed = false) }
                 } else Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { StatusMark(confirmed = true) }
             }
         },

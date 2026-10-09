@@ -626,6 +626,8 @@ data class BillsState(
     val accountNames: Map<Long, String> = emptyMap(),
     /** True until the saved preference arrives, so the placeholder frame never shows figures. */
     val hideAmounts: Boolean = true,
+    /** Payments still to make on debts you owe, soonest first. They stay debts: paying one records a debt payment. */
+    val debtDues: List<Pair<DebtStatus, InstallmentDue>> = emptyList(),
     val reminderDays: Int? = null,
     /** True until the saved preference arrives, so the prompt never flashes. */
     val promptDismissed: Boolean = true,
@@ -637,10 +639,16 @@ data class BillsState(
 }
 
 class BillsModel(private val bills: BillRepository, private val transactions: TransactionRepository,
-                 ledger: LedgerRepository, private val preferences: AppPreferences) : ScreenModel() {
+                 ledger: LedgerRepository, private val preferences: AppPreferences, debts: DebtRepository? = null) : ScreenModel() {
+    private val debtDues = debts?.let { repo ->
+        combine(repo.observeDebts(), repo.observePayments(), transactions.observeAll()) { d, p, t ->
+            debtPaymentsDue(debtStatuses(d, p, t))
+        }
+    } ?: flowOf(emptyList())
     val state = combine(bills.observeBills(), bills.observePayments(), transactions.observeAll(), ledger.observeAccounts()) { b, p, t, a ->
         BillsState(bills = b, payments = p, transactions = t, accountNames = a.associate { it.id to it.name }, loaded = true)
-    }.combine(preferences.hideAmounts) { s, hide -> s.copy(hideAmounts = hide) }
+    }.combine(debtDues) { s, d -> s.copy(debtDues = d) }
+        .combine(preferences.hideAmounts) { s, hide -> s.copy(hideAmounts = hide) }
         .combine(preferences.billReminderDays) { s, days -> s.copy(reminderDays = days) }
         .combine(preferences.billPromptDismissed) { s, dismissed -> s.copy(promptDismissed = dismissed) }
         .combine(localToday()) { s, day -> s.copy(today = day) }

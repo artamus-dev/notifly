@@ -208,6 +208,43 @@ not trained on receipts, so some shares are logged as unrecognized. See
 **Workaround:** Pick the account in review, or create the transaction manually
 from the log entry.
 
+### KI-009: Debt payments on the Bills tab skip the calendar, summary and Paid history
+
+- **Status:** Accepted
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Bills tab, installment debts you owe
+- **Found:** 2026-10-10
+- **Tracking:** none
+
+**Symptoms:** The Bills tab lists each installment debt's next payment under
+"Debt payments", but the Calendar tab, the "Due in the next 30 days" total and
+the Paid history leave debts out. Open-balance debts have no schedule, so they
+neither appear there nor get a per-payment cost estimate in the debt editor.
+
+**Cause:** Debt payments are read live from the debt rather than stored as bills,
+so progress and reminders stay in one place (`BillsModel.debtDues`).
+
+**Workaround:** Open the Debts tab for the full schedule and payment history.
+
+### KI-010: A bill made by hand for a loan shows beside the debt's own payment
+
+- **Status:** Accepted
+- **Severity:** Low
+- **Area:** ledger
+- **Affects:** Users who created a bill for an installment debt before debts could appear on the Bills tab
+- **Found:** 2026-10-10
+- **Tracking:** none
+
+**Symptoms:** The loan is listed twice on the Bills tab and sends two due
+reminders. Paying the bill does not mark the debt's installment paid.
+
+**Cause:** Bills and debts are separate records with no link between them. Only a
+transaction linked to the debt counts toward it.
+
+**Workaround:** Delete the hand-made bill, or link its payment transaction to the
+debt with "Link existing" on the debt page.
+
 ## Resolved
 
 ### KI-005: Transactions docked search exposes a filter chip edge on medium+ widths

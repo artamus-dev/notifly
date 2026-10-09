@@ -84,7 +84,7 @@ fun DebtsScreen(model: DebtsModel, snackbar: SnackbarHostState? = null, demo: Bo
                 }
                 sections.filter { filter == DebtDirection.entries.size || filter == it.first.ordinal }.forEach { (direction, rows) ->
                     item(key = "header:$direction") { SectionHeader(direction.sectionTitle()) }
-                    items(rows.sortedWith(compareBy({ it.nextDue?.dueOn }, { it.debt.name.lowercase() })), key = { "debt:" + it.debt.id }) {
+                    items(rows.sortedWith(compareBy({ it.nextDue == null }, { it.nextDue?.dueOn }, { it.debt.name.lowercase() })), key = { "debt:" + it.debt.id }) {
                         DebtRow(it, s.today, s.hideAmounts) { model.navigate("debt/${it.debt.id}") }
                     }
                 }
@@ -282,13 +282,15 @@ private fun DebtFacts(model: DebtsModel, s: DebtsState, status: DebtStatus) {
         if (debt.counterparty.isNotBlank() && debt.counterparty != debt.name) Fact(if (owe) "Lender" else "Borrower", debt.counterparty, false, hidden)
         Fact(if (owe) "Borrowed" else "Lent", money(debt.principalMinor), true, hidden)
         Fact("Total to repay", money(debt.totalPayableMinor), true, hidden)
-        if (debt.interestMinor > 0) Fact("Interest and fees", money(debt.interestMinor), true, hidden)
+        if (debt.interestMinor > 0) Fact(if (debt.feeMinor > 0) "Interest" else "Interest and fees", money(debt.interestMinor), true, hidden)
+        if (debt.feeMinor > 0) Fact(if (debt.feeUpfront) "Fee · paid upfront" else "Fee", money(debt.feeMinor), true, hidden)
         val count = debt.installmentCount
         val each = debt.installmentMinor
         if (debt.kind == DebtKind.INSTALLMENT && count != null && each != null) {
             val every = if (debt.repeat == BillRepeat.WEEKLY) "weekly" else "monthly"
             Fact("Schedule", if (hidden) "$count payments, $every" else "$count × ${money(each)} $every", false, hidden)
             status.nextDue?.let { Fact("Next due", "${shortDate(it.dueOn)} · ${it.index + 1} of $count", false, hidden) }
+            debt.extraCostPerPaymentMinor?.takeIf { it > 0 }?.let { Fact("Extra cost per payment", money(it), true, hidden) }
         }
         if (debt.paidBeforeMinor > 0) Fact("Paid before tracking", money(debt.paidBeforeMinor), true, hidden)
         debt.disbursementTransactionId?.let { txId -> s.transactions.find { it.id == txId } }?.let { t ->
@@ -406,16 +408,18 @@ private fun CandidateRow(t: Transaction, hidden: Boolean, link: () -> Unit) {
 fun DebtEditorScreen(model: DebtEditorModel) {
     val s by model.state.collectAsState()
     var showDate by rememberSaveable { mutableStateOf(false) }
-    val focus = remember { List(6) { FocusRequester() } }
+    val focus = remember { List(7) { FocusRequester() } }
     val (nameFocus, principalFocus, installmentFocus, countFocus, totalFocus) = focus
     val paidBeforeFocus = focus[5]
-    LaunchedEffect(s.nameError, s.principalError, s.installmentError, s.countError, s.totalError, s.paidBeforeError) {
+    val feeFocus = focus[6]
+    LaunchedEffect(s.nameError, s.principalError, s.installmentError, s.countError, s.totalError, s.paidBeforeError, s.feeError) {
         when {
             s.nameError != null -> nameFocus.requestFocus()
             s.principalError != null -> principalFocus.requestFocus()
             s.installmentError != null -> installmentFocus.requestFocus()
             s.countError != null -> countFocus.requestFocus()
             s.totalError != null -> if (s.kind == DebtKind.OPEN) totalFocus.requestFocus() else installmentFocus.requestFocus()
+            s.feeError != null -> feeFocus.requestFocus()
             s.paidBeforeError != null -> paidBeforeFocus.requestFocus()
         }
     }
@@ -449,17 +453,17 @@ fun DebtEditorScreen(model: DebtEditorModel) {
                 OutlinedTextField(shortDate(s.firstDue) + " ${s.firstDue.year}", {}, readOnly = true, label = { Text("First due date") }, modifier = Modifier.fillMaxWidth(),
                     trailingIcon = { IconTooltip("Choose date") { IconButton(onClick = { showDate = true }) {
                         Icon(painterResource(Res.drawable.symbol_calendar_today), "Choose date") } } })
-                val total = s.totalMinor
-                val principal = parseAmountMinor(s.principal)
-                if (total != null) Column(Modifier.padding(horizontal = 4.dp)) {
-                    Text("Total to repay ${money(total)}", style = MaterialTheme.typography.titleSmall.tabular())
-                    if (principal != null && total > principal) Text("Interest and fees ${money(total - principal)}",
-                        style = MaterialTheme.typography.bodySmall.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
             } else {
                 AmountField(s.total, { model.edit(total = it) }, "Total to repay (optional)", s.totalError, totalFocus,
                     supporting = "Leave blank if it's the same as the amount.")
             }
+            AmountField(s.fee, { model.edit(fee = it) }, "Fee (optional)", s.feeError, feeFocus,
+                supporting = "Processing or installment fee, if the lender charges one.")
+            if (s.fee.isNotBlank() && s.preview?.feeMinor.let { it != null && it > 0 }) {
+                SettingsRow("Fee paid upfront", "Paid at the start, so it isn't in the total to repay.", checked = s.feeUpfront,
+                    onCheckedChange = { model.edit(feeUpfront = it) })
+            }
+            s.preview?.let { CostEstimate(it, s.repeat) }
             AmountField(s.paidBefore, { model.edit(paidBefore = it) }, "Already paid before tracking (optional)", s.paidBeforeError, paidBeforeFocus,
                 supporting = "Counts toward what's paid without adding old transactions.")
             val options = listOf<Transaction?>(null) + (listOfNotNull(s.transactions.find { it.id == s.disbursementId }) + s.disbursementCandidates).distinctBy { it.id }
@@ -505,4 +509,23 @@ private fun AmountField(value: String, onChange: (String) -> Unit, label: String
     OutlinedTextField(value, { amountInput(it, signed = false)?.let(onChange) }, label = { Text(label) }, prefix = { Text("₱") }, singleLine = true,
         isError = error != null, supportingText = (error ?: supporting)?.let { { Text(it) } }, placeholder = { Text("0.00") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = modifier.focusRequester(focus))
+}
+
+/** What borrowing costs beyond the principal, spread per payment: the amount to set aside each period to offset it. */
+@Composable
+private fun CostEstimate(debt: Debt, repeat: BillRepeat) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val every = if (repeat == BillRepeat.WEEKLY) "week" else "month"
+    val perPayment = debt.extraCostPerPaymentMinor
+    Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text("Total to repay ${money(debt.totalPayableMinor)}", style = MaterialTheme.typography.titleSmall.tabular())
+        if (debt.extraCostMinor > 0) {
+            val parts = listOfNotNull(
+                debt.interestMinor.takeIf { it > 0 }?.let { "interest ${money(it)}" },
+                debt.feeMinor.takeIf { it > 0 }?.let { "fee ${money(it)}${if (debt.feeUpfront) " upfront" else ""}" })
+            Text("Extra cost ${money(debt.extraCostMinor)} · " + parts.joinToString(" + "), style = MaterialTheme.typography.bodySmall.tabular(), color = muted)
+            if (perPayment != null) Text("Save about ${money(perPayment)} a $every to offset it.",
+                style = MaterialTheme.typography.bodyMedium.tabular().copy(fontWeight = FontWeight.Medium))
+        }
+    }
 }

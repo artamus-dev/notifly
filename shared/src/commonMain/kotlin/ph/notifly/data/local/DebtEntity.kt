@@ -33,6 +33,8 @@ data class DebtEntity(
     val paidOffAtMillis: Long?,
     val remindedForDay: Long?,
     val createdAtMillis: Long,
+    val feeMinor: Long = 0,
+    val feeUpfront: Boolean = false,
 )
 
 // Deleting a transaction deletes its payment link here, so remaining balances never count a vanished payment.
@@ -53,13 +55,13 @@ data class DebtPaymentEntity(
  */
 fun DebtEntity.toDomain() = Debt(id, name, counterparty, DebtDirection.valueOf(direction), DebtKind.valueOf(kind),
     principalMinor, totalPayableMinor, paidBeforeMinor, installmentMinor, installmentCount, repeats?.let(BillRepeat::valueOf),
-    firstDueDay?.let(LocalDate::fromEpochDays), disbursementTransactionId, note,
+    firstDueDay?.let(LocalDate::fromEpochDays), disbursementTransactionId, note, feeMinor, feeUpfront,
     paidOffAtMillis?.let(Instant::fromEpochMilliseconds), remindedForDay?.let(LocalDate::fromEpochDays),
     Instant.fromEpochMilliseconds(createdAtMillis))
 
 /** Encodes dates as epoch days, timestamps as epoch milliseconds, and enums by name. */
 fun Debt.toEntity() = DebtEntity(id, name, counterparty, direction.name, kind.name, principalMinor, totalPayableMinor,
     paidBeforeMinor, installmentMinor, installmentCount, repeat?.name, firstDueOn?.toEpochDays(), disbursementTransactionId,
-    note, paidOffAt?.toEpochMilliseconds(), remindedFor?.toEpochDays(), createdAt.toEpochMilliseconds())
+    note, paidOffAt?.toEpochMilliseconds(), remindedFor?.toEpochDays(), createdAt.toEpochMilliseconds(), feeMinor, feeUpfront)
 
 fun DebtPaymentEntity.toDomain() = DebtPayment(id, debtId, transactionId, Instant.fromEpochMilliseconds(linkedAtMillis))
