@@ -44,6 +44,26 @@ IDs are `KI-NNN`, assigned in order and never reused.
 
 ## Open
 
+### KI-008: Crash reporting toggle can be on in a build without a Sentry DSN
+
+- **Status:** Open
+- **Severity:** Medium
+- **Area:** build
+- **Affects:** APKs built without `sentryDsn` or `SENTRY_DSN`
+- **Found:** 2026-10-09
+- **Tracking:** none
+
+**Symptoms:** Crash reporting is enabled in Settings, but no crash reports arrive.
+
+**Cause:** `app/build.gradle.kts` defaults the compiled DSN to an empty string.
+`CrashReporting.setEnabled` keeps Sentry disabled for a blank DSN, while Settings
+shows the saved preference. The release workflow reads the repository's
+`SENTRY_DSN` secret, which was absent when checked on the date above.
+
+**Workaround:** Configure `SENTRY_DSN` for release builds or `sentryDsn` for local
+builds, rebuild and install the APK, then enable crash reporting. Existing APKs
+cannot pick up a newly configured build secret.
+
 ### KI-007: Large category sets can reuse chart hues
 
 - **Status:** Open

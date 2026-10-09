@@ -626,7 +626,6 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
     var selectedIds by rememberSaveable(stateSaver = IdSetSaver) { mutableStateOf<Set<Long>>(emptySet()) }
     var confirmBulkDelete by rememberSaveable { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<Transaction?>(null) }
-    var requestedDelete by remember { mutableStateOf<Transaction?>(null) }
     val selectionMode = selectedIds.isNotEmpty()
     val selectedRows = s.rows.filter { it.id in selectedIds }
     LaunchedEffect(s.rows) { selectedIds = selectedIds.intersect(s.rows.map { it.id }.toSet()) }
@@ -744,23 +743,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                     if (selectionMode) {
                         row()
                     } else {
-                        val dismissState = rememberSwipeToDismissBoxState(confirmValueChange = { value ->
-                            when (value) {
-                                SwipeToDismissBoxValue.StartToEnd -> {
-                                    if (t.status != TransactionStatus.NEEDS_REVIEW) return@rememberSwipeToDismissBoxState false
-                                    model.confirm(t)
-                                    true
-                                }
-                                SwipeToDismissBoxValue.EndToStart -> {
-                                    requestedDelete = t
-                                    false
-                                }
-                                SwipeToDismissBoxValue.Settled -> false
-                            }
-                        }, positionalThreshold = { it * SWIPE_THRESHOLD })
-                        LaunchedEffect(requestedDelete) {
-                            requestedDelete?.let { dismissState.reset(); deleteTarget = it; requestedDelete = null }
-                        }
+                        val dismissState = rememberSwipeToDismissBoxState(positionalThreshold = { it * SWIPE_THRESHOLD })
                         // Swipe state is saveable and LazyColumn restores it by key, so an undone delete
                         // (same id) would come back already dismissed.
                         LaunchedEffect(t) {
@@ -769,6 +752,17 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                         SwipeToDismissBox(
                             state = dismissState,
                             enableDismissFromStartToEnd = t.status == TransactionStatus.NEEDS_REVIEW,
+                            onDismiss = { direction ->
+                                scope.launch {
+                                    // Reset before confirmation removes the swipe anchor from this row.
+                                    dismissState.reset()
+                                    when (direction) {
+                                        SwipeToDismissBoxValue.StartToEnd -> model.confirm(t)
+                                        SwipeToDismissBoxValue.EndToStart -> deleteTarget = t
+                                        SwipeToDismissBoxValue.Settled -> Unit
+                                    }
+                                }
+                            },
                             modifier = Modifier.semantics {
                                 customActions = buildList {
                                     if (t.status == TransactionStatus.NEEDS_REVIEW)
