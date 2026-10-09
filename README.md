@@ -143,9 +143,20 @@ Release builds read each value from a Gradle property (for example in `~/.gradle
 | `notiflyKeyAlias` | `KEY_ALIAS` | Signing key alias |
 | `notiflyKeyPassword` | `KEY_PASSWORD` | Signing key password |
 | `sentryDsn` | `SENTRY_DSN` | Optional crash reporting |
-| | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | Optional mapping upload |
+| | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | Optional mapping upload and CI release registration |
 
 If the signing variables aren't set, the local release build is unsigned. Pushing a `v*.*.*` tag runs [`release.yml`](.github/workflows/release.yml), which builds a signed AAB and creates a draft GitHub Release.
+
+With `SENTRY_AUTH_TOKEN` configured, the workflow also registers and finalizes a
+Sentry release with commits from the checkout. The token needs release write
+permission (`project:releases`); `SENTRY_ORG` and `SENTRY_PROJECT` default to
+`kryoware` and `fundflow-android`, matching the Gradle mapping upload. The release
+ID comes from the APK metadata (`applicationId@versionName+versionCode`), matching
+the Android SDK's default. Events and automatic sessions use `production` for
+release builds and `debug` for debug builds, and are sent only when crash
+reporting is enabled by the user. Release health therefore covers opted-in users.
+Creating a draft does not record a production deployment. See
+[Sentry Releases](https://docs.sentry.io/product/releases/) for dashboard usage.
 
 Tagged builds use the tag as their displayed version. Other source builds read
 [`VERSION`](VERSION). When you publish the draft, [`release-metadata.yml`](.github/workflows/release-metadata.yml) commits the newest
