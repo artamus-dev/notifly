@@ -443,11 +443,11 @@ fun NotiflyApp(
         LaunchedEffect(launchRoute, launchRouteKey) { if (launchRoute != null && onboarded == true) navigate(launchRoute) }
         val locked = pinSet == true && !session.unlocked
         val navItems = listOf(
-            Triple("home", "Home", Res.drawable.symbol_home),
-            Triple("insights", "Insights", Res.drawable.symbol_pie_chart),
-            Triple("transactions", "Transactions", Res.drawable.symbol_receipt_long),
-            Triple("bills", "Bills", Res.drawable.symbol_event_upcoming),
-            Triple("debts", "Debts", Res.drawable.symbol_handshake),
+            Triple("home", "Home", Res.drawable.symbol_home to Res.drawable.symbol_home_filled),
+            Triple("insights", "Insights", Res.drawable.symbol_pie_chart to Res.drawable.symbol_pie_chart_filled),
+            Triple("transactions", "Transactions", Res.drawable.symbol_receipt_long to Res.drawable.symbol_receipt_long_filled),
+            Triple("bills", "Bills", Res.drawable.symbol_event_upcoming to Res.drawable.symbol_event_upcoming_filled),
+            Triple("debts", "Debts", Res.drawable.symbol_handshake to Res.drawable.symbol_handshake_filled),
         )
         val compact = navigationSuiteType == NavigationSuiteType.NavigationBar
         val showRail = !compact && navigationSuiteType != NavigationSuiteType.None
@@ -502,14 +502,14 @@ fun NotiflyApp(
                 navItems.forEach { (target, label, icon) ->
                     WideNavigationRailItem(selected = route == target, onClick = { scope.launch { railState.collapse() }; navigate(target) }, railExpanded = railExpanded,
                         // The visible label names the item, so the icon stays silent.
-                        icon = { BadgedBox(badge = { attention(target)?.let { NavBadge(it) } }) { Icon(painterResource(icon), null) } },
+                        icon = { BadgedBox(badge = { attention(target)?.let { NavBadge(it) } }) { Icon(painterResource(if (route == target) icon.second else icon.first), null) } },
                         // One line that shrinks at large font scales, instead of breaking "Transactions" mid-word.
                         label = { Text(label, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = MaterialTheme.typography.labelMedium.fontSize)) })
                 }
             }
             Box(Modifier.weight(1f).then(if (showRail) Modifier.consumeWindowInsets(WideNavigationRailDefaults.windowInsets.only(WindowInsetsSides.Start)) else Modifier)) {
               CompositionLocalProvider(LocalFabInRail provides fabInRail, LocalAppLocked provides locked,
-                  LocalBottomNavigationClearance provides if (compact) 80.dp else 0.dp,
+                  LocalBottomNavigationClearance provides if (compact) 88.dp else 0.dp,
                   LocalOpenSettings provides { navigate("settings") }) {
                 Box(Modifier.fillMaxSize()) {
                     destinations(Modifier.fillMaxSize())
@@ -536,7 +536,7 @@ fun NotiflyApp(
 /** One moving pill connects the destinations; Material items retain tab semantics and ripple. */
 @Composable
 internal fun FloatingNavigationBar(
-    items: List<Triple<String, String, DrawableResource>>,
+    items: List<Triple<String, String, Pair<DrawableResource, DrawableResource>>>,
     route: String?,
     animationsEnabled: Boolean,
     onNavigate: (String) -> Unit,
@@ -544,7 +544,7 @@ internal fun FloatingNavigationBar(
 ) {
     val duration = if (animationsEnabled) 280 else 0
     val motion = tween<Dp>(duration, easing = FastOutSlowInEasing)
-    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Space.lg, vertical = Space.sm),
+    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = Space.lg, end = Space.lg, top = Space.sm, bottom = Space.lg),
         contentAlignment = Alignment.Center) {
         BoxWithConstraints(Modifier.widthIn(max = 360.dp).fillMaxWidth()) {
             val selectedWidth = maxWidth - 48.dp * (items.size - 1) - Space.lg
@@ -564,7 +564,7 @@ internal fun FloatingNavigationBar(
                                 selected = selected, onClick = { onNavigate(target) },
                                 modifier = Modifier.width(width).height(48.dp).semantics { contentDescription = label },
                                 iconPosition = NavigationItemIconPosition.Start,
-                                icon = { BadgedBox(badge = { badge(target) }) { Icon(painterResource(icon), null) } },
+                                icon = { BadgedBox(badge = { badge(target) }) { Icon(painterResource(if (selected) icon.second else icon.first), null) } },
                                 label = {
                                     AnimatedVisibility(selected,
                                         enter = expandHorizontally(tween(duration), expandFrom = Alignment.Start) + fadeIn(tween(duration)),

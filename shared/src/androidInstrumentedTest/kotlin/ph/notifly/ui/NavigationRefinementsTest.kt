@@ -28,11 +28,11 @@ class NavigationRefinementsTest {
 
     @Test fun floatingTabsKeepTouchTargetsAndSelectionAtLargeText() {
         val items = listOf(
-            Triple("home", "Home", Res.drawable.symbol_home),
-            Triple("transactions", "Transactions", Res.drawable.symbol_receipt_long),
-            Triple("bills", "Bills", Res.drawable.symbol_event_upcoming),
-            Triple("insights", "Insights", Res.drawable.symbol_pie_chart),
-            Triple("settings", "Settings", Res.drawable.symbol_settings),
+            Triple("home", "Home", Res.drawable.symbol_home to Res.drawable.symbol_home_filled),
+            Triple("insights", "Insights", Res.drawable.symbol_pie_chart to Res.drawable.symbol_pie_chart_filled),
+            Triple("transactions", "Transactions", Res.drawable.symbol_receipt_long to Res.drawable.symbol_receipt_long_filled),
+            Triple("bills", "Bills", Res.drawable.symbol_event_upcoming to Res.drawable.symbol_event_upcoming_filled),
+            Triple("debts", "Debts", Res.drawable.symbol_handshake to Res.drawable.symbol_handshake_filled),
         )
         var route by mutableStateOf("home")
         var animations by mutableStateOf(true)
@@ -52,7 +52,7 @@ class NavigationRefinementsTest {
         }
         compose.runOnIdle { animations = false }
         compose.onNodeWithContentDescription("Transactions").performTouchInput { click() }.assertIsSelected()
-        compose.onNodeWithContentDescription("Settings").assertIsNotSelected()
+        compose.onNodeWithContentDescription("Debts").assertIsNotSelected()
     }
 
     @Test fun themeChoicesFillWidthAndBecomeRadioRowsAtLargeText() {
