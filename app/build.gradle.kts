@@ -76,8 +76,10 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            manifestPlaceholders["sentryEnvironment"] = "debug"
         }
         release {
+            manifestPlaceholders["sentryEnvironment"] = "production"
             signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true

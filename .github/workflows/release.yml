@@ -19,6 +19,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up JDK
         uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
@@ -100,3 +103,21 @@ jobs:
           files: |
             app/build/outputs/bundle/release/*.aab
             notifly-${{ github.ref_name }}.apk
+
+      - name: Register Sentry release
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ secrets.SENTRY_ORG || 'kryoware' }}
+          SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT || 'fundflow-android' }}
+        run: |
+          if [ -z "$SENTRY_AUTH_TOKEN" ]; then
+            echo "::notice::SENTRY_AUTH_TOKEN is unset; skipping Sentry release registration"
+            exit 0
+          fi
+          npm install --global @sentry/cli@3.8.0
+          # Match the Android SDK's default release ID using the actual APK metadata.
+          release=$(jq -er '. as $apk | .elements[0] | "\($apk.applicationId)@\(.versionName)+\(.versionCode)"' \
+            app/build/outputs/apk/release/output-metadata.json)
+          sentry-cli releases new "$release"
+          sentry-cli releases set-commits "$release" --local
+          sentry-cli releases finalize "$release"
