@@ -118,7 +118,7 @@ fun LogScreen(model: LogModel, appLabels: Map<String, String> = emptyMap(), isDe
             }, enabled = s.captures.isNotEmpty()) {
                 Icon(painterResource(Res.drawable.symbol_file_download), contentDescription = "Export CSV")
             } }
-            IconTooltip("Clear log") { IconButton(onClick = { clear = true }, enabled = s.captures.isNotEmpty()) {
+            IconTooltip("Clear log") { IconButton(onClick = { clear = true }, enabled = s.captures.isNotEmpty(), colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                 Icon(painterResource(Res.drawable.symbol_delete), contentDescription = "Clear log")
             } }
         }
@@ -191,7 +191,7 @@ fun LogScreen(model: LogModel, appLabels: Map<String, String> = emptyMap(), isDe
     } else listContent()
     if (clear) AlertDialog(onDismissRequest = { clear = false }, title = { Text("Clear notification log?") },
         text = { Text("This removes the local log. Your transactions remain.") },
-        confirmButton = { TextButton(onClick = { clear = false; model.clear() }) { Text("Clear") } },
+        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { clear = false; model.clear() }) { Text("Clear") } },
         dismissButton = { TextButton(onClick = { clear = false }) { Text("Cancel") } })
 }
 

@@ -262,6 +262,28 @@ debt with "Link existing" on the debt page.
 
 ## Resolved
 
+### KI-011: Hidden transaction amounts can be announced twice
+
+- **Status:** Fixed in v0.5.0 (working tree; release pending)
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Current Android UI when amounts are hidden
+- **Found:** 2026-10-10
+- **Tracking:** none
+
+**Symptoms:** A screen reader can hear “Amount hidden” in both the transaction
+row description and the merged amount child. `RowSemanticsTest` reproduces the
+extra announcement after enabling hiding; visible amounts still read once.
+
+**Cause:** The amount child combines `hiddenMoneyModifier` and a separate
+semantics-clearing modifier in `shared/src/commonMain/kotlin/ph/notifly/ui/Screens.kt`.
+
+**Resolution:** Clear the decorative amount child before its hidden-money semantics.
+The existing row readout keeps the hidden state once and the confirm action separate.
+Home review cards also clear their decorative child content.
+
+
+
 ### KI-005: Transactions docked search exposes a filter chip edge on medium+ widths
 
 - **Status:** Fixed in the next release (unreleased)

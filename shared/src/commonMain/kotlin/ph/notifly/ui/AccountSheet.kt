@@ -193,7 +193,7 @@ internal fun AdjustBalanceDialog(account: AccountBalance, hidden: Boolean, dismi
                 Text("Enter what the app shows now.")
                 MoneyField(
                     value = text, onValueChange = { text = it; invalid = false },
-                    label = { Text(if (card) "Debt owed" else "Balance") }, prefix = { Text("₱") }, signed = true, isError = invalid,
+                    label = { Text(if (card) "Debt owed" else "Balance") }, signed = true, isError = invalid,
                     supportingText = when {
                         invalid -> { { Text("Enter an amount with at most two decimal places.") } }
                         hidden || target == null -> null
@@ -215,7 +215,7 @@ internal fun AdjustBalanceDialog(account: AccountBalance, hidden: Boolean, dismi
         }) { Text("Save") } },
         dismissButton = {
             Row {
-                if (account.manual != null) TextButton(onClick = reset) { Text("Reset") }
+                if (account.manual != null) TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = reset) { Text("Reset") }
                 TextButton(onClick = dismiss) { Text("Cancel") }
             }
         },
