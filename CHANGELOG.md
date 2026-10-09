@@ -2,6 +2,25 @@
 
 Generated from published GitHub releases. Do not edit by hand.
 
+## [v0.6.0](https://github.com/kryoware/notifly/releases/tag/v0.6.0) — 2026-10-09
+
+<!-- Release notes generated using configuration in .github/release.yml at v0.6.0 -->
+
+## What's Changed
+### ✨ Features
+* feat: add debt tracker tab and move Settings to a top-bar gear by @kryoware in https://github.com/kryoware/notifly/pull/55
+* feat(sentry): add release registration and health tracking by @kryoware in https://github.com/kryoware/notifly/pull/56
+* feat: add read-only transaction details and hide archived Home accounts by @kryoware in https://github.com/kryoware/notifly/pull/58
+### 🐛 Fixes
+* fix: prevent crashes when swipe-confirming search results by @kryoware in https://github.com/kryoware/notifly/pull/57
+* fix: improve date controls and category management by @kryoware in https://github.com/kryoware/notifly/pull/61
+* fix(navigation): Fill selected icons and increase bottom spacing by @kryoware in https://github.com/kryoware/notifly/pull/60
+### 📝 Documentation
+* docs: add pull request template by @kryoware in https://github.com/kryoware/notifly/pull/59
+
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.5.1...v0.6.0
+
 ## [v0.5.1](https://github.com/kryoware/notifly/releases/tag/v0.5.1) — 2026-10-09
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.5.1 -->
