@@ -106,7 +106,6 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toLocalDateTime
 import ph.notifly.domain.model.*
-import ph.notifly.ui.theme.NotiflyPalette
 import ph.notifly.ui.theme.ThemeMode
 import ph.notifly.ui.theme.hint
 import ph.notifly.ui.theme.accents
@@ -1362,35 +1361,8 @@ fun SettingsScreen(
         item { SettingsSection("Appearance") }
         item {
             SettingsGroup {
-                    Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                        Text("Theme mode", style = MaterialTheme.typography.titleMedium)
-                        ThemeModeChoices(s.themeMode, model::themeMode)
-                    }
-                run {
-                    var expanded by remember { mutableStateOf(false) }
-                    ExposedDropdownMenuBox(
-                        expanded = expanded,
-                        onExpandedChange = { expanded = !expanded },
-                        modifier = Modifier.padding(20.dp),
-                    ) {
-                        OutlinedTextField(
-                            value = "${s.palette.name} · ${s.palette.hint}",
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("Color palette") },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
-                            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
-                        )
-                        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                            NotiflyPalette.entries.forEach { palette ->
-                                DropdownMenuItem(
-                                    text = { Text("${palette.name} · ${palette.hint}") },
-                                    onClick = { expanded = false; model.palette(palette) },
-                                )
-                            }
-                        }
-                    }
-                }
+                SettingsRow("Look & feel", "${s.palette.name} · ${s.themeMode.name.lowercase().replaceFirstChar(Char::uppercase)}",
+                    onClick = { model.navigate("appearance") })
             }
         }
 

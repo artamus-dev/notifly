@@ -225,7 +225,7 @@ fun NotiflyApp(
         }; Unit }
     } }
     val topLevel = listOf("home", "transactions", "bills", "insights", "debts")
-    val railSecondary = listOf("settings", "debt/{id}", "accounts", "categories", "budgets", "pay-schedule", "allow-list", "finance-apps", "licenses", "log")
+    val railSecondary = listOf("appearance", "settings", "debt/{id}", "accounts", "categories", "budgets", "pay-schedule", "allow-list", "finance-apps", "licenses", "log")
     // No default-palette frame while the persisted theme or security state is still loading.
     val loadedAppearance = appearance ?: return
     if (onboarded == null || pinSet == null) return
@@ -241,6 +241,14 @@ fun NotiflyApp(
             else -> NavigationSuiteType.None
         }
         val settingsPaneBodies: Map<String, @Composable (() -> Unit) -> Unit> = mapOf(
+            "appearance" to { onBack ->
+                val m = viewModel(key = "settings-pane-appearance") { SettingsModel(preferences) }; Events(m, handle)
+                AppDestination("Look & feel", snackbar, onBack = onBack, maxWidth = FormWidth) {
+                    NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None),
+                        isBackEnabled = true, onBackCompleted = onBack)
+                    AppearanceScreen(m)
+                }
+            },
             "accounts" to { onBack ->
                 val m = viewModel(key = "settings-pane-accounts") { LedgerSettingsModel(ledger, apps) }; Events(m, handle)
                 AppDestination("Accounts", snackbar, onBack = onBack, maxWidth = FormWidth) { AccountsScreen(m) }
@@ -409,6 +417,7 @@ fun NotiflyApp(
                                 } else settingsPaneBodies[selectedSetting]?.invoke { settingsPane = null }
                             } })
                     } }
+                composable("appearance") { settingsPaneBodies.getValue("appearance").invoke { if (!nav.popBackStack()) navigate("settings") } }
                 composable("budgets") { settingsPaneBodies.getValue("budgets").invoke { if (!nav.popBackStack()) navigate("home") } }
                 composable("pay-schedule") { settingsPaneBodies.getValue("pay-schedule").invoke { if (!nav.popBackStack()) navigate("settings") } }
                 composable("allow-list") { settingsPaneBodies.getValue("allow-list").invoke { if (!nav.popBackStack()) navigate("home") } }
@@ -621,7 +630,7 @@ private class PaneEditors : ViewModel() {
     fun release(key: String) { owners.remove(key)?.viewModelStore?.clear() }
     override fun onCleared() { owners.values.forEach { it.viewModelStore.clear() }; owners.clear() }
 }
-private val settingsPaneRoutes = setOf("accounts", "categories", "budgets", "pay-schedule", "account-review", "allow-list", "finance-apps", "log", "licenses")
+private val settingsPaneRoutes = setOf("appearance", "accounts", "categories", "budgets", "pay-schedule", "account-review", "allow-list", "finance-apps", "log", "licenses")
 /** True while the navigation rail shows the add-transaction action, so screens hide their own FAB. */
 internal val LocalFabInRail = staticCompositionLocalOf { false }
 /** Scroll endings, FABs and snackbars clear the overlaid compact capsule; system insets stay with each screen. */

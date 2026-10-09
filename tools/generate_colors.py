@@ -104,7 +104,7 @@ out = [
     " * Material Color Utilities tonal spot, standard contrast, harmonized semantic colors;",
     " * Ube pins its roles to the brand swatches.",
     " */",
-    "enum class NotiflyPalette { Ube, Evergreen, Slate, Clay }",
+    "enum class NotiflyPalette { Ube, Evergreen, Slate, Clay, Wallpaper }",
     "",
     "val NotiflyPalette.hint: String",
     '    get() = when (this) {',
@@ -112,6 +112,7 @@ out = [
     '        NotiflyPalette.Evergreen -> "Green"',
     '        NotiflyPalette.Slate -> "Blue"',
     '        NotiflyPalette.Clay -> "Terracotta"',
+    '        NotiflyPalette.Wallpaper -> "Uses your wallpaper colours"',
     "    }",
     "",
     "/** [confirmed] fills the tick a user's confirmation earns; pending stays an outlined ring. */",
@@ -190,6 +191,7 @@ out += [
 for name in SEEDS:
     out.append(f"        NotiflyPalette.{name} -> if (dark) {name}Dark else {name}Light")
 out += [
+    "        NotiflyPalette.Wallpaper -> if (dark) UbeDark else UbeLight",
     "    }",
     "",
     "internal fun accentsFor(palette: NotiflyPalette, dark: Boolean = false): NotiflyAccents =",
@@ -197,7 +199,7 @@ out += [
 ]
 for name in SEEDS:
     out.append(f"        NotiflyPalette.{name} -> if (dark) {name}DarkAccents else {name}LightAccents")
-out += ["    }", ""]
+out += ["        NotiflyPalette.Wallpaper -> if (dark) UbeDarkAccents else UbeLightAccents", "    }", ""]
 
 Path("shared/src/commonMain/kotlin/ph/notifly/ui/theme/Color.kt").write_text(
     "\n".join(out), encoding="utf-8"

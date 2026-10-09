@@ -7,12 +7,15 @@ import ph.notifly.data.local.Appearance
 import ph.notifly.ui.theme.NotiflyPalette
 import ph.notifly.ui.theme.ThemeMode
 
-internal fun launcherAlias(appearance: Appearance) = "ph.notifly.android.Launcher${appearance.palette.name}${appearance.themeMode.name.lowercase().replaceFirstChar(Char::titlecase)}"
+internal fun launcherAlias(appearance: Appearance): String {
+    val palette = if (appearance.palette == NotiflyPalette.Wallpaper) NotiflyPalette.Ube else appearance.palette
+    return "ph.notifly.android.Launcher${palette.name}${appearance.themeMode.name.lowercase().replaceFirstChar(Char::titlecase)}"
+}
 
 internal class LauncherIcons(private val packageManager: PackageManager, private val packageName: String) {
     private val aliases = NotiflyPalette.entries.flatMap { palette ->
         ThemeMode.entries.map { mode -> ComponentName(packageName, launcherAlias(Appearance(palette, mode))) }
-    }
+    }.distinct()
     private val default = ComponentName(packageName, launcherAlias(Appearance()))
 
     private fun enabled(component: ComponentName) = when (packageManager.getComponentEnabledSetting(component)) {

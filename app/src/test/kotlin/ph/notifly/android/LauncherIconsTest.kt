@@ -28,7 +28,7 @@ class LauncherIconsTest {
     private val launcher = LauncherIcons(pm, context.packageName)
     private val selections = NotiflyPalette.entries.flatMap { palette -> ThemeMode.entries.map { Appearance(palette, it) } }
     private fun component(selection: Appearance) = ComponentName(context.packageName, launcherAlias(selection))
-    private fun active() = selections.filter {
+    private fun active() = selections.distinctBy(::launcherAlias).filter {
         when (pm.getComponentEnabledSetting(component(it))) {
             PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> pm.getActivityInfo(component(it), PackageManager.MATCH_DISABLED_COMPONENTS).enabled
             PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
@@ -44,7 +44,8 @@ class LauncherIconsTest {
             assertEquals("ph.notifly.android.MainActivity", info.targetActivity)
             assertTrue(info.icon != 0)
             assertTrue(launcher.apply(selection))
-            assertEquals(listOf(selection), active())
+            val expected = if (selection.palette == NotiflyPalette.Wallpaper) selection.copy(palette = NotiflyPalette.Ube) else selection
+            assertEquals(listOf(expected), active())
         }
         val main = ComponentName(context, MainActivity::class.java)
         assertTrue(pm.getActivityInfo(main, 0).enabled)
