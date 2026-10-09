@@ -40,15 +40,20 @@ class DynamicColorTest {
                     assertContrast(accents.onIncomeContainer, accents.incomeContainer)
                     assertContrast(accents.onExpenseContainer, accents.expenseContainer)
                     assertContrast(accents.onConfirmed, accents.confirmed)
+                    listOf(scheme.surfaceContainerHigh, scheme.surfaceContainerHighest).forEach { background ->
+                        (accents.chart + accents.categories).forEach { foreground ->
+                            assertContrast(foreground, background, minimum = 3f)
+                        }
+                    }
                 }
             }
         }
     }
 
-    private fun assertContrast(foreground: Color, background: Color) {
+    private fun assertContrast(foreground: Color, background: Color, minimum: Float = 4.5f) {
         val first = foreground.luminance()
         val second = background.luminance()
         val ratio = (max(first, second) + 0.05f) / (min(first, second) + 0.05f)
-        assertTrue("Dynamic role contrast was $ratio", ratio >= 4.5f)
+        assertTrue("Dynamic role contrast was $ratio (minimum $minimum)", ratio >= minimum)
     }
 }

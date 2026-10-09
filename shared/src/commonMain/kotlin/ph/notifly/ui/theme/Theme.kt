@@ -19,6 +19,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import kotlin.math.max
+import kotlin.math.min
 import notifly.shared.generated.resources.*
 import org.jetbrains.compose.resources.Font
 
@@ -39,14 +44,27 @@ internal fun ThemeMode.isDark(): Boolean = when (this) {
 internal expect fun platformDynamicColorScheme(dark: Boolean): ColorScheme?
 
 /** Keep financial semantics on the same accessible role pairs as the system theme. */
-internal fun ColorScheme.financialAccents() = NotiflyAccents(
-    income = primary, incomeContainer = primaryContainer, onIncomeContainer = onPrimaryContainer,
-    expense = onSurface, expenseContainer = surfaceContainerHigh, onExpenseContainer = onSurface,
-    confirmed = primary, onConfirmed = onPrimary,
-    utilizationAttention = primary, utilizationWarning = secondary, utilizationAlert = tertiary,
-    chart = listOf(primary, secondary, tertiary, primaryContainer, secondaryContainer),
-    categories = listOf(primary, secondary, tertiary, inversePrimary, primaryContainer, secondaryContainer, tertiaryContainer),
-)
+internal fun ColorScheme.financialAccents(): NotiflyAccents {
+    // Android's dynamic container foregrounds can be too pale for chart tracks.
+    fun chartColour(colour: Color): Color = (0..10).firstNotNullOf { step ->
+        val candidate = lerp(colour, onSurface, step / 10f)
+        candidate.takeIf {
+            listOf(surfaceContainerHigh, surfaceContainerHighest).all { background ->
+                val first = candidate.luminance()
+                val second = background.luminance()
+                (max(first, second) + 0.05f) / (min(first, second) + 0.05f) >= 3f
+            }
+        }
+    }
+    return NotiflyAccents(
+        income = primary, incomeContainer = primaryContainer, onIncomeContainer = onPrimaryContainer,
+        expense = onSurface, expenseContainer = surfaceContainerHigh, onExpenseContainer = onSurface,
+        confirmed = primary, onConfirmed = onPrimary,
+        utilizationAttention = primary, utilizationWarning = secondary, utilizationAlert = tertiary,
+        chart = listOf(primary, secondary, tertiary, onPrimaryContainer, onSecondaryContainer).map(::chartColour),
+        categories = listOf(primary, secondary, tertiary, onSurfaceVariant, onPrimaryContainer, onSecondaryContainer, onTertiaryContainer).map(::chartColour),
+    )
+}
 
 /** Reach for income/expense colours via `MaterialTheme.accents`. */
 val MaterialTheme.accents: NotiflyAccents

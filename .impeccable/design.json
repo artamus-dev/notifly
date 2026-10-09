@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-10-09T16:50:30.198906Z",
+  "generatedAt": "2026-10-09T21:48:15.611623Z",
   "title": "Design System: Notifly",
   "extensions": {
     "colorMeta": {
@@ -374,11 +374,11 @@
       "css": ".ds-reviews { display: flex; gap: 8px; max-width: 400px; } .ds-review { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; border: none; border-radius: 18px; padding: 12px 8px; background: #3A1F66; color: #F4F0F8; font-family: Geist, system-ui, sans-serif; text-align: left; cursor: pointer; } .ds-review span { display: flex; align-items: center; gap: 4px; font-size: 16px; font-weight: 500; font-variant-numeric: tabular-nums; } .ds-review b { font-size: 12px; font-weight: 500; } .ds-review small { font-size: 12px; } .ds-review svg { width: 16px; height: 16px; } .ds-review-ring { width: 10px; height: 10px; border: 2px solid #CBB6FF; border-radius: 50%; } .ds-review-clear { background: #221A2D; color: #A39AB6; } .ds-review:hover { filter: brightness(1.06); } .ds-review:focus-visible { outline: 2px solid #CBB6FF; outline-offset: 2px; } .ds-review:active { filter: brightness(.94); }"
     },
     {
-      "name": "Color Palette Field",
-      "kind": "input",
-      "description": "Outlined selector in Settings; four static palettes and optional Wallpaper on Android 12+. This static Ube specimen cannot preview device wallpaper colours.",
-      "html": "<label class=\"ds-field\"><span>Color palette</span><select aria-label=\"Color palette\"><option>Ube · Violet</option><option>Evergreen · Green</option><option>Slate · Blue</option><option>Clay · Terracotta</option><option>Wallpaper · Uses your wallpaper colours</option></select></label>",
-      "css": ".ds-field { display: block; position: relative; max-width: 360px; font-family: Geist, system-ui, sans-serif; } .ds-field > span { position: absolute; top: -7px; left: 12px; padding: 0 4px; background: #110D17; color: #A39AB6; font-size: 12px; } .ds-field select { width: 100%; min-height: 56px; border: 1px solid #6F6683; border-radius: 4px; background: #110D17; color: #F4F0F8; padding: 12px 16px; font: 400 16px Geist, system-ui, sans-serif; cursor: pointer; } .ds-field select:hover { border-color: #F4F0F8; } .ds-field select:focus-visible { outline: 2px solid #CBB6FF; outline-offset: -2px; }"
+      "name": "Colour Palette Option",
+      "kind": "custom",
+      "description": "Named selectable option in Look & feel's horizontal palette strip, with four theme-role quarters and a selected check. This selected Ube dark specimen does not preview device wallpaper colours.",
+      "html": "<div role=\"radiogroup\" aria-label=\"Colour palette\"><button class=\"ds-palette\" role=\"radio\" aria-checked=\"true\"><span class=\"ds-palette-tile\"><svg viewBox=\"0 0 44 44\" width=\"44\" height=\"44\" aria-hidden=\"true\"><path fill=\"#CBB6FF\" d=\"M22 22H44A22 22 0 0 1 22 44Z\"/><path fill=\"#CBC2DC\" d=\"M22 22V44A22 22 0 0 1 0 22Z\"/><path fill=\"#CBB6FF\" d=\"M22 22H0A22 22 0 0 1 22 0Z\"/><path fill=\"#3A1F66\" d=\"M22 22V0A22 22 0 0 1 44 22Z\"/></svg><span class=\"ds-palette-check\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\"><path d=\"m5 12 4 4 10-10\"/></svg></span></span><span>Ube</span></button></div>",
+      "css": ".ds-palette { display: inline-flex; min-width: 88px; flex-direction: column; align-items: center; gap: 8px; padding: 8px 0; border: none; border-radius: 24px; background: transparent; color: #F4F0F8; font: 500 14px Geist, system-ui, sans-serif; cursor: pointer; } .ds-palette-tile { position: relative; display: grid; place-items: center; width: 72px; height: 72px; border-radius: 24px; background: #3A1F66; } .ds-palette-check { position: absolute; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #CBB6FF; color: #26134A; } .ds-palette:hover { background: #221A2D; } .ds-palette:focus-visible { outline: 2px solid #CBB6FF; outline-offset: 2px; } .ds-palette:active { background: #2D2439; }"
     }
   ],
   "narrative": {
@@ -392,7 +392,48 @@
       "Fraunces appears only as brand voice; it is never used for data.",
       "Four static palettes ship (Ube, Evergreen, Slate, Clay), alongside an optional Wallpaper palette on Android 12+. Ube is the identity and the only palette used on brand surfaces (launcher icon, splash, store art). The others are user themes: they must satisfy the same roles and pass `ColorContrastTest`, but nothing is specified against them."
     ],
-    "rules": [],
+    "rules": [
+      {
+        "name": "The Ring-and-Tick Rule",
+        "body": "Pending is always an outlined ring in the tertiary role; confirmed is always a filled circle in `accents.confirmed` with a check. Never express status by colour alone; the words \"Needs review\" accompany the ring.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Light Rule",
+        "body": "In Ube dark theme, Lilac is the only bright interface accent outside category charts. If a screen has more than a few Lilac moments, demote some to Gata or Mute. Other palettes resolve their own Material roles.",
+        "section": "colors"
+      },
+      {
+        "name": "The No-Red-Ink Rule",
+        "body": "Income is Lilac (dark) / Ube (light); expense is Gata (dark) / Night (light); both signed with + and −. Spending is not an alarm. Red is reserved for errors and destructive confirmation.",
+        "section": "colors"
+      },
+      {
+        "name": "The Roles-Only Rule",
+        "body": "All colour comes from `MaterialTheme.colorScheme` or `MaterialTheme.accents`. No hex outside `ui/theme/Color.kt`.",
+        "section": "colors"
+      },
+      {
+        "name": "The Category Chart Exception",
+        "body": "Insights category charts may use the distinct categorical hues generated in `accents.categories`, including in Ube. Use the same category mapping for slices and legend meters across time windows, with visible slice gaps and text labels. Other Ube surfaces retain the single-hue rules.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Money Rule",
+        "body": "Every peso amount uses `tabular()` (`tnum`) so columns line up. Centavos are dimmed (about 55% content colour) via `splitMoney`.",
+        "section": "typography"
+      },
+      {
+        "name": "The Voice-Not-Data Rule",
+        "body": "Fraunces never sets numbers, labels, controls, or screen headings. It is voice only: taglines and empty states.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat-By-Default Rule",
+        "body": "Surfaces carry no shadow at rest. Raise a surface by stepping its container colour, not by adding a shadow.",
+        "section": "elevation"
+      }
+    ],
     "dos": [
       "**Do** show pending as its own line under the confirmed balance, labelled \"not counted\".",
       "**Do** set all money with tabular figures and dim the centavos.",

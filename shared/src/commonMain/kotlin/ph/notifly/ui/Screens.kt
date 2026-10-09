@@ -106,11 +106,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toLocalDateTime
 import ph.notifly.domain.model.*
-import ph.notifly.ui.theme.NotiflyPalette
 import ph.notifly.ui.theme.ThemeMode
-import ph.notifly.ui.theme.isDark
-import ph.notifly.ui.theme.platformDynamicColorScheme
-import ph.notifly.ui.theme.schemeFor
 import ph.notifly.ui.theme.hint
 import ph.notifly.ui.theme.accents
 import ph.notifly.ui.theme.tabular
@@ -1312,54 +1308,8 @@ fun SettingsScreen(
         item { SettingsSection("Appearance") }
         item {
             SettingsGroup {
-                    Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                        Text("Theme mode", style = MaterialTheme.typography.titleMedium)
-                        ThemeModeChoices(s.themeMode, model::themeMode)
-                    }
-                run {
-                    var expanded by remember { mutableStateOf(false) }
-                    val dark = s.themeMode.isDark()
-                    val wallpaperScheme = platformDynamicColorScheme(dark)
-                    ExposedDropdownMenuBox(
-                        expanded = expanded,
-                        onExpandedChange = { expanded = !expanded },
-                        modifier = Modifier.padding(20.dp),
-                    ) {
-                        OutlinedTextField(
-                            value = if (s.palette == NotiflyPalette.Wallpaper) s.palette.name else "${s.palette.name} · ${s.palette.hint}",
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("Color palette") },
-                            supportingText = if (s.palette == NotiflyPalette.Wallpaper) {
-                                { Text(if (wallpaperScheme != null) s.palette.hint else "Requires Android 12 · Using Ube") }
-                            } else null,
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
-                            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
-                        )
-                        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                            NotiflyPalette.entries.forEach { palette ->
-                                val available = palette != NotiflyPalette.Wallpaper || wallpaperScheme != null
-                                val preview = if (palette == NotiflyPalette.Wallpaper) wallpaperScheme else schemeFor(palette, dark)
-                                DropdownMenuItem(
-                                    text = { Column {
-                                        Text(palette.name)
-                                        Text(if (available) palette.hint else "Requires Android 12", style = MaterialTheme.typography.bodySmall)
-                                    } },
-                                    leadingIcon = {
-                                        if (preview != null) Row(horizontalArrangement = Arrangement.spacedBy(Space.xs),
-                                            modifier = Modifier.clearAndSetSemantics {}) {
-                                            listOf(preview.primary, preview.secondary, preview.tertiary).forEach { colour ->
-                                                Box(Modifier.size(12.dp).background(colour, CircleShape))
-                                            }
-                                        }
-                                    },
-                                    enabled = available,
-                                    onClick = { expanded = false; model.palette(palette) },
-                                )
-                            }
-                        }
-                    }
-                }
+                SettingsRow("Look & feel", "${s.palette.name} · ${s.themeMode.name.lowercase().replaceFirstChar(Char::uppercase)}",
+                    onClick = { model.navigate("appearance") })
             }
         }
 
