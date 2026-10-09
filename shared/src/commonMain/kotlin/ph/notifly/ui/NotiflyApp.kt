@@ -115,6 +115,7 @@ fun NotiflyApp(
     versionName: String = "",
     buildLabel: String = "unknown",
     isDebugBuild: Boolean = false,
+    crashReportingAvailable: Boolean = false,
     biometricAvailable: Boolean = false,
     authenticateBiometric: (onSuccess: () -> Unit) -> Unit = {},
     launchAnimation: LaunchAnimationState? = null,
@@ -400,7 +401,7 @@ fun NotiflyApp(
                     val leave = { if (!nav.popBackStack()) navigate("home") }
                     val settingsList: @Composable () -> Unit = {
                         SettingsScreen(m, permissionAvailable, requestPermission, versionName, isDebugBuild, biometricAvailable, authenticateBiometric,
-                            buildLabel = buildLabel, ledger = ledger, demo = demo, onDemo = { if (!it) demoModel.clear(); demo = it }, transactions = transactions, allowDataTransfer = !demo, notificationsAllowed = notificationsAllowed, requestNotifications = requestNotifications,
+                            buildLabel = buildLabel, crashReportingAvailable = crashReportingAvailable, ledger = ledger, demo = demo, onDemo = { if (!it) demoModel.clear(); demo = it }, transactions = transactions, allowDataTransfer = !demo, notificationsAllowed = notificationsAllowed, requestNotifications = requestNotifications,
                             onDataMessage = { snackbar.showSnackbar(it) })
                     }
                     if (!wide) settingsPane?.let { settingsPaneBodies[it] }?.invoke { settingsPane = null }

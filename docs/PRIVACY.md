@@ -38,7 +38,9 @@ retention, and account-deletion procedure before cloud sync is enabled.
 
 Notifly includes an opt-in crash reporter (Sentry), off by default. It does not
 initialize until you turn on "Send crash reports" in Settings, and stops
-transmitting immediately if you turn it back off. When enabled, a crash or
+transmitting immediately if you turn it back off. Builds without a Sentry
+project configured show the setting as "Not available in this build" and never
+send reports. When enabled, a crash or
 error report sent to Sentry contains: the exception type, a stack trace, device
 model, and OS/app version. It never contains: notification bodies, exception
 messages (stripped before sending, since a message can quote parsed

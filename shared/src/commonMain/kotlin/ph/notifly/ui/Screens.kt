@@ -144,6 +144,9 @@ internal fun SwipeActionBackground(state: SwipeToDismissBoxState) {
 // The brand's full-width call to action.
 private val WideButton = Modifier.fillMaxWidth().heightIn(min = 56.dp)
 
+/** Rows narrower than this stack the amount under the title so the title keeps its width. */
+internal val TransactionRowStackWidth = 420.dp
+
 /**
  * Displays a transaction; [selectionMode] routes taps to [onToggleSelection] and hides confirmation.
  * Otherwise taps open the row, long presses call [onLongClick], and review rows can expose [confirm].
@@ -403,7 +406,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
 private fun HomeRecent(s: LedgerState, appLabels: Map<String, String>, accessOn: Boolean,
                        listeningApps: List<String>, requestAccess: () -> Unit, model: HomeModel) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val stackAmount = maxWidth < 420.dp
+    val stackAmount = maxWidth < TransactionRowStackWidth
     Column {
         SectionHeader("Recent") {
             if (s.rows.isNotEmpty()) TextButton(onClick = { model.navigate("transactions") }) { Text("See all") }
@@ -883,9 +886,13 @@ private fun TransactionSearchResults(s: TransactionsState, appLabels: Map<String
             Modifier.padding(Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant)
         // Rows paint `surface`; mapping it to the search view's container keeps them from reading as slabs on the tint.
         else -> MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(surface = SearchBarDefaults.colors().containerColor)) {
-            LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.sm)) {
-                items(s.rows, key = { it.id }) { t ->
-                    TransactionRow(t, appLabels, { open(t) }, accountNames = s.accountNames, accountIcons = s.accountIcons)
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val stackAmount = maxWidth < TransactionRowStackWidth
+                LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.sm)) {
+                    items(s.rows, key = { it.id }) { t ->
+                        TransactionRow(t, appLabels, { open(t) }, accountNames = s.accountNames, accountIcons = s.accountIcons,
+                            stackAmount = stackAmount)
+                    }
                 }
             }
         }
@@ -1304,6 +1311,7 @@ fun SettingsScreen(
     isDebugBuild: Boolean,
     biometricAvailable: Boolean = false,
     authenticateBiometric: (onSuccess: () -> Unit) -> Unit = {},
+    crashReportingAvailable: Boolean = false,
     demo: Boolean = false,
     onDemo: (Boolean) -> Unit = {},
     transactions: ph.notifly.domain.repository.TransactionRepository? = null,
@@ -1387,12 +1395,16 @@ fun SettingsScreen(
             SettingsGroup {
                 SettingsRow("Help", "Guides for setting up capture", onClick = { uriHandler.openUri(HELP_URL) }, external = true)
                 SettingsRow("Report a bug", "Tell us what went wrong", onClick = { uriHandler.openUri(BUG_REPORT_URL) }, external = true)
-                SettingsRow(
-                    "Send crash reports",
-                    "Reports contain stack traces and device info only — never notification text.",
-                    checked = s.crashReporting,
-                    onCheckedChange = model::crashReporting,
-                )
+                if (crashReportingAvailable) {
+                    SettingsRow(
+                        "Send crash reports",
+                        "Reports contain stack traces and device info only — never notification text.",
+                        checked = s.crashReporting,
+                        onCheckedChange = model::crashReporting,
+                    )
+                } else {
+                    SettingsRow("Send crash reports", "Not available in this build")
+                }
             }
         }
 
