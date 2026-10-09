@@ -82,6 +82,13 @@ aboutLibraries {
     }
 }
 
+// exportLibraryDefinitions writes into composeResources; Gradle 9 rejects the implicit dependency.
+tasks.configureEach {
+    if (name.startsWith("copyNonXmlValueResources")) {
+        dependsOn("exportLibraryDefinitions")
+    }
+}
+
 dependencies {
     add("debugImplementation", "androidx.compose.ui:ui-test-manifest:1.13.0-alpha02")
     // Room's KSP processor must be added for every target that uses the DB.
