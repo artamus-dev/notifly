@@ -44,6 +44,23 @@ IDs are `KI-NNN`, assigned in order and never reused.
 
 ## Open
 
+### KI-009: Search result titles truncate hard in the docked search on tablets
+
+- **Status:** Open
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Windows at least `WIDTH_DP_MEDIUM_LOWER_BOUND` wide (tablets, foldables, landscape)
+- **Found:** 2026-10-10
+- **Tracking:** none
+
+**Symptoms:** Open search on Transactions in a medium or wider window with
+filters applied. Row titles in the results can cut off after a few letters.
+
+**Cause:** Not investigated. Seen while verifying the Transactions filters;
+likely the result row's trailing amount and badges take the width.
+
+**Workaround:** None. The full title shows in the transaction details.
+
 ### KI-008: Crash reporting toggle can be on in a build without a Sentry DSN
 
 - **Status:** Open
