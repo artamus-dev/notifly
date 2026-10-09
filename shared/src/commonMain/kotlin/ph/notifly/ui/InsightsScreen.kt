@@ -78,7 +78,7 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
     val rolling = s.range as? InsightRange.Rolling
     val pay = s.payPeriod.takeIf { s.range == InsightRange.PayCycle }
     val hidden = s.hideAmounts
-    val categorySlots = categoryColorSlots(s.windows.flatMap { window ->
+    val categorySlots = categoryColorSlots(s.windows.map { window ->
         (if (tab == 0) window.categories else window.incomeCategories).map { it.category }
     }, MaterialTheme.accents.categories.size)
     if (picking) RangePickerDialog(s.range as? InsightRange.Custom, w, today, onDismiss = { picking = false }) { model.select(it) }
@@ -555,12 +555,14 @@ private fun AccountsCard(balances: List<AccountBalance>, hidden: Boolean) {
 private fun sliceColor(index: Int) = MaterialTheme.accents.chart.getOrElse(index) { MaterialTheme.colorScheme.outline }
 
 /** Stable across windows and shared by the donut and its rows. */
-internal fun categoryColorSlots(names: List<String>, size: Int): Map<String, Int> {
+internal fun categoryColorSlots(windows: List<List<String>>, size: Int): Map<String, Int> {
+    val groups = windows.map { it.distinct() }
     val slots = mutableMapOf<String, Int>()
-    names.distinct().sorted().forEach { name ->
+    groups.flatten().distinct().sorted().forEach { name ->
+        val taken = groups.filter { name in it }.flatMap { group -> group.mapNotNull { slots[it] } }.toSet()
         val start = name.hashCode().ushr(1) % size
-        // ponytail: eight generated hues; expand the generator palette if larger category sets need unique hues.
-        slots[name] = (0 until size).map { (start + it) % size }.firstOrNull { it !in slots.values } ?: start
+        // ponytail: greedy per name; a window with more categories than hues still reuses them. Expand the generator palette if that matters.
+        slots[name] = (0 until size).map { (start + it) % size }.firstOrNull { it !in taken } ?: start
     }
     return slots
 }

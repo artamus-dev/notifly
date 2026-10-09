@@ -99,13 +99,18 @@ class BudgetsModelTest {
         assertTrue(budgetUtilizationOrder(1, 0) > budgetUtilizationOrder(1, 5))
     }
 
-    @Test fun defaultCategoryHuesAreDistinctAndIndependentOfOrdering() {
-        listOf(listOf("Food", "Transport", "Bills", "Shopping", "Other"),
-            listOf("Salary", "Business", "Interest", "Refunds", "Gifts", "Other")).forEach { names ->
-            val slots = categoryColorSlots(names, 8)
+    @Test fun categoriesSharingAWindowGetDistinctHuesIndependentOfOrdering() {
+        val expense = listOf("Food", "Transport", "Bills", "Shopping", "Other")
+        val income = listOf("Salary", "Business", "Interest", "Refunds", "Gifts", "Other")
+        listOf(expense, income).forEach { names ->
+            val slots = categoryColorSlots(listOf(names), 8)
             assertEquals(names.size, slots.values.distinct().size)
-            assertEquals(slots, categoryColorSlots(names.reversed(), 8))
+            assertEquals(slots, categoryColorSlots(listOf(names.reversed()), 8))
         }
+        val windows = listOf(expense, income, listOf("Food", "Gifts", "Rent"))
+        val slots = categoryColorSlots(windows, 8)
+        windows.forEach { window -> assertEquals(window.size, window.map { slots.getValue(it) }.distinct().size) }
+        assertEquals(slots, categoryColorSlots(windows.reversed(), 8))
     }
 
     @Test fun savingGroupClearsIndividualLimitAndKeepsCombinedAllocationWithinCap() = runTest {

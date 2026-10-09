@@ -160,6 +160,7 @@ class MainActivity : ComponentActivity() {
                 versionName = BuildConfig.VERSION_NAME,
                 buildLabel = "${BuildConfig.BUILD_TYPE}-${BuildConfig.SOURCE_REF}-${BuildConfig.SOURCE_SHA}",
                 isDebugBuild = BuildConfig.DEBUG,
+                crashReportingAvailable = BuildConfig.SENTRY_DSN.isNotBlank(),
                 biometricAvailable = biometricAvailable.value,
                 authenticateBiometric = ::authenticate,
                 launchAnimation = launch,

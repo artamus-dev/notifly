@@ -44,55 +44,18 @@ IDs are `KI-NNN`, assigned in order and never reused.
 
 ## Open
 
-### KI-009: Search result titles truncate hard in the docked search on tablets
-
-- **Status:** Open
-- **Severity:** Low
-- **Area:** ui
-- **Affects:** Windows at least `WIDTH_DP_MEDIUM_LOWER_BOUND` wide (tablets, foldables, landscape)
-- **Found:** 2026-10-10
-- **Tracking:** none
-
-**Symptoms:** Open search on Transactions in a medium or wider window with
-filters applied. Row titles in the results can cut off after a few letters.
-
-**Cause:** Not investigated. Seen while verifying the Transactions filters;
-likely the result row's trailing amount and badges take the width.
-
-**Workaround:** None. The full title shows in the transaction details.
-
-### KI-008: Crash reporting toggle can be on in a build without a Sentry DSN
-
-- **Status:** Open
-- **Severity:** Medium
-- **Area:** build
-- **Affects:** APKs built without `sentryDsn` or `SENTRY_DSN`
-- **Found:** 2026-10-09
-- **Tracking:** none
-
-**Symptoms:** Crash reporting is enabled in Settings, but no crash reports arrive.
-
-**Cause:** `app/build.gradle.kts` defaults the compiled DSN to an empty string.
-`CrashReporting.setEnabled` keeps Sentry disabled for a blank DSN, while Settings
-shows the saved preference. The release workflow reads the repository's
-`SENTRY_DSN` secret, which was absent when checked on the date above.
-
-**Workaround:** Configure `SENTRY_DSN` for release builds or `sentryDsn` for local
-builds, rebuild and install the APK, then enable crash reporting. Existing APKs
-cannot pick up a newly configured build secret.
-
 ### KI-011: Large category sets can reuse chart hues
 
 - **Status:** Open
 - **Severity:** Low
 - **Area:** ui
-- **Affects:** v0.4.1+, Insights with more than eight categories of one transaction type across its time windows
+- **Affects:** v0.4.1+, Insights with more than eight categories of one transaction type within a single time window
 - **Found:** 2026-10-07
 - **Tracking:** none
 
-**Symptoms:** Some categories can share a hue in large category sets. Labels and slice gaps remain visible.
+**Symptoms:** In one window with more than eight categories, some categories share a hue in the donut and legend. Categories shown together in a window get distinct hues up to eight.
 
-**Cause:** The generated categorical palette has eight hues. Collision resolution gives distinct hues up to that limit; additional categories reuse them. Expand the generator palette to support larger distinct sets.
+**Cause:** The generated categorical palette has eight hues (`tools/generate_colors.py`). `categoryColorSlots` in `shared/src/commonMain/kotlin/ph/notifly/ui/InsightsScreen.kt` keeps categories that share a window on different hues; a window with more than eight categories must reuse them. Expand the generator palette to lift the limit.
 
 **Workaround:** Use category labels and amounts to identify shares.
 
@@ -223,7 +186,7 @@ not trained on receipts, so some shares are logged as unrecognized. See
 **Workaround:** Pick the account in review, or create the transaction manually
 from the log entry.
 
-### KI-009: Debt payments on the Bills tab skip the calendar, summary and Paid history
+### KI-015: Debt payments on the Bills tab skip the calendar, summary and Paid history
 
 - **Status:** Accepted
 - **Severity:** Low
@@ -231,6 +194,8 @@ from the log entry.
 - **Affects:** Bills tab, installment debts you owe
 - **Found:** 2026-10-10
 - **Tracking:** none
+
+_Renumbered from KI-009, which was also used by the search-title entry._
 
 **Symptoms:** The Bills tab lists each installment debt's next payment under
 "Debt payments", but the Calendar tab, the "Due in the next 30 days" total and
@@ -262,7 +227,46 @@ debt with "Link existing" on the debt page.
 
 ## Resolved
 
-### KI-011: Hidden transaction amounts can be announced twice
+### KI-009: Search result titles truncate hard in the docked search on tablets
+
+- **Status:** Fixed in the next release (unreleased)
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Windows at least `WIDTH_DP_MEDIUM_LOWER_BOUND` wide (tablets, foldables, landscape)
+- **Found:** 2026-10-10
+- **Tracking:** none
+
+**Symptoms:** Open search on Transactions in a medium or wider window with
+filters applied. Row titles in the results could cut off after a few letters.
+
+**Cause:** Search results never stacked the amount under the title, unlike the
+Home recent list, so the trailing amount and date took the width
+(`shared/src/commonMain/kotlin/ph/notifly/ui/Screens.kt`, `TransactionSearchResults`).
+
+**Fix:** Search results stack the amount under the title in narrow rows, using the
+same `TransactionRowStackWidth` threshold as Home.
+
+### KI-008: Crash reporting toggle can be on in a build without a Sentry DSN
+
+- **Status:** Fixed in the next release (unreleased)
+- **Severity:** Medium
+- **Area:** build
+- **Affects:** APKs built without `sentryDsn` or `SENTRY_DSN`
+- **Found:** 2026-10-09
+- **Tracking:** none
+
+**Symptoms:** Crash reporting is enabled in Settings, but no crash reports arrive.
+
+**Cause:** `app/build.gradle.kts` defaults the compiled DSN to an empty string.
+`CrashReporting.setEnabled` keeps Sentry disabled for a blank DSN, while Settings
+showed the saved preference.
+
+**Fix:** Settings shows "Not available in this build" in place of the switch when
+the build has no DSN (`app/src/main/kotlin/ph/notifly/android/MainActivity.kt`,
+`SettingsScreen`). Builds with a DSN are unchanged. Release APKs still need the
+`SENTRY_DSN` repository secret to send reports.
+
+### KI-016: Hidden transaction amounts can be announced twice
 
 - **Status:** Fixed in v0.5.0 (working tree; release pending)
 - **Severity:** Low
@@ -270,6 +274,8 @@ debt with "Link existing" on the debt page.
 - **Affects:** Current Android UI when amounts are hidden
 - **Found:** 2026-10-10
 - **Tracking:** none
+
+_Renumbered from KI-011, which was also used by the chart-hue entry._
 
 **Symptoms:** A screen reader can hear “Amount hidden” in both the transaction
 row description and the merged amount child. `RowSemanticsTest` reproduces the
