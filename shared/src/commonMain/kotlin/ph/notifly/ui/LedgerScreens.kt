@@ -4,6 +4,7 @@ import org.jetbrains.compose.resources.painterResource
 import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.symbol_clear
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -335,10 +336,13 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
         dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } })
 }
 
+private val categoryOrder = compareBy<Category>({ it.archived }, { it.name.lowercase() })
+
 @Composable
 fun CategoriesScreen(model: LedgerSettingsModel) {
     val s by model.state.collectAsState()
     var type by remember { mutableStateOf(TransactionType.EXPENSE) }
+    val categories = remember(s.categories, type) { s.categories.filter { it.type == type }.sortedWith(categoryOrder) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
         item { Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             listOf(TransactionType.INCOME, TransactionType.EXPENSE).forEach { item ->
@@ -346,7 +350,7 @@ fun CategoriesScreen(model: LedgerSettingsModel) {
             }
         } }
         item { Button(onClick = { model.navigate("category/0/${type.name}") }, Modifier.fillMaxWidth()) { Text("Add category") } }
-        items(s.categories.filter { it.type == type }.sortedBy { it.name.lowercase() }, key = { it.id }) { category ->
+        items(categories, key = { it.id }) { category ->
             SettingsRow(category.name, if (category.archived) "Archived" else category.budgetMinor?.let { "Monthly budget · ${money(it)}" } ?: "",
                 onClick = { model.navigate("category/${category.id}/${type.name}") })
         }
@@ -415,8 +419,8 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
                     else Text("The source category’s budget and group membership will be removed.")
                     if (attached > 0) {
                         Text("Move records to", style = MaterialTheme.typography.titleSmall)
-                        val targets = s.categories.filter { it.id != id && it.type == type && !it.archived }.sortedBy { it.name.lowercase() }
-                        Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                        val targets = s.categories.filter { it.id != id && it.type == type && !it.archived }.sortedWith(categoryOrder)
+                        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                             targets.forEachIndexed { index, category ->
                                 val selected = destinationId == category.id
                                 SegmentedListItem(
@@ -433,6 +437,7 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
                                 )
                             }
                         }
+                        if (destinationId == null) Text("Choose a category to continue.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else Text("This category has no attached records.")
                 }
                 deletion?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
