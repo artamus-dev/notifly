@@ -61,12 +61,12 @@ components:
     backgroundColor: "{colors.halaya}"
     textColor: "{colors.gata}"
     rounded: "{rounded.hero}"
-    padding: "22dp"
-  review-tray:
-    backgroundColor: "{colors.night}"
+    padding: "12dp 12dp 20dp 20dp"
+  review-action:
+    backgroundColor: "{colors.halaya}"
     textColor: "{colors.gata}"
     rounded: "{rounded.tray}"
-    padding: "8dp 8dp 8dp 14dp"
+    padding: "12dp 8dp"
   button-primary:
     backgroundColor: "{colors.lilac}"
     textColor: "{colors.halaya-deep}"
@@ -84,7 +84,6 @@ components:
     backgroundColor: "{colors.lilac}"
     textColor: "{colors.halaya-deep}"
     rounded: "{rounded.fab}"
-    size: "60dp"
 ---
 
 # Design System: Notifly
@@ -105,11 +104,19 @@ The system is Material 3 Expressive in structure (navigation bar, ListItem, Mate
 - Soft, rounded, tactile: pill buttons, 24dp cards, 10dp chips.
 - Money is tabular, signed, and split: pesos at full weight, centavos dimmed.
 - Fraunces appears only as brand voice; it is never used for data.
-- Four palettes ship (Ube, Evergreen, Slate, Clay). Ube is the identity and the only palette used on brand surfaces (launcher icon, splash, store art). The others are user themes: they must satisfy the same roles and pass `ColorContrastTest`, but nothing is specified against them.
+- Four static palettes ship (Ube, Evergreen, Slate, Clay), alongside an optional Wallpaper palette on Android 12+. Ube is the identity and the only palette used on brand surfaces (launcher icon, splash, store art). The others are user themes: they must satisfy the same roles and pass `ColorContrastTest`, but nothing is specified against them.
 
 ## Colors
 
 A single violet hue family on near-black plum, with one pale lilac light and no second accent hue.
+
+The frontmatter and sidecar component examples describe Ube in dark theme unless a role explicitly says otherwise. Runtime colours come from `shared/src/commonMain/kotlin/ph/notifly/ui/theme/Color.kt`; light theme and the other palettes resolve the same Material roles rather than copying these swatches.
+
+### Theme selection
+
+Settings → Appearance offers System / Light / Dark and a Color palette dropdown with Ube, Evergreen, Slate, Clay, and Wallpaper. Each available palette has a three-swatch role preview. The default is Ube with System mode; both choices persist on-device.
+
+Wallpaper uses the system dynamic colour scheme on Android 12+, respecting the existing theme mode and updating when Android refreshes its wallpaper colour resources. Its supporting text is "Uses your wallpaper colours". On older Android versions the choice is disabled with "Requires Android 12"; a saved Wallpaper selection falls back to Ube and says "Requires Android 12 · Using Ube". Income uses primary, expense uses onSurface, and confirmed uses the primary/onPrimary pair; their containers, utilization indicators, and chart palettes also resolve from the dynamic scheme. Signed amounts, pending rings, confirmed checks, type, and shape retain their meaning. Wallpaper uses Ube launcher and splash assets; store art retains Ube. Do not assign fixed swatches to Wallpaper. Follow [Material 3 dynamic colour guidance](https://m3.material.io/styles/color/dynamic/user-generated-source) and [Compose's platform implementation](https://developer.android.com/develop/ui/compose/designsystems/material3#dynamic-color-schemes).
 
 ### Primary
 - **Ube** (#7443E6): Primary in light theme; the confirmed tick fill in both themes; brand mark swatch. Strong, saturated, used sparingly on a screen.
@@ -134,7 +141,7 @@ A single violet hue family on near-black plum, with one pale lilac light and no 
 ### Named Rules
 **The Ring-and-Tick Rule.** Pending is always an outlined ring in the tertiary role; confirmed is always a filled circle in `accents.confirmed` with a check. Never express status by colour alone; the words "Needs review" accompany the ring.
 
-**The One Light Rule.** In dark theme, Lilac is the only bright colour. If a screen has more than a few Lilac moments, demote some to Gata or Mute.
+**The One Light Rule.** In Ube dark theme, Lilac is the only bright interface accent outside category charts. If a screen has more than a few Lilac moments, demote some to Gata or Mute. Other palettes resolve their own Material roles.
 
 **The No-Red-Ink Rule.** Income is Lilac (dark) / Ube (light); expense is Gata (dark) / Night (light); both signed with + and −. Spending is not an alarm. Red is reserved for errors and destructive confirmation.
 
@@ -167,11 +174,11 @@ A single violet hue family on near-black plum, with one pale lilac light and no 
 
 ## Layout
 
-Single-column phone layout, 16dp side gutters, content in vertical stacks with 12dp to 16dp rhythm between groups and 22dp padding inside hero surfaces.
+Single-column phone layout, 16dp side gutters, content in vertical stacks with 12dp to 16dp rhythm between groups. The Home hero uses asymmetric padding: 20dp start and bottom, 12dp top and end, reserving the trailing slot for the hide-amounts control.
 
 Padding and gaps use the 4dp `Space` scale: `xs` 4, `sm` 8, `md` 12, `lg` 16, `xl` 20, `xxl` 24. Off-grid values (10, 14, 18, 22) are allowed only where they reproduce a measured brand-sheet value: tray insets, chip padding, hero padding. Component sizes (avatars, icons, touch targets) are sizes, not spacing, and stay literal dp. Navigation is a Material navigation bar on compact width with a single FAB for the primary action; rail or drawer on expanded widths per Material guidance. Edge-to-edge with window insets applied. Touch targets are 48dp minimum (confirm control is a 48dp box around a 22dp ring).
 
-Lists use Material `ListItem` with a 40dp leading avatar, title and supporting line, and trailing signed amount plus status mark. The headline balance sits above the review prompt; pending is always its own line, never merged into the total.
+Lists use Material `ListItem` with a 40dp leading avatar, title and supporting line, and trailing signed amount plus status mark. The headline balance sits above the review actions; pending is always its own line, never merged into the total. Compact navigation is the floating capsule described below; expanded windows use the navigation rail. Home supports independently scrolling panes, and Recent stacks amounts below text when its pane is narrower than 420dp.
 
 ## Elevation & Depth
 
@@ -218,10 +225,10 @@ These map to `MaterialTheme.shapes`: `small` = chip (10), `medium` = card (24), 
 Avatar (40dp, app icon or initial) crossfades to a check-circle when selected. Title in Title style, supporting line "Category · Date · Needs review" with the review words in tertiary. Trailing: signed tabular amount (`accents.income` / `accents.expense`) then the status mark. Selected row tints primaryContainer at about 30% via `animateColorAsState`. Swipe actions via `SwipeToDismissBox` with `customActions`.
 
 ### Status Mark (signature)
-Open ring (tertiary, 2dp stroke, 64% of box) when pending; filled `accents.confirmed` (Ube) circle with a Gata check when confirmed. Decorative; rows announce status in words.
+Open ring (tertiary, 2dp stroke, 64% of box) when pending; filled `accents.confirmed` circle with an `accents.onConfirmed` check when confirmed (Ube and Gata in the Ube palette). Decorative; rows announce status in words.
 
 ### Home balance and review row (signature)
-Halaya container with "Confirmed balance" and an animated split-money headline. Pending money has its own "pending · not counted" line. Below it, three equal review actions stay visible in this order: Transactions, Bills, Accounts. Active counts use secondaryContainer and an open ring; zero counts use surfaceContainer, a check, and "All clear".
+Halaya container with "Confirmed balance", a hide-amounts control, and an animated split-money headline. Pending money has its own "pending · not counted" line; locked accounts have a separate excluded amount line. Below the hero, three equal review actions stay visible in this order: Transactions, Bills, Accounts. Active counts use secondaryContainer and an open ring; zero counts use surfaceContainer, a check, and "All clear". Each action uses the 18dp tray shape with 8dp horizontal and 12dp vertical padding; there is no embedded Review button in the hero.
 
 Account tiles keep the same line slots, ellipsize names to one line, and animate balance changes. Credit cards show confirmed debt as a percentage of an optional credit limit; hiding amounts also hides utilization. When the adaptive window supports two panes, Home uses equal preferred pane widths and independent scrolling, with Recent on the right. Hinge-aware scaffolding keeps content clear of separating folds.
 

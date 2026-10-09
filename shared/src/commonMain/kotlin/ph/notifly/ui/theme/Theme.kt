@@ -3,6 +3,7 @@ package ph.notifly.ui.theme
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
@@ -26,6 +27,26 @@ val LocalNotiflyAccents = staticCompositionLocalOf {
 }
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+@Composable
+internal fun ThemeMode.isDark(): Boolean = when (this) {
+    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
+}
+
+@Composable
+internal expect fun platformDynamicColorScheme(dark: Boolean): ColorScheme?
+
+/** Keep financial semantics on the same accessible role pairs as the system theme. */
+internal fun ColorScheme.financialAccents() = NotiflyAccents(
+    income = primary, incomeContainer = primaryContainer, onIncomeContainer = onPrimaryContainer,
+    expense = onSurface, expenseContainer = surfaceContainerHigh, onExpenseContainer = onSurface,
+    confirmed = primary, onConfirmed = onPrimary,
+    utilizationAttention = primary, utilizationWarning = secondary, utilizationAlert = tertiary,
+    chart = listOf(primary, secondary, tertiary, primaryContainer, secondaryContainer),
+    categories = listOf(primary, secondary, tertiary, inversePrimary, primaryContainer, secondaryContainer, tertiaryContainer),
+)
 
 /** Reach for income/expense colours via `MaterialTheme.accents`. */
 val MaterialTheme.accents: NotiflyAccents
@@ -105,15 +126,12 @@ fun NotiflyTheme(
     onDarkChanged: (Boolean) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
-    val dark = when (themeMode) {
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
-    }
+    val dark = themeMode.isDark()
+    val dynamicScheme = if (palette == NotiflyPalette.Wallpaper) platformDynamicColorScheme(dark) else null
     SideEffect { onDarkChanged(dark) }
-    CompositionLocalProvider(LocalNotiflyAccents provides accentsFor(palette, dark)) {
+    CompositionLocalProvider(LocalNotiflyAccents provides (dynamicScheme?.financialAccents() ?: accentsFor(palette, dark))) {
         MaterialExpressiveTheme(
-            colorScheme = schemeFor(palette, dark),
+            colorScheme = dynamicScheme ?: schemeFor(palette, dark),
             typography = notiflyTypography(),
             shapes = NotiflyShapes,
             content = content,

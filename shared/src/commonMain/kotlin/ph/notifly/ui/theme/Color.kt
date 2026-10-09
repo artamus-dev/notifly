@@ -10,7 +10,7 @@ import androidx.compose.ui.graphics.Color
  * Material Color Utilities tonal spot, standard contrast, harmonized semantic colors;
  * Ube pins its roles to the brand swatches.
  */
-enum class NotiflyPalette { Ube, Evergreen, Slate, Clay }
+enum class NotiflyPalette { Ube, Evergreen, Slate, Clay, Wallpaper }
 
 val NotiflyPalette.hint: String
     get() = when (this) {
@@ -18,6 +18,7 @@ val NotiflyPalette.hint: String
         NotiflyPalette.Evergreen -> "Green"
         NotiflyPalette.Slate -> "Blue"
         NotiflyPalette.Clay -> "Terracotta"
+        NotiflyPalette.Wallpaper -> "Uses your wallpaper colours"
     }
 
 /** [confirmed] fills the tick a user's confirmation earns; pending stays an outlined ring. */
@@ -574,6 +575,7 @@ internal fun schemeFor(palette: NotiflyPalette, dark: Boolean = false): ColorSch
         NotiflyPalette.Evergreen -> if (dark) EvergreenDark else EvergreenLight
         NotiflyPalette.Slate -> if (dark) SlateDark else SlateLight
         NotiflyPalette.Clay -> if (dark) ClayDark else ClayLight
+        NotiflyPalette.Wallpaper -> if (dark) UbeDark else UbeLight
     }
 
 internal fun accentsFor(palette: NotiflyPalette, dark: Boolean = false): NotiflyAccents =
@@ -582,4 +584,5 @@ internal fun accentsFor(palette: NotiflyPalette, dark: Boolean = false): Notifly
         NotiflyPalette.Evergreen -> if (dark) EvergreenDarkAccents else EvergreenLightAccents
         NotiflyPalette.Slate -> if (dark) SlateDarkAccents else SlateLightAccents
         NotiflyPalette.Clay -> if (dark) ClayDarkAccents else ClayLightAccents
+        NotiflyPalette.Wallpaper -> if (dark) UbeDarkAccents else UbeLightAccents
     }

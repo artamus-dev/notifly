@@ -1,0 +1,54 @@
+package ph.notifly.ui
+
+import android.os.Build
+import androidx.compose.material3.ColorScheme
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlin.math.max
+import kotlin.math.min
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import ph.notifly.ui.theme.financialAccents
+import ph.notifly.ui.theme.platformDynamicColorScheme
+
+@RunWith(AndroidJUnit4::class)
+class DynamicColorTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun wallpaperRolePairsHaveAccessibleContrastInBothModes() {
+        val schemes = mutableListOf<ColorScheme?>()
+        compose.setContent {
+            schemes.clear()
+            schemes += platformDynamicColorScheme(false)
+            schemes += platformDynamicColorScheme(true)
+        }
+        compose.runOnIdle {
+            assertEquals(2, schemes.size)
+            schemes.forEach { scheme ->
+                assertEquals(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S, scheme != null)
+                if (scheme != null) {
+                    val accents = scheme.financialAccents()
+                    listOf(scheme.surface, scheme.surfaceContainerLow).forEach { surface ->
+                        assertContrast(accents.income, surface)
+                        assertContrast(accents.expense, surface)
+                    }
+                    assertContrast(accents.onIncomeContainer, accents.incomeContainer)
+                    assertContrast(accents.onExpenseContainer, accents.expenseContainer)
+                    assertContrast(accents.onConfirmed, accents.confirmed)
+                }
+            }
+        }
+    }
+
+    private fun assertContrast(foreground: Color, background: Color) {
+        val first = foreground.luminance()
+        val second = background.luminance()
+        val ratio = (max(first, second) + 0.05f) / (min(first, second) + 0.05f)
+        assertTrue("Dynamic role contrast was $ratio", ratio >= 4.5f)
+    }
+}
