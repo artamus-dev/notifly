@@ -282,7 +282,7 @@ private fun DebtFacts(model: DebtsModel, s: DebtsState, status: DebtStatus) {
         if (debt.counterparty.isNotBlank() && debt.counterparty != debt.name) Fact(if (owe) "Lender" else "Borrower", debt.counterparty, false, hidden)
         Fact(if (owe) "Borrowed" else "Lent", money(debt.principalMinor), true, hidden)
         Fact("Total to repay", money(debt.totalPayableMinor), true, hidden)
-        if (debt.interestMinor > 0) Fact("Interest", money(debt.interestMinor), true, hidden)
+        if (debt.interestMinor > 0) Fact(if (debt.feeMinor > 0) "Interest" else "Interest and fees", money(debt.interestMinor), true, hidden)
         if (debt.feeMinor > 0) Fact(if (debt.feeUpfront) "Fee · paid upfront" else "Fee", money(debt.feeMinor), true, hidden)
         val count = debt.installmentCount
         val each = debt.installmentMinor

@@ -46,6 +46,21 @@ class DebtsTest {
         assertEquals(40_000, upfront.extraCostPerPaymentMinor)
     }
 
+    @Test fun `bills tab lists only unpaid installments you owe, soonest first`() {
+        val later = loan().copy(id = 2, name = "B", firstDueOn = day("2026-08-01"))
+        val owedToMe = loan().copy(id = 3, direction = DebtDirection.OWED_TO_ME)
+        val open = loan().copy(id = 4, kind = DebtKind.OPEN, installmentMinor = null, installmentCount = null, repeat = null, firstDueOn = null)
+        val paidOff = loan(paidOffAt = Instant.fromEpochMilliseconds(1)).copy(id = 5)
+        val due = debtPaymentsDue(listOf(later, owedToMe, open, paidOff, loan()).map { DebtStatus(it, emptyList()) })
+        assertEquals(listOf(1L, 2L), due.map { it.first.debt.id })
+    }
+
+    @Test fun `a fee inside the total can't exceed the extra it holds`() {
+        assertFailsWith<IllegalArgumentException> { loan().copy(feeMinor = 500_000).validate() }
+        loan().copy(feeMinor = 500_000, feeUpfront = true).validate()
+        loan().copy(feeMinor = 420_000).validate()
+    }
+
     @Test fun `next due follows money paid, not payment count`() {
         assertEquals(InstallmentDue(0, day("2026-06-12"), 185_000), DebtStatus(loan(), emptyList()).nextDue)
         // A partial payment leaves the same installment due for the rest.

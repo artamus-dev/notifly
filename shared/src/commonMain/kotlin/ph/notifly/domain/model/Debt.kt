@@ -53,6 +53,9 @@ data class Debt(
 ) {
     val interestMinor get() = (totalPayableMinor - principalMinor - if (feeUpfront) 0 else feeMinor).coerceAtLeast(0)
 
+    /** A fee inside the total can't exceed the extra the total holds; an upfront fee is paid outside it. */
+    val feeFitsTotal get() = feeFitsTotal(feeMinor, feeUpfront, principalMinor, totalPayableMinor)
+
     /** Interest plus fee: what borrowing costs beyond the principal. */
     val extraCostMinor get() = interestMinor + feeMinor
 
@@ -75,7 +78,7 @@ data class Debt(
         require(principalMinor > 0) { "Enter an amount above zero." }
         require(totalPayableMinor >= principalMinor) { "Total payable can't be less than the amount." }
         require(feeMinor >= 0) { "Fee can't be negative." }
-        require(feeUpfront || feeMinor <= totalPayableMinor - principalMinor) { "Fee can't be more than the extra in the total." }
+        require(feeFitsTotal) { "Fee can't be more than the extra in the total." }
         require(paidBeforeMinor in 0..totalPayableMinor) { "Already paid can't be more than the total." }
         if (kind == DebtKind.INSTALLMENT) {
             val each = installmentMinor
@@ -132,6 +135,15 @@ fun debtStatuses(debts: List<Debt>, links: List<DebtPayment>, transactions: List
     val byDebt = links.groupBy { it.debtId }
     return debts.map { debt -> DebtStatus(debt, byDebt[debt.id].orEmpty().mapNotNull { byId[it.transactionId] }.sortedByDescending { it.occurredAt }) }
 }
+
+fun feeFitsTotal(feeMinor: Long, upfront: Boolean, principalMinor: Long, totalPayableMinor: Long) =
+    upfront || feeMinor <= totalPayableMinor - principalMinor
+
+/** Payments still to make on debts you owe, soonest first: what the Bills tab lists beside bills. */
+fun debtPaymentsDue(statuses: List<DebtStatus>): List<Pair<DebtStatus, InstallmentDue>> =
+    statuses.filter { it.debt.direction == DebtDirection.I_OWE }
+        .mapNotNull { s -> s.nextDue?.let { s to it } }
+        .sortedWith(compareBy({ it.second.dueOn }, { it.first.debt.name.lowercase() }))
 
 /** Installments due today or earlier: what the Debts tab badges. */
 fun debtsNeedingAttention(statuses: List<DebtStatus>, today: LocalDate): Int = statuses.count { it.needsAttention(today) }

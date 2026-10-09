@@ -626,8 +626,8 @@ data class BillsState(
     val accountNames: Map<Long, String> = emptyMap(),
     /** True until the saved preference arrives, so the placeholder frame never shows figures. */
     val hideAmounts: Boolean = true,
-    /** Installment debts with a payment still to make, soonest first. They stay debts: paying one records a debt payment. */
-    val debtDues: List<DebtStatus> = emptyList(),
+    /** Payments still to make on debts you owe, soonest first. They stay debts: paying one records a debt payment. */
+    val debtDues: List<Pair<DebtStatus, InstallmentDue>> = emptyList(),
     val reminderDays: Int? = null,
     /** True until the saved preference arrives, so the prompt never flashes. */
     val promptDismissed: Boolean = true,
@@ -642,7 +642,7 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
                  ledger: LedgerRepository, private val preferences: AppPreferences, debts: DebtRepository? = null) : ScreenModel() {
     private val debtDues = debts?.let { repo ->
         combine(repo.observeDebts(), repo.observePayments(), transactions.observeAll()) { d, p, t ->
-            debtStatuses(d, p, t).filter { it.nextDue != null }.sortedBy { it.nextDue!!.dueOn }
+            debtPaymentsDue(debtStatuses(d, p, t))
         }
     } ?: flowOf(emptyList())
     val state = combine(bills.observeBills(), bills.observePayments(), transactions.observeAll(), ledger.observeAccounts()) { b, p, t, a ->

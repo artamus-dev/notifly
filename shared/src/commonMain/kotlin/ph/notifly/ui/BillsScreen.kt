@@ -166,11 +166,11 @@ private fun UpcomingTab(model: BillsModel, s: BillsState, appLabels: Map<String,
         }
         if (s.debtDues.isNotEmpty()) {
             item { SectionHeader("Debt payments") }
-            items(s.debtDues.size, key = { "debt:" + s.debtDues[it].debt.id }) { i ->
-                val status = s.debtDues[i]
-                val due = status.nextDue!!
+            items(s.debtDues.size, key = { "debt:" + s.debtDues[it].first.debt.id }) { i ->
+                val (status, due) = s.debtDues[i]
                 BillRow(status.debt.name, due.amountMinor, due.dueOn, s.today, status.debt.repeat ?: BillRepeat.MONTHLY, s.hideAmounts,
-                    open = { model.navigate("debt/${status.debt.id}") }, pay = { model.navigate("pay-debt/${status.debt.id}") })
+                    open = { model.navigate("debt/${status.debt.id}") }, pay = { model.navigate("pay-debt/${status.debt.id}") },
+                    payLabel = "Record ${status.debt.name} payment")
             }
         }
     }
@@ -209,7 +209,7 @@ private fun DateStamp(date: LocalDate) {
 /** One bill occurrence. [pay] shows the ring button; [paidText] marks the row paid instead. */
 @Composable
 private fun BillRow(name: String, amountMinor: Long, due: LocalDate, today: LocalDate, repeat: BillRepeat, hidden: Boolean,
-                    open: () -> Unit, pay: (() -> Unit)? = null, paidText: String? = null) {
+                    open: () -> Unit, pay: (() -> Unit)? = null, paidText: String? = null, payLabel: String = "Mark $name paid") {
     val overdue = paidText == null && due < today
     val words = paidText ?: dueWords(due, today)
     ListItem(
@@ -225,8 +225,8 @@ private fun BillRow(name: String, amountMinor: Long, due: LocalDate, today: Loca
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (paidText == null) Text(money(amountMinor), style = MaterialTheme.typography.titleMedium.tabular(), modifier = hiddenMoneyModifier(hidden))
-                if (pay != null) IconTooltip("Mark $name paid") {
-                    IconButton(onClick = pay, modifier = Modifier.size(48.dp).semantics { contentDescription = "Mark $name paid" }) { StatusMark(confirmed = false) }
+                if (pay != null) IconTooltip(payLabel) {
+                    IconButton(onClick = pay, modifier = Modifier.size(48.dp).semantics { contentDescription = payLabel }) { StatusMark(confirmed = false) }
                 } else Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { StatusMark(confirmed = true) }
             }
         },

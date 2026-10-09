@@ -125,6 +125,7 @@ data class DebtEditorState(
         val principal = parseAmountMinor(principal) ?: return null
         val total = totalMinor?.takeIf { it >= principal } ?: return null
         val feeMinor = if (fee.isBlank()) 0L else parseFeeMinor(fee) ?: return null
+        if (!feeFitsTotal(feeMinor, feeUpfront, principal, total)) return null
         return Debt(name = "", direction = direction, kind = kind, principalMinor = principal, totalPayableMinor = total, feeMinor = feeMinor,
             feeUpfront = feeUpfront, installmentCount = count.trim().toIntOrNull().takeIf { kind == DebtKind.INSTALLMENT },
             createdAt = Instant.fromEpochMilliseconds(0))
@@ -189,7 +190,7 @@ class DebtEditorModel(private val debts: DebtRepository, private val transaction
             },
             feeError = when {
                 fee == null -> "Enter an amount, or leave it blank."
-                !s.feeUpfront && principal != null && total != null && fee > total - principal -> "Fee is more than the extra in the total. Mark it paid upfront, or raise the payments."
+                principal != null && total != null && !feeFitsTotal(fee, s.feeUpfront, principal, total) -> "Fee is more than the extra in the total. Mark it paid upfront, or raise the payments."
                 else -> null
             },
             paidBeforeError = when {
