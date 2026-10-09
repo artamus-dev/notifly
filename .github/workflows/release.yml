@@ -74,8 +74,8 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-          SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
-          SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
+          SENTRY_ORG: ${{ secrets.SENTRY_ORG || 'kryoware' }}
+          SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT || 'fundflow-android' }}
         run: ./gradlew bundleRelease assembleRelease
 
       - name: Name APK
