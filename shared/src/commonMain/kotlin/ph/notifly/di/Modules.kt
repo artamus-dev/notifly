@@ -23,6 +23,7 @@ val sharedModule: Module = module {
         CaptureRepositoryImpl(get<AppDatabase>().rawCaptureDao(), preferences = get(), retention = hours.hours)
     }
     single<ph.notifly.domain.repository.BillRepository> { ph.notifly.data.repository.BillRepositoryImpl(get<AppDatabase>().billDao()) }
+    single<ph.notifly.domain.repository.DebtRepository> { ph.notifly.data.repository.DebtRepositoryImpl(get<AppDatabase>().debtDao()) }
     single<AllowListRepository> { AllowListRepositoryImpl(get<AppDatabase>().allowedAppDao()) }
 }
 

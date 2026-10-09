@@ -177,6 +177,43 @@ class MigrationTest {
         } finally { db.close(); context.deleteDatabase(name) }
     }
 
+    @Test fun upgradeFromVersion16AddsDebtsWhoseLinksFollowTransactionDeletes() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-16-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/16.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO accounts(id,name,nameKey,type,freeTransfer,balanceMinor,balanceAsOfMillis,archived,preferencesImported,excludedFromBalance) VALUES (1,'Wallet','wallet','WALLET',0,0,0,0,1,0)")
+            sqlite.execSQL("INSERT INTO transactions(id,title,amountMinor,currency,type,status,category,occurredAtMillis,createdAtMillis,note,accountId) VALUES (1,'[TEST] Loan in',1800000,'PHP','INCOME','CONFIRMED','Other',1000,1000,'',1), (2,'[TEST] Payment',185000,'PHP','EXPENSE','CONFIRMED','Other',2000,2000,'',1), (3,'[TEST] Salary',50000,'PHP','INCOME','CONFIRMED','Other',3000,3000,'',1)")
+            sqlite.version = 16
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val debts = db.debtDao()
+            val id = debts.save(DebtEntity(name = "[TEST] Loan", counterparty = "", direction = "I_OWE", kind = "OPEN", principalMinor = 1_800_000,
+                totalPayableMinor = 1_800_000, paidBeforeMinor = 0, installmentMinor = null, installmentCount = null, repeats = null,
+                firstDueDay = null, disbursementTransactionId = 1, note = "", paidOffAtMillis = null, remindedForDay = null, createdAtMillis = 0))
+            debts.link(id, 2, 0)
+            // An income can't pay a debt you owe, and a transaction links to one debt only.
+            kotlin.test.assertFailsWith<IllegalArgumentException> { debts.link(id, 3, 0) }
+            kotlin.test.assertFailsWith<IllegalArgumentException> { debts.link(id, 1, 0) }
+            // Changing a linked payment's type would leave a broken link, so it is refused.
+            val payment = db.transactionDao().byId(2)!!
+            kotlin.test.assertFailsWith<IllegalArgumentException> { db.transactionDao().saveLocally(payment.copy(type = "INCOME")) }
+            db.transactionDao().deleteLocally(2)
+            db.transactionDao().deleteLocally(1)
+            assertEquals(emptyList(), debts.observePayments().first())
+            assertEquals(null, debts.byId(id)!!.disbursementTransactionId)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
     @Test fun upgradeFromVersion14KeepsDraftsAndDefaultsTheirFeeToZero() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-14-${System.nanoTime()}.db"

@@ -281,14 +281,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
     }
     Scaffold(
         topBar = {
-            TopAppBar(title = { Wordmark(if (demo) "DEMO" else null) }, actions = {
-                IconTooltip("Hide amounts") {
-                    IconToggleButton(checked = s.hideAmounts, onCheckedChange = model::hideAmounts, enabled = s.loaded) {
-                        Icon(painterResource(if (s.hideAmounts) Res.drawable.symbol_visibility_off else Res.drawable.symbol_visibility),
-                            contentDescription = "Hide amounts")
-                    }
-                }
-            })
+            TopAppBar(title = { Wordmark(if (demo) "DEMO" else null) }, actions = { SettingsAction() })
         },
         snackbarHost = { if (snackbar != null) AppSnackbarHost(snackbar) },
         floatingActionButton = { if (!LocalFabInRail.current) AddTransactionFab(expanded = !gridState.canScrollBackward) { model.navigate("edit/0") } }
@@ -304,7 +297,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             state = gridState, horizontalArrangement = Arrangement.spacedBy(Space.md),
             contentPadding = PaddingValues(bottom = FAB_CLEARANCE)) {
             item(key = "balance", span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.padding(bottom = Space.sm)) { BalanceHero(s.net, pendingRows.size, pendingTotal, s.locked, s.lockedAccounts, s.hideAmounts, s.loaded) }
+                Box(Modifier.padding(bottom = Space.sm)) { BalanceHero(s.net, pendingRows.size, pendingTotal, s.locked, s.lockedAccounts, s.hideAmounts, s.loaded, model::hideAmounts) }
             }
             item(key = "reviews", span = { GridItemSpan(maxLineSpan) }) {
                 HomeReviews(pendingRows.size, s.detectedBills, s.drafts, model::navigate)
@@ -459,12 +452,23 @@ internal fun AddTransactionFab(label: String = "Add transaction", expanded: Bool
 
 /** Only confirmed money moves the headline; review items and locked accounts sit in their own lines below it. */
 @Composable
-private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, locked: Long, lockedAccounts: Int, hidden: Boolean, loaded: Boolean) {
+private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, locked: Long, lockedAccounts: Int, hidden: Boolean, loaded: Boolean,
+                        setHidden: (Boolean) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxWidth().animateContentSize(), shape = MaterialTheme.shapes.extraLarge,
         color = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer) {
-        Column(Modifier.padding(Space.xl)) {
-            Text("Confirmed balance", style = MaterialTheme.typography.labelLarge)
+        Column(Modifier.padding(start = Space.xl, end = Space.md, top = Space.md, bottom = Space.xl)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Confirmed balance", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                IconTooltip("Hide amounts") {
+                    IconToggleButton(checked = hidden, onCheckedChange = setHidden, enabled = loaded,
+                        colors = IconButtonDefaults.iconToggleButtonColors(contentColor = scheme.onPrimaryContainer,
+                            checkedContentColor = scheme.onPrimaryContainer)) {
+                        Icon(painterResource(if (hidden) Res.drawable.symbol_visibility_off else Res.drawable.symbol_visibility),
+                            contentDescription = "Hide amounts")
+                    }
+                }
+            }
             AnimatedMoney(net, hidden, "home-net", loaded, style = MaterialTheme.typography.balance,
                 autoSize = TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = 44.sp),
                 modifier = Modifier.fillMaxWidth().padding(top = Space.md, bottom = Space.xs))
@@ -680,7 +684,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                     } }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-            ) else AppBarWithSearch(searchBar, searchInput)
+            ) else AppBarWithSearch(searchBar, searchInput, actions = { SettingsAction() })
         }
             val locked = LocalAppLocked.current
             LaunchedEffect(locked) { if (locked) searchBar.animateToCollapsed() }
@@ -1055,7 +1059,17 @@ fun EditorScreen(model: EditorModel, appLabels: Map<String, String> = emptyMap()
                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
             }
         } else item {
-            CategoryField(s.category, s.categories.filter { it.type == s.type && (!it.archived || it.id == s.original?.categoryId) }.map { it.name }) { model.edit(category = it) }
+            // One item, so the field indices the error scroll targets stay put.
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                CategoryField(s.category, s.categories.filter { it.type == s.type && (!it.archived || it.id == s.original?.categoryId) }.map { it.name }) { model.edit(category = it) }
+                val payable = s.debts.filter { it.direction.paymentType == s.type && (it.paidOffAt == null || it.id == s.debtId) }
+                if (payable.isNotEmpty() || s.debtId != null) {
+                    val options = listOf<Debt?>(null) + payable
+                    ChoiceField("Debt", s.debts.find { it.id == s.debtId }?.name ?: "None", options,
+                        supporting = if (s.type == TransactionType.EXPENSE) "Pays down a debt you owe" else "Repays money owed to you",
+                        label = { it?.name ?: "None" }) { model.edit(debtId = it?.id) }
+                }
+            }
         }
         item { DateTimeFields(s.date, s.time, onDate = { model.edit(date = it) }, onTime = { model.edit(time = it) },
             dateError = s.dateError, timeError = s.timeError,
@@ -1345,9 +1359,9 @@ internal fun BillReminderRow(days: Int?, notificationsAllowed: Boolean, requestN
     val options = listOf<Int?>(null, 0, 1, 3)
     fun label(d: Int?) = when (d) { null -> "Off"; 0 -> "On the day"; 1 -> "1 day before"; else -> "$d days before" }
     var open by remember { mutableStateOf(false) }
-    SettingsRow("Bill reminders", label(days) + if (!notificationsAllowed && days != null) " · Notifications blocked" else "",
+    SettingsRow("Bill and debt reminders", label(days) + if (!notificationsAllowed && days != null) " · Notifications blocked" else "",
         onClick = { open = true })
-    if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text("Bill reminders") },
+    if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text("Bill and debt reminders") },
         text = { Column(Modifier.selectableGroup()) {
             options.forEach { option ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(

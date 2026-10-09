@@ -179,16 +179,20 @@ internal fun groupBudgetInsights(groups: List<BudgetGroup>, categories: List<Cat
     } }
 }
 
-class InsightsModel(repository: TransactionRepository, private val preferences: AppPreferences, ledger: LedgerRepository) : ScreenModel() {
+class InsightsModel(repository: TransactionRepository, private val preferences: AppPreferences, ledger: LedgerRepository,
+                    debts: DebtRepository? = null) : ScreenModel() {
+    /** Money that started a debt is borrowed or lent, not earned or spent, so Insights leaves it out. */
+    private val disbursements = debts?.observeDebts()?.map { list -> list.mapNotNull { it.disbursementTransactionId }.toSet() } ?: flowOf(emptySet())
     private val days = MutableStateFlow(INSIGHT_WINDOWS.first())
     private val budgetData = combine(ledger.observeBudgetGroups(), ledger.observeCategories(), ledger.observeFinancialConfiguration()) { groups, categories, config ->
         groupBudgetInsights(groups, categories, config.plannedIncomeMinor)
     }
     val categoriesWithBudgets = ledger.observeCategories().map { categories -> categories.filter { it.type == TransactionType.EXPENSE && it.budgetMinor != null }.associate { it.name to it.budgetMinor!! } }
-    val state = combine(repository.observeAll().combine(ledger.observeAccounts(), ::Pair), days,
-        ledger.observeFinancialConfiguration().combine(preferences.hideAmounts, ::Pair), categoriesWithBudgets.combine(budgetData, ::Pair), localToday()) { (rows, accounts), d, (config, hide), (categoryBudgets, groupBudgets), today ->
+    val state = combine(combine(repository.observeAll(), ledger.observeAccounts(), disbursements, ::Triple), days,
+        ledger.observeFinancialConfiguration().combine(preferences.hideAmounts, ::Pair), categoriesWithBudgets.combine(budgetData, ::Pair), localToday()) { (rows, accounts, excluded), d, (config, hide), (categoryBudgets, groupBudgets), today ->
         val zone = TimeZone.currentSystemDefault()
-        InsightsState(d, INSIGHT_WINDOWS.map { windowInsights(rows, today, it, zone) }, monthInsights(rows, today, zone),
+        val counted = rows.filter { it.id !in excluded }
+        InsightsState(d, INSIGHT_WINDOWS.map { windowInsights(counted, today, it, zone) }, monthInsights(counted, today, zone),
             config.monthlyCapMinor, rows.count { it.status == TransactionStatus.NEEDS_REVIEW }, categoryBudgets, groupBudgets, accountBalances(accounts, rows), hide, loaded = true)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), InsightsState())
     fun days(value: Int) { days.value = value }
@@ -248,7 +252,8 @@ enum class TransactionFilter { ALL, NEEDS_REVIEW, INCOME, EXPENSE, TRANSFER }
 data class TransactionsState(val rows: List<Transaction> = emptyList(), val filter: TransactionFilter = TransactionFilter.ALL,
     val accountNames: Map<Long, String> = emptyMap(), val query: String = "", val accountIcons: Map<Long, String> = emptyMap())
 class TransactionsModel(private val repository: TransactionRepository, ledger: LedgerRepository,
-                        private val bills: BillRepository? = null, initialFilter: TransactionFilter = TransactionFilter.ALL) : ScreenModel() {
+                        private val bills: BillRepository? = null, initialFilter: TransactionFilter = TransactionFilter.ALL,
+                        private val debts: DebtRepository? = null) : ScreenModel() {
     private val filter = MutableStateFlow(initialFilter)
     private val query = MutableStateFlow("")
     private val appLabels = MutableStateFlow(emptyMap<String, String>())
@@ -279,11 +284,13 @@ class TransactionsModel(private val repository: TransactionRepository, ledger: L
     }
     fun delete(t: Transaction) = work {
         val linkedPayments = bills?.observePayments()?.first().orEmpty().filter { it.transactionId == t.id }
+        val restoreDebt = debtLinkRestorer(debts, t.id)
         repository.delete(t.id)
-        val restorePayments: (suspend () -> Unit)? = if (linkedPayments.isEmpty()) null else ({
+        val restorePayments: (suspend () -> Unit)? = if (linkedPayments.isEmpty() && restoreDebt == null) null else ({
             linkedPayments.forEach { payment ->
                 check((bills?.settle(payment.billId, payment.dueOn, t.id) ?: -1L) > 0L) { "The bill payment could not be restored." }
             }
+            restoreDebt?.invoke()
         })
         mutableEvents.emit(UiEvent.Message("Transaction deleted", undo = t, onUndo = restorePayments))
     }
@@ -321,10 +328,12 @@ data class EditorState(
     val accounts: List<Account> = emptyList(), val categories: List<Category> = emptyList(), val apps: List<AllowedApp> = emptyList(),
     val fromDraft: Boolean = false, val accountError: String? = null, val toAccountError: String? = null,
     val fee: String = "", val feeError: String? = null,
+    /** The debt this transaction pays, if any; only debts whose payment type matches [type] qualify. */
+    val debtId: Long? = null, val debts: List<Debt> = emptyList(),
     /** Field values as loaded; null until loading finishes. */
     private val baseline: List<Any?>? = null,
 ) {
-    private fun fields() = listOf(title, amount, category, type, date, time, accountId, toAccountId, sourceApp, fee)
+    private fun fields() = listOf(title, amount, category, type, date, time, accountId, toAccountId, sourceApp, fee, debtId)
     val loaded get() = baseline != null
     val dirty get() = loaded && baseline != fields()
     internal fun withBaseline() = copy(baseline = fields())
@@ -353,12 +362,15 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                   captures: CaptureRepository? = null, captureId: Long? = null,
                   private val ledger: LedgerRepository, apps: AllowListRepository, private val draftId: Long? = null,
                   private val bills: BillRepository? = null, private val billId: Long? = null,
-                  private val billDueOn: LocalDate? = null) : ScreenModel() {
+                  private val billDueOn: LocalDate? = null,
+                  private val debts: DebtRepository? = null, private val payingDebtId: Long? = null) : ScreenModel() {
     private val mutableState = MutableStateFlow(EditorState())
     val state = mutableState.asStateFlow()
     /** Set when this editor records a bill payment: the occurrence being paid and the bill's name. */
     private var billDue: LocalDate? = null
     private var billName: String = ""
+    /** The debt the transaction was linked to when loaded, so saving knows what to unlink. */
+    private var linkedDebtId: Long? = null
     init { work {
         ledger.initialize()
         val t = if (id == 0L) null else repository.byId(id)
@@ -396,6 +408,21 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
             mutableState.value = state.value.copy(type = TransactionType.EXPENSE, title = bill.name, amount = amountText(bill.amountMinor),
                 category = bill.category, categoryId = categoryId, accountId = bill.accountId)
         }
+        if (debts != null) {
+            val links = debts.observePayments().first()
+            linkedDebtId = t?.let { tx -> links.find { it.transactionId == tx.id }?.debtId }
+            mutableState.value = state.value.copy(debtId = linkedDebtId)
+        }
+        if (payingDebtId != null) {
+            val debt = debts?.byId(payingDebtId)
+            if (debt == null) { mutableState.value = state.value.copy(ready = false, error = "Debt no longer exists."); return@work }
+            val status = debtStatuses(listOf(debt), debts.observePayments().first(), repository.observeAll().first()).single()
+            val amount = status.nextDue?.amountMinor ?: debt.installmentMinor?.coerceAtMost(status.remainingMinor)
+            val type = debt.direction.paymentType
+            val categoryId = ledger.observeCategories().first().find { it.type == type && it.name == DEBT_PAYMENTS_CATEGORY }?.id
+            mutableState.value = state.value.copy(type = type, title = debt.name, amount = amount?.takeIf { it > 0 }?.let(::amountText).orEmpty(),
+                category = DEBT_PAYMENTS_CATEGORY, categoryId = categoryId, debtId = debt.id)
+        }
         val linkedCaptureId = captureId ?: draft?.captureId ?: t?.captureId
         if (linkedCaptureId != null) {
             val capture = captures?.observeLog()?.first()?.find { it.id == linkedCaptureId }
@@ -417,14 +444,18 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                 mutableState.value = next
             }
         }
+        if (debts != null) viewModelScope.launch { debts.observeDebts().collect { mutableState.value = state.value.copy(debts = it) } }
     } }
     fun edit(title: String = state.value.title, amount: String = state.value.amount,
              category: String = state.value.category, type: TransactionType = state.value.type,
              date: String = state.value.date, time: String = state.value.time,
              accountId: Long? = state.value.accountId, toAccountId: Long? = state.value.toAccountId,
-             sourceApp: String? = state.value.sourceApp, fee: String = state.value.fee) {
+             sourceApp: String? = state.value.sourceApp, fee: String = state.value.fee, debtId: Long? = state.value.debtId) {
         // Loading overwrites fields, and the baseline taken after it would hide earlier edits.
         if (!state.value.loaded) return
+        // Unrelated edits keep the link even before the debt list loads; a type change drops a debt it can't pay.
+        val keptDebt = if (debtId == state.value.debtId && type == state.value.type) debtId
+            else debtId.takeIf { id -> state.value.debts.find { it.id == id }?.direction?.paymentType == type }
         val chosen = state.value.categories.find { it.name == category && it.type == type }
         val suggestion = if (sourceApp != state.value.sourceApp && accountId == null)
             state.value.accounts.filter { !it.archived && sourceApp in it.linkedApps }.singleOrNull()?.id else accountId
@@ -433,7 +464,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
             categoryId = if (type == TransactionType.TRANSFER) null else chosen?.id, type = type, date = date, time = time,
             accountId = suggestion, toAccountId = toAccountId.takeIf { type == TransactionType.TRANSFER }, sourceApp = sourceApp,
             fee = if (type != TransactionType.TRANSFER) "" else if (suggestion != state.value.accountId) "" else fee,
-            feeError = null,
+            feeError = null, debtId = keptDebt,
             accountError = null, toAccountError = null, error = null, titleError = null, amountError = null, dateError = null, timeError = null)
     }
     /**
@@ -480,7 +511,14 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         val title = s.title.trim().ifBlank { "${account.name} → ${destination?.name}" }
         work {
             var createdId: Long? = null
+            var unlinkedFrom: Long? = null
             try {
+                val previousDebt = linkedDebtId
+                val nextDebt = s.debtId.takeIf { s.type != TransactionType.TRANSFER }
+                // Unlink first: a linked row can't change type, and a type change is what usually drops the link.
+                if (debts != null && s.original != null && previousDebt != null && previousDebt != nextDebt) {
+                    debts.unlink(s.original.id); unlinkedFrom = previousDebt
+                }
                 val transaction = s.original?.copy(title = title, amountMinor = amount,
                     category = s.category, categoryId = s.categoryId, type = s.type, status = TransactionStatus.CONFIRMED,
                     occurredAt = occurredAt, accountId = account.id, toAccountId = s.toAccountId,
@@ -491,6 +529,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                         captureId = s.captureId, accountId = account.id, toAccountId = s.toAccountId, feeMinor = fee)
                 val savedId = if (draftId != null) ledger.confirmDraft(draftId, transaction) else repository.upsert(transaction)
                 if (s.original == null && draftId == null) createdId = savedId
+                if (debts != null && nextDebt != null && nextDebt != previousDebt) debts.link(nextDebt, savedId)
                 val due = billDue
                 val paymentId = if (billId != null && due != null && bills != null) bills.settle(billId, due, savedId) else -1L
                 if (billId != null && paymentId < 0) {
@@ -501,19 +540,26 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                 if (paymentId > 0) {
                     mutableEvents.emit(UiEvent.Navigate("bills"))
                     mutableEvents.emit(UiEvent.Message("$billName marked paid", onUndo = { bills?.unsettle(paymentId); repository.delete(savedId) }))
+                } else if (payingDebtId != null && createdId != null) {
+                    mutableEvents.emit(UiEvent.Navigate("debt/$payingDebtId"))
+                    // Deleting the transaction also removes its link, so Undo needs nothing else.
+                    mutableEvents.emit(UiEvent.Message("Payment recorded", onUndo = { repository.delete(savedId) }))
                 } else mutableEvents.emit(UiEvent.Navigate("transactions"))
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 createdId?.let { runCatching { repository.delete(it) } }
-                mutableState.value = state.value.copy(error = "Couldn't save the transaction. Please try again.")
+                if (createdId == null) unlinkedFrom?.let { debt -> s.original?.let { runCatching { debts?.link(debt, it.id) } } }
+                val reason = (e as? IllegalArgumentException)?.message?.takeIf { it != "Failed requirement." }
+                mutableState.value = state.value.copy(error = reason ?: "Couldn't save the transaction. Please try again.")
             } finally { mutableState.value = state.value.copy(saving = false) }
         }
     }
     fun delete() = work {
         val t = state.value.original ?: return@work
+        val restoreDebt = debtLinkRestorer(debts, t.id)
         repository.delete(t.id)
-        mutableEvents.emit(UiEvent.Message("Transaction deleted", t))
+        mutableEvents.emit(UiEvent.Message("Transaction deleted", t, onUndo = restoreDebt))
     }
 }
 

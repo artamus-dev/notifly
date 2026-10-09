@@ -1,0 +1,117 @@
+package ph.notifly.domain.model
+
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Instant
+
+private val ZONE = TimeZone.UTC
+private fun day(text: String) = LocalDate.parse(text)
+
+// 12 × ₱1,850 on an ₱18,000 loan, first due Jun 12.
+private fun loan(paidBefore: Long = 0, paidOffAt: Instant? = null) = Debt(id = 1, name = "SLoan", direction = DebtDirection.I_OWE,
+    kind = DebtKind.INSTALLMENT, principalMinor = 1_800_000, totalPayableMinor = 2_220_000, paidBeforeMinor = paidBefore,
+    installmentMinor = 185_000, installmentCount = 12, repeat = BillRepeat.MONTHLY, firstDueOn = day("2026-06-12"),
+    paidOffAt = paidOffAt, createdAt = Instant.fromEpochMilliseconds(0))
+
+private fun tx(id: Long, amountMinor: Long, on: String = "2026-07-12", status: TransactionStatus = TransactionStatus.CONFIRMED,
+    type: TransactionType = TransactionType.EXPENSE, title: String = "GCash payment") =
+    Transaction(id = id, title = title, amountMinor = amountMinor, type = type, status = status, category = "Debt payments",
+        occurredAt = day(on).atStartOfDayIn(ZONE), sourceApp = null, captureId = null, accountId = 1)
+
+class DebtsTest {
+    @Test fun `only confirmed payments reduce what is left`() {
+        val s = DebtStatus(loan(), listOf(tx(1, 185_000), tx(2, 185_000, status = TransactionStatus.NEEDS_REVIEW)))
+        assertEquals(2_035_000, s.remainingMinor)
+        assertEquals(185_000, s.pendingMinor)
+        assertEquals(8, s.percentPaid)
+    }
+
+    @Test fun `interest is the gap between total and principal`() = assertEquals(420_000, loan().interestMinor)
+
+    @Test fun `next due follows money paid, not payment count`() {
+        assertEquals(InstallmentDue(0, day("2026-06-12"), 185_000), DebtStatus(loan(), emptyList()).nextDue)
+        // A partial payment leaves the same installment due for the rest.
+        assertEquals(InstallmentDue(0, day("2026-06-12"), 85_000), DebtStatus(loan(), listOf(tx(1, 100_000))).nextDue)
+        // One catch-up payment covering two installments moves two dates on.
+        assertEquals(InstallmentDue(2, day("2026-08-12"), 185_000), DebtStatus(loan(), listOf(tx(1, 370_000))).nextDue)
+    }
+
+    @Test fun `paid before tracking counts without backfilled transactions`() {
+        val s = DebtStatus(loan(paidBefore = 1_110_000), emptyList())
+        assertEquals(1_110_000, s.remainingMinor)
+        assertEquals(6, s.nextDue?.index)
+        assertTrue(s.installmentCovered(5))
+        assertFalse(s.installmentCovered(6))
+    }
+
+    @Test fun `overpaying marks the debt paid off and reports the excess`() {
+        val s = DebtStatus(loan(paidBefore = 2_200_000), listOf(tx(1, 185_000)))
+        assertTrue(s.paidOff)
+        assertEquals(165_000, s.overpaidMinor)
+        assertEquals(100, s.percentPaid)
+        assertNull(s.nextDue)
+    }
+
+    @Test fun `closing early stops reminders even with money left`() {
+        val s = DebtStatus(loan(paidOffAt = Instant.fromEpochMilliseconds(1)), emptyList())
+        assertTrue(s.paidOff)
+        assertFalse(s.needsAttention(day("2026-12-01")))
+    }
+
+    @Test fun `attention starts on the due date`() {
+        val s = DebtStatus(loan(), emptyList())
+        assertFalse(s.needsAttention(day("2026-06-11")))
+        assertTrue(s.needsAttention(day("2026-06-12")))
+        assertEquals(3, s.overdueDays(day("2026-06-15")))
+    }
+
+    @Test fun `open balances have no schedule`() {
+        val iou = Debt(name = "Mama", direction = DebtDirection.I_OWE, kind = DebtKind.OPEN, principalMinor = 500_000,
+            totalPayableMinor = 500_000, createdAt = Instant.fromEpochMilliseconds(0))
+        iou.validate()
+        assertNull(DebtStatus(iou, listOf(tx(1, 100_000))).nextDue)
+        assertEquals(400_000, DebtStatus(iou, listOf(tx(1, 100_000))).remainingMinor)
+    }
+
+    @Test fun `validation rejects totals below the amount and incomplete schedules`() {
+        assertFailsWith<IllegalArgumentException> { loan().copy(totalPayableMinor = 1).validate() }
+        assertFailsWith<IllegalArgumentException> { loan().copy(firstDueOn = null).validate() }
+        assertFailsWith<IllegalArgumentException> { loan().copy(repeat = BillRepeat.YEARLY).validate() }
+        assertFailsWith<IllegalArgumentException> { loan().copy(paidBeforeMinor = 2_220_001).validate() }
+        loan().validate()
+    }
+
+    @Test fun `statuses join links and skip vanished transactions`() {
+        val links = listOf(DebtPayment(1, 1, 10, Instant.fromEpochMilliseconds(0)), DebtPayment(2, 1, 99, Instant.fromEpochMilliseconds(0)))
+        val s = debtStatuses(listOf(loan()), links, listOf(tx(10, 185_000))).single()
+        assertEquals(listOf(10L), s.payments.map { it.id })
+    }
+
+    @Test fun `candidates exclude linked and wrong type, ranking exact amount then name then newest`() {
+        val rows = listOf(
+            tx(1, 185_000, on = "2026-09-01", title = "Shopee"),
+            tx(2, 99_000, on = "2026-09-20", title = "SLoan repayment"),
+            tx(3, 185_000, on = "2026-09-10", title = "Grocery"),
+            tx(4, 185_000, on = "2026-09-15", type = TransactionType.INCOME),
+            tx(5, 185_000, on = "2026-09-25", title = "Linked already"),
+            tx(6, 50_000, on = "2026-09-30", title = "Coffee"),
+            tx(7, 185_000, on = "2026-06-01", title = "Too old"),
+        )
+        val ids = debtLinkCandidates(TransactionType.EXPENSE, 185_000, "SLoan", rows, setOf(5L), day("2026-10-01"), ZONE).map { it.id }
+        assertEquals(listOf(3L, 1L, 2L, 6L), ids)
+    }
+
+    @Test fun `payment and disbursement types follow direction`() {
+        assertEquals(TransactionType.EXPENSE, DebtDirection.I_OWE.paymentType)
+        assertEquals(TransactionType.INCOME, DebtDirection.I_OWE.disbursementType)
+        assertEquals(TransactionType.INCOME, DebtDirection.OWED_TO_ME.paymentType)
+        assertEquals(TransactionType.EXPENSE, DebtDirection.OWED_TO_ME.disbursementType)
+    }
+}

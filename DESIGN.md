@@ -212,6 +212,7 @@ These map to `MaterialTheme.shapes`: `small` = chip (10), `medium` = card (24), 
 
 ### Navigation
 - **Style:** On compact screens, a centered floating capsule overlays scrolling content: `primaryContainer` shell, 8dp inner inset, 48dp Material navigation items, and one sliding `primary` pill with `onPrimary` content. Only the active item's label expands horizontally. Motion settles in 280ms and becomes immediate when system animations are off. Keep bottom system insets, lift FABs and snackbars above the capsule, and reserve scroll-end clearance so final items remain reachable. Expanded screens retain the Material navigation rail. Contextual top app bar for selection: close X, count, actions, `surfaceVariant` container.
+- **Tabs:** Home, Transactions, Bills, Insights, Debts. Settings is not a tab: a trailing gear (`SettingsAction`) sits on every tab's top bar and opens Settings as a pushed screen with a back arrow. The gear hides with the rest of the bar in selection mode.
 
 ### Transaction Row (signature)
 Avatar (40dp, app icon or initial) crossfades to a check-circle when selected. Title in Title style, supporting line "Category · Date · Needs review" with the review words in tertiary. Trailing: signed tabular amount (`accents.income` / `accents.expense`) then the status mark. Selected row tints primaryContainer at about 30% via `animateColorAsState`. Swipe actions via `SwipeToDismissBox` with `customActions`.
@@ -223,6 +224,11 @@ Open ring (tertiary, 2dp stroke, 64% of box) when pending; filled `accents.confi
 Halaya container with "Confirmed balance" and an animated split-money headline. Pending money has its own "pending · not counted" line. Below it, three equal review actions stay visible in this order: Transactions, Bills, Accounts. Active counts use secondaryContainer and an open ring; zero counts use surfaceContainer, a check, and "All clear".
 
 Account tiles keep the same line slots, ellipsize names to one line, and animate balance changes. Credit cards show confirmed debt as a percentage of an optional credit limit; hiding amounts also hides utilization. When the adaptive window supports two panes, Home uses equal preferred pane widths and independent scrolling, with Recent on the right. Hinge-aware scaffolding keeps content clear of separating folds.
+
+### Debts
+The Debts tab follows the Bills shape: a surface-container summary card ("You owe" or "Owed to you", split-money headline, its own "pending · not counted" line with an open ring), filter chips, then rows. A debt row is a 40dp initial avatar, name, a supporting line ("5 of 12 paid · Due in 4 days" or "Open balance"), and a thin `accents.confirmed` progress bar of confirmed money paid; the trailing amount is what is left. Overdue words use tertiary, never error red. Paid-off debts collapse under "Paid off (n)" and show a confirmed tick instead of an amount.
+
+Debt detail opens with a primaryContainer hero (28dp): "Left to pay" or "Left to collect" in `typography.balance`, pending line, progress, "Paid X of Y". Facts follow as label/value rows, then Record payment (filled) and Link existing (outlined), then payment rows with the status mark and an unlink action, then the schedule with a ring or tick per installment. Linking never confirms a transaction; a payment in review reads "counts once confirmed".
 
 ### Motion
 Material motion patterns with the system's remove-animations setting honoured. Brand movements are restrained: a pending ring breathes gently, a tick appears only after confirmation, slips settle into the tray with a soft bounce. Never decorative loops on data screens.

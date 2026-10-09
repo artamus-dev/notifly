@@ -1,0 +1,215 @@
+package ph.notifly.ui
+
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import ph.notifly.data.local.AppPreferences
+import ph.notifly.domain.model.*
+import ph.notifly.domain.repository.DebtRepository
+import ph.notifly.domain.repository.LedgerRepository
+import ph.notifly.domain.repository.TransactionRepository
+import kotlin.time.Clock
+
+private fun today() = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+
+/**
+ * Captures what ties [transactionId] to debts before it is deleted, since deleting drops those links.
+ * The returned action puts them back once Undo has restored the row; null when nothing is tied.
+ */
+internal suspend fun debtLinkRestorer(debts: DebtRepository?, transactionId: Long): (suspend () -> Unit)? {
+    debts ?: return null
+    val payment = debts.observePayments().first().find { it.transactionId == transactionId }
+    val started = debts.observeDebts().first().filter { it.disbursementTransactionId == transactionId }
+    if (payment == null && started.isEmpty()) return null
+    return {
+        payment?.let { debts.link(it.debtId, transactionId) }
+        started.forEach { debts.save(it) }
+    }
+}
+
+data class DebtsState(
+    val today: LocalDate = today(),
+    val statuses: List<DebtStatus> = emptyList(),
+    val links: List<DebtPayment> = emptyList(),
+    /** Every status: a payment still in review can be linked, and shows as pending until confirmed. */
+    val transactions: List<Transaction> = emptyList(),
+    val accountNames: Map<Long, String> = emptyMap(),
+    /** True until the saved preference arrives, so the placeholder frame never shows figures. */
+    val hideAmounts: Boolean = true,
+    val loaded: Boolean = false,
+) {
+    val active = statuses.filter { !it.paidOff }
+    val owe = active.filter { it.debt.direction == DebtDirection.I_OWE }
+    val owed = active.filter { it.debt.direction == DebtDirection.OWED_TO_ME }
+    val paidOff = statuses.filter { it.paidOff }
+    val oweMinor = owe.sumOf { it.remainingMinor }
+    val owePendingMinor = owe.sumOf { it.pendingMinor }
+    val owedMinor = owed.sumOf { it.remainingMinor }
+    val owedPendingMinor = owed.sumOf { it.pendingMinor }
+    val nextDue = active.mapNotNull { s -> s.nextDue?.let { s to it } }.minByOrNull { it.second.dueOn }
+    val linked = linkedToDebts(statuses.map { it.debt }, links)
+}
+
+class DebtsModel(private val debts: DebtRepository, private val transactions: TransactionRepository,
+                 ledger: LedgerRepository, preferences: AppPreferences) : ScreenModel() {
+    val state = combine(debts.observeDebts(), debts.observePayments(), transactions.observeAll(), ledger.observeAccounts()) { d, p, t, a ->
+        DebtsState(statuses = debtStatuses(d, p, t), links = p, transactions = t, accountNames = a.associate { it.id to it.name }, loaded = true)
+    }.combine(preferences.hideAmounts) { s, hide -> s.copy(hideAmounts = hide) }
+        .combine(localToday()) { s, day -> s.copy(today = day) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DebtsState())
+
+    /** Links without confirming: a payment still in review stays pending until the user confirms it. */
+    fun link(debt: Debt, transaction: Transaction) = work {
+        debts.link(debt.id, transaction.id)
+        val text = if (transaction.status == TransactionStatus.NEEDS_REVIEW) "Linked · counts once confirmed" else "Payment linked to ${debt.name}"
+        mutableEvents.emit(UiEvent.Message(text, onUndo = { debts.unlink(transaction.id) }))
+    }
+    fun unlink(debt: Debt, transaction: Transaction) = work {
+        debts.unlink(transaction.id)
+        mutableEvents.emit(UiEvent.Message("Payment unlinked", onUndo = { debts.link(debt.id, transaction.id) }))
+    }
+    /** Closes a debt with money still left, e.g. a waived balance; reopening clears it. */
+    fun markPaidOff(debt: Debt, paidOff: Boolean) = work {
+        debts.save(debt.copy(paidOffAt = if (paidOff) Clock.System.now() else null))
+        mutableEvents.emit(UiEvent.Message(if (paidOff) "${debt.name} marked paid off" else "${debt.name} reopened",
+            onUndo = { debts.save(debt) }))
+    }
+    /** Deletes the debt; Undo restores it with its links. Linked transactions are never touched. */
+    fun delete(debt: Debt) = work {
+        val links = debts.observePayments().first().filter { it.debtId == debt.id }
+        debts.delete(debt.id)
+        mutableEvents.emit(UiEvent.Navigate("debts"))
+        mutableEvents.emit(UiEvent.Message("${debt.name} deleted", onUndo = {
+            val id = debts.save(debt)
+            links.forEach { runCatching { debts.link(id, it.transactionId) } }
+        }))
+    }
+}
+
+data class DebtEditorState(
+    val original: Debt? = null,
+    val direction: DebtDirection = DebtDirection.I_OWE,
+    val kind: DebtKind = DebtKind.INSTALLMENT,
+    val name: String = "", val counterparty: String = "",
+    val principal: String = "", val total: String = "",
+    val installment: String = "", val count: String = "",
+    val repeat: BillRepeat = BillRepeat.MONTHLY, val firstDue: LocalDate = today(),
+    val paidBefore: String = "", val note: String = "",
+    val disbursementId: Long? = null,
+    val nameError: String? = null, val principalError: String? = null, val totalError: String? = null,
+    val installmentError: String? = null, val countError: String? = null, val paidBeforeError: String? = null,
+    val error: String? = null, val ready: Boolean = false, val saving: Boolean = false,
+    val transactions: List<Transaction> = emptyList(), val linked: Set<Long> = emptySet(),
+) {
+    /** Installments total what each payment times the count comes to; open balances may add interest by hand. */
+    val totalMinor: Long? get() = when (kind) {
+        DebtKind.INSTALLMENT -> {
+            val each = parseAmountMinor(installment)
+            val n = count.trim().toIntOrNull()
+            if (each == null || n == null || n <= 0 || each > Long.MAX_VALUE / n) null else each * n
+        }
+        DebtKind.OPEN -> if (total.isBlank()) parseAmountMinor(principal) else parseAmountMinor(total)
+    }
+    val disbursementCandidates get() = debtLinkCandidates(direction.disbursementType, parseAmountMinor(principal), name,
+        transactions, linked - setOfNotNull(original?.disbursementTransactionId), today(), days = 365)
+}
+
+class DebtEditorModel(private val debts: DebtRepository, private val transactions: TransactionRepository, id: Long) : ScreenModel() {
+    private val mutableState = MutableStateFlow(DebtEditorState())
+    val state = mutableState.asStateFlow()
+    init { work {
+        val debt = if (id == 0L) null else debts.byId(id)
+        if (id != 0L && debt == null) { mutableState.value = DebtEditorState(error = "Debt no longer exists."); return@work }
+        mutableState.value = if (debt == null) DebtEditorState(ready = true) else DebtEditorState(debt, debt.direction, debt.kind,
+            debt.name, debt.counterparty, amountText(debt.principalMinor),
+            if (debt.kind == DebtKind.OPEN && debt.totalPayableMinor != debt.principalMinor) amountText(debt.totalPayableMinor) else "",
+            debt.installmentMinor?.let(::amountText).orEmpty(), debt.installmentCount?.toString().orEmpty(),
+            debt.repeat ?: BillRepeat.MONTHLY, debt.firstDueOn ?: today(),
+            if (debt.paidBeforeMinor > 0) amountText(debt.paidBeforeMinor) else "", debt.note, debt.disbursementTransactionId, ready = true)
+        viewModelScope.launch {
+            combine(transactions.observeAll(), debts.observeDebts(), debts.observePayments()) { t, d, p -> t to linkedToDebts(d, p) }
+                .collect { (t, linked) -> mutableState.value = state.value.copy(transactions = t, linked = linked) }
+        }
+    } }
+
+    fun edit(direction: DebtDirection = state.value.direction, kind: DebtKind = state.value.kind, name: String = state.value.name,
+             counterparty: String = state.value.counterparty, principal: String = state.value.principal, total: String = state.value.total,
+             installment: String = state.value.installment, count: String = state.value.count, repeat: BillRepeat = state.value.repeat,
+             firstDue: LocalDate = state.value.firstDue, paidBefore: String = state.value.paidBefore, note: String = state.value.note,
+             disbursementId: Long? = state.value.disbursementId) {
+        // The disbursement must move the opposite way to payments, so switching direction drops it.
+        mutableState.value = state.value.copy(direction = direction, kind = kind, name = name, counterparty = counterparty,
+            principal = principal, total = total, installment = installment, count = count, repeat = repeat, firstDue = firstDue,
+            paidBefore = paidBefore, note = note, disbursementId = disbursementId.takeIf { direction == state.value.direction },
+            nameError = null, principalError = null, totalError = null, installmentError = null, countError = null,
+            paidBeforeError = null, error = null)
+    }
+
+    /** Builds the debt, or sets an inline error on each invalid field and returns null. */
+    private fun build(): Debt? {
+        val s = state.value
+        val principal = parseAmountMinor(s.principal)
+        val installment = parseAmountMinor(s.installment)
+        val count = s.count.trim().toIntOrNull()
+        val total = s.totalMinor
+        val paidBefore = if (s.paidBefore.isBlank()) 0L else parseFeeMinor(s.paidBefore)
+        val installments = s.kind == DebtKind.INSTALLMENT
+        val errors = s.copy(
+            nameError = if (s.name.isBlank()) "Add a name." else null,
+            principalError = if (principal == null) "Enter an amount above zero, with at most two decimal places." else null,
+            installmentError = if (installments && installment == null) "Enter each payment, above zero." else null,
+            countError = if (installments && (count == null || count !in 1..600)) "Enter 1 to 600 payments." else null,
+            totalError = when {
+                !installments && s.total.isNotBlank() && total == null -> "Enter an amount, with at most two decimal places."
+                principal != null && total != null && total < principal ->
+                    if (installments) "Payments add up to less than the amount borrowed." else "Total to repay can't be less than the amount."
+                else -> null
+            },
+            paidBeforeError = when {
+                paidBefore == null -> "Enter an amount, or leave it blank."
+                total != null && paidBefore > total -> "Already paid can't be more than the total."
+                else -> null
+            },
+        )
+        if (listOf(errors.nameError, errors.principalError, errors.installmentError, errors.countError, errors.totalError, errors.paidBeforeError).any { it != null }) {
+            mutableState.value = errors.copy(error = "Correct the highlighted fields.")
+            return null
+        }
+        val base = s.original ?: Debt(name = "", direction = s.direction, kind = s.kind, principalMinor = 0, totalPayableMinor = 0,
+            createdAt = Clock.System.now())
+        val schedule = installments
+        val moved = s.original?.let { it.firstDueOn != s.firstDue || it.repeat != s.repeat } ?: false
+        return base.copy(name = s.name.trim(), counterparty = s.counterparty.trim(), direction = s.direction, kind = s.kind,
+            principalMinor = principal!!, totalPayableMinor = total!!, paidBeforeMinor = paidBefore!!,
+            installmentMinor = installment.takeIf { schedule }, installmentCount = count.takeIf { schedule },
+            repeat = s.repeat.takeIf { schedule }, firstDueOn = s.firstDue.takeIf { schedule },
+            disbursementTransactionId = s.disbursementId, note = s.note.trim(),
+            remindedFor = if (moved) null else base.remindedFor)
+    }
+
+    /** Saves, then files the linked disbursement under [LOAN_CATEGORY] so it reads as a loan in Transactions too. */
+    fun save() {
+        if (!state.value.ready || state.value.saving) return
+        val debt = build() ?: return
+        mutableState.value = state.value.copy(saving = true)
+        work {
+            try {
+                val id = debts.save(debt)
+                val newDisbursement = debt.disbursementTransactionId?.takeIf { it != state.value.original?.disbursementTransactionId }
+                newDisbursement?.let { transactions.byId(it) }?.takeIf { it.category != LOAN_CATEGORY }?.let {
+                    transactions.upsert(it.copy(category = LOAN_CATEGORY, categoryId = null))
+                }
+                mutableEvents.emit(UiEvent.Navigate("debt/$id"))
+                mutableEvents.emit(UiEvent.Message("${debt.name} saved"))
+            } finally { mutableState.value = state.value.copy(saving = false) }
+        }
+    }
+}

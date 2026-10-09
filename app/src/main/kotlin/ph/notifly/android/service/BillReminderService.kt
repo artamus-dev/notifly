@@ -20,16 +20,21 @@ import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.diagnostics.ErrorReporter
 import ph.notifly.domain.diagnostics.ErrorSite
 import ph.notifly.domain.model.TransactionStatus
+import ph.notifly.domain.model.debtStatuses
 import ph.notifly.domain.repository.BillRepository
+import ph.notifly.domain.repository.DebtRepository
+import ph.notifly.domain.repository.TransactionRepository
 import ph.notifly.ui.money
 import kotlin.time.Clock
 
 /**
- * Posts due-date reminders for confirmed bills, once per occurrence.
- * Notification text carries the bill name only, plus the amount unless amounts are hidden or a PIN is set.
+ * Posts due-date reminders for confirmed bills and installment debts, once per occurrence.
+ * Notification text carries the name only, plus the amount unless amounts are hidden or a PIN is set.
  */
 class BillReminderService : JobService() {
     private val bills: BillRepository by inject()
+    private val debts: DebtRepository by inject()
+    private val transactions: TransactionRepository by inject()
     private val preferences: AppPreferences by inject()
     private val reporter: ErrorReporter by inject()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -80,6 +85,27 @@ class BillReminderService : JobService() {
                 .setContentIntent(open).setAutoCancel(true).build())
             bills.markReminded(bill.id, due)
         }
+        val statuses = debtStatuses(debts.observeDebts().first(), debts.observePayments().first(), transactions.observeAll().first())
+        statuses.forEach { status ->
+            val debt = status.debt
+            val due = status.nextDue ?: return@forEach
+            val days = due.dueOn.toEpochDays() - today.toEpochDays()
+            if (days > lead || days < 0 || debt.remindedFor == due.dueOn) return@forEach
+            val whenText = when (days) { 0L -> "today"; 1L -> "tomorrow"; else -> "in $days days" }
+            val id = DEBT_NOTIFICATION_OFFSET + debt.id.toInt()
+            val open = PendingIntent.getActivity(this, id,
+                Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, "debt/${debt.id}").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val public = Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_popup_reminder)
+                .setContentTitle("A payment is due $whenText").build()
+            manager.notify(id, Notification.Builder(this, CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_popup_reminder)
+                .setContentTitle("${debt.name} payment due $whenText")
+                .setContentText(if (quiet) "Tap to record it" else "${money(due.amountMinor)} · Tap to record it")
+                .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public)
+                .setContentIntent(open).setAutoCancel(true).build())
+            debts.markReminded(debt.id, due.dueOn)
+        }
     }
 
     /** Cancels current reminder work and requests rescheduling by returning true. */
@@ -87,5 +113,9 @@ class BillReminderService : JobService() {
     /** Cancels all service coroutine work before destruction. */
     override fun onDestroy() { scope.cancel(); super.onDestroy() }
 
-    internal companion object { const val CHANNEL = "bill_reminders" }
+    internal companion object {
+        const val CHANNEL = "bill_reminders"
+        /** Keeps debt notification IDs clear of bill IDs, which share this channel. */
+        const val DEBT_NOTIFICATION_OFFSET = 1 shl 30
+    }
 }
