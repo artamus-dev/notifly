@@ -50,6 +50,27 @@ class ScreenModelsTest {
             assertEquals("PHP 500.00 hold placed by SHELL.", editor.state.value.sourceText)
         } finally { Dispatchers.resetMain() }
     }
+    @Test fun confirmedTransactionOpensReadOnlyAndEditingKeepsItConfirmed() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val repository = DemoTransactions()
+            val id = 1L
+            val editor = EditorModel(repository, id, ledger = DemoLedger(repository), apps = DemoAllowList())
+            assertTrue(editor.state.value.viewing)
+            runCurrent()
+            assertTrue(editor.state.value.viewing)
+            editor.startEditing()
+            assertFalse(editor.state.value.viewing)
+            editor.edit(title = "[TEST] Edited")
+            editor.save()
+            runCurrent()
+            assertEquals(TransactionStatus.CONFIRMED, repository.byId(id)?.status)
+            assertEquals("[TEST] Edited", repository.byId(id)?.title)
+            val review = EditorModel(repository, 2, ledger = DemoLedger(repository), apps = DemoAllowList())
+            runCurrent()
+            assertFalse(review.state.value.viewing)
+        } finally { Dispatchers.resetMain() }
+    }
     @Test fun spokenListNamesTwoAppsThenCounts() {
         assertEquals("GCash", spokenList(listOf("GCash")))
         assertEquals("GCash and BPI", spokenList(listOf("GCash", "BPI")))

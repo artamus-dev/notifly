@@ -121,7 +121,27 @@ internal val FAB_CLEARANCE: androidx.compose.ui.unit.Dp
     @Composable get() = FAB_HEIGHT + FAB_MARGIN * 2 + LocalBottomNavigationClearance.current
 /** Account tiles Home shows before "Show all". */
 private const val HOME_ACCOUNT_LIMIT = 6
-private const val SWIPE_THRESHOLD = 0.6f
+internal const val SWIPE_THRESHOLD = 0.6f
+
+/** Shared by swipeable rows: confirm from the start, a delete that deepens toward [SWIPE_THRESHOLD] from the end. */
+@Composable
+internal fun SwipeActionBackground(state: SwipeToDismissBoxState) {
+    val toConfirm = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+    var width by remember { mutableFloatStateOf(0f) }
+    val offset = try { state.requireOffset() } catch (_: IllegalStateException) { 0f }
+    val fraction = if (width == 0f) 0f else (abs(offset) / (width * SWIPE_THRESHOLD)).coerceIn(0f, 1f)
+    val scheme = MaterialTheme.colorScheme
+    val accents = MaterialTheme.accents
+    Box(
+        Modifier.fillMaxSize().onSizeChanged { width = it.width.toFloat() }.clip(MaterialTheme.shapes.large)
+            .background(if (state.currentValue == SwipeToDismissBoxValue.Settled && state.targetValue == SwipeToDismissBoxValue.Settled) scheme.surface
+                else if (toConfirm) accents.confirmed else lerp(scheme.errorContainer, scheme.error, fraction))
+            .padding(horizontal = Space.xxl),
+        contentAlignment = if (toConfirm) Alignment.CenterStart else Alignment.CenterEnd,
+    ) { Icon(if (toConfirm) painterResource(Res.drawable.symbol_check) else painterResource(Res.drawable.symbol_delete),
+        contentDescription = null, tint = if (toConfirm) accents.onConfirmed
+        else lerp(scheme.onErrorContainer, scheme.onError, fraction)) }
+}
 // The brand's full-width call to action.
 private val WideButton = Modifier.fillMaxWidth().heightIn(min = 56.dp)
 
@@ -156,9 +176,11 @@ fun TransactionRow(
     val needsReview = transaction.status == TransactionStatus.NEEDS_REVIEW
     val sourceApp = transaction.sourceApp?.let { appLabels[it] ?: it }
     val occurredOn = transaction.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault()).date
-    // The avatar is the account, so only a transfer's destination needs naming in text.
+    // Manual rows show the app's mark; others show the account, so only a transfer's destination needs naming in text.
+    val manual = transaction.sourceApp == null
     val supportingText = listOfNotNull(
         transaction.toAccountId?.let { "$accountName → ${accountNames[it].orEmpty()}" } ?: transaction.category.takeIf { it.isNotBlank() },
+        accountName.takeIf { manual && transaction.toAccountId == null && it.isNotBlank() },
         sourceApp?.let { "via $it" }).joinToString(" · ")
     // One readout in a fixed order; the slots below are cleared so TalkBack doesn't read them a second time.
     val description = listOfNotNull(
@@ -173,6 +195,7 @@ fun TransactionRow(
         Crossfade(selected, Modifier.clearAndSetSemantics {}, label = "avatar") { checked ->
             if (checked) Icon(painterResource(Res.drawable.symbol_check_circle), contentDescription = null,
                 Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
+            else if (manual) NotiflyAvatar()
             else AppIcon(accountIcons[transaction.accountId] ?: transaction.sourceApp, accountName.ifBlank { sourceApp ?: transaction.title })
         }
     }
@@ -241,7 +264,9 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                listeningApps: List<String> = emptyList(), accessOn: Boolean = true, requestAccess: () -> Unit = {}) {
     val s by model.state.collectAsState()
     val saving by model.savingOrder.collectAsState(false)
-    val currentAccounts by rememberUpdatedState(s.accounts)
+    // Archived accounts keep naming their rows but get no tile; both totals still count them.
+    val homeAccounts = remember(s.accounts) { s.accounts.filterNot { it.account.archived } }
+    val currentAccounts by rememberUpdatedState(homeAccounts)
     val pendingRows = s.rows.filter { it.status == TransactionStatus.NEEDS_REVIEW }
     val pendingTotal = pendingRows.sumOf { when (it.type) { TransactionType.INCOME -> it.amountMinor; TransactionType.EXPENSE -> -it.amountMinor; TransactionType.TRANSFER -> -it.feeMinor } }
     val gridState = rememberLazyGridState()
@@ -253,8 +278,8 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
     var openAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
     val openAccount = openAccountId?.let { id -> s.accounts.find { it.account.id == id } }
     val accounts = drag.order?.let { preview ->
-        homeAccountOrder(s.accounts, preview.map { it.account.id })
-    } ?: s.accounts
+        homeAccountOrder(homeAccounts, preview.map { it.account.id })
+    } ?: homeAccounts
     val balances = remember(accounts) { accounts.map { it.estimate } }
     val density = LocalDensity.current
     val edge = with(density) { 64.dp.toPx() }
@@ -265,9 +290,9 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             drag.scrollAtEdge(edge, scrollStep)
         }
     }
-    LaunchedEffect(s.accounts.map { it.account.id }.toSet()) {
-        if (drag.draggedId != null && drag.order?.map { it.account.id }?.toSet() != s.accounts.map { it.account.id }.toSet()) drag.cancel()
-        if (s.accounts.size < 2) reordering = false
+    LaunchedEffect(homeAccounts.map { it.account.id }.toSet()) {
+        if (drag.draggedId != null && drag.order?.map { it.account.id }?.toSet() != homeAccounts.map { it.account.id }.toSet()) drag.cancel()
+        if (homeAccounts.size < 2) reordering = false
     }
     fun finishReordering() { drag.cancel(); reordering = false }
     ReorderBackHandler(reordering, ::finishReordering)
@@ -307,7 +332,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             }
             if (accounts.isNotEmpty()) {
                 item(key = "accounts-heading", span = { GridItemSpan(maxLineSpan) }) {
-                    AccountsHeader(accounts.countedNet(), s.hideAmounts, s.loaded, accounts.size >= 2, reordering,
+                    AccountsHeader(s.net, s.hideAmounts, s.loaded, accounts.size >= 2, reordering,
                         autoSort = { drag.cancel(); model.autoSortAccounts() }) {
                         if (reordering) finishReordering() else { openAccountId = null; reordering = true }
                     }
@@ -770,23 +795,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                                     add(CustomAccessibilityAction("Delete transaction") { model.delete(t); true })
                                 }
                             },
-                            backgroundContent = {
-                                val toConfirm = dismissState.dismissDirection == SwipeToDismissBoxValue.StartToEnd
-                                var width by remember { mutableFloatStateOf(0f) }
-                                val offset = try { dismissState.requireOffset() } catch (_: IllegalStateException) { 0f }
-                                val fraction = if (width == 0f) 0f else (abs(offset) / (width * SWIPE_THRESHOLD)).coerceIn(0f, 1f)
-                                val scheme = MaterialTheme.colorScheme
-                                val accents = MaterialTheme.accents
-                                Box(
-                                    Modifier.fillMaxSize().onSizeChanged { width = it.width.toFloat() }.clip(MaterialTheme.shapes.large)
-                                        .background(if (dismissState.currentValue == SwipeToDismissBoxValue.Settled && dismissState.targetValue == SwipeToDismissBoxValue.Settled) scheme.surface
-                                            else if (toConfirm) accents.confirmed else lerp(scheme.errorContainer, scheme.error, fraction))
-                                        .padding(horizontal = Space.xxl),
-                                    contentAlignment = if (toConfirm) Alignment.CenterStart else Alignment.CenterEnd,
-                                ) { Icon(if (toConfirm) painterResource(Res.drawable.symbol_check) else painterResource(Res.drawable.symbol_delete),
-                                    contentDescription = null, tint = if (toConfirm) accents.onConfirmed
-                                    else lerp(scheme.onErrorContainer, scheme.onError, fraction)) }
-                            },
+                            backgroundContent = { SwipeActionBackground(dismissState) },
                             content = { row() },
                         )
                     }
@@ -939,6 +948,40 @@ internal fun DateTimeFields(date: String, time: String, onDate: (String) -> Unit
     }
 }
 
+/** Read-only facts of a confirmed transaction; nothing renders until it loads. */
+@Composable
+private fun TransactionDetails(s: EditorState, appLabels: Map<String, String>, modifier: Modifier, delete: () -> Unit) {
+    val t = s.original ?: return
+    val local = t.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault())
+    fun accountName(id: Long?) = s.accounts.find { it.id == id }?.name.orEmpty()
+    LazyColumn(modifier.padding(horizontal = Space.lg), contentPadding = PaddingValues(vertical = Space.lg)) {
+        item {
+            Fact("Type", t.type.name.lowercase().replaceFirstChar { it.uppercase() }, false, false)
+            if (t.title.isNotBlank()) Fact("Description", t.title, false, false)
+            Fact("Amount", money(t.amountMinor), true, false)
+            if (t.type == TransactionType.TRANSFER) {
+                Fact("From account", accountName(t.accountId), false, false)
+                Fact("To account", accountName(t.toAccountId), false, false)
+                Fact("Transfer fee", money(t.feeMinor), true, false)
+            } else {
+                Fact("Account", accountName(t.accountId), false, false)
+                Fact("Category", t.category, false, false)
+                s.debts.find { it.id == s.debtId }?.let { Fact("Debt", it.name, false, false) }
+            }
+            Fact("Date", "${shortDate(local.date)}, ${local.date.year}", false, false)
+            Fact("Time", formatTime(s.time, is24HourClock()), false, false)
+            Fact("Source", t.sourceApp?.let { appLabels[it] ?: it } ?: "Manual", false, false)
+            s.sourceText?.let {
+                Text("Source notification (device only): $it", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = Space.sm))
+            }
+            TextButton(onClick = delete, modifier = Modifier.padding(top = Space.lg)) {
+                Text("Delete transaction", color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+}
+
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun EditorScreen(model: EditorModel, appLabels: Map<String, String> = emptyMap()) {
@@ -950,7 +993,7 @@ fun EditorScreen(model: EditorModel, appLabels: Map<String, String> = emptyMap()
     val feeFocus = remember { FocusRequester() }
     val listState = rememberLazyListState()
     val reviewing = s.original?.status == TransactionStatus.NEEDS_REVIEW || s.fromDraft
-    LaunchedEffect(Unit) { if (s.original == null) titleFocus.requestFocus() }
+    LaunchedEffect(Unit) { if (s.original == null && !s.viewing) titleFocus.requestFocus() }
     LaunchedEffect(s.titleError, s.amountError, s.dateError, s.timeError, s.feeError, s.accountError, s.toAccountError) {
         when {
             s.titleError != null -> { listState.animateScrollToItem(2); titleFocus.requestFocus() }
@@ -961,11 +1004,19 @@ fun EditorScreen(model: EditorModel, appLabels: Map<String, String> = emptyMap()
         }
     }
     val confirming = s.original?.status == TransactionStatus.NEEDS_REVIEW || s.fromDraft
+    // An existing captured row keeps its captureId, but editing it is a save, not a confirmation.
+    val capturing = confirming || (s.original == null && s.captureId != null)
     val saveLabel = if (s.type == TransactionType.TRANSFER) {
-        if (confirming || s.captureId != null) "Confirm transfer" else "Save transfer"
-    } else if (confirming || s.captureId != null) "Confirm transaction" else "Save transaction"
+        if (capturing) "Confirm transfer" else "Save transfer"
+    } else if (capturing) "Confirm transaction" else "Save transaction"
     val saveEnabled = s.ready && !s.saving
-    StickyActionScaffold(actions = {
+    if (s.viewing) {
+        StickyActionScaffold(actions = {
+            Button(onClick = model::startEditing, enabled = s.original != null, modifier = WideButton) {
+                Text(if (s.type == TransactionType.TRANSFER) "Edit transfer" else "Edit transaction")
+            }
+        }) { contentModifier -> TransactionDetails(s, appLabels, contentModifier) { delete = true } }
+    } else StickyActionScaffold(actions = {
             // Confirming is the one moment money starts to count, so it takes the confirmed tick's colour.
             Button(onClick = model::save, enabled = saveEnabled, modifier = WideButton,
                 colors = if (confirming) ButtonDefaults.buttonColors(containerColor = MaterialTheme.accents.confirmed,

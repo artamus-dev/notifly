@@ -330,6 +330,8 @@ data class EditorState(
     val fee: String = "", val feeError: String? = null,
     /** The debt this transaction pays, if any; only debts whose payment type matches [type] qualify. */
     val debtId: Long? = null, val debts: List<Debt> = emptyList(),
+    /** A confirmed transaction opens read-only until the user chooses Edit. */
+    val viewing: Boolean = false,
     /** Field values as loaded; null until loading finishes. */
     private val baseline: List<Any?>? = null,
 ) {
@@ -364,7 +366,8 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                   private val bills: BillRepository? = null, private val billId: Long? = null,
                   private val billDueOn: LocalDate? = null,
                   private val debts: DebtRepository? = null, private val payingDebtId: Long? = null) : ScreenModel() {
-    private val mutableState = MutableStateFlow(EditorState())
+    // Existing rows start read-only so the form doesn't flash, or grab focus, before a confirmed row loads.
+    private val mutableState = MutableStateFlow(EditorState(viewing = id != 0L))
     val state = mutableState.asStateFlow()
     /** Set when this editor records a bill payment: the occurrence being paid and the bill's name. */
     private var billDue: LocalDate? = null
@@ -383,7 +386,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                 accountId = t?.accountId, toAccountId = t?.toAccountId, categoryId = t?.categoryId, sourceApp = t?.sourceApp,
                 fee = t?.takeIf { it.type == TransactionType.TRANSFER }?.let { amountText(it.feeMinor) }.orEmpty(),
                 date = local.date.toString(),
-                opened = now.takeIf { t == null },
+                opened = now.takeIf { t == null }, viewing = t?.status == TransactionStatus.CONFIRMED,
                 time = local.hour.toString().padStart(2, '0') + ":" + local.minute.toString().padStart(2, '0'))
         }
         val draft = draftId?.let { value -> ledger.observeDrafts().first().find { it.id == value } }
@@ -555,6 +558,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
             } finally { mutableState.value = state.value.copy(saving = false) }
         }
     }
+    fun startEditing() { mutableState.value = state.value.copy(viewing = false) }
     fun delete() = work {
         val t = state.value.original ?: return@work
         val restoreDebt = debtLinkRestorer(debts, t.id)

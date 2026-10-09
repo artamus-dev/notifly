@@ -675,7 +675,7 @@ private fun EditorDestination(title: String, snackbar: SnackbarHostState, model:
     val s by model.state.collectAsState()
     var discard by rememberSaveable { mutableStateOf(false) }
     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = s.dirty || paneBack, onBackCompleted = { if (s.dirty) discard = true else exit() })
-    AppDestination(title, snackbar, maxWidth = FormWidth, sticky = true, onBack = { if (s.dirty) discard = true else exit() }) { EditorScreen(model, appLabels) }
+    AppDestination(if (s.viewing) "Transaction" else title, snackbar, maxWidth = FormWidth, sticky = true, onBack = { if (s.dirty) discard = true else exit() }) { EditorScreen(model, appLabels) }
     if (discard) AlertDialog(onDismissRequest = { discard = false }, title = { Text("Discard changes?") },
         text = { Text("Your edits to this transaction will be lost.") },
         confirmButton = { TextButton(onClick = { discard = false; exit() }) { Text("Discard") } },

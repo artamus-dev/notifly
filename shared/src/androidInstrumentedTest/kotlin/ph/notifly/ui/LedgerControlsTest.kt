@@ -393,6 +393,7 @@ class LedgerControlsTest {
         val editor = EditorModel(transactions, 1, ledger = ledger, apps = DemoAllowList())
         compose.setContent { NotiflyTheme { Surface(Modifier.fillMaxSize()) { EditorScreen(editor) } } }
         compose.waitUntil { editor.state.value.accounts.size == 4 }
+        compose.runOnIdle { editor.startEditing() }
         compose.onNodeWithText("From account").performScrollTo().performClick()
         compose.onAllNodesWithText("Archived from").assertCountEquals(2)
         compose.onNode(hasText("Archived destination").and(hasAnyAncestor(isPopup()))).assertDoesNotExist()
