@@ -20,6 +20,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -345,7 +347,7 @@ fun CategoriesScreen(model: LedgerSettingsModel) {
             }
         } }
         item { Button(onClick = { model.navigate("category/0/${type.name}") }, Modifier.fillMaxWidth()) { Text("Add category") } }
-        items(s.categories.filter { it.type == type }, key = { it.id }) { category ->
+        items(s.categories.filter { it.type == type }.sortedBy { it.name.lowercase() }, key = { it.id }) { category ->
             SettingsRow(category.name, if (category.archived) "Archived" else category.budgetMinor?.let { "Monthly budget · ${money(it)}" } ?: "",
                 onClick = { model.navigate("category/${category.id}/${type.name}") })
         }
@@ -414,10 +416,23 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
                     else Text("The source category’s budget and group membership will be removed.")
                     if (attached > 0) {
                         Text("Move records to", style = MaterialTheme.typography.titleSmall)
-                        s.categories.filter { it.id != id && it.type == type && !it.archived }.forEach { category ->
-                            ListItem(headlineContent = { Text(category.name) }, leadingContent = {
-                                RadioButton(selected = destinationId == category.id, onClick = { destinationId = category.id }, enabled = !busy)
-                            }, modifier = Modifier.clickable(enabled = !busy) { destinationId = category.id })
+                        val targets = s.categories.filter { it.id != id && it.type == type && !it.archived }.sortedBy { it.name.lowercase() }
+                        Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                            targets.forEachIndexed { index, category ->
+                                val selected = destinationId == category.id
+                                SegmentedListItem(
+                                    selected = selected, onClick = { destinationId = category.id }, enabled = !busy,
+                                    shapes = ListItemDefaults.segmentedShapes(index, targets.size),
+                                    colors = ListItemDefaults.segmentedColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        selectedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    ),
+                                    modifier = Modifier.fillMaxWidth().semantics { role = Role.RadioButton },
+                                    trailingContent = { RadioButton(selected = selected, onClick = null, enabled = !busy) },
+                                    content = { Text(category.name) },
+                                )
+                            }
                         }
                     } else Text("This category has no attached records.")
                 }
