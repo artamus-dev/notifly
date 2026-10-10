@@ -3,6 +3,9 @@ package ph.notifly.ui
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.DrawableResource
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -10,6 +13,7 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -293,11 +297,17 @@ fun NotiflyApp(
             NavHost(
                 nav, startDestination = if (onboarded == true || demo) "home" else "onboarding/0",
                 modifier = navModifier,
+                // Back peels the current screen away over the previous one; predictive Back scrubs the same spec.
+                popEnterTransition = { EnterTransition.None },
+                popExitTransition = {
+                    if (!animationsEnabled) ExitTransition.None
+                    else scaleOut(tween(300, easing = FastOutSlowInEasing), targetScale = 0.9f) + fadeOut(tween(120, delayMillis = 180))
+                },
             ) {
                 // One route per page, so system and predictive Back step back through the flow.
                 composable("onboarding/{page}", arguments = listOf(navArgument("page") { type = NavType.IntType })) {
                     val m = viewModel { OnboardingModel(preferences) }; Events(m, handle)
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { Box(Modifier.widthIn(max = FormWidth).fillMaxSize()) {
+                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.TopCenter) { Box(Modifier.widthIn(max = FormWidth).fillMaxSize()) {
                         OnboardingScreen(m, it.arguments?.read { getInt("page") } ?: 0, requestPermission, permissionAvailable, batteryExempt, requestBatteryExemption)
                     } }
                 }
