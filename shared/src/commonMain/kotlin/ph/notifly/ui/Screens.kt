@@ -259,11 +259,13 @@ fun TransactionRow(
  * Shows confirmed balances, separate pending amounts, review actions, and editable, reorderable accounts.
  * Recent activity gets its own scrollable pane when the adaptive layout allows two horizontal panes.
  * [listeningApps] contains display labels used in the empty state; [requestAccess] opens notification access setup.
+ * [settled] is false while Home is entering or leaving, such as under a predictive-back preview.
  */
 @Composable
 fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                snackbar: SnackbarHostState? = null, demo: Boolean = false,
-               listeningApps: List<String> = emptyList(), accessOn: Boolean = true, requestAccess: () -> Unit = {}) {
+               listeningApps: List<String> = emptyList(), accessOn: Boolean = true, requestAccess: () -> Unit = {},
+               settled: Boolean = true) {
     val s by model.state.collectAsState()
     val saving by model.savingOrder.collectAsState(false)
     // Archived accounts keep naming their rows but get no tile; both totals still count them.
@@ -299,7 +301,9 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
     fun finishReordering() { drag.cancel(); reordering = false }
     ReorderBackHandler(reordering, ::finishReordering)
     // Stays open across opening a row, so Back from the editor returns to this account's history.
-    openAccount?.let { account ->
+    // Hidden until Home settles: the sheet is its own window, and composing it under a predictive-back
+    // preview puts it over the editor and cancels the gesture.
+    if (settled) openAccount?.let { account ->
         val id = account.account.id
         AccountSheet(account, s.rows, s.accounts.associate { it.account.id to it.account.name }, s.hideAmounts, s.loaded,
             dismiss = { openAccountId = null }, open = { model.navigate("edit/${it.id}") }, confirm = model::confirmInPlace,
