@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.*
 import ph.notifly.domain.model.*
+import ph.notifly.domain.diagnostics.TransactionMetricEvent
+import ph.notifly.domain.diagnostics.TransactionMetricReason
 import ph.notifly.domain.repository.*
 import kotlin.time.Clock
 import ph.notifly.ui.theme.Space
@@ -82,7 +84,11 @@ class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListR
             finally { mutableBusy.value = false }
         }
     }
-    fun discardDraft(id: Long) = work { ledger.deleteDraft(id) }
+    fun discardDraft(id: Long) = work {
+        val draft = ledger.observeDrafts().first().find { it.id == id }
+        ledger.deleteDraft(id)
+        draft?.let { recordDiscard(it.sourceApp, it.type) }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

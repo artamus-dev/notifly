@@ -13,6 +13,10 @@ import ph.notifly.domain.model.RawCapture
 import ph.notifly.domain.model.Transaction
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.TransactionType
+import ph.notifly.domain.diagnostics.TransactionMetricEvent
+import ph.notifly.domain.diagnostics.TransactionMetricReason
+import ph.notifly.domain.diagnostics.TransactionMetrics
+import ph.notifly.domain.diagnostics.parseMetricReason
 import kotlin.time.Clock
 import kotlinx.datetime.toLocalDateTime
 import java.security.MessageDigest
@@ -27,6 +31,7 @@ class NotificationTransactionSource(
     private val ledger: ph.notifly.domain.repository.LedgerRepository,
     private val bills: ph.notifly.domain.repository.BillRepository,
     private val billParser: ph.notifly.data.parser.BillReminderParser,
+    private val metrics: TransactionMetrics = TransactionMetrics.None,
 ) : TransactionSource {
     override val id = "android.notification-listener"
     private val mutableConnection = MutableStateFlow("Disconnected")
@@ -86,7 +91,7 @@ class NotificationTransactionSource(
                 val (from, to) = ph.notifly.domain.model.resolveTransactionAccounts(accounts, event.sourceApp, body, draft.type, draft.inbound)
                 val account = if (draft.type == TransactionType.TRANSFER && draft.inbound == true) to else from
                 val reason = if (account == null) "Choose an account before creating this transaction. ${result.reason}" else result.reason
-                captures.recordDraft(RawCapture(sourceApp = sourceAppLabel, capturedAt = now, body = body, extras = content.extras,
+                val captured = captures.recordDraft(RawCapture(sourceApp = sourceAppLabel, capturedAt = now, body = body, extras = content.extras,
                     result = CaptureResult.NEEDS_REVIEW, matchedAmount = draft.matchedAmount,
                     matchedDirection = draft.matchedDirection, reason = reason, fingerprint = fingerprint),
                     ph.notifly.domain.model.CapturedDraft(title = draft.merchant ?: "Payment from $sourceAppLabel",
@@ -96,6 +101,12 @@ class NotificationTransactionSource(
                         toAccountId = to?.id.takeIf { draft.type == TransactionType.TRANSFER && from != null && to != null },
                         accountHint = Regex("(?i)(?:ending(?: in)?|card|account)\\s*[:#*xX. -]*([0-9]{4,})")
                             .find(body)?.groupValues?.get(1)?.takeLast(4)))
+                if (captured != -1L) {
+                    val metricReason = parseMetricReason(result.reason)
+                    metrics.record(TransactionMetricEvent.PARSED, event.sourceApp, draft.type, metricReason)
+                    metrics.record(TransactionMetricEvent.NEEDS_REVIEW, event.sourceApp, draft.type, metricReason)
+                }
+                captured
             }
         }
         if (id != -1L) allowList.incrementCapturedCount(event.sourceApp)
