@@ -14,6 +14,9 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -593,25 +596,33 @@ internal fun FloatingNavigationBar(
                         items.forEach { (target, label, icon) ->
                             val selected = target == route
                             val width by animateDpAsState(if (selected) selectedWidth else 48.dp, motion)
-                            ShortNavigationBarItem(
-                                selected = selected, onClick = { onNavigate(target) },
-                                modifier = Modifier.width(width).height(48.dp).semantics { contentDescription = label },
-                                iconPosition = NavigationItemIconPosition.Start,
-                                icon = { BadgedBox(badge = { badge(target) }) { Icon(painterResource(if (selected) icon.second else icon.first), null) } },
-                                label = {
-                                    AnimatedVisibility(selected,
-                                        enter = expandHorizontally(tween(duration), expandFrom = Alignment.Start) + fadeIn(tween(duration)),
-                                        exit = shrinkHorizontally(tween(duration), shrinkTowards = Alignment.Start) + fadeOut(tween(duration)),
-                                    ) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                                },
-                                colors = ShortNavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                                    selectedTextColorStartIconPosition = MaterialTheme.colorScheme.onPrimary,
-                                    selectedIndicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0f),
-                                    unselectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                ),
-                            )
+                            val interactions = remember { MutableInteractionSource() }
+                            val rippleColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer
+                            // The item clips its own ripple to its icon-sized indicator; draw it across the whole pill instead.
+                            Box(Modifier.width(width).height(48.dp).clip(RoundedCornerShape(50)).indication(interactions, ripple(color = rippleColor))) {
+                                CompositionLocalProvider(LocalRippleConfiguration provides null) {
+                                    ShortNavigationBarItem(
+                                        selected = selected, onClick = { onNavigate(target) },
+                                        interactionSource = interactions,
+                                        modifier = Modifier.fillMaxSize().semantics { contentDescription = label },
+                                        iconPosition = NavigationItemIconPosition.Start,
+                                        icon = { BadgedBox(badge = { badge(target) }) { Icon(painterResource(if (selected) icon.second else icon.first), null) } },
+                                        label = {
+                                            this@Row.AnimatedVisibility(selected,
+                                                enter = expandHorizontally(tween(duration), expandFrom = Alignment.Start) + fadeIn(tween(duration)),
+                                                exit = shrinkHorizontally(tween(duration), shrinkTowards = Alignment.Start) + fadeOut(tween(duration)),
+                                            ) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                        },
+                                        colors = ShortNavigationBarItemDefaults.colors(
+                                            selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                            selectedTextColorStartIconPosition = MaterialTheme.colorScheme.onPrimary,
+                                            selectedIndicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0f),
+                                            unselectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            unselectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        ),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
