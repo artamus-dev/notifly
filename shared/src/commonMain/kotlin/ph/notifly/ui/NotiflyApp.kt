@@ -542,6 +542,7 @@ fun NotiflyApp(
             }
             Box(Modifier.weight(1f).then(if (showRail) Modifier.consumeWindowInsets(WideNavigationRailDefaults.windowInsets.only(WindowInsetsSides.Start)) else Modifier)) {
               CompositionLocalProvider(LocalFabInRail provides fabInRail, LocalAppLocked provides locked,
+                  LocalEntranceHeld provides (locked || launchAnimation?.complete == false),
                   LocalBottomNavigationClearance provides if (compact) 88.dp else 0.dp,
                   LocalOpenSettings provides { navigate("settings") }) {
                 Box(Modifier.fillMaxSize()) {
@@ -648,6 +649,8 @@ internal val LocalFabInRail = staticCompositionLocalOf { false }
 internal val LocalBottomNavigationClearance = staticCompositionLocalOf { 0.dp }
 /** Expanded search lives in its own window above the lock overlay, so screens must drop it while locked. */
 internal val LocalAppLocked = staticCompositionLocalOf { false }
+/** True while the launch splash or lock screen covers the screens, so entrance animations wait until they can be seen. */
+internal val LocalEntranceHeld = compositionLocalOf { false }
 /** Settings left the navigation bar; every tab's top bar opens it through this. */
 internal val LocalOpenSettings = staticCompositionLocalOf<(() -> Unit)?> { null }
 
