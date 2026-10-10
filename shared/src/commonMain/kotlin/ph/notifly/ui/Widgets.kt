@@ -56,16 +56,15 @@ fun nextCardDue(dueDay: Int, today: LocalDate): LocalDate {
 
 /**
  * Overdue bills and installments plus everything due through [today] + [days], soonest first.
- * Cards with a due day and an owed balance join unless a confirmed bill already tracks that card.
+ * Cards with a due day and an owed balance join. A bill's pay-from account says nothing about whether it pays the card.
  */
 fun duesWithin(bills: List<Bill>, debts: List<DebtStatus>, balances: List<AccountBalance>, today: LocalDate,
     days: Int = DUE_WINDOW_DAYS): List<WidgetDue> {
     val end = today.plus(days, DateTimeUnit.DAY)
     val confirmedBills = bills.filter { it.status == TransactionStatus.CONFIRMED }
-    val billed = confirmedBills.mapNotNull { it.accountId }.toSet()
     val billDues = upcoming(confirmedBills, today).all.map { WidgetDue(it.bill.name, it.dueOn, it.bill.amountMinor, "bills") }
     val debtDues = debtPaymentsDue(debts).map { (status, due) -> WidgetDue(status.debt.name, due.dueOn, due.amountMinor, "debt/${status.debt.id}") }
-    val cardDues = balances.filter { it.account.type == AccountType.CARD && !it.account.archived && it.estimate > 0 && it.account.id !in billed }
+    val cardDues = balances.filter { it.account.type == AccountType.CARD && !it.account.archived && it.estimate > 0 }
         .mapNotNull { b -> b.account.dueDate?.let { WidgetDue(b.account.name, nextCardDue(it, today), b.estimate, "account/${b.account.id}", owed = true) } }
     return (billDues + debtDues + cardDues).filter { it.dueOn <= end }
         .sortedWith(compareBy({ it.dueOn }, { it.name.lowercase() }))

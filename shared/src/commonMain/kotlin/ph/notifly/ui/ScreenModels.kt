@@ -16,6 +16,9 @@ import ph.notifly.data.local.AppPreferences
 import ph.notifly.data.local.PinResult
 import ph.notifly.domain.diagnostics.ErrorReporter
 import ph.notifly.domain.diagnostics.ErrorSite
+import ph.notifly.domain.diagnostics.TransactionMetricEvent
+import ph.notifly.domain.diagnostics.TransactionMetricReason
+import ph.notifly.domain.diagnostics.TransactionMetrics
 import ph.notifly.domain.model.*
 import ph.notifly.domain.repository.*
 import ph.notifly.ui.theme.NotiflyPalette
@@ -45,6 +48,13 @@ open class ScreenModel : ViewModel() {
     protected val mutableEvents = MutableSharedFlow<UiEvent>()
     val events = mutableEvents.asSharedFlow()
     private val reporter by lazy { KoinPlatformTools.defaultContext().getOrNull()?.get<ErrorReporter>() ?: ErrorReporter.None }
+    protected val metrics by lazy { KoinPlatformTools.defaultContext().getOrNull()?.get<TransactionMetrics>() ?: TransactionMetrics.None }
+    protected fun recordConfirmation(sourceApp: String?, type: TransactionType) {
+        metrics.record(TransactionMetricEvent.KEPT, sourceApp, type, TransactionMetricReason.USER_CONFIRMED)
+        metrics.record(TransactionMetricEvent.CONFIRMED, sourceApp, type, TransactionMetricReason.USER_CONFIRMED)
+    }
+    protected fun recordDiscard(sourceApp: String?, type: TransactionType) =
+        metrics.record(TransactionMetricEvent.DISCARDED, sourceApp, type, TransactionMetricReason.USER_DISCARDED)
     /** Runs UI work in this model's scope, preserving cancellation and reporting other failures to the user. */
     protected fun work(block: suspend () -> Unit) = viewModelScope.launch {
         try { block() } catch (e: CancellationException) { throw e }
@@ -163,11 +173,13 @@ class HomeModel(
     }
     fun confirm(t: Transaction) = work {
         repository.upsert(t.copy(status = TransactionStatus.CONFIRMED))
+        if (t.status == TransactionStatus.NEEDS_REVIEW) recordConfirmation(t.sourceApp, t.type)
         mutableEvents.emit(UiEvent.Message("Transaction confirmed", undo = t))
     }
     /** Like [confirm], but Undo restores the row without leaving Home, so an open account sheet stays put. */
     fun confirmInPlace(t: Transaction) = work {
         repository.upsert(t.copy(status = TransactionStatus.CONFIRMED))
+        if (t.status == TransactionStatus.NEEDS_REVIEW) recordConfirmation(t.sourceApp, t.type)
         mutableEvents.emit(UiEvent.Message("Transaction confirmed", onUndo = { repository.upsert(t) }))
     }
 }
@@ -235,12 +247,22 @@ class InsightsModel(repository: TransactionRepository, private val preferences: 
 internal fun disbursementIds(debts: DebtRepository?): Flow<Set<Long>> =
     debts?.observeDebts()?.map { list -> list.mapNotNull { it.disbursementTransactionId }.toSet() } ?: flowOf(emptySet())
 
-data class YearState(val insights: YearInsights? = null, val hideAmounts: Boolean = true, val loaded: Boolean = false)
+data class YearState(val insights: YearInsights? = null, val hideAmounts: Boolean = true, val loaded: Boolean = false,
+    val progress: YearProgress = YearProgress(emptyList(), emptyList()))
 
-/** The year review deck for [year]; rows match Insights: confirmed only, disbursements excluded. */
-class YearModel(repository: TransactionRepository, preferences: AppPreferences, debts: DebtRepository?, year: Int) : ScreenModel() {
-    val state = combine(repository.observeAll(), disbursementIds(debts), preferences.hideAmounts, localToday()) { rows, excluded, hide, today ->
-        YearState(yearInsights(rows.filter { it.id !in excluded }, year, today, TimeZone.currentSystemDefault()), hide, loaded = true)
+/** The year review deck uses confirmed rows and the same disbursement exclusions as Insights. */
+class YearModel(repository: TransactionRepository, preferences: AppPreferences, debts: DebtRepository?, year: Int,
+    ledger: LedgerRepository) : ScreenModel() {
+    private val debtData = if (debts == null) flowOf(emptyList<Debt>() to emptyList<DebtPayment>())
+        else combine(debts.observeDebts(), debts.observePayments()) { records, links -> records to links }
+    val state = combine(repository.observeAll(), debtData, preferences.hideAmounts, localToday(),
+        ledger.observeFinancialConfiguration()) { rows, debt, hide, today, config ->
+        val zone = TimeZone.currentSystemDefault()
+        val excluded = debt.first.mapNotNull { it.disbursementTransactionId }.toSet()
+        val cashRows = rows.filter { it.id !in excluded }
+        val insights = yearInsights(cashRows, year, today, zone)
+        YearState(insights, hide, loaded = true, progress = yearProgress(cashRows, insights, today, zone,
+            config.monthlyCapMinor, debtStatuses(debt.first, debt.second, rows)))
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), YearState())
 }
 
@@ -363,7 +385,21 @@ data class TransactionsState(val rows: List<Transaction> = emptyList(), val filt
     val accountOptions: List<Long> = emptyList(), val categoryOptions: List<String> = emptyList(), val appOptions: List<String?> = emptyList())
 class TransactionsModel(private val repository: TransactionRepository, ledger: LedgerRepository,
                         private val bills: BillRepository? = null, initialFilters: TransactionFilters = TransactionFilters(),
-                        private val debts: DebtRepository? = null, private val zone: TimeZone = TimeZone.currentSystemDefault()) : ScreenModel() {
+                        private val debts: DebtRepository? = null, private val zone: TimeZone = TimeZone.currentSystemDefault(),
+                        private val preferences: AppPreferences? = null) : ScreenModel() {
+    private val sessionSearches = MutableStateFlow<List<String>>(emptyList())
+    val recentSearches = preferences?.recentSearches?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()) ?: sessionSearches
+    fun rememberSearch(value: String) = work {
+        val term = value.trim()
+        if (term.isNotEmpty()) {
+            if (preferences != null) preferences.rememberSearch(term)
+            else sessionSearches.value = (listOf(term) + sessionSearches.value.filterNot { it.equals(term, ignoreCase = true) }).take(10)
+        }
+    }
+    fun clearRecentSearch(value: String? = null) = work {
+        if (preferences != null) preferences.clearRecentSearch(value)
+        else sessionSearches.value = if (value == null) emptyList() else sessionSearches.value - value
+    }
     private val filters = MutableStateFlow(initialFilters)
     private val query = MutableStateFlow("")
     private val appLabels = MutableStateFlow(emptyMap<String, String>())
@@ -387,12 +423,14 @@ class TransactionsModel(private val repository: TransactionRepository, ledger: L
     fun filter(value: TransactionFilters) { filters.value = value }
     fun confirm(t: Transaction) = work {
         repository.upsert(t.copy(status = TransactionStatus.CONFIRMED))
+        if (t.status == TransactionStatus.NEEDS_REVIEW) recordConfirmation(t.sourceApp, t.type)
         mutableEvents.emit(UiEvent.Message("Transaction confirmed", undo = t))
     }
     fun delete(t: Transaction) = work {
         val linkedPayments = bills?.observePayments()?.first().orEmpty().filter { it.transactionId == t.id }
         val restoreDebt = debtLinkRestorer(debts, t.id)
         repository.delete(t.id)
+        if (t.status == TransactionStatus.NEEDS_REVIEW) recordDiscard(t.sourceApp, t.type)
         val restorePayments: (suspend () -> Unit)? = if (linkedPayments.isEmpty() && restoreDebt == null) null else ({
             linkedPayments.forEach { payment ->
                 check((bills?.settle(payment.billId, payment.dueOn, t.id) ?: -1L) > 0L) { "The bill payment could not be restored." }
@@ -407,7 +445,10 @@ class TransactionsModel(private val repository: TransactionRepository, ledger: L
      */
     fun confirmAll(rows: List<Transaction>) = work {
         val pending = rows.filter { it.status == TransactionStatus.NEEDS_REVIEW }
-        pending.forEach { repository.upsert(it.copy(status = TransactionStatus.CONFIRMED)) }
+        pending.forEach {
+            repository.upsert(it.copy(status = TransactionStatus.CONFIRMED))
+            recordConfirmation(it.sourceApp, it.type)
+        }
         if (pending.isNotEmpty()) mutableEvents.emit(UiEvent.Message("${pending.size} transactions confirmed"))
     }
     /**
@@ -415,7 +456,10 @@ class TransactionsModel(private val repository: TransactionRepository, ledger: L
      * Non-cancellation failures stop the batch and emit an error message; earlier deletions remain committed.
      */
     fun deleteAll(rows: List<Transaction>) = work {
-        rows.forEach { repository.delete(it.id) }
+        rows.forEach {
+            repository.delete(it.id)
+            if (it.status == TransactionStatus.NEEDS_REVIEW) recordDiscard(it.sourceApp, it.type)
+        }
         if (rows.isNotEmpty()) mutableEvents.emit(UiEvent.Message("${rows.size} transactions deleted"))
     }
 }
@@ -652,6 +696,12 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     mutableState.value = state.value.copy(error = "This bill occurrence changed. No payment was recorded; please try again.")
                     return@work
                 }
+                if (s.original?.status == TransactionStatus.NEEDS_REVIEW || draftId != null) {
+                    recordConfirmation(transaction.sourceApp, transaction.type)
+                }
+                if (s.original == null && (draftId != null || s.captureId != null)) {
+                    metrics.record(TransactionMetricEvent.MANUAL_CONVERSION, transaction.sourceApp, transaction.type, TransactionMetricReason.CAPTURE_TO_MANUAL)
+                }
                 if (paymentId > 0) {
                     mutableEvents.emit(UiEvent.Navigate("bills"))
                     mutableEvents.emit(UiEvent.Message("$billName marked paid", onUndo = { bills?.unsettle(paymentId); repository.delete(savedId) }))
@@ -675,6 +725,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         val t = state.value.original ?: return@work
         val restoreDebt = debtLinkRestorer(debts, t.id)
         repository.delete(t.id)
+        if (t.status == TransactionStatus.NEEDS_REVIEW) recordDiscard(t.sourceApp, t.type)
         mutableEvents.emit(UiEvent.Message("Transaction deleted", t, onUndo = restoreDebt))
     }
 }
@@ -767,6 +818,7 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
         if (paymentId < 0) return@work
         try {
             if (review) transactions.upsert(transaction.copy(status = TransactionStatus.CONFIRMED))
+            if (review) recordConfirmation(transaction.sourceApp, transaction.type)
         } catch (e: Exception) {
             withContext(NonCancellable) { bills.unsettle(paymentId) }
             throw e

@@ -78,10 +78,10 @@ class WidgetsTest {
         val paidCard = AccountBalance(Account(id = 10, name = "[TEST] Paid card", type = AccountType.CARD, dueDate = 15), 0)
 
         val dues = duesWithin(bills, listOf(debt), listOf(card, billedCard, paidCard), today)
-        assertEquals(listOf("[TEST] Late", "[TEST] Loan", "[TEST] Card", "[TEST] Edge"), dues.map { it.name })
-        assertEquals(listOf("bills", "debt/3", "account/8", "bills"), dues.map { it.route })
-        assertEquals(42_000, dues[2].amountMinor)
-        assertEquals(listOf(false, false, true, false), dues.map { it.owed })
+        assertEquals(listOf("[TEST] Late", "[TEST] Billed card", "[TEST] Loan", "[TEST] Card", "[TEST] Edge"), dues.map { it.name })
+        assertEquals(listOf("bills", "account/9", "debt/3", "account/8", "bills"), dues.map { it.route })
+        assertEquals(42_000, dues[3].amountMinor)
+        assertEquals(listOf(false, true, false, true, false), dues.map { it.owed })
     }
 
     @Test

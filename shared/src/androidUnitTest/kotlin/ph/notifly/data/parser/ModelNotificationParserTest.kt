@@ -12,6 +12,9 @@ import org.junit.runner.RunWith
 import org.json.JSONArray
 import org.robolectric.RobolectricTestRunner
 import ph.notifly.domain.model.TransactionType
+import ph.notifly.domain.diagnostics.TransactionMetricEvent
+import ph.notifly.domain.diagnostics.TransactionMetricReason
+import ph.notifly.domain.diagnostics.TransactionMetrics
 import ph.notifly.data.local.AppDatabase
 import ph.notifly.data.local.AllowedAppEntity
 import ph.notifly.data.repository.AllowListRepositoryImpl
@@ -146,10 +149,16 @@ class ModelNotificationParserTest {
             // Missing installed packages exercise the normal package-name source fallback.
             db.allowedAppDao().upsert(AllowedAppEntity("GCash", "GCash", "Wallet", listening = true, finance = true))
             val ledger = ph.notifly.data.repository.LedgerRepositoryImpl(db.ledgerDao(), ph.notifly.data.local.appPreferences(context))
+            val metricRecords = mutableListOf<Pair<TransactionMetricEvent, Triple<String?, TransactionType?, TransactionMetricReason>>>()
+            val metrics = object : TransactionMetrics {
+                override fun record(event: TransactionMetricEvent, sourceApp: String?, direction: TransactionType?, reason: TransactionMetricReason) {
+                    metricRecords += event to Triple(sourceApp, direction, reason)
+                }
+            }
             ledger.saveAccount(ph.notifly.domain.model.Account(1, "GCash", ph.notifly.domain.model.AccountType.WALLET, linkedApps = setOf("GCash")))
             val source = NotificationTransactionSource(context, CaptureRepositoryImpl(db.rawCaptureDao()),
                 AllowListRepositoryImpl(db.allowedAppDao()), parser, ledger,
-                ph.notifly.data.repository.BillRepositoryImpl(db.billDao()), ph.notifly.data.parser.BillReminderParser())
+                ph.notifly.data.repository.BillRepositoryImpl(db.billDao()), ph.notifly.data.parser.BillReminderParser(), metrics)
             source.capture(NotificationEvent("blocked", "blocked.app", 0) { error("Blocked app content must not be read") })
             assertTrue(db.rawCaptureDao().observeLog(null).first().isEmpty())
             val body = "PHP 800.00 added to your wallet from ACME CORP."
@@ -161,6 +170,8 @@ class ModelNotificationParserTest {
             assertEquals("NEEDS_REVIEW", row.status)
             assertEquals(80_000L, row.amountMinor)
             assertEquals(0L, db.transactionDao().observeConfirmedNetMinor().first())
+            assertEquals(listOf(TransactionMetricEvent.PARSED, TransactionMetricEvent.NEEDS_REVIEW), metricRecords.map { it.first })
+            assertTrue(metricRecords.all { it.second.first == "GCash" && it.second.second == TransactionType.INCOME })
             assertNull(db.rawCaptureDao().observeLog(null).first().single().body)
             source.capture(NotificationEvent("otp", "GCash", 0) {
                 NotificationContent("", "Your OTP is 123456. Do not share it.")

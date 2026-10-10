@@ -72,7 +72,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.first
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -127,6 +129,15 @@ private fun zone() = TimeZone.currentSystemDefault()
 
 /** Read on every composition, so a refresh after midnight moves "today" even in a live session. */
 private fun today(): LocalDate = Clock.System.now().toLocalDateTime(zone()).date
+
+/** Emits today's date, then again just after each midnight, so a session that stays open rolls over by itself. */
+private fun todayFlow(): Flow<LocalDate> = flow {
+    while (true) {
+        val day = today()
+        emit(day)
+        delay(day.plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone()).toEpochMilliseconds() - Clock.System.now().toEpochMilliseconds() + 1_000)
+    }
+}
 
 /** Light and dark schemes for the palette chosen in Look & feel; a forced mode uses one scheme for both. */
 private class Schemes(val light: ColorScheme, val dark: ColorScheme) {
@@ -204,8 +215,9 @@ suspend fun refreshWidgets(context: Context) {
 /** Midnight, a clock change or a time-zone change: dates on every widget may have moved. */
 class WidgetClockReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        // Our own midnight alarm carries no action.
-        if (intent.action != null && intent.action != Intent.ACTION_TIME_CHANGED && intent.action != Intent.ACTION_TIMEZONE_CHANGED) return
+        // Our own midnight alarm carries no action. A reboot clears it, so boot re-arms it.
+        val known = setOf(Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_BOOT_COMPLETED)
+        if (intent.action != null && intent.action !in known) return
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             try { refreshWidgets(context.applicationContext) } finally { pending.finish() }
@@ -230,7 +242,8 @@ class CapturesWidget : GlanceAppWidget(), KoinComponent {
         provideContent {
             val state by data.collectAsState(seed)
             val schemes = schemes(LocalContext.current, state.look.appearance)
-            WidgetTheme(schemes) { Captures(capturesOn(state.rows, state.drafts, today(), zone()), state.look.quiet) }
+            val today by todayFlow().collectAsState(today())
+            WidgetTheme(schemes) { Captures(capturesOn(state.rows, state.drafts, today, zone()), state.look.quiet) }
         }
     }
 }
@@ -317,7 +330,7 @@ class BillsWidget : GlanceAppWidget(), KoinComponent {
         val seed = data.first()
         provideContent {
             val state by data.collectAsState(seed)
-            val today = today()
+            val today by todayFlow().collectAsState(today())
             WidgetTheme(schemes(LocalContext.current, state.look.appearance)) {
                 Bills(duesWithin(state.bills, state.debts, state.balances, today), today, state.look.quiet)
             }
@@ -378,7 +391,7 @@ private fun Bills(dues: List<WidgetDue>, today: LocalDate, quiet: Boolean) {
             return@Frame
         }
         LazyColumn(GlanceModifier.fillMaxSize()) {
-            items(dues, itemId = { (it.route + it.dueOn).hashCode().toLong() }) { due ->
+            items(dues, itemId = { "${it.route}|${it.name}|${it.dueOn}".hashCode().toLong() }) { due ->
                 Row(GlanceModifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp, end = 6.dp).clickable(open(context, due.route)),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(GlanceModifier.defaultWeight()) {
@@ -427,13 +440,14 @@ class BudgetWidget : GlanceAppWidget(), KoinComponent {
         provideContent {
             val state by data.collectAsState(seed)
             val schemes = schemes(LocalContext.current, state.look.appearance)
-            WidgetTheme(schemes) { Budget(currentState<Preferences>().budgetConfig(), state, schemes, actionStartActivity(setup)) }
+            val today by todayFlow().collectAsState(today())
+            WidgetTheme(schemes) { Budget(currentState<Preferences>().budgetConfig(), state, today, schemes, actionStartActivity(setup)) }
         }
     }
 }
 
 @Composable
-private fun Budget(config: BudgetWidgetConfig?, data: BudgetData, schemes: Schemes, setup: Action) {
+private fun Budget(config: BudgetWidgetConfig?, data: BudgetData, today: LocalDate, schemes: Schemes, setup: Action) {
     val context = LocalContext.current
     val text = GlanceTheme.colors.onPrimaryContainer
     val dim = schemes.of(0.72f) { onPrimaryContainer }
@@ -442,16 +456,16 @@ private fun Budget(config: BudgetWidgetConfig?, data: BudgetData, schemes: Schem
     val compact = size.height < 110.dp
     val wide = size.width >= 250.dp
     val pad = if (compact) GlanceModifier.padding(horizontal = 16.dp, vertical = 10.dp) else GlanceModifier.padding(horizontal = 16.dp, vertical = 14.dp)
-    if (config == null) {
+    val lostSchedule = config?.cadence == BudgetCadence.PAY_SCHEDULE && data.paySchedule == null
+    if (config == null || lostSchedule) {
         Frame(GlanceTheme.colors.primaryContainer, pad.clickable(setup)) {
             Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Remaining budget", style = style(14.sp, text, FontWeight.Medium), maxLines = 1)
-                Text("Tap to set it up", style = style(12.sp, dim), maxLines = 1)
+                Text(if (lostSchedule) "Pay schedule removed · tap to fix" else "Tap to set it up", style = style(12.sp, dim), maxLines = 1)
             }
         }
         return
     }
-    val today = today()
     val left = budgetLeft(data.rows, data.drafts, budgetSchedule(config.cadence, config.anchor, data.paySchedule), config.limitMinor, today, zone())
     val over = left.leftMinor < 0
     val days = if (left.daysLeft == 1) "last day" else "${left.daysLeft} days to go"

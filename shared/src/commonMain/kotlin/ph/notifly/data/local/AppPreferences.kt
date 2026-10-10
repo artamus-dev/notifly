@@ -59,6 +59,25 @@ internal fun decodePaySchedule(text: String): PaySchedule? = runCatching {
 }.getOrNull()
 
 class AppPreferences(private val store: DataStore<Preferences>) {
+    private val recentSearchesKey = stringPreferencesKey("recent_transaction_searches")
+    private fun readSearches(prefs: Preferences): List<String> = prefs[recentSearchesKey]?.split(',')?.mapNotNull {
+        runCatching { Base64.decode(it).decodeToString() }.getOrNull()?.takeIf(String::isNotBlank)
+    }.orEmpty()
+    suspend fun rememberSearch(query: String) {
+        val term = query.trim()
+        if (term.isEmpty()) return
+        store.edit { prefs ->
+            val searches = (listOf(term) + readSearches(prefs).filterNot { it.equals(term, ignoreCase = true) }).take(10)
+            prefs[recentSearchesKey] = searches.joinToString(",") { Base64.encode(it.encodeToByteArray()) }
+        }
+    }
+    suspend fun clearRecentSearch(query: String? = null) {
+        store.edit { prefs ->
+            if (query == null) prefs.remove(recentSearchesKey)
+            else prefs[recentSearchesKey] = readSearches(prefs).filterNot { it == query }
+                .joinToString(",") { Base64.encode(it.encodeToByteArray()) }
+        }
+    }
     private val paletteKey = stringPreferencesKey("palette")
     private val themeModeKey = stringPreferencesKey("theme_mode")
     private val onboardingKey = booleanPreferencesKey("onboarding_complete")
@@ -78,6 +97,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     private val data = store.data.catch { exception ->
         if (exception is IOException) emit(emptyPreferences()) else throw exception
     }
+    val recentSearches = data.map(::readSearches).distinctUntilChanged()
     val appearance = data.map { prefs -> Appearance(
         NotiflyPalette.entries.firstOrNull { it.name == prefs[paletteKey] } ?: NotiflyPalette.Ube,
         ThemeMode.entries.firstOrNull { it.name == prefs[themeModeKey] } ?: ThemeMode.SYSTEM,
