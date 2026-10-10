@@ -385,7 +385,21 @@ data class TransactionsState(val rows: List<Transaction> = emptyList(), val filt
     val accountOptions: List<Long> = emptyList(), val categoryOptions: List<String> = emptyList(), val appOptions: List<String?> = emptyList())
 class TransactionsModel(private val repository: TransactionRepository, ledger: LedgerRepository,
                         private val bills: BillRepository? = null, initialFilters: TransactionFilters = TransactionFilters(),
-                        private val debts: DebtRepository? = null, private val zone: TimeZone = TimeZone.currentSystemDefault()) : ScreenModel() {
+                        private val debts: DebtRepository? = null, private val zone: TimeZone = TimeZone.currentSystemDefault(),
+                        private val preferences: AppPreferences? = null) : ScreenModel() {
+    private val sessionSearches = MutableStateFlow<List<String>>(emptyList())
+    val recentSearches = preferences?.recentSearches?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()) ?: sessionSearches
+    fun rememberSearch(value: String) = work {
+        val term = value.trim()
+        if (term.isNotEmpty()) {
+            if (preferences != null) preferences.rememberSearch(term)
+            else sessionSearches.value = (listOf(term) + sessionSearches.value.filterNot { it.equals(term, ignoreCase = true) }).take(10)
+        }
+    }
+    fun clearRecentSearch(value: String? = null) = work {
+        if (preferences != null) preferences.clearRecentSearch(value)
+        else sessionSearches.value = if (value == null) emptyList() else sessionSearches.value - value
+    }
     private val filters = MutableStateFlow(initialFilters)
     private val query = MutableStateFlow("")
     private val appLabels = MutableStateFlow(emptyMap<String, String>())

@@ -18,6 +18,47 @@ import kotlin.time.Clock
 class TransactionSearchSwipeTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun recentSearchesCanBeReusedRemovedAndCleared() {
+        val source = DemoTransactions()
+        val model = TransactionsModel(source, DemoLedger(source))
+        compose.setContent { NotiflyTheme { TransactionsScreen(model) } }
+        compose.onNode(hasSetTextAction()).performClick()
+        compose.onNodeWithText("Recent searches").assertExists()
+        compose.onNodeWithText("No recent searches").assertExists()
+        compose.onAllNodes(hasSetTextAction()).onLast().performTextInput("Coffee")
+        compose.onAllNodes(hasSetTextAction()).onLast().performImeAction()
+        compose.onNodeWithContentDescription("Clear search").performClick()
+        compose.onNode(hasSetTextAction()).performClick()
+        compose.onNodeWithText("Coffee").performClick()
+        compose.runOnIdle { assertEquals("Coffee", model.state.value.query) }
+        compose.onNodeWithContentDescription("Clear search").performClick()
+        compose.onNode(hasSetTextAction()).performClick()
+        compose.onNodeWithContentDescription("Remove recent search: Coffee").performClick()
+        compose.onNodeWithText("No recent searches").assertExists()
+        compose.runOnIdle { model.rememberSearch("Tea"); model.rememberSearch("Lunch") }
+        compose.onNodeWithText("Tea").assertExists()
+        compose.onNodeWithText("Clear all").performClick()
+        compose.onNodeWithText("No recent searches").assertExists()
+        compose.runOnIdle { model.filter(TransactionFilters(categories = setOf("Shopping"))) }
+        compose.onAllNodes(hasContentDescription("SM Supermarket", substring = true) and hasContentDescription("expense", substring = true)).onLast().assertExists()
+    }
+
+    @Test fun bulkSelectionKeepsRowHeightAndUsesIconActions() {
+        val source = DemoTransactions()
+        val model = TransactionsModel(source, DemoLedger(source))
+        compose.setContent { NotiflyTheme { TransactionsScreen(model) } }
+        compose.waitUntil { model.state.value.rows.isNotEmpty() }
+        val row = compose.onNode(hasContentDescription("SM Supermarket", substring = true) and hasContentDescription("expense", substring = true))
+        val height = row.fetchSemanticsNode().boundsInRoot.height
+        row.performTouchInput { longClick() }
+        compose.onNodeWithText("1").assertExists()
+        compose.onNodeWithText("1 selected").assertDoesNotExist()
+        assertEquals(height, row.fetchSemanticsNode().boundsInRoot.height)
+        compose.onNodeWithContentDescription("Select all").performClick()
+        compose.onNodeWithContentDescription("Clear all").performClick()
+        compose.onNodeWithContentDescription("Cancel selection").assertDoesNotExist()
+    }
+
     @Test fun submittedSearchCanConfirmBySwipeAndKeepRowUsable() {
         val title = "[TEST] Search swipe"
         val source = DemoTransactions(listOf(Transaction(
