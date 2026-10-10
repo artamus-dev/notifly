@@ -38,12 +38,12 @@ internal fun paySummary(schedule: PaySchedule?): String = when (schedule) {
     is PaySchedule.MonthDays -> schedule.days.joinToString(" and ") { dayLabel(it) }.replaceFirstChar { it.uppercase() }
 }
 
-private fun weekdayName(date: LocalDate) = date.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }
+internal fun weekdayName(date: LocalDate) = date.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }
 
 private fun DayOfWeek.isWeekend() = this == DayOfWeek.SATURDAY || this == DayOfWeek.SUNDAY
 
 /** 31 is the last day of the month, whatever its length. */
-private fun dayLabel(day: Int): String {
+internal fun dayLabel(day: Int): String {
     if (day == 31) return "last day"
     val suffix = when {
         day in 11..13 -> "th"

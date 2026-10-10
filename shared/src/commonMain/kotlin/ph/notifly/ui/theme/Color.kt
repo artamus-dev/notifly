@@ -569,7 +569,7 @@ private val ClayDarkAccents = NotiflyAccents(
     listOf(Color(0xFFFFAD94), Color(0xFFE7BA62), Color(0xFFAECB7E), Color(0xFF7CD1B7), Color(0xFF81CBE6), Color(0xFFA9C0FF), Color(0xFFDDB1F2), Color(0xFFFFA9BE)),
 )
 
-internal fun schemeFor(palette: NotiflyPalette, dark: Boolean = false): ColorScheme =
+fun schemeFor(palette: NotiflyPalette, dark: Boolean = false): ColorScheme =
     when (palette) {
         NotiflyPalette.Ube -> if (dark) UbeDark else UbeLight
         NotiflyPalette.Evergreen -> if (dark) EvergreenDark else EvergreenLight

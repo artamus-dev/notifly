@@ -7,7 +7,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.merge
 import org.koin.android.ext.android.inject
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.component.KoinComponent
@@ -16,9 +19,18 @@ import ph.notifly.data.diagnostics.CrashReporting
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.di.androidModule
 import ph.notifly.di.sharedModule
+import ph.notifly.android.widget.refreshWidgets
+import ph.notifly.domain.repository.BillRepository
+import ph.notifly.domain.repository.DebtRepository
+import ph.notifly.domain.repository.LedgerRepository
+import ph.notifly.domain.repository.TransactionRepository
 
 class NotiflyApplication : Application(), KoinComponent {
     private val preferences: AppPreferences by inject()
+    private val transactions: TransactionRepository by inject()
+    private val ledger: LedgerRepository by inject()
+    private val bills: BillRepository by inject()
+    private val debts: DebtRepository by inject()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val launches = MutableStateFlow(0L)
 
@@ -61,6 +73,13 @@ class NotiflyApplication : Application(), KoinComponent {
                             .forEach { manager.cancel(it.id) }
                     }
                 }
+        }
+        scope.launch {
+            // Live widget sessions collect these themselves; this covers the ones that have gone idle.
+            merge(transactions.observeAll(), ledger.observeDrafts(), ledger.observeAccounts(), bills.observeBills(),
+                bills.observePayments(), debts.observeDebts(), debts.observePayments(), preferences.appearance,
+                preferences.hideAmounts, preferences.pinSet, preferences.paySchedule)
+                .collectLatest { delay(500); refreshWidgets(this@NotiflyApplication) }
         }
         scope.launch {
             val launcher = LauncherIcons(packageManager, packageName)
