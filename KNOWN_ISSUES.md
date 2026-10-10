@@ -61,6 +61,48 @@ IDs are `KI-NNN`, assigned in order and never reused.
 
 ## Limitations
 
+### KI-018: Home-screen widgets use the system font, and square corners before Android 12
+
+- **Status:** Accepted
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Today's captures, Upcoming bills and Remaining budget widgets; corners on Android 8–11 only
+- **Found:** 2026-10-11
+- **Tracking:** none
+
+**Symptoms:** Widget text is the device's sans-serif (empty states use its serif
+italic) instead of Geist and Fraunces, and figures are not forced tabular. On
+Android 8–11 the widgets draw square corners.
+
+**Cause:** Widgets render through RemoteViews, which cannot load the app's font
+files or font features. Rounded clipping (`cornerRadius` in
+`app/src/main/kotlin/ph/notifly/android/widget/Widgets.kt`) is Android 12+ only,
+and a tinted shape drawable would need a new exception to the colour rule.
+
+**Workaround:** None needed; colours, icons and the ring/check semantics still
+follow the active palette.
+
+### KI-019: A card's widget due amount is its current balance, shown until it reaches zero
+
+- **Status:** Accepted
+- **Severity:** Low
+- **Area:** ledger
+- **Affects:** Upcoming bills widget, credit cards with a due day and an owed balance
+- **Found:** 2026-10-11
+- **Tracking:** none
+
+**Symptoms:** A `[TEST]` card owing ₱12,480.00 shows "₱12,480.00 owed" on its due
+day, even when the statement amount is lower or the card was already paid
+through another bank. It drops off once the card's balance is zero, or when a
+confirmed bill is linked to that card.
+
+**Cause:** Cards store a due day but no statement amount or paid flag
+(`duesWithin` in `shared/src/commonMain/kotlin/ph/notifly/ui/Widgets.kt`), so
+the widget labels the figure "owed" rather than inventing a due amount.
+
+**Workaround:** Add a monthly bill linked to the card to track the statement
+amount and mark it paid; the card's own row then stops appearing.
+
 ### KI-014: Pay schedule moves weekend paydays only, not public holidays
 
 - **Status:** Accepted

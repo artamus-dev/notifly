@@ -107,6 +107,8 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.kotlinx.datetime)
     implementation(libs.koin.android)
+    implementation(libs.glance.appwidget)
+    implementation(libs.glance.material3)
     testImplementation(kotlin("test"))
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
