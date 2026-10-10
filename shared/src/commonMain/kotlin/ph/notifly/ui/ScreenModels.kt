@@ -235,12 +235,22 @@ class InsightsModel(repository: TransactionRepository, private val preferences: 
 internal fun disbursementIds(debts: DebtRepository?): Flow<Set<Long>> =
     debts?.observeDebts()?.map { list -> list.mapNotNull { it.disbursementTransactionId }.toSet() } ?: flowOf(emptySet())
 
-data class YearState(val insights: YearInsights? = null, val hideAmounts: Boolean = true, val loaded: Boolean = false)
+data class YearState(val insights: YearInsights? = null, val hideAmounts: Boolean = true, val loaded: Boolean = false,
+    val progress: YearProgress = YearProgress(emptyList(), emptyList()))
 
-/** The year review deck for [year]; rows match Insights: confirmed only, disbursements excluded. */
-class YearModel(repository: TransactionRepository, preferences: AppPreferences, debts: DebtRepository?, year: Int) : ScreenModel() {
-    val state = combine(repository.observeAll(), disbursementIds(debts), preferences.hideAmounts, localToday()) { rows, excluded, hide, today ->
-        YearState(yearInsights(rows.filter { it.id !in excluded }, year, today, TimeZone.currentSystemDefault()), hide, loaded = true)
+/** The year review deck uses confirmed rows and the same disbursement exclusions as Insights. */
+class YearModel(repository: TransactionRepository, preferences: AppPreferences, debts: DebtRepository?, year: Int,
+    ledger: LedgerRepository) : ScreenModel() {
+    private val debtData = if (debts == null) flowOf(emptyList<Debt>() to emptyList<DebtPayment>())
+        else combine(debts.observeDebts(), debts.observePayments()) { records, links -> records to links }
+    val state = combine(repository.observeAll(), debtData, preferences.hideAmounts, localToday(),
+        ledger.observeFinancialConfiguration()) { rows, debt, hide, today, config ->
+        val zone = TimeZone.currentSystemDefault()
+        val excluded = debt.first.mapNotNull { it.disbursementTransactionId }.toSet()
+        val cashRows = rows.filter { it.id !in excluded }
+        val insights = yearInsights(cashRows, year, today, zone)
+        YearState(insights, hide, loaded = true, progress = yearProgress(cashRows, insights, today, zone,
+            config.monthlyCapMinor, debtStatuses(debt.first, debt.second, rows)))
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), YearState())
 }
 

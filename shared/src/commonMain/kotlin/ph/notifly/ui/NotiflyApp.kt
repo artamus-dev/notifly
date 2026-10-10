@@ -307,8 +307,8 @@ fun NotiflyApp(
                     AppDestination("Insights", snackbar, actions = { SettingsAction() }, flexible = true, subtitle = if (demo) "Demo" else null) { InsightsScreen(m, appLabels) } }
                 composable("year/{year}", arguments = listOf(navArgument("year") { type = NavType.IntType })) {
                     val year = it.arguments?.read { getInt("year") } ?: 0
-                    val m = viewModel(key = "year-$year") { YearModel(transactions, preferences, debts, year) }; Events(m, handle)
-                    YearReviewScreen(m, animationsEnabled) { if (!nav.popBackStack()) navigate("insights") }
+                    val m = viewModel(key = "year-$year") { YearModel(transactions, preferences, debts, year, ledger) }; Events(m, handle)
+                    YearReviewScreen(m, animationsEnabled, onBudgets = { navigate("budgets") }) { if (!nav.popBackStack()) navigate("insights") }
                 }
                 composable("debts") { val m = viewModel { DebtsModel(debts, transactions, ledger, preferences) }; Events(m, handle)
                     DebtsScreen(m, snackbar, demo) }
