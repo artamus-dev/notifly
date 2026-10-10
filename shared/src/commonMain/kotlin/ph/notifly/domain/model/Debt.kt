@@ -91,8 +91,11 @@ data class Debt(
     }
 }
 
-/** Links one transaction to one debt. The transaction's own status decides whether it counts yet. */
-data class DebtPayment(val id: Long = 0, val debtId: Long, val transactionId: Long, val linkedAt: Instant)
+/**
+ * Links one transaction to one debt. The transaction's own status decides whether it counts yet.
+ * [creditedMinor] is the part agreed to count toward the debt, e.g. 5,000 of a 6,000 dinner; null counts all of it.
+ */
+data class DebtPayment(val id: Long = 0, val debtId: Long, val transactionId: Long, val linkedAt: Instant, val creditedMinor: Long? = null)
 
 data class InstallmentDue(val index: Int, val dueOn: LocalDate, val amountMinor: Long)
 
@@ -100,9 +103,11 @@ data class InstallmentDue(val index: Int, val dueOn: LocalDate, val amountMinor:
  * A debt with its linked payments resolved. Confirmed payments reduce [remainingMinor]; payments
  * still in review only show as [pendingMinor], the same rule the headline balance follows.
  */
-data class DebtStatus(val debt: Debt, val payments: List<Transaction>) {
-    val confirmedMinor = payments.filter { it.status == TransactionStatus.CONFIRMED }.sumOf { it.amountMinor }
-    val pendingMinor = payments.filter { it.status == TransactionStatus.NEEDS_REVIEW }.sumOf { it.amountMinor }
+data class DebtStatus(val debt: Debt, val payments: List<Transaction>, val credits: Map<Long, Long> = emptyMap()) {
+    /** What [payment] counts toward the debt. Capped at its amount, since editing the transaction leaves the credit as it was. */
+    fun counted(payment: Transaction) = minOf(credits[payment.id] ?: payment.amountMinor, payment.amountMinor)
+    val confirmedMinor = payments.filter { it.status == TransactionStatus.CONFIRMED }.sumOf(::counted)
+    val pendingMinor = payments.filter { it.status == TransactionStatus.NEEDS_REVIEW }.sumOf(::counted)
     val paidMinor = debt.paidBeforeMinor + confirmedMinor
     val remainingMinor = debt.totalPayableMinor - paidMinor
     val overpaidMinor = (-remainingMinor).coerceAtLeast(0)
@@ -133,7 +138,11 @@ data class DebtStatus(val debt: Debt, val payments: List<Transaction>) {
 fun debtStatuses(debts: List<Debt>, links: List<DebtPayment>, transactions: List<Transaction>): List<DebtStatus> {
     val byId = transactions.associateBy { it.id }
     val byDebt = links.groupBy { it.debtId }
-    return debts.map { debt -> DebtStatus(debt, byDebt[debt.id].orEmpty().mapNotNull { byId[it.transactionId] }.sortedByDescending { it.occurredAt }) }
+    return debts.map { debt ->
+        val links = byDebt[debt.id].orEmpty()
+        DebtStatus(debt, links.mapNotNull { byId[it.transactionId] }.sortedByDescending { it.occurredAt },
+            links.mapNotNull { link -> link.creditedMinor?.let { link.transactionId to it } }.toMap())
+    }
 }
 
 fun feeFitsTotal(feeMinor: Long, upfront: Boolean, principalMinor: Long, totalPayableMinor: Long) =

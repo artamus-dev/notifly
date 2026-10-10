@@ -227,6 +227,30 @@ debt with "Link existing" on the debt page.
 
 ## Resolved
 
+### KI-017: A partial debt credit can't be changed after linking
+
+- **Status:** Fixed in the next release (unreleased)
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Debts with a payment linked for only part of its transaction
+- **Found:** 2026-10-10
+- **Tracking:** none
+
+**Symptoms:** After "Link existing" counts only part of a transaction toward a
+debt (e.g. ₱5,000 of a `[TEST]` ₱6,000 dinner), the debt page has no way to edit
+that amount. Editing the transaction's own amount leaves the credit as it was,
+capped at the new amount.
+
+**Cause:** The credit is stored on the link (`DebtPayment.creditedMinor`), and only
+the link sheet sets it (`DebtsScreen.kt` `CreditDialog`).
+
+**Workaround:** Unlink the payment on the debt page, then link it again with
+"Link existing" and enter the new amount. This failed for payments older than
+60 days, which the link sheet does not list.
+
+**Fix:** Each payment row on the debt page has a menu with "Change amount
+counted", which edits the credit in place (`DebtRepository.setCredit`).
+
 ### KI-009: Search result titles truncate hard in the docked search on tablets
 
 - **Status:** Fixed in the next release (unreleased)

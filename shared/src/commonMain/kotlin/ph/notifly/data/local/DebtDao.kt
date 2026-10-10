@@ -42,16 +42,34 @@ interface DebtDao {
     /**
      * Inserts a payment link after checking both rows exist, the type fits the direction, and the
      * transaction is not tied to any debt. [linkedAtMillis] is milliseconds since the Unix epoch.
+     * [creditedMinor] must be within the transaction amount; crediting all of it is stored as null.
      *
      * @throws IllegalArgumentException when the link is not allowed.
      */
     @androidx.room.Transaction
-    suspend fun link(debtId: Long, transactionId: Long, linkedAtMillis: Long): Long {
+    suspend fun link(debtId: Long, transactionId: Long, linkedAtMillis: Long, creditedMinor: Long? = null): Long {
         val debt = requireNotNull(byId(debtId)) { "That debt no longer exists." }
         val row = requireNotNull(transaction(transactionId)) { "That transaction no longer exists." }
         val type = DebtDirection.valueOf(debt.direction).paymentType
         require(row.type == type.name) { "Choose ${if (type.name == "EXPENSE") "an expense" else "an income"} transaction." }
         require(paymentLinks(transactionId) == 0 && disbursementLinks(transactionId, 0) == 0) { "That transaction is already tied to a debt." }
-        return insertPayment(DebtPaymentEntity(debtId = debtId, transactionId = transactionId, linkedAtMillis = linkedAtMillis))
+        require(creditedMinor == null || creditedMinor in 1..row.amountMinor) { "Enter an amount above zero, up to the transaction amount." }
+        return insertPayment(DebtPaymentEntity(debtId = debtId, transactionId = transactionId, linkedAtMillis = linkedAtMillis,
+            creditedMinor = creditedMinor?.takeIf { it < row.amountMinor }))
+    }
+
+    @Query("UPDATE debt_payments SET creditedMinor = :creditedMinor WHERE transactionId = :transactionId")
+    suspend fun updateCredit(transactionId: Long, creditedMinor: Long?): Int
+
+    /**
+     * Changes how much of a linked payment counts toward its debt, with the same bounds as [link].
+     *
+     * @throws IllegalArgumentException when the payment is no longer linked or the amount is out of bounds.
+     */
+    @androidx.room.Transaction
+    suspend fun setCredit(transactionId: Long, creditedMinor: Long?) {
+        val row = requireNotNull(transaction(transactionId)) { "That transaction no longer exists." }
+        require(creditedMinor == null || creditedMinor in 1..row.amountMinor) { "Enter an amount above zero, up to the transaction amount." }
+        require(updateCredit(transactionId, creditedMinor?.takeIf { it < row.amountMinor }) == 1) { "That payment is no longer linked." }
     }
 }

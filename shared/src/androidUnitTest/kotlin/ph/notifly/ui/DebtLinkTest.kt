@@ -65,4 +65,65 @@ class DebtLinkTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test fun anOpenDebtPrefillsWhatIsLeftAndAPartialCreditSurvivesUndo() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = object : DataStore<Preferences> {
+            override val data = flowOf(emptyPreferences())
+            override suspend fun updateData(transform: suspend (Preferences) -> Preferences) = transform(emptyPreferences())
+        }
+        val rows = demoRows(Random(7))
+        val transactions = DemoTransactions(rows)
+        val debts = DemoDebts(rows)
+        val ledger = DemoLedger(transactions)
+        // Debt 3 is an open ₱5,000 IOU with ₱500 already paid and no installment to suggest.
+        suspend fun remaining() = debtStatuses(debts.observeDebts().first(), debts.observePayments().first(), transactions.observeAll().first())
+            .single { it.debt.id == 3L }.remainingMinor
+        val editor = EditorModel(transactions, 0L, ledger = ledger, apps = DemoAllowList(), debts = debts, payingDebtId = 3)
+        val list = DebtsModel(debts, transactions, ledger, AppPreferences(store))
+        val events = mutableListOf<UiEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { editor.events.collect() }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { list.events.collect { events += it } }
+        try {
+            runCurrent()
+            assertEquals("4500.00", editor.state.value.amount)
+
+            // ₱3,000 of a ₱6,000 dinner counts toward the IOU.
+            val template = rows.first { it.type == TransactionType.EXPENSE }
+            val dinnerId = transactions.upsert(template.copy(id = 0, title = "[TEST] dinner", amountMinor = 600_000, status = TransactionStatus.CONFIRMED))
+            val dinner = transactions.byId(dinnerId)!!
+            list.link(debts.byId(3)!!, dinner, 300_000)
+            runCurrent()
+            assertEquals(150_000, remaining())
+
+            list.unlink(debts.byId(3)!!, dinner)
+            runCurrent()
+            assertEquals(450_000, remaining())
+            (events.last() as UiEvent.Message).onUndo!!()
+            assertEquals(300_000L, debts.observePayments().first().single { it.transactionId == dinnerId }.creditedMinor)
+
+            // Deleting the transaction drops the link; Undo restores it with the same credit.
+            val restore = debtLinkRestorer(debts, dinnerId)!!
+            debts.unlink(dinnerId)
+            restore()
+            assertEquals(150_000, remaining())
+
+            // Changing the amount counted moves what is left; Undo puts the old credit back.
+            list.setCredit(debts.byId(3)!!, dinner, 200_000)
+            runCurrent()
+            assertEquals(250_000, remaining())
+            (events.last() as UiEvent.Message).onUndo!!()
+            assertEquals(150_000, remaining())
+            list.setCredit(debts.byId(3)!!, dinner, 600_000)
+            runCurrent()
+            assertNull(debts.observePayments().first().single { it.transactionId == dinnerId }.creditedMinor)
+
+            debts.unlink(dinnerId)
+            transactions.delete(dinnerId)
+        } finally {
+            editor.viewModelScope.cancel()
+            list.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
 }

@@ -209,6 +209,7 @@ internal fun DebtDetailActions(model: DebtsModel, status: DebtStatus) {
 fun DebtDetailScreen(model: DebtsModel, s: DebtsState, id: Long) {
     val status = s.statuses.find { it.debt.id == id }
     var linking by rememberSaveable { mutableStateOf(false) }
+    var changingCredit by rememberSaveable { mutableStateOf<Long?>(null) }
     if (status == null) {
         if (s.loaded) EmptyState("This debt is gone.", "It may have been deleted.", Modifier.fillMaxSize())
         return
@@ -230,7 +231,8 @@ fun DebtDetailScreen(model: DebtsModel, s: DebtsState, id: Long) {
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
         }
         items(status.payments, key = { "payment:" + it.id }) { t ->
-            PaymentRow(t, debt.direction, hidden, open = { model.navigate("edit/${t.id}") }, unlink = { model.unlink(debt, t) })
+            PaymentRow(t, status.counted(t), debt.direction, hidden, open = { model.navigate("edit/${t.id}") },
+                changeCredit = { changingCredit = t.id }, unlink = { model.unlink(debt, t) })
         }
         val count = debt.installmentCount
         if (debt.kind == DebtKind.INSTALLMENT && count != null && debt.firstDueOn != null) {
@@ -239,6 +241,12 @@ fun DebtDetailScreen(model: DebtsModel, s: DebtsState, id: Long) {
         }
     }
     if (linking) LinkSheet(model, s, status, onDismiss = { linking = false })
+    // Looked up live, so a payment unlinked or deleted elsewhere closes the dialog instead of editing a stale row.
+    status.payments.find { it.id == changingCredit }?.let { t ->
+        CreditDialog("Change amount counted", "Save", t, status.counted(t), hidden, onDismiss = { changingCredit = null }) { minor ->
+            model.setCredit(debt, t, minor); changingCredit = null
+        }
+    }
 }
 
 @Composable
@@ -305,24 +313,37 @@ private fun DebtFacts(model: DebtsModel, s: DebtsState, status: DebtStatus) {
     }
 }
 
+/** A linked payment showing what it counts toward the debt; its menu changes that amount or unlinks it. */
 @Composable
-private fun PaymentRow(t: Transaction, direction: DebtDirection, hidden: Boolean, open: () -> Unit, unlink: () -> Unit) {
+private fun PaymentRow(t: Transaction, counted: Long, direction: DebtDirection, hidden: Boolean, open: () -> Unit,
+                       changeCredit: () -> Unit, unlink: () -> Unit) {
     val review = t.status == TransactionStatus.NEEDS_REVIEW
     val sign = if (direction == DebtDirection.I_OWE) "−" else "+"
+    var menu by remember { mutableStateOf(false) }
     ListItem(
         onClick = open,
         leadingContent = { Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { StatusMark(confirmed = !review) } },
         content = { Text(t.title, style = MaterialTheme.typography.titleMedium) },
         supportingContent = {
-            Text(shortDate(t.day()) + if (review) " · Needs review · counts once confirmed" else "", style = MaterialTheme.typography.bodySmall,
-                color = if (review) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
+            Column {
+                Text(shortDate(t.day()) + if (review) " · Needs review · counts once confirmed" else "", style = MaterialTheme.typography.bodySmall,
+                    color = if (review) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
+                if (counted < t.amountMinor) Text("Part of ${money(t.amountMinor)}", style = MaterialTheme.typography.bodySmall.tabular(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = hiddenMoneyModifier(hidden))
+            }
         },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(sign + money(t.amountMinor), style = MaterialTheme.typography.titleMedium.tabular(),
+                Text(sign + money(counted), style = MaterialTheme.typography.titleMedium.tabular(),
                     color = if (direction == DebtDirection.I_OWE) MaterialTheme.accents.expense else MaterialTheme.accents.income,
                     modifier = hiddenMoneyModifier(hidden))
-                IconTooltip("Unlink payment") { IconButton(onClick = unlink) { Icon(painterResource(Res.drawable.symbol_link_off), "Unlink payment", tint = MaterialTheme.colorScheme.error) } }
+                Box {
+                    IconTooltip("Payment options") { IconButton(onClick = { menu = true }) { Icon(painterResource(Res.drawable.symbol_more_vert), "Payment options for ${t.title}") } }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("Change amount counted") }, onClick = { menu = false; changeCredit() })
+                        DropdownMenuItem(text = { Text("Unlink payment", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; unlink() })
+                    }
+                }
             }
         },
     )
@@ -350,6 +371,7 @@ private fun ScheduleRow(status: DebtStatus, n: Int, today: kotlinx.datetime.Loca
 /**
  * Offers unlinked transactions of the payment type from the last 60 days: strong matches first,
  * then a searchable rest. Linking never confirms; a row still in review counts once the user confirms it.
+ * Choosing a row asks how much of it counts toward the debt.
  */
 @Composable
 private fun LinkSheet(model: DebtsModel, s: DebtsState, status: DebtStatus, onDismiss: () -> Unit) {
@@ -357,6 +379,13 @@ private fun LinkSheet(model: DebtsModel, s: DebtsState, status: DebtStatus, onDi
     val type = debt.direction.paymentType
     val target = status.nextDue?.amountMinor ?: debt.installmentMinor
     var query by rememberSaveable { mutableStateOf("") }
+    var crediting by remember { mutableStateOf<Transaction?>(null) }
+    crediting?.let { t ->
+        val start = if (status.remainingMinor > 0) minOf(t.amountMinor, status.remainingMinor) else t.amountMinor
+        CreditDialog("Count toward ${debt.name}", "Link", t, start, s.hideAmounts, onDismiss = { crediting = null }) { minor ->
+            model.link(debt, t, minor.takeIf { it < t.amountMinor }); crediting = null; onDismiss()
+        }
+    }
     val candidates = remember(s.transactions, s.linked, debt, target, s.today) {
         debtLinkCandidates(type, target, debt.name, s.transactions, s.linked, s.today)
     }
@@ -372,7 +401,7 @@ private fun LinkSheet(model: DebtsModel, s: DebtsState, status: DebtStatus, onDi
             }
             if (suggested.isNotEmpty()) {
                 item { SectionHeader("Suggested", topPadding = 16.dp) }
-                items(suggested, key = { "s:" + it.id }) { t -> CandidateRow(t, s.hideAmounts) { model.link(debt, t); onDismiss() } }
+                items(suggested, key = { "s:" + it.id }) { t -> CandidateRow(t, s.hideAmounts) { crediting = t } }
             }
             if (candidates.isEmpty()) item {
                 Text("Nothing to link from the last 60 days.", style = MaterialTheme.typography.bodyMedium,
@@ -382,12 +411,39 @@ private fun LinkSheet(model: DebtsModel, s: DebtsState, status: DebtStatus, onDi
                     modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
                     leadingIcon = { Icon(painterResource(Res.drawable.symbol_search), null) })
             }
-            items(rest, key = { "r:" + it.id }) { t -> CandidateRow(t, s.hideAmounts) { model.link(debt, t); onDismiss() } }
+            items(rest, key = { "r:" + it.id }) { t -> CandidateRow(t, s.hideAmounts) { crediting = t } }
             item {
                 Button(onClick = { model.navigate("pay-debt/${debt.id}"); onDismiss() }, modifier = WideButton.padding(top = 16.dp)) { Text("Record a new payment") }
             }
         }
     }
+}
+
+/**
+ * Asks how much of [t] counts toward a debt, starting at [initialMinor], so a payment made in kind,
+ * e.g. 5,000 of a 6,000 dinner, can count only the agreed part. Used to link and to change a link.
+ */
+@Composable
+private fun CreditDialog(title: String, confirmLabel: String, t: Transaction, initialMinor: Long, hidden: Boolean,
+                         onDismiss: () -> Unit, onConfirm: (Long) -> Unit) {
+    var amount by rememberSaveable(t.id) { mutableStateOf(amountText(initialMinor.coerceIn(1, t.amountMinor))) }
+    val minor = parseAmountMinor(amount)
+    val error = when {
+        minor == null || minor <= 0 -> "Enter an amount above zero."
+        minor > t.amountMinor -> if (hidden) "Enter at most the transaction amount." else "Enter at most ${money(t.amountMinor)}."
+        else -> null
+    }
+    val hint = error ?: if (hidden) null else "Up to ${money(t.amountMinor)}"
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Count all of ${t.title}, or only the part you agreed on.", style = MaterialTheme.typography.bodyMedium)
+                MoneyField(amount, { amount = it }, label = { Text("Amount to count") }, isError = error != null,
+                    supportingText = hint?.let { { Text(it) } }, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = { TextButton(onClick = { minor?.let(onConfirm) }, enabled = error == null) { Text(confirmLabel) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 
 @Composable

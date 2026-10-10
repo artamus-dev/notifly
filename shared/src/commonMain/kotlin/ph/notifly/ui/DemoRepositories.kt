@@ -441,12 +441,24 @@ class DemoDebts(private val rows: List<Transaction> = emptyList()) : DebtReposit
         debts.value = debts.value.filterNot { it.id == id }
         payments.value = payments.value.filterNot { it.debtId == id }
     }
-    override suspend fun link(debtId: Long, transactionId: Long): Long {
+    override suspend fun link(debtId: Long, transactionId: Long, creditedMinor: Long?): Long {
         requireNotNull(byId(debtId)) { "That debt no longer exists." }
         require(!tied(transactionId)) { "That transaction is already tied to a debt." }
+        val amount = rows.find { it.id == transactionId }?.amountMinor
+        require(creditedMinor == null || (creditedMinor > 0 && (amount == null || creditedMinor <= amount))) {
+            "Enter an amount above zero, up to the transaction amount." }
         val id = nextPaymentId++
-        payments.value = payments.value + DebtPayment(id, debtId, transactionId, Clock.System.now())
+        payments.value = payments.value + DebtPayment(id, debtId, transactionId, Clock.System.now(), creditedMinor?.takeIf { it != amount })
         return id
+    }
+    override suspend fun setCredit(transactionId: Long, creditedMinor: Long?) {
+        require(payments.value.any { it.transactionId == transactionId }) { "That payment is no longer linked." }
+        val amount = rows.find { it.id == transactionId }?.amountMinor
+        require(creditedMinor == null || (creditedMinor > 0 && (amount == null || creditedMinor <= amount))) {
+            "Enter an amount above zero, up to the transaction amount." }
+        payments.value = payments.value.map {
+            if (it.transactionId == transactionId) it.copy(creditedMinor = creditedMinor?.takeIf { c -> c != amount }) else it
+        }
     }
     override suspend fun unlink(transactionId: Long) { payments.value = payments.value.filterNot { it.transactionId == transactionId } }
     override suspend fun markReminded(id: Long, due: LocalDate) { byId(id)?.let { save(it.copy(remindedFor = due)) } }

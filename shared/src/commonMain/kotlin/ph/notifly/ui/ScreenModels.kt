@@ -481,6 +481,8 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
     private var billName: String = ""
     /** The debt the transaction was linked to when loaded, so saving knows what to unlink. */
     private var linkedDebtId: Long? = null
+    /** That link's partial credit, so a failed save can restore it as it was. */
+    private var linkedCreditMinor: Long? = null
     init { work {
         ledger.initialize()
         val t = if (id == 0L) null else repository.byId(id)
@@ -520,14 +522,16 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         }
         if (debts != null) {
             val links = debts.observePayments().first()
-            linkedDebtId = t?.let { tx -> links.find { it.transactionId == tx.id }?.debtId }
+            val link = t?.let { tx -> links.find { it.transactionId == tx.id } }
+            linkedDebtId = link?.debtId
+            linkedCreditMinor = link?.creditedMinor
             mutableState.value = state.value.copy(debtId = linkedDebtId)
         }
         if (payingDebtId != null) {
             val debt = debts?.byId(payingDebtId)
             if (debt == null) { mutableState.value = state.value.copy(ready = false, error = "Debt no longer exists."); return@work }
             val status = debtStatuses(listOf(debt), debts.observePayments().first(), repository.observeAll().first()).single()
-            val amount = status.nextDue?.amountMinor ?: debt.installmentMinor?.coerceAtMost(status.remainingMinor)
+            val amount = status.nextDue?.amountMinor ?: debt.installmentMinor?.coerceAtMost(status.remainingMinor) ?: status.remainingMinor
             val type = debt.direction.paymentType
             val categoryId = ledger.observeCategories().first().find { it.type == type && it.name == DEBT_PAYMENTS_CATEGORY }?.id
             mutableState.value = state.value.copy(type = type, title = debt.name, amount = amount?.takeIf { it > 0 }?.let(::amountText).orEmpty(),
@@ -660,7 +664,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                 throw e
             } catch (e: Exception) {
                 createdId?.let { runCatching { repository.delete(it) } }
-                if (createdId == null) unlinkedFrom?.let { debt -> s.original?.let { runCatching { debts?.link(debt, it.id) } } }
+                if (createdId == null) unlinkedFrom?.let { debt -> s.original?.let { runCatching { debts?.link(debt, it.id, linkedCreditMinor) } } }
                 val reason = (e as? IllegalArgumentException)?.message?.takeIf { it != "Failed requirement." }
                 mutableState.value = state.value.copy(error = reason ?: "Couldn't save the transaction. Please try again.")
             } finally { mutableState.value = state.value.copy(saving = false) }

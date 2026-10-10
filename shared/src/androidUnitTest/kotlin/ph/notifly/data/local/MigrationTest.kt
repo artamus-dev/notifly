@@ -214,6 +214,45 @@ class MigrationTest {
         } finally { db.close(); context.deleteDatabase(name) }
     }
 
+    @Test fun upgradeFromVersion18KeepsLinksWholeAndChecksPartialCredits() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-18-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/18.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO accounts(id,name,nameKey,type,freeTransfer,balanceMinor,balanceAsOfMillis,archived,preferencesImported,excludedFromBalance) VALUES (1,'Wallet','wallet','WALLET',0,0,0,0,1,0)")
+            sqlite.execSQL("INSERT INTO transactions(id,title,amountMinor,currency,type,status,category,occurredAtMillis,createdAtMillis,note,accountId) VALUES (1,'[TEST] Payment',185000,'PHP','EXPENSE','CONFIRMED','Other',1000,1000,'',1), (2,'[TEST] Dinner',600000,'PHP','EXPENSE','CONFIRMED','Food',2000,2000,'',1), (3,'[TEST] Groceries',300000,'PHP','EXPENSE','CONFIRMED','Food',3000,3000,'',1)")
+            sqlite.execSQL("INSERT INTO debts(id,name,counterparty,direction,kind,principalMinor,totalPayableMinor,paidBeforeMinor,note,createdAtMillis,feeMinor,feeUpfront) VALUES (1,'[TEST] IOU','','I_OWE','OPEN',1000000,1000000,0,'',0,0,0)")
+            sqlite.execSQL("INSERT INTO debt_payments(id,debtId,transactionId,linkedAtMillis) VALUES (1,1,1,0)")
+            sqlite.version = 18
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val debts = db.debtDao()
+            assertEquals(null, debts.observePayments().first().single().creditedMinor)
+            // A credit must be above zero and within the transaction; all of it is stored as a whole link.
+            kotlin.test.assertFailsWith<IllegalArgumentException> { debts.link(1, 2, 0, creditedMinor = 0) }
+            kotlin.test.assertFailsWith<IllegalArgumentException> { debts.link(1, 2, 0, creditedMinor = 600_001) }
+            debts.link(1, 2, 0, creditedMinor = 500_000)
+            debts.link(1, 3, 0, creditedMinor = 300_000)
+            assertEquals(mapOf(1L to null, 2L to 500_000L, 3L to null), debts.observePayments().first().associate { it.transactionId to it.creditedMinor })
+            // Changing a credit has the same bounds and works only while the payment is linked.
+            debts.setCredit(3, 100_000)
+            debts.setCredit(2, 600_000)
+            assertEquals(mapOf(1L to null, 2L to null, 3L to 100_000L), debts.observePayments().first().associate { it.transactionId to it.creditedMinor })
+            kotlin.test.assertFailsWith<IllegalArgumentException> { debts.setCredit(3, 300_001) }
+            debts.unlink(3)
+            kotlin.test.assertFailsWith<IllegalArgumentException> { debts.setCredit(3, 100_000) }
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
     @Test fun upgradeFromVersion14KeepsDraftsAndDefaultsTheirFeeToZero() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-14-${System.nanoTime()}.db"
