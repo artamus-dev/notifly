@@ -46,6 +46,7 @@ data class DebtPaymentEntity(
     val debtId: Long,
     val transactionId: Long,
     val linkedAtMillis: Long,
+    val creditedMinor: Long? = null,
 )
 
 /**
@@ -64,4 +65,4 @@ fun Debt.toEntity() = DebtEntity(id, name, counterparty, direction.name, kind.na
     paidBeforeMinor, installmentMinor, installmentCount, repeat?.name, firstDueOn?.toEpochDays(), disbursementTransactionId,
     note, paidOffAt?.toEpochMilliseconds(), remindedFor?.toEpochDays(), createdAt.toEpochMilliseconds(), feeMinor, feeUpfront)
 
-fun DebtPaymentEntity.toDomain() = DebtPayment(id, debtId, transactionId, Instant.fromEpochMilliseconds(linkedAtMillis))
+fun DebtPaymentEntity.toDomain() = DebtPayment(id, debtId, transactionId, Instant.fromEpochMilliseconds(linkedAtMillis), creditedMinor)

@@ -31,7 +31,7 @@ internal suspend fun debtLinkRestorer(debts: DebtRepository?, transactionId: Lon
     val started = debts.observeDebts().first().filter { it.disbursementTransactionId == transactionId }
     if (payment == null && started.isEmpty()) return null
     return {
-        payment?.let { debts.link(it.debtId, transactionId) }
+        payment?.let { debts.link(it.debtId, transactionId, it.creditedMinor) }
         started.forEach { debts.save(it) }
     }
 }
@@ -67,15 +67,26 @@ class DebtsModel(private val debts: DebtRepository, private val transactions: Tr
         .combine(localToday()) { s, day -> s.copy(today = day) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DebtsState())
 
-    /** Links without confirming: a payment still in review stays pending until the user confirms it. */
-    fun link(debt: Debt, transaction: Transaction) = work {
-        debts.link(debt.id, transaction.id)
+    /**
+     * Links without confirming: a payment still in review stays pending until the user confirms it.
+     * [creditedMinor] counts only that part of the transaction toward the debt; null counts all of it.
+     */
+    fun link(debt: Debt, transaction: Transaction, creditedMinor: Long? = null) = work {
+        debts.link(debt.id, transaction.id, creditedMinor)
         val text = if (transaction.status == TransactionStatus.NEEDS_REVIEW) "Linked · counts once confirmed" else "Payment linked to ${debt.name}"
         mutableEvents.emit(UiEvent.Message(text, onUndo = { debts.unlink(transaction.id) }))
     }
+    /** Changes how much of a linked [transaction] counts toward [debt]; Undo puts the previous amount back. */
+    fun setCredit(debt: Debt, transaction: Transaction, creditedMinor: Long) = work {
+        val previous = debts.observePayments().first().find { it.transactionId == transaction.id }?.creditedMinor
+        debts.setCredit(transaction.id, creditedMinor.takeIf { it < transaction.amountMinor })
+        mutableEvents.emit(UiEvent.Message("Amount counted toward ${debt.name} updated",
+            onUndo = { debts.setCredit(transaction.id, previous?.coerceAtMost(transaction.amountMinor)) }))
+    }
     fun unlink(debt: Debt, transaction: Transaction) = work {
+        val credited = debts.observePayments().first().find { it.transactionId == transaction.id }?.creditedMinor
         debts.unlink(transaction.id)
-        mutableEvents.emit(UiEvent.Message("Payment unlinked", onUndo = { debts.link(debt.id, transaction.id) }))
+        mutableEvents.emit(UiEvent.Message("Payment unlinked", onUndo = { debts.link(debt.id, transaction.id, credited?.coerceAtMost(transaction.amountMinor)) }))
     }
     /** Closes a debt with money still left, e.g. a waived balance; reopening clears it. */
     fun markPaidOff(debt: Debt, paidOff: Boolean) = work {
@@ -90,7 +101,7 @@ class DebtsModel(private val debts: DebtRepository, private val transactions: Tr
         mutableEvents.emit(UiEvent.Navigate("debts"))
         mutableEvents.emit(UiEvent.Message("${debt.name} deleted", onUndo = {
             val id = debts.save(debt)
-            links.forEach { runCatching { debts.link(id, it.transactionId) } }
+            links.forEach { runCatching { debts.link(id, it.transactionId, it.creditedMinor) } }
         }))
     }
 }

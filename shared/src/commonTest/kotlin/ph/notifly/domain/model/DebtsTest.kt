@@ -120,6 +120,22 @@ class DebtsTest {
         assertEquals(listOf(10L), s.payments.map { it.id })
     }
 
+    @Test fun `a partial credit counts only the agreed part, confirmed or pending`() {
+        // ₱5,000 of a ₱6,000 dinner counted toward the loan; ₱500 of a ₱1,000 pending one.
+        val links = listOf(DebtPayment(1, 1, 10, Instant.fromEpochMilliseconds(0), creditedMinor = 500_000),
+            DebtPayment(2, 1, 11, Instant.fromEpochMilliseconds(0), creditedMinor = 50_000))
+        val s = debtStatuses(listOf(loan()), links, listOf(tx(10, 600_000), tx(11, 100_000, status = TransactionStatus.NEEDS_REVIEW))).single()
+        assertEquals(500_000, s.confirmedMinor)
+        assertEquals(50_000, s.pendingMinor)
+        assertEquals(2_220_000 - 500_000, s.remainingMinor)
+    }
+
+    @Test fun `a credit never counts more than its transaction after the amount is edited down`() {
+        val s = DebtStatus(loan(), listOf(tx(10, 400_000)), credits = mapOf(10L to 500_000))
+        assertEquals(400_000, s.counted(s.payments.single()))
+        assertEquals(400_000, s.confirmedMinor)
+    }
+
     @Test fun `candidates exclude linked and wrong type, ranking exact amount then name then newest`() {
         val rows = listOf(
             tx(1, 185_000, on = "2026-09-01", title = "Shopee"),
