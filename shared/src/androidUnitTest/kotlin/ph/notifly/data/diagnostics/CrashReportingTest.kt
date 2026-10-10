@@ -2,11 +2,18 @@ package ph.notifly.data.diagnostics
 
 import io.sentry.Breadcrumb
 import io.sentry.SentryEvent
+import io.sentry.SentryLogEvent
+import io.sentry.SentryLogLevel
+import io.sentry.SentryMetricsEvent
+import io.sentry.SentryLogEventAttributeValue
+import io.sentry.protocol.SentryId
 import io.sentry.protocol.SentryException
 import io.sentry.protocol.Message
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import ph.notifly.domain.diagnostics.parseMetricReason
+import ph.notifly.domain.diagnostics.TransactionMetricReason
 
 class CrashReportingTest {
     private fun sentryExceptionFor(throwable: Throwable) = SentryException().apply {
@@ -76,5 +83,46 @@ class CrashReportingTest {
         val result = beforeSend(event)
         assertEquals("RuntimeException", result!!.exceptions!![0].type)
         assertNull(result.exceptions!![0].value)
+    }
+
+    @Test fun beforeSendLogAllowsOnlyFixedDiagnosticMessage() {
+        CrashReporting.transmitting = true
+        val safeLog = SentryLogEvent(SentryId.EMPTY_ID, 0.0, "Error reported", SentryLogLevel.INFO)
+        val privateLog = SentryLogEvent(
+            SentryId.EMPTY_ID,
+            0.0,
+            "GCash: You received PHP 500.00 from JUAN D",
+            SentryLogLevel.INFO,
+        )
+
+        assertEquals(safeLog, beforeSendLog(safeLog))
+        assertNull(beforeSendLog(privateLog))
+
+        CrashReporting.transmitting = false
+        assertNull(beforeSendLog(safeLog))
+    }
+    @Test fun beforeSendMetricKeepsOnlyApprovedDimensions() {
+        CrashReporting.transmitting = true
+        val metric = SentryMetricsEvent(SentryId.EMPTY_ID, 0.0, "notification.parsed", "counter", 1.0).apply {
+            attributes = mapOf(
+                "reason" to SentryLogEventAttributeValue("string", "clean_match"),
+                "direction" to SentryLogEventAttributeValue("string", "expense"),
+                "source_app" to SentryLogEventAttributeValue("string", "com.example.wallet"),
+                "user.id" to SentryLogEventAttributeValue("string", "installation-id"),
+                "server.address" to SentryLogEventAttributeValue("string", "device-name"),
+                "merchant" to SentryLogEventAttributeValue("string", "private merchant"),
+            )
+        }
+
+        val filtered = beforeSendMetric(metric)!!
+
+        assertEquals(setOf("reason", "direction", "source_app"), filtered.attributes!!.keys)
+        CrashReporting.transmitting = false
+        assertNull(beforeSendMetric(metric))
+    }
+
+    @Test fun parseReasonUsesOnlyFixedCategories() {
+        assertEquals(TransactionMetricReason.LIKELY_TRANSFER, parseMetricReason("Mentions Jane Doe at BDO."))
+        assertEquals(TransactionMetricReason.OTHER, parseMetricReason("Raw private notification text"))
     }
 }

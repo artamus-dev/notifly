@@ -16,6 +16,9 @@ import ph.notifly.data.local.AppPreferences
 import ph.notifly.data.local.PinResult
 import ph.notifly.domain.diagnostics.ErrorReporter
 import ph.notifly.domain.diagnostics.ErrorSite
+import ph.notifly.domain.diagnostics.TransactionMetricEvent
+import ph.notifly.domain.diagnostics.TransactionMetricReason
+import ph.notifly.domain.diagnostics.TransactionMetrics
 import ph.notifly.domain.model.*
 import ph.notifly.domain.repository.*
 import ph.notifly.ui.theme.NotiflyPalette
@@ -45,6 +48,13 @@ open class ScreenModel : ViewModel() {
     protected val mutableEvents = MutableSharedFlow<UiEvent>()
     val events = mutableEvents.asSharedFlow()
     private val reporter by lazy { KoinPlatformTools.defaultContext().getOrNull()?.get<ErrorReporter>() ?: ErrorReporter.None }
+    protected val metrics by lazy { KoinPlatformTools.defaultContext().getOrNull()?.get<TransactionMetrics>() ?: TransactionMetrics.None }
+    protected fun recordConfirmation(sourceApp: String?, type: TransactionType) {
+        metrics.record(TransactionMetricEvent.KEPT, sourceApp, type, TransactionMetricReason.USER_CONFIRMED)
+        metrics.record(TransactionMetricEvent.CONFIRMED, sourceApp, type, TransactionMetricReason.USER_CONFIRMED)
+    }
+    protected fun recordDiscard(sourceApp: String?, type: TransactionType) =
+        metrics.record(TransactionMetricEvent.DISCARDED, sourceApp, type, TransactionMetricReason.USER_DISCARDED)
     /** Runs UI work in this model's scope, preserving cancellation and reporting other failures to the user. */
     protected fun work(block: suspend () -> Unit) = viewModelScope.launch {
         try { block() } catch (e: CancellationException) { throw e }
@@ -163,11 +173,13 @@ class HomeModel(
     }
     fun confirm(t: Transaction) = work {
         repository.upsert(t.copy(status = TransactionStatus.CONFIRMED))
+        if (t.status == TransactionStatus.NEEDS_REVIEW) recordConfirmation(t.sourceApp, t.type)
         mutableEvents.emit(UiEvent.Message("Transaction confirmed", undo = t))
     }
     /** Like [confirm], but Undo restores the row without leaving Home, so an open account sheet stays put. */
     fun confirmInPlace(t: Transaction) = work {
         repository.upsert(t.copy(status = TransactionStatus.CONFIRMED))
+        if (t.status == TransactionStatus.NEEDS_REVIEW) recordConfirmation(t.sourceApp, t.type)
         mutableEvents.emit(UiEvent.Message("Transaction confirmed", onUndo = { repository.upsert(t) }))
     }
 }
@@ -397,12 +409,14 @@ class TransactionsModel(private val repository: TransactionRepository, ledger: L
     fun filter(value: TransactionFilters) { filters.value = value }
     fun confirm(t: Transaction) = work {
         repository.upsert(t.copy(status = TransactionStatus.CONFIRMED))
+        if (t.status == TransactionStatus.NEEDS_REVIEW) recordConfirmation(t.sourceApp, t.type)
         mutableEvents.emit(UiEvent.Message("Transaction confirmed", undo = t))
     }
     fun delete(t: Transaction) = work {
         val linkedPayments = bills?.observePayments()?.first().orEmpty().filter { it.transactionId == t.id }
         val restoreDebt = debtLinkRestorer(debts, t.id)
         repository.delete(t.id)
+        if (t.status == TransactionStatus.NEEDS_REVIEW) recordDiscard(t.sourceApp, t.type)
         val restorePayments: (suspend () -> Unit)? = if (linkedPayments.isEmpty() && restoreDebt == null) null else ({
             linkedPayments.forEach { payment ->
                 check((bills?.settle(payment.billId, payment.dueOn, t.id) ?: -1L) > 0L) { "The bill payment could not be restored." }
@@ -417,7 +431,10 @@ class TransactionsModel(private val repository: TransactionRepository, ledger: L
      */
     fun confirmAll(rows: List<Transaction>) = work {
         val pending = rows.filter { it.status == TransactionStatus.NEEDS_REVIEW }
-        pending.forEach { repository.upsert(it.copy(status = TransactionStatus.CONFIRMED)) }
+        pending.forEach {
+            repository.upsert(it.copy(status = TransactionStatus.CONFIRMED))
+            recordConfirmation(it.sourceApp, it.type)
+        }
         if (pending.isNotEmpty()) mutableEvents.emit(UiEvent.Message("${pending.size} transactions confirmed"))
     }
     /**
@@ -425,7 +442,10 @@ class TransactionsModel(private val repository: TransactionRepository, ledger: L
      * Non-cancellation failures stop the batch and emit an error message; earlier deletions remain committed.
      */
     fun deleteAll(rows: List<Transaction>) = work {
-        rows.forEach { repository.delete(it.id) }
+        rows.forEach {
+            repository.delete(it.id)
+            if (it.status == TransactionStatus.NEEDS_REVIEW) recordDiscard(it.sourceApp, it.type)
+        }
         if (rows.isNotEmpty()) mutableEvents.emit(UiEvent.Message("${rows.size} transactions deleted"))
     }
 }
@@ -662,6 +682,12 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     mutableState.value = state.value.copy(error = "This bill occurrence changed. No payment was recorded; please try again.")
                     return@work
                 }
+                if (s.original?.status == TransactionStatus.NEEDS_REVIEW || draftId != null) {
+                    recordConfirmation(transaction.sourceApp, transaction.type)
+                }
+                if (s.original == null && (draftId != null || s.captureId != null)) {
+                    metrics.record(TransactionMetricEvent.MANUAL_CONVERSION, transaction.sourceApp, transaction.type, TransactionMetricReason.CAPTURE_TO_MANUAL)
+                }
                 if (paymentId > 0) {
                     mutableEvents.emit(UiEvent.Navigate("bills"))
                     mutableEvents.emit(UiEvent.Message("$billName marked paid", onUndo = { bills?.unsettle(paymentId); repository.delete(savedId) }))
@@ -685,6 +711,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         val t = state.value.original ?: return@work
         val restoreDebt = debtLinkRestorer(debts, t.id)
         repository.delete(t.id)
+        if (t.status == TransactionStatus.NEEDS_REVIEW) recordDiscard(t.sourceApp, t.type)
         mutableEvents.emit(UiEvent.Message("Transaction deleted", t, onUndo = restoreDebt))
     }
 }
@@ -777,6 +804,7 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
         if (paymentId < 0) return@work
         try {
             if (review) transactions.upsert(transaction.copy(status = TransactionStatus.CONFIRMED))
+            if (review) recordConfirmation(transaction.sourceApp, transaction.type)
         } catch (e: Exception) {
             withContext(NonCancellable) { bills.unsettle(paymentId) }
             throw e
