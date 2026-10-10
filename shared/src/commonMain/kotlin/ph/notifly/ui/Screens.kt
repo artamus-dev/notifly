@@ -682,6 +682,7 @@ private fun utilizationColor(percent: Int) = when (utilizationLevel(percent)) {
 fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> = emptyMap(),
                        snackbar: SnackbarHostState? = null, demo: Boolean = false) {
     val s by model.state.collectAsState()
+    val recentSearches by model.recentSearches.collectAsState()
     val listState = rememberLazyListState()
     var selectedIds by rememberSaveable(stateSaver = IdSetSaver) { mutableStateOf<Set<Long>>(emptySet()) }
     var confirmBulkDelete by rememberSaveable { mutableStateOf(false) }
@@ -705,7 +706,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
         onBackCompleted = { searchField.clearText() })
     val searchInput = @Composable {
         SearchBarDefaults.InputField(searchField, searchBar,
-            onSearch = { scope.launch { searchBar.animateToCollapsed() } },
+            onSearch = { model.rememberSearch(searchField.text.toString()); scope.launch { searchBar.animateToCollapsed() } },
             placeholder = { Text(if (demo) "Search demo transactions" else "Search transactions") },
             leadingIcon = {
                 if (searchBar.currentValue == SearchBarValue.Expanded) IconTooltip("Close search") {
@@ -719,21 +720,21 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
             } } },
         )
     }
-    // Selected rows separate into individual slips so the tint reads per row, not as one block.
-    val rowGap by animateDpAsState(if (selectionMode) 2.dp else 0.dp, label = "selectionGap")
     val rowCorner by animateDpAsState(if (selectionMode) 16.dp else 0.dp, label = "selectionCorner")
     Scaffold(
         topBar = { AnimatedContent(selectionMode, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "topBar") { selecting ->
             if (selecting) TopAppBar(
-                title = { Text("${selectedIds.size} selected") },
+                title = { Text(selectedIds.size.toString(), Modifier.semantics { contentDescription = "${selectedIds.size} transactions selected" }, maxLines = 1) },
                 navigationIcon = { IconTooltip("Cancel selection") { IconButton(onClick = { selectedIds = emptySet() }) {
                     Icon(painterResource(Res.drawable.symbol_clear), contentDescription = "Cancel selection")
                 } } },
                 actions = {
-                    TextButton(onClick = {
+                    val allSelected = s.rows.all { it.id in selectedIds }
+                    val selectLabel = if (allSelected) "Clear all" else "Select all"
+                    IconTooltip(selectLabel) { IconButton(onClick = {
                         selectedIds = if (s.rows.all { it.id in selectedIds }) selectedIds - s.rows.map { it.id }.toSet()
                             else selectedIds + s.rows.map { it.id }
-                    }) { Text(if (s.rows.all { it.id in selectedIds }) "Clear all" else "Select all") }
+                    }) { Icon(painterResource(if (allSelected) Res.drawable.symbol_deselect else Res.drawable.symbol_select_all), selectLabel) } }
                     IconTooltip("Confirm selected transactions") { IconButton(onClick = { model.confirmAll(selectedRows); selectedIds = emptySet() },
                         enabled = selectedRows.any { it.status == TransactionStatus.NEEDS_REVIEW }) {
                         Icon(painterResource(Res.drawable.symbol_check), contentDescription = "Confirm selected transactions")
@@ -750,7 +751,37 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
             if (!selectionMode && !locked) {
                 val results: @Composable ColumnScope.() -> Unit = {
                     TransactionSearchFilters(s, appLabels, model::filter)
-                    TransactionSearchResults(s, appLabels) { t ->
+                    if (searchField.text.isBlank() && s.filters.searchCount == 0) {
+                        LazyColumn(Modifier.fillMaxWidth()) {
+                            item {
+                                Row(Modifier.fillMaxWidth().padding(start = Space.lg, end = Space.sm),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Recent searches", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+                                    TextButton(onClick = { model.clearRecentSearch() }, enabled = recentSearches.isNotEmpty()) { Text("Clear all") }
+                                }
+                            }
+                            if (recentSearches.isEmpty()) item {
+                                Text("No recent searches", Modifier.padding(Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            items(recentSearches, key = { it }) { term ->
+                                ListItem(
+                                    leadingContent = { Icon(painterResource(Res.drawable.symbol_history), null) },
+                                    trailingContent = { IconTooltip("Remove recent search") { IconButton(onClick = { model.clearRecentSearch(term) }) {
+                                        Icon(painterResource(Res.drawable.symbol_clear), "Remove recent search: $term")
+                                    } } },
+                                    onClick = {
+                                        searchField.edit { replace(0, length, term) }
+                                        model.search(term)
+                                        model.rememberSearch(term)
+                                        scope.launch { searchBar.animateToCollapsed() }
+                                    },
+                                    colors = ListItemDefaults.colors(containerColor = SearchBarDefaults.colors().containerColor),
+                                    content = { Text(term, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                )
+                            }
+                        }
+                    } else TransactionSearchResults(s, appLabels) { t ->
+                        model.rememberSearch(searchField.text.toString())
                         scope.launch { searchBar.animateToCollapsed() }
                         model.navigate("edit/${t.id}")
                     }
@@ -814,7 +845,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                         TransactionRow(
                             t, appLabels, { model.navigate("edit/${t.id}") },
                             confirm = if (t.status == TransactionStatus.NEEDS_REVIEW) { { model.confirm(t) } } else null,
-                            modifier = Modifier.animateItem().padding(vertical = rowGap).clip(RoundedCornerShape(rowCorner)),
+                            modifier = Modifier.animateItem().clip(RoundedCornerShape(rowCorner)),
                             accountNames = s.accountNames, accountIcons = s.accountIcons, selectionMode = selectionMode,
                             selected = t.id in selectedIds,
                             onToggleSelection = toggle,

@@ -28,6 +28,22 @@ import okio.FileSystem
 import okio.Path.Companion.toOkioPath
 
 class AppPreferencesTest {
+    @Test fun recentSearchesAreLocalOrderedBoundedAndClearable() = runBlocking {
+        val store = memoryStore()
+        val preferences = AppPreferences(store)
+        preferences.rememberSearch("  Coffee, tea\n₱  ")
+        preferences.rememberSearch(" ")
+        assertEquals(listOf("Coffee, tea\n₱"), AppPreferences(store).recentSearches.first())
+        preferences.rememberSearch("Other")
+        preferences.rememberSearch("coffee, tea\n₱")
+        assertEquals(listOf("coffee, tea\n₱", "Other"), preferences.recentSearches.first())
+        preferences.clearRecentSearch("Other")
+        assertEquals(listOf("coffee, tea\n₱"), preferences.recentSearches.first())
+        repeat(12) { preferences.rememberSearch("Query $it") }
+        assertEquals((11 downTo 2).map { "Query $it" }, preferences.recentSearches.first())
+        preferences.clearRecentSearch()
+        assertEquals(emptyList(), AppPreferences(store).recentSearches.first())
+    }
     private fun failingStore(error: Throwable) = object : DataStore<Preferences> {
         override val data = flow<Preferences> { throw error }
         override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences) =
