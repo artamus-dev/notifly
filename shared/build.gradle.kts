@@ -65,7 +65,7 @@ kotlin {
             implementation(libs.sqlite.framework)
         }
         androidInstrumentedTest.dependencies {
-            implementation("androidx.compose.ui:ui-test-junit4:1.13.0-alpha02")
+            implementation("androidx.compose.ui:ui-test-junit4:1.13.0-beta01")
             implementation("androidx.test.ext:junit:1.3.0")
         }
     }
@@ -90,7 +90,7 @@ tasks.configureEach {
 }
 
 dependencies {
-    add("debugImplementation", "androidx.compose.ui:ui-test-manifest:1.13.0-alpha02")
+    add("debugImplementation", "androidx.compose.ui:ui-test-manifest:1.13.0-beta01")
     // Room's KSP processor must be added for every target that uses the DB.
     add("kspAndroid", libs.room.compiler)
     // add("kspIosX64", libs.room.compiler)
