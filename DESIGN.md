@@ -260,3 +260,9 @@ Material motion patterns with the system's remove-animations setting honoured. B
 - **Don't** introduce a second accent hue in Ube; the system has one light.
 - **Don't** use Fraunces for numbers, labels, or buttons.
 - **Don't** wrap an iOS-style control or custom switch/dialog in Material clothing.
+
+### Year in review
+
+Preserve the full-screen, user-paced story. Lead with a cover and small-win cards, then existing cash-flow details, three manageable next steps, and the closing receipt. Wins acknowledge confirmed linked debt payments, completed recorded months within today's monthly limit, positive recorded cash flow, and the act of confirming. Never infer savings from missing transactions or present current budget settings as historical targets. Year-to-date payment comparisons stop at the same calendar date in the preceding year.
+
+Cards use Material surface roles and a brief settling check mark tied to the slide entrance; no loops or autoplay. Respect the existing animations setting. Previous / Next / Done buttons complement swipes and accessible actions. Slides scroll at large font sizes, constrain reading width on expanded windows, and leave room for navigation. Mask win amounts and supporting financial details with the existing hide-amounts behavior. Recommendations stay gentle and actionable, with a route to Budgets.

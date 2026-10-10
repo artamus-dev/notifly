@@ -44,6 +44,36 @@ IDs are `KI-NNN`, assigned in order and never reused.
 
 ## Open
 
+### KI-019: Demo navigation returns Home after Android display changes
+
+- **Status:** Open
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Demo mode, changing Android font size, display size or night mode while viewing Year in review
+- **Found:** 2026-10-10
+- **Tracking:** none
+
+**Symptoms:** The demo recap returns to Home after a display configuration change. Reproduced with phone and tablet emulator layouts. Real-ledger navigation has not been verified.
+
+**Cause:** Activity recreation does not consistently restore the current demo destination; the exact restoration cause has not been diagnosed.
+
+**Workaround:** Reopen Insights and select the review year after changing display settings.
+
+### KI-020: A debug reinstall can leave the app on a blank screen
+
+- **Status:** Open
+- **Severity:** Medium
+- **Area:** build
+- **Affects:** Debug app running during an installDebug update on Android 17 emulator
+- **Found:** 2026-10-10
+- **Tracking:** none
+
+**Symptoms:** Opening the app after reinstalling can show only the background and system bars. The device snapshot helper cannot read foreground content. Reproduced during two debug installations; release updates and physical hardware have not been verified.
+
+**Cause:** Not diagnosed. No AndroidRuntime crash was reported in the inspected logs.
+
+**Workaround:** Stop and reopen the debug app after installation.
+
 ### KI-011: Large category sets can reuse chart hues
 
 - **Status:** Open
@@ -60,6 +90,21 @@ IDs are `KI-NNN`, assigned in order and never reused.
 **Workaround:** Use category labels and amounts to identify shares.
 
 ## Limitations
+
+### KI-018: Year review comparisons reflect recorded history and today's budget
+
+- **Status:** Accepted
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Year in review progress cards
+- **Found:** 2026-10-10
+- **Tracking:** none
+
+**Symptoms:** Budget wins use the current monthly limit for both years and only completed months with confirmed records. Missing months are excluded; an incomplete recorded month can still appear within the limit. Debt cards compare confirmed linked payments, not historical balances.
+
+**Cause:** Budget settings and debt balances have no historical snapshots. Edited or deleted records and payment links change the recap (`YearProgress.kt`).
+
+**Workaround:** Keep records complete. Read the comparison labels as recorded activity, not proof of savings or a historical debt balance.
 
 ### KI-014: Pay schedule moves weekend paydays only, not public holidays
 
