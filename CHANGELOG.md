@@ -2,6 +2,26 @@
 
 Generated from published GitHub releases. Do not edit by hand.
 
+## [v0.8.0](https://github.com/kryoware/notifly/releases/tag/v0.8.0) — 2026-10-10
+
+<!-- Release notes generated using configuration in .github/release.yml at v0.8.0 -->
+
+## What's Changed
+### ✨ Features
+* feat(ui): peel the screen away on Back by @kryoware in https://github.com/kryoware/notifly/pull/72
+* feat: add small wins and next steps to year in review by @kryoware in https://github.com/kryoware/notifly/pull/76
+* feat(diagnostics): add opt-in transaction lifecycle metrics by @kryoware in https://github.com/kryoware/notifly/pull/77
+* feat: add transaction search history and refine selection by @kryoware in https://github.com/kryoware/notifly/pull/79
+* feat: add themed home screen widgets by @kryoware in https://github.com/kryoware/notifly/pull/78
+### 🐛 Fixes
+* fix(debts): allow partial and editable payment credits by @kryoware in https://github.com/kryoware/notifly/pull/71
+* fix(ui): make the balance count-up visible and longer by @kryoware in https://github.com/kryoware/notifly/pull/74
+* fix(home): keep account sheet from stealing the back gesture by @kryoware in https://github.com/kryoware/notifly/pull/73
+* fix(ui): span the bottom nav press ripple across the full pill by @kryoware in https://github.com/kryoware/notifly/pull/75
+
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.7.0...v0.8.0
+
 ## [v0.6.0](https://github.com/kryoware/notifly/releases/tag/v0.6.0) — 2026-10-09
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.6.0 -->
