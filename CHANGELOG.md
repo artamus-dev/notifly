@@ -2,6 +2,27 @@
 
 Generated from published GitHub releases. Do not edit by hand.
 
+## [v0.7.0](https://github.com/kryoware/notifly/releases/tag/v0.7.0) — 2026-10-10
+
+<!-- Release notes generated using configuration in .github/release.yml at v0.7.0 -->
+
+## What's Changed
+### ✨ Features
+* feat: add combinable filters to Transactions by @kryoware in https://github.com/kryoware/notifly/pull/62
+* feat(debts): add fee, extra-cost estimate, and debt dues on Bills tab by @kryoware in https://github.com/kryoware/notifly/pull/64
+* feat(categories): sort by name and use M3 list for delete destinations by @kryoware in https://github.com/kryoware/notifly/pull/65
+* feat(insights): add pay-period range, custom range and year review by @kryoware in https://github.com/kryoware/notifly/pull/66
+* feat(ui): standardize app controls and expand the Home add menu by @kryoware in https://github.com/kryoware/notifly/pull/68
+* feat: add Look & feel with live theme previews by @kryoware in https://github.com/kryoware/notifly/pull/67
+### 🐛 Fixes
+* fix: resolve open known issues KI-008, KI-009 and KI-011 by @kryoware in https://github.com/kryoware/notifly/pull/69
+* fix(build): order exportLibraryDefinitions before copyNonXmlValueResources by @kryoware in https://github.com/kryoware/notifly/pull/70
+### 🛠️ Other Changes
+* perf(ci): parallelise jobs and cut Gradle overhead by @kryoware in https://github.com/kryoware/notifly/pull/63
+
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.6.0...v0.7.0
+
 ## [v0.8.0](https://github.com/kryoware/notifly/releases/tag/v0.8.0) — 2026-10-10
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.8.0 -->
