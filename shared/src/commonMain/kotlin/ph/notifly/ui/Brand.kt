@@ -6,6 +6,7 @@ import notifly.shared.generated.resources.*
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.EaseOutCubic
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -120,12 +121,14 @@ private val countedUp = mutableSetOf<String>()
 /**
  * Progress 0..1 for a one-time entrance of the figure named [key]. Plays when [ready] first turns true,
  * unless [hidden] then or the key already played this launch; unhiding later does not play it.
+ * The roll waits at zero while [LocalEntranceHeld] covers the screen, so it is seen rather than spent under an overlay.
  */
 @Composable
 internal fun rememberCountUp(key: String, ready: Boolean, hidden: Boolean): () -> Float {
     val play = remember(key, ready) { ready && countedUp.add(key) && !hidden }
     val progress = remember(key, play) { Animatable(if (play) 0f else 1f) }
-    LaunchedEffect(progress) { if (play) progress.animateTo(1f, tween(800, easing = EmphasizedDecelerate)) }
+    val held = LocalEntranceHeld.current
+    LaunchedEffect(progress, held) { if (play && !held) progress.animateTo(1f, tween(1200, easing = EaseOutCubic)) }
     return { progress.value }
 }
 
@@ -143,8 +146,8 @@ internal fun rollDigits(text: String, progress: Float): String =
 internal fun CountUpMoney(
     minor: Long, key: String, ready: Boolean, hidden: Boolean, cents: Color, style: TextStyle, modifier: Modifier = Modifier,
     prefix: String = "", color: Color = Color.Unspecified, maxLines: Int = Int.MAX_VALUE, autoSize: TextAutoSize? = null, minLines: Int = 1,
+    progress: () -> Float = rememberCountUp(key, ready, hidden),
 ) {
-    val progress = rememberCountUp(key, ready, hidden)
     val final = money(minor)
     Text(AnnotatedString(prefix) + splitMoney(rollDigits(final, progress()), cents), color = color, style = style,
         maxLines = maxLines, minLines = minLines, autoSize = autoSize,
