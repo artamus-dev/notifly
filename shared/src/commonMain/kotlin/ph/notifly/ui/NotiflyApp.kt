@@ -3,6 +3,7 @@ package ph.notifly.ui
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.DrawableResource
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.scaleOut
@@ -312,7 +313,8 @@ fun NotiflyApp(
                     } }
                 }
                 composable("home") { val m = viewModel { HomeModel(transactions, apps, preferences, ledger, bills) }; Events(m, handle); HomeScreen(m, appLabels, snackbar, demo,
-                    allowed.filter { it.listening }.map { it.label }, permissionAvailable, requestPermission) }
+                    allowed.filter { it.listening }.map { it.label }, permissionAvailable, requestPermission,
+                    settled = transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible) }
                 composable("insights") { val m = viewModel { InsightsModel(transactions, preferences, ledger, debts) }; Events(m, handle)
                     AppDestination("Insights", snackbar, actions = { SettingsAction() }, flexible = true, subtitle = if (demo) "Demo" else null) { InsightsScreen(m, appLabels) } }
                 composable("year/{year}", arguments = listOf(navArgument("year") { type = NavType.IntType })) {
