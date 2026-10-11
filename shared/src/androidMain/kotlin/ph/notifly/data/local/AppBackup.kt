@@ -20,17 +20,17 @@ import java.util.zip.ZipOutputStream
  * Notification text is scrubbed from the snapshot; it must never leave the device.
  */
 object AppBackup {
-    private const val DATABASE = "notifly.db"
+    const val EXTRA_RESTORE_FAILED = "ph.notifly.extra.RESTORE_FAILED"
     private const val DATABASE_ENTRY = "notifly.db"
     private const val PREFERENCES_ENTRY = "preferences.txt"
     private const val MAX_DATABASE_BYTES = 512L * 1024 * 1024
     private const val MAX_PREFERENCES_BYTES = 256L * 1024
 
-    fun export(context: Context, preferences: String, output: OutputStream) {
+    fun export(context: Context, preferences: String, output: OutputStream) = output.use {
         val snapshot = File(context.cacheDir, "backup-${System.nanoTime()}.db")
         try {
             // VACUUM INTO cannot run inside a transaction, so use a dedicated connection rather than Room's.
-            BundledSQLiteDriver().open(context.getDatabasePath(DATABASE).path).use {
+            BundledSQLiteDriver().open(context.getDatabasePath(DATABASE_NAME).path).use {
                 it.execSQL("VACUUM INTO '${snapshot.path.replace("'", "''")}'")
             }
             BundledSQLiteDriver().open(snapshot.path).use {
@@ -72,11 +72,16 @@ object AppBackup {
                 }
             }
             require(database && preferences != null) { "Not a Notifly backup" }
-            val version = BundledSQLiteDriver().open(staged.path).use { connection ->
-                connection.prepare("PRAGMA user_version").use { it.step(); it.getLong(0) }
+            BundledSQLiteDriver().open(staged.path).use { connection ->
+                val version = connection.prepare("PRAGMA user_version").use { it.step(); it.getLong(0) }
+                // Room would wipe a newer schema as a downgrade.
+                require(version in 1..DATABASE_VERSION) { "Unsupported backup version" }
+                // Room's identity check ignores triggers and views; a crafted file could run its own SQL in the app.
+                val extras = connection.prepare("SELECT COUNT(*) FROM sqlite_master WHERE type IN ('trigger', 'view')").use { it.step(); it.getLong(0) }
+                require(extras == 0L) { "Unexpected schema objects" }
+                // Room trusts a matching identity hash without checking tables; without one it validates the full schema.
+                connection.execSQL("DROP TABLE IF EXISTS room_master_table")
             }
-            // Room would wipe a newer schema as a downgrade.
-            require(version in 1..DATABASE_VERSION) { "Unsupported backup version" }
             val room = getRoomDatabase(Room.databaseBuilder<AppDatabase>(context.applicationContext, staged.path))
             try {
                 room.useReaderConnection { it.usePrepared("SELECT COUNT(*) FROM transactions") { statement -> statement.step() } }
@@ -92,25 +97,30 @@ object AppBackup {
         }
     }
 
-    /** Swaps in a staged database and restarts the app process. Does not return. */
-    fun replaceAndRestart(context: Context, staged: Staged, live: AppDatabase, activity: ComponentName) {
-        // Closing checkpoints the live WAL; a leftover WAL replayed onto the new file would corrupt it.
+    /**
+     * Closes [live] and moves the staged database over it. Returns false if the old database is still in place.
+     * Room cannot reopen a closed database, so call [restart] afterwards either way.
+     */
+    fun replace(context: Context, staged: Staged, live: AppDatabase): Boolean {
         live.close()
-        try {
-            val target = context.getDatabasePath(DATABASE)
-            listOf("-wal", "-shm", "-journal").forEach { File(target.path + it).delete() }
-            staged.database.renameTo(target)
-        } finally {
-            // Room cannot reopen a closed database, so restart even if the rename failed.
-            // Relaunch the running activity directly: the launcher-alias trampoline does not survive the process exit.
-            context.startActivity(Intent.makeRestartActivityTask(activity))
-            Runtime.getRuntime().exit(0)
-        }
+        val target = context.getDatabasePath(DATABASE_NAME)
+        if (!staged.database.renameTo(target)) return false
+        // The old database's WAL would be replayed onto the new file and corrupt it.
+        listOf("-wal", "-shm", "-journal").forEach { File(target.path + it).delete() }
+        delete(staged.database)
+        return true
+    }
+
+    /** Relaunches [activity] directly in a fresh process; the launcher-alias trampoline does not survive the exit. */
+    fun restart(context: Context, activity: ComponentName, failed: Boolean): Nothing {
+        context.startActivity(Intent.makeRestartActivityTask(activity).putExtra(EXTRA_RESTORE_FAILED, failed))
+        Runtime.getRuntime().exit(0)
+        error("unreachable")
     }
 
     fun discard(staged: Staged) = delete(staged.database)
 
-    private fun delete(file: File) = listOf("", "-wal", "-shm", "-journal").forEach { File(file.path + it).delete() }
+    private fun delete(file: File) = listOf("", "-wal", "-shm", "-journal", ".lck").forEach { File(file.path + it).delete() }
 
     private inline fun <T> SQLiteConnection.use(block: (SQLiteConnection) -> T): T = try { block(this) } finally { close() }
 

@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
@@ -49,14 +50,25 @@ actual fun rememberAppBackup(onMessage: suspend (String) -> Unit): AppBackupFile
                 message("Couldn't restore this file. Choose a Notifly backup made by this or an older version of the app.")
                 return@launch
             }
-            try {
-                preferences.restore(staged.preferences)
-                withContext(Dispatchers.IO) { AppBackup.replaceAndRestart(context, staged, database, activity) }
-            } catch (e: CancellationException) { AppBackup.discard(staged); throw e }
+            val previous = preferences.backup()
+            try { preferences.restore(staged.preferences) }
+            catch (e: CancellationException) { AppBackup.discard(staged); throw e }
             catch (_: Exception) {
                 AppBackup.discard(staged)
                 busy = false
                 message("Couldn't restore this backup. Your data was not changed.")
+                return@launch
+            }
+            // Once the live database is closed the app must restart, so finish even if the screen goes away.
+            withContext(NonCancellable + Dispatchers.IO) {
+                var replaced = false
+                try {
+                    replaced = runCatching { AppBackup.replace(context, staged, database) }.getOrDefault(false)
+                    if (!replaced) {
+                        AppBackup.discard(staged)
+                        runCatching { preferences.restore(previous) }
+                    }
+                } finally { AppBackup.restart(context, activity, failed = !replaced) }
             }
         }
     }
