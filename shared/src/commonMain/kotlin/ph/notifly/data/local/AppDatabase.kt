@@ -8,9 +8,11 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 
+const val DATABASE_VERSION = 19
+
 @Database(
     entities = [TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class, BudgetGroupEntity::class, BudgetGroupCategoryEntity::class, FinancialConfigEntity::class, RecordIdentityAliasEntity::class, DebtEntity::class, DebtPaymentEntity::class],
-    version = 19,
+    version = DATABASE_VERSION,
 )
 @ConstructedBy(AppDatabaseConstructor::class)
 abstract class AppDatabase : RoomDatabase() {

@@ -139,6 +139,8 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             launchRoute.value = intent.getStringExtra(EXTRA_ROUTE)
             importSharedImage(intent)
+            if (intent.getBooleanExtra(ph.notifly.data.local.AppBackup.EXTRA_RESTORE_FAILED, false))
+                messages.trySend("Couldn't restore the backup. Your data was not changed.")
         }
         refreshNotificationsAllowed()
         // Started only, so a result arriving mid-rotation waits in the channel for the new activity.

@@ -311,6 +311,29 @@ transaction linked to the debt counts toward it.
 **Workaround:** Delete the hand-made bill, or link its payment transaction to the
 debt with "Link existing" on the debt page.
 
+### KI-023: Restoring a backup drops kept notification text and keeps the device PIN
+
+- **Status:** Accepted
+- **Severity:** Low
+- **Area:** security
+- **Affects:** Settings > Back up all data / Restore from backup (Android)
+- **Found:** 2026-10-11
+- **Tracking:** none
+
+**Symptoms:** After a restore, Notification log entries show no raw text even
+if "keep raw text" was on when the backup was made. The app PIN and biometric
+unlock are whatever was set on the restoring device, not the backed-up ones.
+A backup made by a newer app version is rejected.
+
+**Cause:** Notification text must never leave the device, so the export clears
+`raw_captures.body` and `extras` and vacuums the snapshot
+(`shared/src/androidMain/kotlin/ph/notifly/data/local/AppBackup.kt`). App-lock
+keys are not in the preference allow-list (`AppPreferences.backup`). Room would
+wipe a newer schema as a downgrade, so restore refuses it.
+
+**Workaround:** Set the PIN again after restoring on a new device. Update the
+app before restoring a backup from a newer version.
+
 ## Resolved
 
 ### KI-017: A partial debt credit can't be changed after linking
