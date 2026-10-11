@@ -8,4 +8,5 @@
     <string name="widget_bills_description">Bills, installments and card dues in the next 5 days</string>
     <string name="widget_budget_label">Remaining budget</string>
     <string name="widget_budget_description">What’s left to spend this week, fortnight, month or pay period</string>
+    <string name="widget_loading">Loading</string>
 </resources>

@@ -68,6 +68,8 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import java.util.Date
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -93,6 +95,7 @@ import ph.notifly.domain.model.Bill
 import ph.notifly.domain.model.CapturedDraft
 import ph.notifly.domain.model.PaySchedule
 import ph.notifly.domain.model.Transaction
+import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.TransactionType
 import ph.notifly.domain.model.DebtStatus
 import ph.notifly.domain.model.debtStatuses
@@ -235,6 +238,11 @@ class CapturesWidget : GlanceAppWidget(), KoinComponent {
     private val preferences: AppPreferences by inject()
 
     override val sizeMode = SizeMode.Responsive(setOf(DpSize(180.dp, 110.dp), DpSize(250.dp, 110.dp)))
+    override val previewSizeMode = sizeMode
+
+    override suspend fun providePreview(context: Context, widgetCategory: Int) {
+        provideContent { WidgetTheme(schemes(context, Appearance())) { Captures(PreviewData.captures(), quiet = false) } }
+    }
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val data = combine(transactions.observeAll(), ledger.observeDrafts(), looks(preferences), ::CapturesData)
@@ -319,6 +327,11 @@ class BillsWidget : GlanceAppWidget(), KoinComponent {
     private val preferences: AppPreferences by inject()
 
     override val sizeMode = SizeMode.Responsive(setOf(DpSize(110.dp, 40.dp), DpSize(180.dp, 40.dp), DpSize(110.dp, 110.dp), DpSize(180.dp, 110.dp)))
+    override val previewSizeMode = sizeMode
+
+    override suspend fun providePreview(context: Context, widgetCategory: Int) {
+        provideContent { WidgetTheme(schemes(context, Appearance())) { Bills(PreviewData.dues(today()), today(), quiet = false) } }
+    }
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val ledgerState = combine(debts.observeDebts(), debts.observePayments(), transactions.observeAll(), ledger.observeAccounts()) {
@@ -431,6 +444,15 @@ class BudgetWidget : GlanceAppWidget(), KoinComponent {
 
     override val sizeMode = SizeMode.Responsive(setOf(DpSize(110.dp, 40.dp), DpSize(180.dp, 40.dp), DpSize(250.dp, 40.dp),
         DpSize(110.dp, 110.dp), DpSize(250.dp, 110.dp)))
+    override val previewSizeMode = sizeMode
+
+    override suspend fun providePreview(context: Context, widgetCategory: Int) {
+        val schemes = schemes(context, Appearance())
+        val today = today()
+        val data = BudgetData(PreviewData.budgetRows(today), emptyList(), null, Look(Appearance(), quiet = false))
+        val config = BudgetWidgetConfig(BudgetCadence.MONTHLY, LocalDate(today.year, today.month, 1), 15_000_00)
+        provideContent { WidgetTheme(schemes) { Budget(config, data, today, schemes, open(context, "insights")) } }
+    }
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val data = combine(transactions.observeAll(), ledger.observeDrafts(), preferences.paySchedule, looks(preferences), ::BudgetData)
@@ -514,4 +536,31 @@ private fun Budget(config: BudgetWidgetConfig?, data: BudgetData, today: LocalDa
 
 class BudgetWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = BudgetWidget()
+}
+
+// ---------------------------------------------------------------- Picker previews
+
+/** Made-up rows for the launcher's widget picker; never real data. */
+private object PreviewData {
+    fun captures(): List<WidgetCapture> {
+        val now = Clock.System.now()
+        return listOf(
+            WidgetCapture("Coffee", null, 185_00, TransactionType.EXPENSE, confirmed = false, now - 12.minutes, "transactions"),
+            WidgetCapture("Groceries", null, 1_242_50, TransactionType.EXPENSE, confirmed = true, now - 95.minutes, "transactions"),
+        )
+    }
+
+    fun dues(today: LocalDate): List<WidgetDue> = listOf(
+        WidgetDue("Electricity", today, 2_340_00, "bills"),
+        WidgetDue("Internet", today.plus(2, DateTimeUnit.DAY), 1_699_00, "bills"),
+        WidgetDue("Card payment", today.plus(4, DateTimeUnit.DAY), 8_500_00, "bills"),
+    )
+
+    fun budgetRows(today: LocalDate): List<Transaction> {
+        fun row(title: String, minor: Long, status: TransactionStatus) = Transaction(title = title, amountMinor = minor,
+            type = TransactionType.EXPENSE, status = status, category = "Other",
+            occurredAt = LocalDate(today.year, today.month, 1).atStartOfDayIn(zone()), sourceApp = null, captureId = null, accountId = 0)
+        return listOf(row("Groceries", 4_250_00, TransactionStatus.CONFIRMED), row("Transport", 2_100_00, TransactionStatus.CONFIRMED),
+            row("Coffee", 185_00, TransactionStatus.NEEDS_REVIEW))
+    }
 }
