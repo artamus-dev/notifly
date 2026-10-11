@@ -112,4 +112,25 @@ class BudgetsControlsTest {
         compose.onNodeWithText("Save budgets").performClick()
         compose.onNodeWithText("Monthly budget").assertIsFocused().assertIsDisplayed()
     }
+
+    @Test fun percentagePreviewAndSharedCategoryNameFollowEditsAndSave() {
+        val ledger = DemoLedger(DemoTransactions())
+        val category = runBlocking { ledger.observeCategories().first().first { it.type == TransactionType.EXPENSE } }
+        val model = BudgetsModel(ledger)
+        model.loadGroups(emptyList())
+        model.plannedIncomeDraft = "1000.01"
+        model.addGroup()
+        model.updateGroup(model.groupDrafts!!.single().copy(name = "Essentials", amount = "12.34", percent = true, categoryIds = setOf(category.id)))
+        compose.setContent { NotiflyTheme { Surface(Modifier.fillMaxSize()) { BudgetsScreen(model) } } }
+        compose.waitUntil { model.state.value != null }
+        compose.onNodeWithText("Monthly limit · ₱123.40").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Percent of planned income").performTextReplacement("10")
+        compose.onNodeWithText("Monthly limit · ₱100.00").performScrollTo().assertIsDisplayed()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Shares Essentials limit"))
+        compose.onNodeWithText("Shares Essentials limit").assertIsDisplayed()
+        compose.onNodeWithText("Save budgets").performClick()
+        compose.waitUntil { runBlocking { ledger.observeBudgetGroups().first().isNotEmpty() } }
+        assertEquals(10_000L, runBlocking { ledger.observeBudgetGroups().first().single().limit(100_001) })
+        assertNull(runBlocking { ledger.observeCategories().first().first { it.id == category.id }.budgetMinor })
+    }
 }

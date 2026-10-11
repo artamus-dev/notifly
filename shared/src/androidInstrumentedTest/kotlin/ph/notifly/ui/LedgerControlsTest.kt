@@ -11,6 +11,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.test.core.app.ApplicationProvider
@@ -492,5 +493,50 @@ class LedgerControlsTest {
         compose.onNode(isFocused()).performTextInput("Account 24")
         compose.onNodeWithText(longName).assertExists().performClick()
         compose.runOnIdle { Assert.assertEquals(24L, editor.state.value.accountId) }
+    }
+
+    @Test fun accountAssignmentKeepsReviewAndDiscardSeparateAtLargeText() {
+        val transactions = DemoTransactions()
+        val baseLedger = DemoLedger(transactions)
+        val original = runBlocking { baseLedger.observeDrafts().first().single() }
+        val title = "[TEST] Purchase awaiting account assignment with a long merchant name"
+        val drafts = kotlinx.coroutines.flow.MutableStateFlow(listOf(original.copy(title = title), original.copy(id = 2, title = "[TEST] Keep this draft")))
+        val ledger = object : LedgerRepository by baseLedger {
+            override fun observeDrafts() = drafts
+            override suspend fun deleteDraft(id: Long) { drafts.value = drafts.value.filterNot { it.id == id } }
+        }
+        val model = LedgerSettingsModel(ledger, DemoAllowList())
+        var route by mutableStateOf<String?>(null)
+        var dark by mutableStateOf(false)
+        compose.setContent {
+            LaunchedEffect(model) { model.events.collect { if (it is UiEvent.Navigate) route = it.route } }
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1.3f)) {
+                NotiflyTheme(themeMode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT) {
+                    Surface(Modifier.fillMaxSize()) { AccountReviewScreen(model) }
+                }
+            }
+        }
+        compose.waitUntil { model.state.value.loaded }
+        compose.onNodeWithText(title).performScrollTo().performClick()
+        compose.waitUntil { route == "draft/${original.id}" }
+        screenshot("assign-accounts-light-large.png")
+        compose.runOnIdle { dark = true }
+        screenshot("assign-accounts-dark-large.png")
+        compose.runOnIdle { route = null }
+        compose.onNodeWithContentDescription("Discard $title").assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performScrollTo().performClick()
+        compose.onNodeWithText("Discard draft?").assertIsDisplayed()
+        compose.onNode(hasText(title) and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.runOnIdle { Assert.assertNull(route) }
+        Assert.assertEquals(2, drafts.value.size)
+        compose.onNodeWithContentDescription("Discard $title").performClick()
+        compose.onNodeWithText("Discard").performClick()
+        compose.waitUntil { drafts.value.size == 1 }
+        Assert.assertEquals(2L, drafts.value.single().id)
+        compose.onNodeWithContentDescription("Discard [TEST] Keep this draft").performScrollTo().performClick()
+        compose.onNodeWithText("Discard").performClick()
+        compose.onNodeWithText("No drafts need account assignment.").assertIsDisplayed()
+        Assert.assertEquals(2, runBlocking { transactions.observeAll().first().size })
     }
 }
