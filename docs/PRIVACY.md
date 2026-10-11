@@ -56,6 +56,9 @@ app startup, before your
 preference loads, is not captured; and a report already queued on the device
 before you turn reporting off may still be delivered once you turn it back on.
 
-There are no advertising SDKs. Android backup is disabled. Uninstalling
-the app removes its local data. You can revoke notification access in Android
+There are no advertising SDKs. Android backup is disabled. You can save a
+backup file yourself from Settings > Your data; it holds your accounts,
+transactions, bills, debts and settings, but no notification text and no app
+PIN. The file is not encrypted and goes only where you choose to save it.
+Uninstalling the app removes its local data. You can revoke notification access in Android
 Settings and disable individual apps in Notifly's allow-list at any time.

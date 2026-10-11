@@ -142,6 +142,38 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     }
 
     suspend fun setPalette(value: NotiflyPalette) { store.edit { it[paletteKey] = value.name } }
+
+    // App lock state stays on this device: a backup must never set or clear the PIN.
+    private val backupStrings = listOf(recentSearchesKey, paletteKey, themeModeKey, homeAccountOrderKey, payScheduleKey)
+    private val backupBooleans = listOf(onboardingKey, hideAmountsKey, retentionKey, crashReportingKey, billPromptDismissedKey)
+    private val backupLongs = listOf(monthlyBudgetKey)
+    private val backupInts = listOf(billReminderDaysKey)
+
+    /** One `name=base64(value)` line per set backup key. */
+    suspend fun backup(): String {
+        val prefs = data.first()
+        return (backupStrings + backupBooleans + backupLongs + backupInts).mapNotNull { key ->
+            prefs[key]?.let { "${key.name}=${Base64.encode(it.toString().encodeToByteArray())}" }
+        }.joinToString("\n")
+    }
+
+    /** Replaces every backup key; unknown and app-lock keys in [backup] are ignored. Throws before writing if malformed. */
+    suspend fun restore(backup: String) {
+        val values = backup.lines().filter(String::isNotBlank).associate { line ->
+            val parts = line.split('=', limit = 2)
+            require(parts.size == 2) { "Malformed preference line" }
+            parts[0] to Base64.decode(parts[1]).decodeToString()
+        }
+        val booleans = backupBooleans.associateWith { values[it.name]?.toBooleanStrict() }
+        val longs = backupLongs.associateWith { values[it.name]?.toLong() }
+        val ints = backupInts.associateWith { values[it.name]?.toInt() }
+        store.edit { prefs ->
+            backupStrings.forEach { key -> values[key.name]?.let { prefs[key] = it } ?: prefs.remove(key) }
+            booleans.forEach { (key, value) -> if (value != null) prefs[key] = value else prefs.remove(key) }
+            longs.forEach { (key, value) -> if (value != null) prefs[key] = value else prefs.remove(key) }
+            ints.forEach { (key, value) -> if (value != null) prefs[key] = value else prefs.remove(key) }
+        }
+    }
     suspend fun setThemeMode(value: ThemeMode) { store.edit { it[themeModeKey] = value.name } }
     suspend fun completeOnboarding() { store.edit { it[onboardingKey] = true } }
     suspend fun resetOnboarding() { store.edit { it[onboardingKey] = false } }

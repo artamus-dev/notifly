@@ -88,6 +88,7 @@ Privacy is part of the architecture. You can't switch it off in settings.
 - Keeping raw notification text is **off** by default. If you turn it on, the text stays on the device for troubleshooting only.
 - Crash reporting (Sentry) is **opt-in**, off by default, and strips exception messages, screenshots and transaction data.
 - Android backup and device transfer exclude the ledger and notification data.
+- A manual backup file (Settings > Your data) restores the ledger and settings; it never contains notification text or the app PIN.
 
 The full draft policy is in [`docs/PRIVACY.md`](docs/PRIVACY.md).
 
