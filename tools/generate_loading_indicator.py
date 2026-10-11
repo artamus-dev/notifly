@@ -15,13 +15,12 @@ CENTER = 24.0  # 48dp container
 RADIUS = 19.0  # 38dp active indicator
 SAMPLES = 72
 MORPH_MS = 650
-DEGREES_PER_LOOP = 360
 
 
-def wavy(lobes, depth, sharpness=1.0):
+def wavy(lobes, depth):
     def r(theta):
         wave = (1 + math.cos(lobes * theta)) / 2
-        return 1 - depth + 2 * depth * wave ** sharpness
+        return 1 - depth + 2 * depth * wave
     return r
 
 
@@ -35,10 +34,7 @@ def polygon(sides, roundness):
 
 # ponytail: AnimatedVectorDrawable rejects pathType keyframes and AnimatorSet cannot repeat, so only two shapes
 # morph (reversing). Chain more shapes with exact androidx.graphics.shapes cubics if a longer sequence is wanted.
-SHAPES = (
-    ("cookie_9", wavy(9, 0.08)),
-    ("pentagon", polygon(5, 0.3)),
-)
+SHAPES = (wavy(9, 0.08), polygon(5, 0.3))  # cookie 9, pentagon
 
 
 def path(radius):
@@ -54,7 +50,7 @@ def path(radius):
 
 
 def main():
-    paths = [path(radius) for _, radius in SHAPES]
+    paths = [path(radius) for radius in SHAPES]
     commands = {re.sub(r"[-\d.,\s]+", "", p) for p in paths}
     assert len(commands) == 1, "every pathData needs the same command sequence to morph"
     OUT.write_text(f"""<?xml version="1.0" encoding="utf-8"?>
@@ -73,7 +69,7 @@ def main():
     </aapt:attr>
     <target android:name="spin">
         <aapt:attr name="android:animation">
-            <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="{DEGREES_PER_LOOP}"
+            <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="360"
                 android:duration="{MORPH_MS * 4}" android:repeatCount="infinite"
                 android:interpolator="@android:interpolator/linear" />
         </aapt:attr>

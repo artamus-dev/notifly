@@ -23,7 +23,8 @@ Compose Multiplatform.
 Platform-rendered launcher and Android 12 splash assets have a scoped
 exception: they may use Android system black/white resources because they are
 outside Compose and cannot access `MaterialTheme`. Widget loading layouts
-(`res/layout/widget_loading.xml`) are RemoteViews and may use Android system
+(`res/layout/widget_loading.xml`, `res/values*/widget_colors.xml` and
+`res/drawable/widget_loading_indicator.xml`) are RemoteViews and may use Android system
 colour resources: `system_accent*`/`system_neutral*` on API 31+, black/white
 below, where the container matches the surface.
 

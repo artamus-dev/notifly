@@ -19,10 +19,7 @@ import ph.notifly.data.diagnostics.CrashReporting
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.di.androidModule
 import ph.notifly.di.sharedModule
-import androidx.glance.appwidget.GlanceAppWidgetManager
-import ph.notifly.android.widget.BillsWidgetReceiver
-import ph.notifly.android.widget.BudgetWidgetReceiver
-import ph.notifly.android.widget.CapturesWidgetReceiver
+import ph.notifly.android.widget.publishWidgetPreviews
 import ph.notifly.android.widget.refreshWidgets
 import ph.notifly.domain.repository.BillRepository
 import ph.notifly.domain.repository.DebtRepository
@@ -85,13 +82,7 @@ class NotiflyApplication : Application(), KoinComponent {
                 preferences.hideAmounts, preferences.pinSet, preferences.paySchedule)
                 .collectLatest { delay(500); refreshWidgets(this@NotiflyApplication) }
         }
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.VANILLA_ICE_CREAM) scope.launch {
-            // The platform rate-limits this; a rejected call just keeps the previous preview.
-            val manager = GlanceAppWidgetManager(this@NotiflyApplication)
-            runCatching { manager.setWidgetPreviews(CapturesWidgetReceiver::class) }
-            runCatching { manager.setWidgetPreviews(BillsWidgetReceiver::class) }
-            runCatching { manager.setWidgetPreviews(BudgetWidgetReceiver::class) }
-        }
+        scope.launch { publishWidgetPreviews(this@NotiflyApplication) }
         scope.launch {
             val launcher = LauncherIcons(packageManager, packageName)
             preferences.appearance.combine(launches) { appearance, _ -> appearance }

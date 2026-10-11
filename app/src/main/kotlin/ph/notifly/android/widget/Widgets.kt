@@ -68,7 +68,6 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import java.util.Date
 import kotlin.time.Clock
-import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -213,6 +212,21 @@ suspend fun refreshWidgets(context: Context) {
     val midnight = today().plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone()).toEpochMilliseconds()
     context.getSystemService(AlarmManager::class.java).set(AlarmManager.RTC, midnight, PendingIntent.getBroadcast(context, 0,
         Intent(context, WidgetClockReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+}
+
+/**
+ * Publishes the picker previews on Android 15+. An app update clears them and the platform rate-limits this call,
+ * so it runs once per install; a rejected call is retried on the next process start.
+ */
+suspend fun publishWidgetPreviews(context: Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
+    val installed = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+    val published = context.getSharedPreferences("widget_previews", Context.MODE_PRIVATE)
+    if (published.getLong("installed", -1) == installed) return
+    val manager = GlanceAppWidgetManager(context)
+    val results = listOf(CapturesWidgetReceiver::class, BillsWidgetReceiver::class, BudgetWidgetReceiver::class)
+        .map { runCatching { manager.setWidgetPreviews(it) }.getOrNull() }
+    if (results.all { it == GlanceAppWidgetManager.SET_WIDGET_PREVIEWS_RESULT_SUCCESS }) published.edit().putLong("installed", installed).apply()
 }
 
 /** Midnight, a clock change or a time-zone change: dates on every widget may have moved. */
@@ -540,7 +554,7 @@ class BudgetWidgetReceiver : GlanceAppWidgetReceiver() {
 
 // ---------------------------------------------------------------- Picker previews
 
-/** Made-up rows for the launcher's widget picker; never real data. */
+/** Made-up rows for the launcher's widget picker; never real data. Captures shows two rows: a third clips in the 4x2 picker card. */
 private object PreviewData {
     fun captures(): List<WidgetCapture> {
         val now = Clock.System.now()
@@ -559,7 +573,8 @@ private object PreviewData {
     fun budgetRows(today: LocalDate): List<Transaction> {
         fun row(title: String, minor: Long, status: TransactionStatus) = Transaction(title = title, amountMinor = minor,
             type = TransactionType.EXPENSE, status = status, category = "Other",
-            occurredAt = LocalDate(today.year, today.month, 1).atStartOfDayIn(zone()), sourceApp = null, captureId = null, accountId = 0)
+            occurredAt = LocalDate(today.year, today.month, 1).atStartOfDayIn(zone()), // inside the budget period; the widget reads no ids
+            sourceApp = null, captureId = null, accountId = 0)
         return listOf(row("Groceries", 4_250_00, TransactionStatus.CONFIRMED), row("Transport", 2_100_00, TransactionStatus.CONFIRMED),
             row("Coffee", 185_00, TransactionStatus.NEEDS_REVIEW))
     }
