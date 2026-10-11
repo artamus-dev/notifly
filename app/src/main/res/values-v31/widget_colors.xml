@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widget loading layout only: RemoteViews can't reach MaterialTheme. surface, primaryContainer, onPrimaryContainer. -->
+<resources>
+    <color name="widget_loading_surface">@android:color/system_neutral1_10</color>
+    <color name="widget_loading_container">@android:color/system_accent1_100</color>
+    <color name="widget_loading_active">@android:color/system_accent1_900</color>
+</resources>

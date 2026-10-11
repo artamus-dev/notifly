@@ -19,6 +19,7 @@ import ph.notifly.data.diagnostics.CrashReporting
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.di.androidModule
 import ph.notifly.di.sharedModule
+import ph.notifly.android.widget.publishWidgetPreviews
 import ph.notifly.android.widget.refreshWidgets
 import ph.notifly.domain.repository.BillRepository
 import ph.notifly.domain.repository.DebtRepository
@@ -81,6 +82,7 @@ class NotiflyApplication : Application(), KoinComponent {
                 preferences.hideAmounts, preferences.pinSet, preferences.paySchedule)
                 .collectLatest { delay(500); refreshWidgets(this@NotiflyApplication) }
         }
+        scope.launch { publishWidgetPreviews(this@NotiflyApplication) }
         scope.launch {
             val launcher = LauncherIcons(packageManager, packageName)
             preferences.appearance.combine(launches) { appearance, _ -> appearance }
