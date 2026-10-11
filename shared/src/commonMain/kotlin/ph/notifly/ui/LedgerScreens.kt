@@ -4,6 +4,7 @@ import org.jetbrains.compose.resources.painterResource
 import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.symbol_clear
 import notifly.shared.generated.resources.symbol_check
+import notifly.shared.generated.resources.symbol_delete
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectableGroup
@@ -352,7 +353,7 @@ fun CategoriesScreen(model: LedgerSettingsModel) {
     val s by model.state.collectAsState()
     var type by remember { mutableStateOf(TransactionType.EXPENSE) }
     val categories = remember(s.categories, type) { s.categories.filter { it.type == type }.sortedWith(categoryOrder) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         item { Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             listOf(TransactionType.INCOME, TransactionType.EXPENSE).forEach { item ->
                 FilterChip(type == item, { type = item },
@@ -362,10 +363,13 @@ fun CategoriesScreen(model: LedgerSettingsModel) {
             }
         } }
         item { Button(onClick = { model.navigate("category/0/${type.name}") }, Modifier.fillMaxWidth()) { Text("Add category") } }
-        items(categories, key = { it.id }) { category ->
-            SettingsRow(category.name, if (category.archived) "Archived" else category.budgetMinor?.let { "Monthly budget · ${money(it)}" } ?: "",
-                onClick = { model.navigate("category/${category.id}/${type.name}") })
-        }
+        if (s.loaded && categories.isEmpty()) item { Text("Add a ${type.name.lowercase()} category to organize your transactions.") }
+        if (categories.isNotEmpty()) item { SettingsGroup {
+            categories.forEach { category ->
+                SettingsRow(category.name, if (category.archived) "Archived" else category.budgetMinor?.let { "Monthly budget · ${money(it)}" },
+                    onClick = { model.navigate("category/${category.id}/${type.name}") })
+            }
+        } }
     }
 }
 
@@ -471,17 +475,22 @@ fun AccountReviewScreen(model: LedgerSettingsModel) {
     val s by model.state.collectAsState()
     var discard by remember { mutableStateOf<CapturedDraft?>(null) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-        item { Text("Select an account and check the details before confirming. These drafts are not counted in your balance.") }
+        item { Text("Select an account and check the details before confirming. These drafts are not counted in your balance.",
+            Modifier.padding(vertical = Space.sm), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         if (s.loaded && s.drafts.isEmpty()) item { Text("No drafts need account assignment.") }
         items(s.drafts, key = { it.id }) { draft ->
-            Column {
-                SettingsRow(draft.title, "${money(draft.amountMinor)} · ${draft.type.name.lowercase()}" + (draft.accountHint?.let { " · Ending $it" } ?: ""),
-                    onClick = { model.navigate("draft/${draft.id}") })
-                TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { discard = draft }) { Text("Discard draft") }
+            SettingsGroup {
+                SettingsRow(draft.title, "${money(draft.amountMinor)} · ${draft.type.name.lowercase().replaceFirstChar { it.uppercase() }}" + (draft.accountHint?.let { " · Ending $it" } ?: ""),
+                    onClick = { model.navigate("draft/${draft.id}") },
+                    trailingContent = { IconTooltip("Discard draft") {
+                        IconButton(onClick = { discard = draft }, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
+                            Icon(painterResource(Res.drawable.symbol_delete), "Discard ${draft.title}", tint = MaterialTheme.colorScheme.error)
+                        }
+                    } })
             }
         }
     }
-    discard?.let { draft -> AlertDialog(onDismissRequest = { discard = null }, title = { Text("Discard draft?") },
+    discard?.let { draft -> AlertDialog(onDismissRequest = { discard = null }, title = { Text("Discard draft?") }, text = { Text(draft.title) },
         confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { model.discardDraft(draft.id); discard = null }) { Text("Discard") } },
         dismissButton = { TextButton(onClick = { discard = null }) { Text("Cancel") } }) }
 }
