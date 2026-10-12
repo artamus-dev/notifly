@@ -3,5 +3,6 @@
     <application>
         <!-- Matches the app manifest; without it SentryInitProvider crashes the test process on a missing DSN. -->
         <meta-data android:name="io.sentry.auto-init" android:value="false" />
+        <activity android:name="ph.notifly.ui.FoldableTestActivity" android:exported="false" />
     </application>
 </manifest>

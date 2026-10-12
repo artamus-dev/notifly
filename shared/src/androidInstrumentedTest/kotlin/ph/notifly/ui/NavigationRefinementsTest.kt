@@ -55,21 +55,22 @@ class NavigationRefinementsTest {
         compose.onNodeWithContentDescription("Debts").assertIsNotSelected()
     }
 
-    @Test fun themeChoicesFillWidthAndBecomeRadioRowsAtLargeText() {
+    @Test fun themeChoicesStayOnOneRowAndBecomeRadioRowsAtLargeText() {
         var large by mutableStateOf(false)
         var selected by mutableStateOf(ThemeMode.SYSTEM)
         compose.setContent {
-            val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, if (large) 2f else 1f)) {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(if (large) 2f else 1f)) {
                 NotiflyTheme {
-                    Box(Modifier.width(if (large) 280.dp else 320.dp)) { ThemeModeChoices(selected) { selected = it } }
+                    Box(Modifier.width(if (large) 280.dp else 360.dp)) { ThemeModeChoices(selected) { selected = it } }
                 }
             }
         }
-        val normal = listOf("System", "Light", "Dark").map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot }
-        Assert.assertEquals(normal[0].width, normal[1].width, 2f)
-        Assert.assertEquals(normal[1].width, normal[2].width, 2f)
+        val normal = listOf("System", "Light", "Dark").map {
+            compose.onNode(hasClickAction() and hasAnyDescendant(hasText(it)), useUnmergedTree = true)
+                .assertWidthIsAtLeast(48.dp).assertTouchHeightIsEqualTo(48.dp).fetchSemanticsNode().boundsInRoot
+        }
         Assert.assertEquals(normal[0].top, normal[1].top, 2f)
+        Assert.assertEquals(normal[1].top, normal[2].top, 2f)
         compose.runOnIdle { large = true }
         val radio = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
         compose.onAllNodes(radio).assertCountEquals(3)
@@ -84,16 +85,16 @@ class NavigationRefinementsTest {
         var requests = 0
         compose.setContent { NotiflyTheme { BillReminderRow(days, false, { requests++ }) { days = it } } }
         listOf("On the day" to 0, "1 day before" to 1, "3 days before" to 3, "Off" to null).forEach { (label, value) ->
-            compose.onNodeWithText("Bill reminders").performClick()
+            compose.onNodeWithText("Bill and debt reminders").performClick()
             compose.onNodeWithText(label).performClick()
             compose.runOnIdle { Assert.assertEquals(value, days) }
             compose.onNodeWithText("Cancel").assertDoesNotExist()
         }
         compose.runOnIdle { Assert.assertEquals(3, requests) }
-        compose.onNodeWithText("Bill reminders").performClick()
+        compose.onNodeWithText("Bill and debt reminders").performClick()
         compose.onNodeWithText("Cancel").performClick()
         compose.runOnIdle { Assert.assertNull(days) }
-        compose.onNodeWithText("Bill reminders").performClick()
+        compose.onNodeWithText("Bill and debt reminders").performClick()
         compose.onNodeWithText("1 day before").performClick()
         compose.onNodeWithText("1 day before · Notifications blocked").assertExists()
     }

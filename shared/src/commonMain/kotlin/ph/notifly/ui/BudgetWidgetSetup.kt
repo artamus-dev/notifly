@@ -57,56 +57,58 @@ fun BudgetWidgetSetup(initial: BudgetWidgetConfig?, paySchedule: PaySchedule?, m
     val limit = parsed ?: initial?.limitMinor?.takeIf { quiet && amount.isBlank() }
     val invalid = amount.isNotBlank() && parsed == null
 
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("Remaining budget") }, navigationIcon = {
-            IconButton(onClick = onClose) { Icon(painterResource(Res.drawable.symbol_close), contentDescription = "Close") }
-        })
-    }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(Space.lg),
-            verticalArrangement = Arrangement.spacedBy(Space.lg)) {
-            Text("Shows what's left to spend this period. Only confirmed expenses count; drafts waiting for review show on their own line.",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Column(Modifier.selectableGroup()) {
-                Text("Resets", style = MaterialTheme.typography.titleSmall)
-                listOf(
-                    BudgetCadence.WEEKLY to ("Weekly" to "Every ${weekdayName(anchorFor(BudgetCadence.WEEKLY))}"),
-                    BudgetCadence.FORTNIGHTLY to ("Every 2 weeks" to "Every other ${weekdayName(anchorFor(BudgetCadence.FORTNIGHTLY))}"),
-                    BudgetCadence.MONTHLY to ("Monthly" to "On the ${dayLabel(anchorFor(BudgetCadence.MONTHLY).day)}"),
-                    BudgetCadence.PAY_SCHEDULE to ("On payday" to (paySchedule?.let(::paySummary) ?: "Set a pay schedule in Settings first")),
-                ).forEach { (option, text) ->
-                    val enabled = option != BudgetCadence.PAY_SCHEDULE || paySchedule != null
-                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                        .selectable(cadence == option, enabled = enabled, role = Role.RadioButton) { cadence = option },
-                        verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = cadence == option, onClick = null, enabled = enabled)
-                        Column(Modifier.padding(start = Space.sm)) {
-                            Text(text.first, style = MaterialTheme.typography.bodyLarge,
-                                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(text.second, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    FoldableRegion(Modifier.fillMaxSize()) {
+        Scaffold(topBar = {
+            TopAppBar(title = { Text("Remaining budget") }, navigationIcon = {
+                IconButton(onClick = onClose) { Icon(painterResource(Res.drawable.symbol_close), contentDescription = "Close") }
+            })
+        }) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(Space.lg),
+                verticalArrangement = Arrangement.spacedBy(Space.lg)) {
+                Text("Shows what's left to spend this period. Only confirmed expenses count; drafts waiting for review show on their own line.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.selectableGroup()) {
+                    Text("Resets", style = MaterialTheme.typography.titleSmall)
+                    listOf(
+                        BudgetCadence.WEEKLY to ("Weekly" to "Every ${weekdayName(anchorFor(BudgetCadence.WEEKLY))}"),
+                        BudgetCadence.FORTNIGHTLY to ("Every 2 weeks" to "Every other ${weekdayName(anchorFor(BudgetCadence.FORTNIGHTLY))}"),
+                        BudgetCadence.MONTHLY to ("Monthly" to "On the ${dayLabel(anchorFor(BudgetCadence.MONTHLY).day)}"),
+                        BudgetCadence.PAY_SCHEDULE to ("On payday" to (paySchedule?.let(::paySummary) ?: "Set a pay schedule in Settings first")),
+                    ).forEach { (option, text) ->
+                        val enabled = option != BudgetCadence.PAY_SCHEDULE || paySchedule != null
+                        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                            .selectable(cadence == option, enabled = enabled, role = Role.RadioButton) { cadence = option },
+                            verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = cadence == option, onClick = null, enabled = enabled)
+                            Column(Modifier.padding(start = Space.sm)) {
+                                Text(text.first, style = MaterialTheme.typography.bodyLarge,
+                                    color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(text.second, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }
-            }
-            if (cadence != BudgetCadence.PAY_SCHEDULE) StartDay(anchor) { pickedDays = it.toEpochDays() }
-            MoneyField(amount, { amount = it; edited = true }, label = { Text("Budget per period") }, modifier = Modifier.fillMaxWidth(),
-                isError = invalid, placeholder = { Text(if (quiet && initial != null) "Keep current amount" else "0.00") },
-                supportingText = {
-                    Text(when {
-                        invalid -> "Enter an amount above zero."
-                        quiet && initial != null -> "Hidden while amounts are hidden. Leave blank to keep it."
-                        suggested != null && amount == amountText(suggested) -> "Suggested from your ${money(monthlyCapMinor!!)} monthly cap"
-                        else -> "What you plan to spend each period"
+                if (cadence != BudgetCadence.PAY_SCHEDULE) StartDay(anchor) { pickedDays = it.toEpochDays() }
+                MoneyField(amount, { amount = it; edited = true }, label = { Text("Budget per period") }, modifier = Modifier.fillMaxWidth(),
+                    isError = invalid, placeholder = { Text(if (quiet && initial != null) "Keep current amount" else "0.00") },
+                    supportingText = {
+                        Text(when {
+                            invalid -> "Enter an amount above zero."
+                            quiet && initial != null -> "Hidden while amounts are hidden. Leave blank to keep it."
+                            suggested != null && amount == amountText(suggested) -> "Suggested from your ${money(monthlyCapMinor!!)} monthly cap"
+                            else -> "What you plan to spend each period"
+                        })
                     })
-                })
-            Card(Modifier.fillMaxWidth(), colors = brandCardColors()) {
-                Column(Modifier.padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    Text(periodLabel(cadence, period), style = MaterialTheme.typography.titleMedium.tabular())
-                    Text("Starts over on ${weekdayName(period.next)} ${shortDate(period.next)}", style = MaterialTheme.typography.bodyMedium.tabular(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Card(Modifier.fillMaxWidth(), colors = brandCardColors()) {
+                    Column(Modifier.padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                        Text(periodLabel(cadence, period), style = MaterialTheme.typography.titleMedium.tabular())
+                        Text("Starts over on ${weekdayName(period.next)} ${shortDate(period.next)}", style = MaterialTheme.typography.bodyMedium.tabular(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                Button(onClick = { limit?.let { onSave(BudgetWidgetConfig(cadence, anchor, it)) } }, enabled = limit != null) { Text("Save") }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Button(onClick = { limit?.let { onSave(BudgetWidgetConfig(cadence, anchor, it)) } }, enabled = limit != null) { Text("Save") }
+                }
             }
         }
     }

@@ -2,7 +2,9 @@ package ph.notifly.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
@@ -92,6 +94,23 @@ private fun PinKeypad(entry: String, onType: (Char) -> Unit, onDelete: () -> Uni
     }
 }
 
+/**
+ * Centers the PIN block, and scrolls it when the window is too short for the whole keypad —
+ * a folded half or a landscape phone must never clip the keys.
+ */
+@Composable
+private fun PinContent(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    FoldableRegion(modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val available = maxHeight
+            Box(Modifier.fillMaxSize().padding(Space.xxl), contentAlignment = Alignment.Center) {
+                Column(Modifier.widthIn(max = 360.dp).heightIn(max = available).verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally, content = content)
+            }
+        }
+    }
+}
+
 /** Full-screen keypad that asks for a new PIN twice and calls [onDone] once both entries match. */
 @Composable
 internal fun PinSetupScreen(onDismiss: () -> Unit, onDone: (String) -> Unit) {
@@ -112,8 +131,7 @@ internal fun PinSetupScreen(onDismiss: () -> Unit, onDone: (String) -> Unit) {
     val type: (Char) -> Unit = { if (entry.length < PIN_LENGTH) { entry += it; error = null } }
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(Space.xxl), horizontalAlignment = Alignment.CenterHorizontally) {
-                Spacer(Modifier.weight(1f))
+            PinContent(Modifier.safeDrawingPadding()) {
                 Text(if (first == null) "Create your PIN" else "Confirm your PIN",
                     textAlign = TextAlign.Center, style = MaterialTheme.typography.headlineSmall)
                 PinDots(entry.length)
@@ -123,7 +141,7 @@ internal fun PinSetupScreen(onDismiss: () -> Unit, onDone: (String) -> Unit) {
                     Modifier.widthIn(max = 360.dp).semantics { liveRegion = LiveRegionMode.Polite }, textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.bodySmall,
                     color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.height(Space.lg))
                 PinKeypad(entry, type, onDelete = { entry = entry.dropLast(1) }) {
                     TextButton(onClick = onDismiss) { Text("Cancel") }
                 }
@@ -169,15 +187,14 @@ fun LockScreen(
     }
     val type: (Char) -> Unit = { if (entry.length < PIN_LENGTH) { entry += it; error = null } }
     Surface(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(Space.xxl), horizontalAlignment = Alignment.CenterHorizontally) {
-            Spacer(Modifier.weight(1f))
+        PinContent(Modifier.safeDrawingPadding()) {
             Text("Unlock Notifly", textAlign = TextAlign.Center, style = MaterialTheme.typography.headlineSmall)
             PinDots(entry.length)
             Text(error ?: "Enter your 6-digit PIN. Forgotten it? Clearing Notifly's app data resets your PIN and deletes local data.",
                 Modifier.widthIn(max = 360.dp).semantics { liveRegion = LiveRegionMode.Polite }, textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodySmall,
                 color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(Space.lg))
             PinKeypad(entry, type, onDelete = { entry = entry.dropLast(1) }) {
                 if (biometric) TextButton(onClick = { authenticateBiometric(biometricUnlock) }) {
                     Text("Use\nbiometrics", style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)

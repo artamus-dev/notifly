@@ -31,6 +31,8 @@ import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.adaptive.layout.AnimatedPane
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffold
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldDefaults
+import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
+import androidx.compose.material3.adaptive.layout.ThreePaneScaffoldDestinationItem
 import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
 import androidx.compose.material3.adaptive.layout.calculateThreePaneScaffoldValue
 import androidx.compose.material3.adaptive.navigationsuite.ExperimentalMaterial3AdaptiveNavigationSuiteApi
@@ -55,6 +57,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import kotlinx.coroutines.flow.combine
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.billsNeedingAttention
@@ -177,7 +180,9 @@ fun NotiflyApp(
     var paneId by rememberSaveable(demo) { mutableStateOf<Long?>(null) }
     var billPane by rememberSaveable(demo) { mutableStateOf<String?>(null) }
     var settingsPane by rememberSaveable(demo) { mutableStateOf<String?>(null) }
+    var debtPane by rememberSaveable(demo) { mutableStateOf<Long?>(null) }
     val closePane = if (route == "bills" && billPane != null) { { billPane = null } }
+        else if (route == "debts" && debtPane != null) { { debtPane = null } }
         else if (route == "settings" && settingsPane != null) { { settingsPane = null } } else null
     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = closePane != null, onBackCompleted = { closePane?.invoke() })
     val snackbar = remember { SnackbarHostState() }
@@ -191,7 +196,7 @@ fun NotiflyApp(
      * Top-level destinations clear the earlier destination stack.
      */
     fun navigate(target: String) {
-        if (route == target) return
+        if (nav.currentDestination?.route?.substringBefore('?') == target) return
         if (target in listOf("accounts", "categories") &&
             nav.previousBackStackEntry?.destination?.route?.substringBefore('?') == "settings") {
             nav.popBackStack("settings", inclusive = false)
@@ -220,6 +225,8 @@ fun NotiflyApp(
             route == "transactions" && event.route == "transactions" -> paneId = null
             wide && route == "bills" && event.route.startsWith("bill/") -> billPane = event.route
             route == "bills" && event.route == "bills" -> billPane = null
+            wide && route == "debts" && event.route.startsWith("debt/") -> debtPane = event.route.removePrefix("debt/").toLongOrNull()
+            route == "debts" && event.route == "debts" -> debtPane = null
             wide && route == "settings" && event.route in settingsPaneRoutes -> settingsPane = event.route
             route == "settings" && event.route == "settings" -> settingsPane = null
             else -> navigate(event.route)
@@ -311,9 +318,11 @@ fun NotiflyApp(
                 // One route per page, so system and predictive Back step back through the flow.
                 composable("onboarding/{page}", arguments = listOf(navArgument("page") { type = NavType.IntType })) {
                     val m = viewModel { OnboardingModel(preferences) }; Events(m, handle)
-                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.TopCenter) { Box(Modifier.widthIn(max = FormWidth).fillMaxSize()) {
-                        OnboardingScreen(m, it.arguments?.read { getInt("page") } ?: 0, requestPermission, permissionAvailable, batteryExempt, requestBatteryExemption)
-                    } }
+                    FoldableRegion(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.TopCenter) {
+                        Box(Modifier.widthIn(max = FormWidth).fillMaxSize()) {
+                            OnboardingScreen(m, it.arguments?.read { getInt("page") } ?: 0, requestPermission, permissionAvailable, batteryExempt, requestBatteryExemption)
+                        }
+                    }
                 }
                 composable("home") { val m = viewModel { HomeModel(transactions, apps, preferences, ledger, bills) }; Events(m, handle); HomeScreen(m, appLabels, snackbar, demo,
                     allowed.filter { it.listening }.map { it.label }, permissionAvailable, requestPermission,
@@ -326,7 +335,25 @@ fun NotiflyApp(
                     YearReviewScreen(m, animationsEnabled, onBudgets = { navigate("budgets") }) { if (!nav.popBackStack()) navigate("insights") }
                 }
                 composable("debts") { val m = viewModel { DebtsModel(debts, transactions, ledger, preferences) }; Events(m, handle)
-                    DebtsScreen(m, snackbar, demo) }
+                    val listHolder = rememberSaveableStateHolder()
+                    val s by m.state.collectAsState()
+                    // Keep pane composition stable across widths; compact windows show the selected pane.
+                    val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
+                    ListDetailPaneScaffold(directive,
+                        calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(),
+                            ThreePaneScaffoldDestinationItem(if (debtPane == null) ListDetailPaneScaffoldRole.List else ListDetailPaneScaffoldRole.Detail, debtPane)),
+                        listPane = { AnimatedPane { listHolder.SaveableStateProvider("list") { DebtsScreen(m, if (debtPane == null) snackbar else null, demo) } } },
+                        detailPane = { AnimatedPane {
+                            val selectedDebt = debtPane
+                            if (selectedDebt != null) key(selectedDebt) {
+                                val status = s.statuses.find { it.debt.id == selectedDebt }
+                                AppDestination(status?.debt?.name ?: "Debt", snackbar, onBack = { debtPane = null }, maxWidth = FormWidth,
+                                    actions = { status?.let { DebtDetailActions(m, it) } }) { DebtDetailScreen(m, s, selectedDebt) }
+                            }
+                            else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text("Select a debt", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        } }) }
                 composable("debt/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
                     val m = viewModel { DebtsModel(debts, transactions, ledger, preferences) }; Events(m, handle)
@@ -345,6 +372,7 @@ fun NotiflyApp(
                     EditorDestination("Record payment", snackbar, m, appLabels) { if (!nav.popBackStack()) navigate("debts") } }
                 composable("bills") { val m = viewModel { BillsModel(bills, transactions, ledger, preferences, debts) }; Events(m, handle)
                     val editors = viewModel(key = "bill-editors") { PaneEditors() }
+                    val listHolder = rememberSaveableStateHolder()
                     val paneEditor: @Composable (String) -> Unit = { args -> key(args) {
                         val id = args.substringBefore('?').removePrefix("bill/").toLongOrNull() ?: 0L
                         val due = args.substringAfter("?due=", "").takeIf { it.isNotEmpty() }
@@ -356,22 +384,17 @@ fun NotiflyApp(
                         AppDestination(if (detected) "Review bill" else if (id == 0L) "Add bill" else "Edit bill", snackbar,
                             maxWidth = FormWidth, sticky = true, onBack = { billPane = null }) { BillEditorScreen(editor, appLabels) }
                     } }
-                    when {
-                        !wide && billPane != null -> paneEditor(billPane!!)
-                        wide -> {
-                            val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
-                            ListDetailPaneScaffold(directive,
-                                calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(), null),
-                                listPane = { AnimatedPane { BillsScreen(m, appLabels, if (billPane == null) snackbar else null, demo, notificationsAllowed, requestNotifications) } },
-                                detailPane = { AnimatedPane {
-                                    val selectedBill = billPane
-                                    if (selectedBill != null) paneEditor(selectedBill) else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                        Text("Select a bill", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                } })
-                        }
-                        else -> BillsScreen(m, appLabels, snackbar, demo, notificationsAllowed, requestNotifications)
-                    } }
+                    val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
+                    ListDetailPaneScaffold(directive,
+                        calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(),
+                            ThreePaneScaffoldDestinationItem(if (billPane == null) ListDetailPaneScaffoldRole.List else ListDetailPaneScaffoldRole.Detail, billPane)),
+                        listPane = { AnimatedPane { listHolder.SaveableStateProvider("list") { BillsScreen(m, appLabels, if (billPane == null) snackbar else null, demo, notificationsAllowed, requestNotifications) } } },
+                        detailPane = { AnimatedPane {
+                            val selectedBill = billPane
+                            if (selectedBill != null) paneEditor(selectedBill) else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text("Select a bill", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        } }) }
                 composable("bill/{id}?due={due}", arguments = listOf(navArgument("id") { type = NavType.LongType },
                     navArgument("due") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
@@ -390,58 +413,57 @@ fun NotiflyApp(
                     val filter = if (it.arguments?.read { if (contains("filter")) getStringOrNull("filter") else null } == "review") TransactionFilters(needsReview = true) else TransactionFilters()
                     val m = viewModel { TransactionsModel(transactions, ledger, bills, filter, debts, preferences = if (demo) null else preferences) }; Events(m, handle)
                     val editors = viewModel(key = "transaction-editors") { PaneEditors() }
+                    // One composition and provider key across widths preserve scroll, selection and search.
+                    val listHolder = rememberSaveableStateHolder()
                     val paneEditor: @Composable (Long) -> Unit = { id -> key(id) {
                         val em = viewModel(viewModelStoreOwner = editors.owner("pane-$id")) { EditorModel(transactions, id, captures, ledger = ledger, apps = apps, debts = debts) }; Events(em, handle)
                         DisposableEffect(id) { onDispose { if (paneId != id) editors.release("pane-$id") } }
                         EditorDestination(if (id == 0L) "Add transaction" else "Edit transaction", snackbar, em, appLabels, paneBack = true) { paneId = null }
                     } }
-                    // Folding to one pane keeps an open draft on screen rather than hiding it behind the list.
-                    if (!wide) paneId?.let { paneEditor(it) } ?: TransactionsScreen(m, appLabels, snackbar, demo)
-                    else {
-                        val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
-                        ListDetailPaneScaffold(directive,
-                            calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(), null),
-                            listPane = { AnimatedPane { TransactionsScreen(m, appLabels, if (paneId == null) snackbar else null, demo) } },
-                            detailPane = { AnimatedPane {
-                                paneId?.let { paneEditor(it) } ?: Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text("Select a transaction", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            } })
-                    }
+                    val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
+                    ListDetailPaneScaffold(directive,
+                        calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(),
+                            ThreePaneScaffoldDestinationItem(if (paneId == null) ListDetailPaneScaffoldRole.List else ListDetailPaneScaffoldRole.Detail, paneId)),
+                        listPane = { AnimatedPane { listHolder.SaveableStateProvider("list") { TransactionsScreen(m, appLabels, if (paneId == null) snackbar else null, demo) } } },
+                        detailPane = { AnimatedPane {
+                            paneId?.let { paneEditor(it) } ?: Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text("Select a transaction", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        } })
                 }
                 composable("settings") { val m = viewModel { SettingsModel(preferences) }; Events(m, handle)
                     // Drafts live in the retained model, so any way of leaving Budgets (system Back included) must discard them.
                     val budgets = viewModel(key = "settings-pane-budgets") { BudgetsModel(ledger) }
                     LaunchedEffect(settingsPane) { if (settingsPane != "budgets") budgets.discardDrafts() }
                     val leave = { if (!nav.popBackStack()) navigate("home") }
+                    val listHolder = rememberSaveableStateHolder()
                     val settingsList: @Composable () -> Unit = {
                         SettingsScreen(m, permissionAvailable, requestPermission, versionName, isDebugBuild, biometricAvailable, authenticateBiometric,
                             buildLabel = buildLabel, crashReportingAvailable = crashReportingAvailable, ledger = ledger, demo = demo, onDemo = { if (!it) demoModel.clear(); demo = it }, transactions = transactions, allowDataTransfer = !demo, notificationsAllowed = notificationsAllowed, requestNotifications = requestNotifications,
                             onDataMessage = { snackbar.showSnackbar(it) })
                     }
-                    if (!wide) settingsPane?.let { settingsPaneBodies[it] }?.invoke { settingsPane = null }
-                        ?: AppDestination("Settings", snackbar, onBack = leave, maxWidth = FormWidth, content = settingsList)
-                    else {
-                        val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
-                        ListDetailPaneScaffold(directive,
-                            calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(), null),
-                            listPane = { AnimatedPane { AppDestination("Settings", if (settingsPane == null) snackbar else null, onBack = leave, maxWidth = FormWidth, content = settingsList) } },
-                            detailPane = { AnimatedPane {
-                                val selectedSetting = settingsPane
-                                if (selectedSetting == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text("Choose a setting", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                } else settingsPaneBodies[selectedSetting]?.invoke { settingsPane = null }
-                            } })
-                    } }
+                    val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
+                    ListDetailPaneScaffold(directive,
+                        calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(),
+                            ThreePaneScaffoldDestinationItem(if (settingsPane == null) ListDetailPaneScaffoldRole.List else ListDetailPaneScaffoldRole.Detail, settingsPane)),
+                        listPane = { AnimatedPane { listHolder.SaveableStateProvider("list") { AppDestination("Settings", if (settingsPane == null) snackbar else null, onBack = leave, maxWidth = FormWidth, content = settingsList) } } },
+                        detailPane = { AnimatedPane {
+                            val selectedSetting = settingsPane
+                            if (selectedSetting == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text("Choose a setting", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else settingsPaneBodies[selectedSetting]?.invoke { settingsPane = null }
+                        } }) }
                 composable("appearance") { settingsPaneBodies.getValue("appearance").invoke { if (!nav.popBackStack()) navigate("settings") } }
                 composable("budgets") { settingsPaneBodies.getValue("budgets").invoke { if (!nav.popBackStack()) navigate("home") } }
                 composable("pay-schedule") { settingsPaneBodies.getValue("pay-schedule").invoke { if (!nav.popBackStack()) navigate("settings") } }
                 composable("allow-list") { settingsPaneBodies.getValue("allow-list").invoke { if (!nav.popBackStack()) navigate("home") } }
                 composable("choose-apps") { val m = viewModel { AllowListModel(apps) }; Events(m, handle)
                     val finish = viewModel { OnboardingModel(preferences) }; Events(finish, handle)
-                    Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) { Box(Modifier.widthIn(max = FormWidth).fillMaxSize()) {
-                        AllowListScreen(m, onFinish = finish::finish)
-                    } } }
+                    FoldableRegion(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+                        Box(Modifier.widthIn(max = FormWidth).fillMaxSize()) {
+                            AllowListScreen(m, onFinish = finish::finish)
+                        }
+                    } }
                 composable("finance-apps") { settingsPaneBodies.getValue("finance-apps").invoke { if (!nav.popBackStack()) navigate("home") } }
                 composable("edit/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
@@ -695,7 +717,7 @@ private fun AppDestination(
 ) {
     val actionSlot = remember { DestinationActionSlot() }
     val scrollBehavior = if (flexible) TopAppBarDefaults.exitUntilCollapsedScrollBehavior() else null
-    CompositionLocalProvider(LocalDestinationActionSlot provides actionSlot) {
+    val destination: @Composable () -> Unit = { CompositionLocalProvider(LocalDestinationActionSlot provides actionSlot) {
         Scaffold(
             modifier = if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier,
             topBar = {
@@ -714,7 +736,10 @@ private fun AppDestination(
                 Box(Modifier.widthIn(max = maxWidth).fillMaxSize()) { content() }
             }
         }
-    }
+    } }
+    // Full-bleed destinations handle their own panes; other destinations keep their bar and body together.
+    if (maxWidth == Dp.Infinity) destination()
+    else FoldableRegion(Modifier.fillMaxSize()) { destination() }
 }
 
 /** Both the top-bar arrow and system Back ask before throwing away edits. */

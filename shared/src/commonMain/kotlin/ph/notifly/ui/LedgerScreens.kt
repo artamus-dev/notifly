@@ -29,6 +29,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalFocusManager
@@ -188,6 +190,13 @@ internal fun balanceInput(text: String): Long? {
     return if (clean.startsWith("-")) -minor else minor
 }
 
+/** Drafts survive a fold or resize; an unknown saved name falls back to the default instead of crashing restore. */
+internal val AccountTypeSaver = Saver<AccountType, String>(
+    save = { it.name },
+    restore = { saved -> AccountType.entries.firstOrNull { it.name == saved } ?: AccountType.WALLET },
+)
+internal val StringSetSaver = Saver<Set<String>, List<String>>(save = { it.toList() }, restore = { it.toSet() })
+
 /**
  * Edits an account, or creates one when [id] is zero; a missing nonzero ID shows an unavailable message.
  * Balances accept signed PHP amounts. Card credit limits must be positive, or blank to remove the limit.
@@ -200,11 +209,11 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
     if (!s.loaded) { CircularProgressIndicator(); return }
     val original = s.accounts.find { it.id == id }
     if (id != 0L && original == null) { Text("Account no longer exists."); return }
-    var name by remember(id) { mutableStateOf(original?.name.orEmpty()) }
-    var type by remember(id) { mutableStateOf(original?.type ?: AccountType.WALLET) }
-    var cardType by remember(id) { mutableStateOf(original?.cardType.orEmpty()) }
-    var creditLimit by remember(id) { mutableStateOf(original?.creditLimitMinor?.let(::amountText).orEmpty()) }
-    var creditLimitError by remember(id) { mutableStateOf(false) }
+    var name by rememberSaveable(id) { mutableStateOf(original?.name.orEmpty()) }
+    var type by rememberSaveable(id, stateSaver = AccountTypeSaver) { mutableStateOf(original?.type ?: AccountType.WALLET) }
+    var cardType by rememberSaveable(id) { mutableStateOf(original?.cardType.orEmpty()) }
+    var creditLimit by rememberSaveable(id) { mutableStateOf(original?.creditLimitMinor?.let(::amountText).orEmpty()) }
+    var creditLimitError by rememberSaveable(id) { mutableStateOf(false) }
     val formState = rememberLazyListState()
     val nameFocus = remember { FocusRequester() }
     val lastFourFocus = remember { FocusRequester() }
@@ -212,24 +221,24 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
     val dueFocus = remember { FocusRequester() }
     val statementFocus = remember { FocusRequester() }
     val balanceFocus = remember { FocusRequester() }
-    var lastFour by remember(id) { mutableStateOf(original?.lastFour.orEmpty()) }
-    var free by remember(id) { mutableStateOf(original?.freeTransfer ?: false) }
-    var amount by remember(id) { mutableStateOf(amountText(original?.balanceMinor ?: 0)) }
-    var due by remember(id) { mutableStateOf(original?.dueDate?.toString().orEmpty()) }
-    var statement by remember(id) { mutableStateOf(original?.statementDate?.toString().orEmpty()) }
-    var archived by remember(id) { mutableStateOf(original?.archived ?: false) }
-    var lockFunds by remember(id) { mutableStateOf(original?.excludedFromBalance ?: false) }
-    var links by remember(id) { mutableStateOf(original?.linkedApps ?: emptySet()) }
-    var changeLinks by remember(id) { mutableStateOf(original?.linkedApps.isNullOrEmpty()) }
-    var reconcile by remember(id) { mutableStateOf(original == null) }
-    var error by remember(id) { mutableStateOf<String?>(null) }
-    var nameError by remember(id) { mutableStateOf(false) }
-    var lastFourError by remember(id) { mutableStateOf(false) }
-    var dueError by remember(id) { mutableStateOf(false) }
-    var statementError by remember(id) { mutableStateOf(false) }
-    var balanceError by remember(id) { mutableStateOf(false) }
+    var lastFour by rememberSaveable(id) { mutableStateOf(original?.lastFour.orEmpty()) }
+    var free by rememberSaveable(id) { mutableStateOf(original?.freeTransfer ?: false) }
+    var amount by rememberSaveable(id) { mutableStateOf(amountText(original?.balanceMinor ?: 0)) }
+    var due by rememberSaveable(id) { mutableStateOf(original?.dueDate?.toString().orEmpty()) }
+    var statement by rememberSaveable(id) { mutableStateOf(original?.statementDate?.toString().orEmpty()) }
+    var archived by rememberSaveable(id) { mutableStateOf(original?.archived ?: false) }
+    var lockFunds by rememberSaveable(id) { mutableStateOf(original?.excludedFromBalance ?: false) }
+    var links by rememberSaveable(id, stateSaver = StringSetSaver) { mutableStateOf(original?.linkedApps ?: emptySet()) }
+    var changeLinks by rememberSaveable(id) { mutableStateOf(original?.linkedApps.isNullOrEmpty()) }
+    var reconcile by rememberSaveable(id) { mutableStateOf(original == null) }
+    var error by rememberSaveable(id) { mutableStateOf<String?>(null) }
+    var nameError by rememberSaveable(id) { mutableStateOf(false) }
+    var lastFourError by rememberSaveable(id) { mutableStateOf(false) }
+    var dueError by rememberSaveable(id) { mutableStateOf(false) }
+    var statementError by rememberSaveable(id) { mutableStateOf(false) }
+    var balanceError by rememberSaveable(id) { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
-    var saveAttempt by remember(id) { mutableIntStateOf(0) }
+    var saveAttempt by rememberSaveable(id) { mutableIntStateOf(0) }
     val save: () -> Unit = {
         saveAttempt++
         val balance = balanceInput(amount)
@@ -382,12 +391,12 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
     if (!s.loaded) { CircularProgressIndicator(); return }
     val original = s.categories.find { it.id == id }
     if (id != 0L && original == null) { Text("Category no longer exists."); return }
-    var name by remember(id) { mutableStateOf(original?.name.orEmpty()) }
-    var archived by remember(id) { mutableStateOf(original?.archived ?: false) }
-    var nameError by remember(id) { mutableStateOf<String?>(null) }
+    var name by rememberSaveable(id) { mutableStateOf(original?.name.orEmpty()) }
+    var archived by rememberSaveable(id) { mutableStateOf(original?.archived ?: false) }
+    var nameError by rememberSaveable(id) { mutableStateOf<String?>(null) }
     val nameFocus = remember { FocusRequester() }
     val formState = rememberLazyListState()
-    var saveAttempt by remember(id) { mutableIntStateOf(0) }
+    var saveAttempt by rememberSaveable(id) { mutableIntStateOf(0) }
     LaunchedEffect(saveAttempt) {
         if (nameError != null) {
             formState.animateScrollToItem(0)
