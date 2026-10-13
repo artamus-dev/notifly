@@ -216,7 +216,8 @@ fun DebtDetailScreen(model: DebtsModel, s: DebtsState, id: Long) {
     }
     val debt = status.debt
     val hidden = s.hideAmounts
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp + LocalBottomNavigationClearance.current)) {
         item { DebtHero(status, hidden) }
         item { DebtFacts(model, s, status) }
         item {
@@ -379,8 +380,8 @@ private fun LinkSheet(model: DebtsModel, s: DebtsState, status: DebtStatus, onDi
     val type = debt.direction.paymentType
     val target = status.nextDue?.amountMinor ?: debt.installmentMinor
     var query by rememberSaveable { mutableStateOf("") }
-    var crediting by remember { mutableStateOf<Transaction?>(null) }
-    crediting?.let { t ->
+    var crediting by rememberSaveable { mutableStateOf<Long?>(null) }
+    s.transactions.find { it.id == crediting }?.let { t ->
         val start = if (status.remainingMinor > 0) minOf(t.amountMinor, status.remainingMinor) else t.amountMinor
         CreditDialog("Count toward ${debt.name}", "Link", t, start, s.hideAmounts, onDismiss = { crediting = null }) { minor ->
             model.link(debt, t, minor.takeIf { it < t.amountMinor }); crediting = null; onDismiss()
@@ -401,7 +402,7 @@ private fun LinkSheet(model: DebtsModel, s: DebtsState, status: DebtStatus, onDi
             }
             if (suggested.isNotEmpty()) {
                 item { SectionHeader("Suggested", topPadding = 16.dp) }
-                items(suggested, key = { "s:" + it.id }) { t -> CandidateRow(t, s.hideAmounts) { crediting = t } }
+                items(suggested, key = { "s:" + it.id }) { t -> CandidateRow(t, s.hideAmounts) { crediting = t.id } }
             }
             if (candidates.isEmpty()) item {
                 Text("Nothing to link from the last 60 days.", style = MaterialTheme.typography.bodyMedium,
@@ -411,7 +412,7 @@ private fun LinkSheet(model: DebtsModel, s: DebtsState, status: DebtStatus, onDi
                     modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
                     leadingIcon = { Icon(painterResource(Res.drawable.symbol_search), null) })
             }
-            items(rest, key = { "r:" + it.id }) { t -> CandidateRow(t, s.hideAmounts) { crediting = t } }
+            items(rest, key = { "r:" + it.id }) { t -> CandidateRow(t, s.hideAmounts) { crediting = t.id } }
             item {
                 Button(onClick = { model.navigate("pay-debt/${debt.id}"); onDismiss() }, modifier = WideButton.padding(top = 16.dp)) { Text("Record a new payment") }
             }

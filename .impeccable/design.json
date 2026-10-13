@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-10-09T21:55:27.465106+00:00",
+  "generatedAt": "2026-10-12T11:41:13+00:00",
   "title": "Design System: Notifly",
   "extensions": {
     "colorMeta": {
@@ -427,6 +427,21 @@
         "name": "The Voice-Not-Data Rule",
         "body": "Fraunces never sets numbers, labels, controls, or screen headings. It is voice only: taglines and empty states.",
         "section": "typography"
+      },
+      {
+        "name": "The Largest-Region Rule",
+        "body": "One task lives in one hinge-free region: the largest one, ties decided top first, then leading. Separating folds and hinges split the window, including non-occluding folds and flat dual-screen hinges; non-separating creases leave it whole. Content and its actions stay together inside the region, keeping the existing gutters, width limits, and scrolling.",
+        "section": "layout"
+      },
+      {
+        "name": "The Drafts-Survive Rule",
+        "body": "Unfinished work — form drafts, linked-app selections, validation state, list selection, scroll position, the open tab and detail — survives folding, rotation, and Activity recreation, and nothing auto-saves to make it so. PIN digits are the exception: memory-only, cleared when the process recreates.",
+        "section": "layout"
+      },
+      {
+        "name": "The Short-Height Rule",
+        "body": "When a destination's available height drops below 400dp, its sticky save action moves into the top bar if the bar has an action slot; otherwise it stays in the footer. Actions never disappear. PIN setup and unlock scroll vertically at short heights instead of clipping.",
+        "section": "layout"
       },
       {
         "name": "The Flat-By-Default Rule",

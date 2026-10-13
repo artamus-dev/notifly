@@ -107,44 +107,48 @@ fun YearReviewScreen(model: YearModel, animated: Boolean, onBudgets: () -> Unit,
             }
         }
     ) {
-        HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
-            val slide = slides[page]
-            val enter = remember(page) { Animatable(if (animated) 0f else 1f) }
-            LaunchedEffect(page, animated, pager.settledPage) {
-                if (!animated) enter.snapTo(1f)
-                else if (page == pager.settledPage) enter.animateTo(1f, tween(500, easing = EmphasizedDecelerate))
-            }
-            CompositionLocalProvider(LocalContentColor provides slide.onContainer, LocalYearEntrance provides enter.value) {
-                Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(start = Space.xxl, end = Space.xxl, top = YearTopBarClearance, bottom = 80.dp),
-                    contentAlignment = Alignment.Center) {
-                    Column(Modifier.widthIn(max = YearSlideMaxWidth).fillMaxWidth().verticalScroll(rememberScrollState())) {
-                        slide.content(y, hidden)
+        // The full-bleed background and tap-to-step stay across the whole window; the slides and
+        // controls stay inside one hinge-free region so a spread never straddles the crease.
+        FoldableRegion(Modifier.fillMaxSize()) {
+            HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+                val slide = slides[page]
+                val enter = remember(page) { Animatable(if (animated) 0f else 1f) }
+                LaunchedEffect(page, animated, pager.settledPage) {
+                    if (!animated) enter.snapTo(1f)
+                    else if (page == pager.settledPage) enter.animateTo(1f, tween(500, easing = EmphasizedDecelerate))
+                }
+                CompositionLocalProvider(LocalContentColor provides slide.onContainer, LocalYearEntrance provides enter.value) {
+                    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+                        .padding(start = Space.xxl, end = Space.xxl, top = YearTopBarClearance, bottom = 80.dp),
+                        contentAlignment = Alignment.Center) {
+                        Column(Modifier.widthIn(max = YearSlideMaxWidth).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                            slide.content(y, hidden)
+                        }
                     }
                 }
             }
-        }
-        CompositionLocalProvider(LocalContentColor provides current.onContainer) {
-            Row(Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing)
-                .widthIn(max = YearSlideMaxWidth).fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.sm),
-                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { step(-1) }, enabled = position > 0,
-                    colors = ButtonDefaults.textButtonColors(contentColor = current.onContainer)) { Text("Previous") }
-                Text("${position + 1} / ${slides.size}", style = MaterialTheme.typography.labelMedium)
-                TextButton(onClick = { if (position == slides.lastIndex) onClose() else step(1) },
-                    colors = ButtonDefaults.textButtonColors(contentColor = current.onContainer)) {
-                    Text(if (position == slides.lastIndex) "Done" else "Next")
-                }
-            }
-            Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = Space.lg, vertical = Space.sm),
-                verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).clearAndSetSemantics { }, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    slides.indices.forEach { index ->
-                        Box(Modifier.weight(1f).height(4.dp).clip(CircleShape)
-                            .background(current.onContainer.copy(alpha = if (index <= position) 1f else 0.25f)))
+            CompositionLocalProvider(LocalContentColor provides current.onContainer) {
+                Row(Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing)
+                    .widthIn(max = YearSlideMaxWidth).fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.sm),
+                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { step(-1) }, enabled = position > 0,
+                        colors = ButtonDefaults.textButtonColors(contentColor = current.onContainer)) { Text("Previous") }
+                    Text("${position + 1} / ${slides.size}", style = MaterialTheme.typography.labelMedium)
+                    TextButton(onClick = { if (position == slides.lastIndex) onClose() else step(1) },
+                        colors = ButtonDefaults.textButtonColors(contentColor = current.onContainer)) {
+                        Text(if (position == slides.lastIndex) "Done" else "Next")
                     }
                 }
-                IconButton(onClick = onClose) { Icon(painterResource(Res.drawable.symbol_close), contentDescription = "Close year review") }
+                Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = Space.lg, vertical = Space.sm),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f).clearAndSetSemantics { }, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                        slides.indices.forEach { index ->
+                            Box(Modifier.weight(1f).height(4.dp).clip(CircleShape)
+                                .background(current.onContainer.copy(alpha = if (index <= position) 1f else 0.25f)))
+                        }
+                    }
+                    IconButton(onClick = onClose) { Icon(painterResource(Res.drawable.symbol_close), contentDescription = "Close year review") }
+                }
             }
         }
     }
