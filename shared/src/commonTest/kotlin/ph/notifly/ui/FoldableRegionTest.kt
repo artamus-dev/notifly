@@ -2,6 +2,7 @@ package ph.notifly.ui
 
 import androidx.compose.material3.adaptive.HingeInfo
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.LayoutDirection
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -21,8 +22,9 @@ class FoldableRegionTest {
     }
 
     @Test
-    fun flatFoldIsOneScreen() {
-        assertEquals(listOf(RegionBounds(0, 0, 1280, 800)), usableRegions(1280, 800, listOf(hinge(620, 0, 660, 800, flat = true))))
+    fun flatNonSeparatingFoldIsOneScreen() {
+        assertEquals(listOf(RegionBounds(0, 0, 1280, 800)), usableRegions(1280, 800,
+            listOf(hinge(620, 0, 660, 800, flat = true, separating = false))))
     }
 
     @Test
@@ -34,9 +36,9 @@ class FoldableRegionTest {
     }
 
     @Test
-    fun separatingNonOccludingFoldLeavesTheWindowWhole() {
+    fun separatingNonOccludingFoldStillSplitsTheWindow() {
         assertEquals(
-            listOf(RegionBounds(0, 0, 1280, 800)),
+            listOf(RegionBounds(0, 0, 640, 800), RegionBounds(640, 0, 1280, 800)),
             usableRegions(1280, 800, listOf(hinge(640, 0, 640, 800, occluding = false))),
         )
     }
@@ -50,10 +52,10 @@ class FoldableRegionTest {
     }
 
     @Test
-    fun verticalSeparatingOccludingHingeSplitsLeftAndRight() {
+    fun verticalSeparatingHingeSplitsLeftAndRightEvenWhenFlat() {
         assertEquals(
             listOf(RegionBounds(0, 0, 600, 800), RegionBounds(640, 0, 1280, 800)),
-            usableRegions(1280, 800, listOf(hinge(600, 0, 640, 800))),
+            usableRegions(1280, 800, listOf(hinge(600, 0, 640, 800, flat = true))),
         )
     }
 
@@ -143,6 +145,7 @@ class FoldableRegionTest {
         val local = Rect(0f, 0f, 1200f, 800f)
         val regions = listOf(RegionBounds(0, 0, 600, 800), RegionBounds(600, 0, 1200, 800))
         assertEquals(Rect(0f, 0f, 600f, 800f), selectRegion(local, regions))
+        assertEquals(Rect(600f, 0f, 1200f, 800f), selectRegion(local, regions, LayoutDirection.Rtl))
     }
 
     @Test

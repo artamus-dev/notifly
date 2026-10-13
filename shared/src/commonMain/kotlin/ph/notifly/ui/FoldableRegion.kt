@@ -2,8 +2,8 @@ package ph.notifly.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.HingeInfo
@@ -19,7 +19,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.LayoutDirection
 
 /** One hinge-free rectangle in window pixels. */
 internal data class RegionBounds(val left: Int, val top: Int, val right: Int, val bottom: Int) {
@@ -50,12 +52,11 @@ private fun freeSegments(total: Int, bands: List<IntRange>): List<IntRange> {
 }
 
 /**
- * Rectangles of a [width]x[height] window (px) not crossed by a crease. Only separating and
- * occluding hinges partition the window; a flat fold is one screen, and a crease that does neither
- * (e.g. already outside the window) leaves the space whole.
+ * Rectangles of a [width]x[height] window (px) not crossed by a separating fold or hinge.
+ * Non-separating creases leave the space whole; a zero-width separating fold splits at its line.
  */
 internal fun usableRegions(width: Int, height: Int, hinges: List<HingeInfo>): List<RegionBounds> {
-    val active = hinges.filter { it.isSeparating && it.isOccluding && !it.isFlat }
+    val active = hinges.filter { it.isSeparating }
     val xBands = active.filter { it.isVertical }.map { coverBand(it.bounds.left, it.bounds.right) }
     val yBands = active.filter { !it.isVertical }.map { coverBand(it.bounds.top, it.bounds.bottom) }
     val xSegments = freeSegments(width, xBands)
@@ -69,12 +70,16 @@ internal fun usableRegions(width: Int, height: Int, hinges: List<HingeInfo>): Li
  * Ties go to the region higher on screen, then closer to the leading edge. With no overlapping
  * region (no hinge) [local] itself is returned.
  */
-internal fun selectRegion(local: Rect, regions: List<RegionBounds>): Rect {
+internal fun selectRegion(
+    local: Rect,
+    regions: List<RegionBounds>,
+    layoutDirection: LayoutDirection = LayoutDirection.Ltr,
+): Rect {
     val candidates = regions.map { it.toRect().intersect(local) }.filter { it.width > 0f && it.height > 0f }
     return candidates.maxWithOrNull(compareBy(
         { (it.width.toDouble() * it.height.toDouble()) },
         { -it.top },
-        { -it.left },
+        { if (layoutDirection == LayoutDirection.Ltr) -it.left else it.right },
     )) ?: local
 }
 
@@ -94,15 +99,16 @@ internal fun FoldableRegion(
     val window = LocalWindowInfo.current.containerSize
     val regions = remember(window, posture) { usableRegions(window.width, window.height, posture.hingeList) }
     val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
     var space by remember { mutableStateOf(Rect.Zero) }
-    val target = remember(regions, space) { selectRegion(space, regions) }
-    Box(modifier) {
+    val target = remember(regions, space, layoutDirection) { selectRegion(space, regions, layoutDirection) }
+    Box(modifier, contentAlignment = Alignment.TopLeft) {
         Box(Modifier.matchParentSize().onGloballyPositioned { space = it.boundsInWindow() })
         if (target.width > 0f && target.height > 0f) {
             with(density) {
                 Box(
                     Modifier
-                        .offset(x = (target.left - space.left).toDp(), y = (target.top - space.top).toDp())
+                        .absoluteOffset(x = (target.left - space.left).toDp(), y = (target.top - space.top).toDp())
                         .width(target.width.toDp())
                         .height(target.height.toDp()),
                     contentAlignment = contentAlignment,

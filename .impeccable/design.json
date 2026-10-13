@@ -430,7 +430,7 @@
       },
       {
         "name": "The Largest-Region Rule",
-        "body": "One task lives in one hinge-free region: the largest one, ties decided top first, then leading. A crease splits the window only when it is separating, occluding, and not flat; other creases never do. Content and its actions stay together inside the region, keeping the existing gutters, width limits, and scrolling.",
+        "body": "One task lives in one hinge-free region: the largest one, ties decided top first, then leading. Separating folds and hinges split the window, including non-occluding folds and flat dual-screen hinges; non-separating creases leave it whole. Content and its actions stay together inside the region, keeping the existing gutters, width limits, and scrolling.",
         "section": "layout"
       },
       {
