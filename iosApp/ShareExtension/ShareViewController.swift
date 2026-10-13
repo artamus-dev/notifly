@@ -1,10 +1,11 @@
+import ImageIO
 import Shared
 import UIKit
 import UniformTypeIdentifiers
 import Vision
 
-/// Imports one shared image. Text is recognised on the device by Vision; the image stays in
-/// memory, and neither it nor its text is written to storage outside the capture log or logged.
+/// Imports one shared image. Text is recognised on the device by Vision from the system's
+/// temporary copy; neither the image nor its text is saved outside the capture log or logged.
 final class ShareViewController: UIViewController {
     private var started = false
 
@@ -27,8 +28,7 @@ final class ShareViewController: UIViewController {
         }
         let found: [RecognizedLine]
         do {
-            let data = try await Self.loadImage(provider)
-            found = try await Task.detached { try Self.recognize(data) }.value
+            found = try await Self.readLines(provider)
         } catch {
             return "Couldn't read text from that image."
         }
@@ -44,14 +44,33 @@ final class ShareViewController: UIViewController {
         }
     }
 
-    private static func loadImage(_ provider: NSItemProvider) async throws -> Data {
+    /// Runs off the main thread. The system deletes its temporary copy when the handler returns,
+    /// so the image is decoded and recognised inside it.
+    private static func readLines(_ provider: NSItemProvider) async throws -> [RecognizedLine] {
         try await withCheckedThrowingContinuation { continuation in
-            _ = provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, error in
-                if let data { continuation.resume(returning: data) } else {
-                    continuation.resume(throwing: error ?? CocoaError(.fileReadUnknown))
+            _ = provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, error in
+                guard let url else {
+                    return continuation.resume(throwing: error ?? CocoaError(.fileReadUnknown))
                 }
+                continuation.resume(with: Result { try Self.recognize(Self.downsample(url)) })
             }
         }
+    }
+
+    // Share extensions have a small memory limit, so a full-resolution photo is never decoded.
+    private static let maxPixelSize = 4096
+
+    private static func downsample(_ url: URL) throws -> CGImage {
+        let options = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+        ] as CFDictionary
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options)
+        else { throw CocoaError(.fileReadCorruptFile) }
+        return image
     }
 
     /// Vision boxes are normalised with a bottom-left origin; OcrRows needs top-down integer coordinates.
@@ -61,11 +80,11 @@ final class ShareViewController: UIViewController {
         let confidence: Float
     }
 
-    private static func recognize(_ data: Data) throws -> [RecognizedLine] {
+    private static func recognize(_ image: CGImage) throws -> [RecognizedLine] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = false
-        try VNImageRequestHandler(data: data).perform([request])
+        try VNImageRequestHandler(cgImage: image).perform([request])
         let scale: CGFloat = 10_000
         return (request.results ?? []).compactMap { observation in
             guard let candidate = observation.topCandidates(1).first else { return nil }
