@@ -102,7 +102,7 @@ notifly is not on the Play Store yet.
 **Requirements:** Android 8.0 (API 26) or newer.
 
 > [!NOTE]
-> iOS has no API for reading other apps' notifications, so the iOS app (an early MVP) instead logs bank SMS and email through a Shortcuts automation. See [`iosApp/README.md`](iosApp/README.md).
+> iOS has no API for reading other apps' notifications, so the iOS app (an early MVP) instead logs bank SMS and email through a Shortcuts automation, and reads receipt images shared to it. See [`iosApp/README.md`](iosApp/README.md).
 
 ## Building from source
 
@@ -208,7 +208,7 @@ shared/   commonMain   domain, data, ui (Compose), di
           androidMain  notification source, classifier, DB builder
           iosMain      Shortcuts capture, DB builder
           commonTest   parser regression suite
-iosApp/   SwiftUI host + App Intent (XcodeGen)
+iosApp/   SwiftUI host, App Intent, share extension (XcodeGen)
 docs/     design, privacy, brand and implementation notes
 tools/    palette and icon generators
 ```

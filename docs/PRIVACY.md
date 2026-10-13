@@ -25,6 +25,12 @@ anywhere. The recognised text follows the same raw-text rules as notifications.
 ML Kit itself sends Google usage metrics and may download updates; this cannot
 be turned off, and it is separate from the opt-in crash reporter below.
 
+On iOS, Notifly does not use ML Kit. Shared images are read with Apple's on-device
+Vision framework, and the same in-memory, never-saved and raw-text rules apply.
+Text you send from a Shortcuts automation (for example a bank SMS) is handled
+the same way. On iOS, Notifly's data is stored in an app group container that
+only Notifly and its share extension can read.
+
 Non-reversible notification fingerprints are retained locally to prevent duplicate
 transactions after the log is cleared. They contain no raw text and are removed
 when app data is cleared or the app is uninstalled.

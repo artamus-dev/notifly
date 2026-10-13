@@ -64,8 +64,11 @@ its text. Plan and status: `docs/SHARE_IMAGE_IMPORT.md`.
 
 iOS captures through Shortcuts automations instead (`docs/adr/0001-ios-capture-via-shortcuts.md`):
 `iosApp/` hosts the shared Compose UI and exposes `LogTextIntent`, which hands
-message text to `ShortcutCapture` in `iosMain`. `iosApp/project.yml` is an
-XcodeGen spec; never commit the generated `.xcodeproj`. iOS builds need macOS
+message text to `IosCapture` in `iosMain`. The `NotiflyShare` extension OCRs one
+shared image with Vision and passes its lines to `IosCapture.captureImage`; the
+same image and text rules apply. The app and extension share the database
+through the `group.ph.notifly` App Group. `iosApp/project.yml` is an XcodeGen
+spec; never commit the generated `.xcodeproj`. iOS builds need macOS
 (`iosApp/README.md`).
 
 ## Structure
@@ -76,7 +79,7 @@ shared/   commonMain: domain, data, ui (Compose), di
           androidMain: notification source, DB builder, Koin actuals
           iosMain: unavailable source, Shortcuts capture, DB builder, Koin actuals
           commonTest: parser regression suite
-iosApp/   SwiftUI host + App Intent (XcodeGen spec, macOS only)
+iosApp/   SwiftUI host, App Intent, share extension (XcodeGen spec, macOS only)
 ```
 
 Layering is Data → Domain → Presentation. Domain is pure Kotlin with no platform

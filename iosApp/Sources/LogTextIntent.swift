@@ -18,7 +18,7 @@ struct LogTextIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         EntryKt.startNotifly()
-        let drafted = try await ShortcutCapture.shared.capture(source: source, text: text)
+        let drafted = try await IosCapture.shared.capture(source: source, text: text)
         return .result(dialog: drafted.boolValue ? "Added to Needs review." : "No transaction found.")
     }
 }

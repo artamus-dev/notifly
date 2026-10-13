@@ -366,12 +366,12 @@ manually.
 account in Needs review.
 
 **Cause:** Account linking matches Android package names
-(`Account.linkedApps`). Shortcuts input carries only a free-text source label
-(`shared/src/iosMain/kotlin/ph/notifly/ios/ShortcutCapture.kt`).
+(`Account.linkedApps`). Shortcuts input and shared images carry no package name
+(`shared/src/iosMain/kotlin/ph/notifly/ios/IosCapture.kt`).
 
 **Workaround:** Choose the account while reviewing.
 
-### KI-026: iOS MVP lacks backup, CSV, file import, biometric lock, classifier and OCR
+### KI-026: iOS MVP lacks backup, CSV, file import, biometric lock and the classifier
 
 - **Status:** Open
 - **Severity:** Medium
@@ -381,14 +381,56 @@ account in Needs review.
 - **Tracking:** none
 
 **Symptoms:** On iOS, backup and restore, CSV export and import, and biometric
-unlock are unavailable, and shared receipt images cannot be read. Captured text
-is parsed by rules only, without the on-device classifier.
+unlock are unavailable. Captured text is parsed by rules only, without the
+on-device classifier. Shared images are labelled "Shared image" and dated from
+the receipt text or the share time; the screenshot's own timestamp is not used.
 
 **Cause:** The iOS actuals in `shared/src/iosMain` are no-ops. The classifier
-(`NotificationClassifier`) and OCR (`TextRecognizer`) live in `androidMain`.
+(`NotificationClassifier`) lives in `androidMain`. The share extension does not
+read image metadata.
 
-**Workaround:** Add a Shortcuts "Extract Text from Image" action before
-"Log Transaction from Text" to read receipts with Live Text.
+**Workaround:** Use the Android app for backup and CSV. Check the date while reviewing.
+
+### KI-027: iOS app shows shared images only after it is reopened
+
+- **Status:** Open
+- **Severity:** Low
+- **Area:** platform
+- **Affects:** iOS app (MVP), Share Extension
+- **Found:** 2026-10-13
+- **Tracking:** none
+
+**Symptoms:** A draft created from the share sheet doesn't appear in Needs
+review while Notifly is already running in the background.
+
+**Cause:** The share extension writes to the shared database from its own process.
+Room only notices changes made from inside its own process.
+
+**Workaround:** Close Notifly from the app switcher and open it again.
+
+### KI-028: iOS sharing needs a paid Apple developer team on a device
+
+- **Status:** Accepted
+- **Severity:** Low
+- **Area:** build
+- **Affects:** iOS device builds signed with a free personal team
+- **Found:** 2026-10-13
+- **Tracking:** none
+
+**Symptoms:** The share sheet says sharing isn't set up for this build.
+
+**Cause:** The app and extension share data through an App Group. Personal teams
+may not be able to provision one. Without it, `IosCapture.sharingAvailable()`
+refuses rather than write to the extension's private sandbox.
+
+Data is stored in the group container when it exists, and in Documents
+otherwise. Switching a build between a team that provisions the group and one
+that doesn't therefore moves the database. Existing data seems to vanish, and
+there is no migration.
+
+**Workaround:** Sign with a paid team. The simulator may work without one;
+this has not been verified. The Shortcuts stopgap in `iosApp/README.md` is
+unaffected, because it runs inside the app.
 
 ## Resolved
 

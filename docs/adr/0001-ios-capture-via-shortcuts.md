@@ -8,10 +8,13 @@ iOS has no API for reading other apps' notifications, so the iOS app captures
 text that a Shortcuts personal automation hands it (Message trigger for bank
 SMS, Email trigger for Apple Mail). The automation can run immediately, without
 a confirmation prompt. It calls `LogTextIntent` (`iosApp/Sources`), and
-`ShortcutCapture` (`shared/src/iosMain`) parses the text on the device with the
+`IosCapture` (`shared/src/iosMain`) parses the text on the device with the
 shared `NotificationParser`. Results are recorded through `CaptureRepository`
 as NEEDS_REVIEW drafts, the same path Android uses. We picked this over a bank
 aggregator (text would leave the device) and manual entry only (no automation).
+Receipt images arrive through the `NotiflyShare` share extension. It reads them
+with Apple Vision on the device and passes the lines to `IosCapture.captureImage`,
+which reuses the shared `OcrRows`, `ReceiptDates` and `ReceiptParser`.
 
 ## Considered options
 
@@ -31,6 +34,11 @@ aggregator (text would leave the device) and manual entry only (no automation).
   local capture log, with the same retention as Android, and is never logged.
 - Parsing is rules only. Android adds a "model confidence is low" note to drafts
   when the classifier is unsure; iOS drafts do not carry that note yet.
+- The database and preferences live in the `group.ph.notifly` App Group
+  container, because the share extension runs in its own sandbox. Moving them
+  out later needs a data migration. None was needed now because the iOS app had
+  not shipped. The extension refuses to save without the group rather than
+  write to its own sandbox (KI-027, KI-028).
 - The iOS UI is the shared Compose app hosted in SwiftUI. `iosApp/project.yml`
   is an XcodeGen spec, so no `.pbxproj` is committed.
 
@@ -40,8 +48,5 @@ aggregator (text would leave the device) and manual entry only (no automation).
   `org.json`. Move it to `commonMain` with a multiplatform JSON parser, and
   bundle `notification_model.json`, fetched by `tools/fetch_model.sh`, in the
   iOS app.
-- **Receipt OCR:** use Apple Vision (`VNRecognizeTextRequest`) on the device,
-  map its output to `OcrLine`, and feed the shared `ReceiptParser`. Until then,
-  the Shortcuts "Extract Text from Image" action works as a stopgap.
 - **Wallet Transaction trigger:** add an intent that takes the amount and
   merchant directly, so no parsing is needed.
