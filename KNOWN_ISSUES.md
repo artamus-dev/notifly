@@ -334,6 +334,104 @@ wipe a newer schema as a downgrade, so restore refuses it.
 **Workaround:** Set the PIN again after restoring on a new device. Update the
 app before restoring a backup from a newer version.
 
+### KI-024: iOS cannot capture banks that only send push notifications
+
+- **Status:** Accepted
+- **Severity:** Medium
+- **Area:** platform
+- **Affects:** iOS app (MVP)
+- **Found:** 2026-10-13
+- **Tracking:** none
+
+**Symptoms:** Payments from e-wallets and banking apps that only notify through
+their own app (e.g. GCash) never reach Notifly on iOS.
+
+**Cause:** iOS has no API for reading other apps' notifications. iOS capture
+relies on Shortcuts Message and Email automations
+(`docs/adr/0001-ios-capture-via-shortcuts.md`).
+
+**Workaround:** Turn on SMS or email alerts at the bank, or add the transaction
+manually.
+
+### KI-025: iOS captures arrive without an account
+
+- **Status:** Accepted
+- **Severity:** Low
+- **Area:** capture
+- **Affects:** iOS app (MVP)
+- **Found:** 2026-10-13
+- **Tracking:** none
+
+**Symptoms:** Every draft from a Shortcuts automation asks the user to choose an
+account in Needs review.
+
+**Cause:** Account linking matches Android package names
+(`Account.linkedApps`). Shortcuts input and shared images carry no package name
+(`shared/src/iosMain/kotlin/ph/notifly/ios/IosCapture.kt`).
+
+**Workaround:** Choose the account while reviewing.
+
+### KI-026: iOS MVP lacks backup, CSV, file import, biometric lock and the classifier
+
+- **Status:** Open
+- **Severity:** Medium
+- **Area:** platform
+- **Affects:** iOS app (MVP)
+- **Found:** 2026-10-13
+- **Tracking:** none
+
+**Symptoms:** On iOS, backup and restore, CSV export and import, and biometric
+unlock are unavailable. Captured text is parsed by rules only, without the
+on-device classifier. Shared images are labelled "Shared image" and dated from
+the receipt text or the share time; the screenshot's own timestamp is not used.
+
+**Cause:** The iOS actuals in `shared/src/iosMain` are no-ops. The classifier
+(`NotificationClassifier`) lives in `androidMain`. The share extension does not
+read image metadata.
+
+**Workaround:** Use the Android app for backup and CSV. Check the date while reviewing.
+
+### KI-027: iOS app shows shared images only after it is reopened
+
+- **Status:** Open
+- **Severity:** Low
+- **Area:** platform
+- **Affects:** iOS app (MVP), Share Extension
+- **Found:** 2026-10-13
+- **Tracking:** none
+
+**Symptoms:** A draft created from the share sheet doesn't appear in Needs
+review while Notifly is already running in the background.
+
+**Cause:** The share extension writes to the shared database from its own process.
+Room only notices changes made from inside its own process.
+
+**Workaround:** Close Notifly from the app switcher and open it again.
+
+### KI-028: iOS sharing needs a paid Apple developer team on a device
+
+- **Status:** Accepted
+- **Severity:** Low
+- **Area:** build
+- **Affects:** iOS device builds signed with a free personal team
+- **Found:** 2026-10-13
+- **Tracking:** none
+
+**Symptoms:** The share sheet says sharing isn't set up for this build.
+
+**Cause:** The app and extension share data through an App Group. Personal teams
+may not be able to provision one. Without it, `IosCapture.sharingAvailable()`
+refuses rather than write to the extension's private sandbox.
+
+Data is stored in the group container when it exists, and in Documents
+otherwise. Switching a build between a team that provisions the group and one
+that doesn't therefore moves the database. Existing data seems to vanish, and
+there is no migration.
+
+**Workaround:** Sign with a paid team. The simulator may work without one;
+this has not been verified. The Shortcuts stopgap in `iosApp/README.md` is
+unaffected, because it runs inside the app.
+
 ## Resolved
 
 ### KI-017: A partial debt credit can't be changed after linking

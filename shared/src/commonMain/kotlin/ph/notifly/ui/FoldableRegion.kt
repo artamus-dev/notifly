@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -102,7 +103,7 @@ internal fun FoldableRegion(
     val layoutDirection = LocalLayoutDirection.current
     var space by remember { mutableStateOf(Rect.Zero) }
     val target = remember(regions, space, layoutDirection) { selectRegion(space, regions, layoutDirection) }
-    Box(modifier, contentAlignment = Alignment.TopLeft) {
+    Box(modifier, contentAlignment = AbsoluteAlignment.TopLeft) {
         Box(Modifier.matchParentSize().onGloballyPositioned { space = it.boundsInWindow() })
         if (target.width > 0f && target.height > 0f) {
             with(density) {

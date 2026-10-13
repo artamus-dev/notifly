@@ -18,11 +18,14 @@ kotlin {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
     }
 
-    // Declared so commonMain stays honest about platform leakage.
-    // There is no iosApp/ yet — see CLAUDE.md § "Platform boundary".
+    // iosApp/ links this as Shared.framework; see docs/adr/0001-ios-capture-via-shortcuts.md.
     // iosX64()
-    iosArm64()
-    iosSimulatorArm64()
+    listOf(iosArm64(), iosSimulatorArm64()).forEach {
+        it.binaries.framework {
+            baseName = "Shared"
+            isStatic = true
+        }
+    }
 
     sourceSets {
         commonMain.dependencies {

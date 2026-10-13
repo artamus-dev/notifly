@@ -102,7 +102,7 @@ notifly is not on the Play Store yet.
 **Requirements:** Android 8.0 (API 26) or newer.
 
 > [!NOTE]
-> iOS isn't supported, and that won't change with more work: iOS has no API for reading other apps' notifications. The iOS targets exist only to keep the shared code platform-neutral.
+> iOS has no API for reading other apps' notifications, so the iOS app (an early MVP) instead logs bank SMS and email through a Shortcuts automation, and reads receipt images shared to it. See [`iosApp/README.md`](iosApp/README.md).
 
 ## Building from source
 
@@ -122,6 +122,22 @@ cd notifly
 # Build and install a debug APK on a connected device
 ./gradlew :app:installDebug
 ```
+
+<details>
+<summary><b>On a Mac (Android and iOS)</b></summary>
+
+```bash
+brew install --cask zulu@17 android-studio   # or any JDK 17
+brew install xcodegen                        # iOS only
+```
+
+- **Android:** open the project in Android Studio once so it installs the SDK
+  (or set `ANDROID_HOME`, usually `~/Library/Android/sdk`). The Gradle commands
+  above work unchanged.
+- **iOS:** needs Xcode and an Apple Silicon Mac. See
+  [`iosApp/README.md`](iosApp/README.md).
+
+</details>
 
 Useful tasks:
 
@@ -190,8 +206,9 @@ Commits made with `GITHUB_TOKEN` do not trigger another CI run.
 app/      Android entry point + NotificationCaptureService
 shared/   commonMain   domain, data, ui (Compose), di
           androidMain  notification source, classifier, DB builder
-          iosMain      unavailable source, DB builder
+          iosMain      Shortcuts capture, DB builder
           commonTest   parser regression suite
+iosApp/   SwiftUI host, App Intent, share extension (XcodeGen)
 docs/     design, privacy, brand and implementation notes
 tools/    palette and icon generators
 ```
@@ -213,7 +230,7 @@ The code is layered **Data → Domain → Presentation**. The domain layer is pu
 - [ ] Opt-in cloud sync of confirmed transactions only
 - [ ] Play Store release
 - [ ] More bank and e-wallet parsers, tuned on real samples
-- [ ] iOS story: bank aggregator, file import, or manual only (undecided)
+- [ ] iOS: classifier and receipt OCR on device ([ADR 0001](docs/adr/0001-ios-capture-via-shortcuts.md))
 
 ## Contributing
 

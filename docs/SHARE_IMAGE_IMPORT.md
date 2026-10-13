@@ -88,9 +88,11 @@ Share sheet ─▶ MainActivity (ACTION_SEND, image/*)
 | `CLAUDE.md` | docs | Platform boundary names `SharedImageSource` as the second capture seam |
 | `docs/PRIVACY.md`, `docs/PLAY_STORE.md` | docs | ML Kit metrics and image handling |
 
-iOS registers nothing for `SharedImageSource` until `iosApp/` exists. Keeping
-rows, rules and dates in `commonMain` leaves room for an iOS Share Extension
-with Apple's on-device Vision OCR later; that is not part of this plan.
+iOS does not implement `SharedImageSource`. Its Share Extension
+(`iosApp/ShareExtension`) runs Apple's on-device Vision OCR and passes the lines
+to `IosCapture.captureImage`, which reuses `OcrRows`, `ReceiptDates` and
+`ReceiptParser` from `commonMain`. It does not yet infer the source app, the image
+time or the account; see ADR 0001 and KI-026.
 
 ## Phase A — Receive and read the image
 
