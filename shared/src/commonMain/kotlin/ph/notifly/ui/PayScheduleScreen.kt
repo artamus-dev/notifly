@@ -90,6 +90,7 @@ fun PayScheduleScreen(model: PayScheduleModel) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun WeeklyAnchor(draft: PayScheduleDraft, today: LocalDate, change: (PayScheduleDraft.() -> PayScheduleDraft) -> Unit) {
     var picking by rememberSaveable { mutableStateOf(false) }

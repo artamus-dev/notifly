@@ -10,6 +10,8 @@ captures/
 __pycache__/
 .browser-check/
 xcuserdata/
+/iosApp/*.xcodeproj/
+/iosApp/Generated/
 
 .claude/.headroom_wrap_marker.json
 .claude/.headroom_wrap_owners.json

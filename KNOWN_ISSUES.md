@@ -334,6 +334,62 @@ wipe a newer schema as a downgrade, so restore refuses it.
 **Workaround:** Set the PIN again after restoring on a new device. Update the
 app before restoring a backup from a newer version.
 
+### KI-024: iOS cannot capture banks that only send push notifications
+
+- **Status:** Accepted
+- **Severity:** Medium
+- **Area:** platform
+- **Affects:** iOS app (MVP)
+- **Found:** 2026-10-13
+- **Tracking:** none
+
+**Symptoms:** Payments from e-wallets and banking apps that only notify through
+their own app (e.g. GCash) never reach Notifly on iOS.
+
+**Cause:** iOS has no API for reading other apps' notifications. iOS capture
+relies on Shortcuts Message and Email automations
+(`docs/adr/0001-ios-capture-via-shortcuts.md`).
+
+**Workaround:** Turn on SMS or email alerts at the bank, or add the transaction
+manually.
+
+### KI-025: iOS captures arrive without an account
+
+- **Status:** Accepted
+- **Severity:** Low
+- **Area:** capture
+- **Affects:** iOS app (MVP)
+- **Found:** 2026-10-13
+- **Tracking:** none
+
+**Symptoms:** Every draft from a Shortcuts automation asks the user to choose an
+account in Needs review.
+
+**Cause:** Account linking matches Android package names
+(`Account.linkedApps`). Shortcuts input carries only a free-text source label
+(`shared/src/iosMain/kotlin/ph/notifly/ios/ShortcutCapture.kt`).
+
+**Workaround:** Choose the account while reviewing.
+
+### KI-026: iOS MVP lacks backup, CSV, file import, biometric lock, classifier and OCR
+
+- **Status:** Open
+- **Severity:** Medium
+- **Area:** platform
+- **Affects:** iOS app (MVP)
+- **Found:** 2026-10-13
+- **Tracking:** none
+
+**Symptoms:** On iOS, backup and restore, CSV export and import, and biometric
+unlock are unavailable, and shared receipt images cannot be read. Captured text
+is parsed by rules only, without the on-device classifier.
+
+**Cause:** The iOS actuals in `shared/src/iosMain` are no-ops. The classifier
+(`NotificationClassifier`) and OCR (`TextRecognizer`) live in `androidMain`.
+
+**Workaround:** Add a Shortcuts "Extract Text from Image" action before
+"Log Transaction from Text" to read receipts with Live Text.
+
 ## Resolved
 
 ### KI-017: A partial debt credit can't be changed after linking

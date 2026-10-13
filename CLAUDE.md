@@ -62,9 +62,11 @@ correct behaviour, not a stub to fill in with fake captures.
 OCR'd on the device by `TextRecognizer`. Never write the image to storage or log
 its text. Plan and status: `docs/SHARE_IMAGE_IMPORT.md`.
 
-There is no `iosApp/` yet. The iOS targets are declared so `commonMain` stays
-honest. Do not create an Xcode project until the iOS capture story is decided
-(bank aggregator, file import, or manual only).
+iOS captures through Shortcuts automations instead (`docs/adr/0001-ios-capture-via-shortcuts.md`):
+`iosApp/` hosts the shared Compose UI and exposes `LogTextIntent`, which hands
+message text to `ShortcutCapture` in `iosMain`. `iosApp/project.yml` is an
+XcodeGen spec; never commit the generated `.xcodeproj`. iOS builds need macOS
+(`iosApp/README.md`).
 
 ## Structure
 
@@ -72,8 +74,9 @@ honest. Do not create an Xcode project until the iOS capture story is decided
 app/      Android entry point + NotificationCaptureService
 shared/   commonMain: domain, data, ui (Compose), di
           androidMain: notification source, DB builder, Koin actuals
-          iosMain: unavailable source, DB builder, Koin actuals
+          iosMain: unavailable source, Shortcuts capture, DB builder, Koin actuals
           commonTest: parser regression suite
+iosApp/   SwiftUI host + App Intent (XcodeGen spec, macOS only)
 ```
 
 Layering is Data → Domain → Presentation. Domain is pure Kotlin with no platform
