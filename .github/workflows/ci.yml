@@ -29,7 +29,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  # setup-gradle keys its cache by job id; reusing `test` keeps master's warm build cache.
+  test:
     name: Test, Build & Lint
     runs-on: ubuntu-latest
     timeout-minutes: 30
