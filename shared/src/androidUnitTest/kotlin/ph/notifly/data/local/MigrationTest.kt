@@ -11,6 +11,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 class MigrationTest {
@@ -211,6 +212,34 @@ class MigrationTest {
             db.transactionDao().deleteLocally(1)
             assertEquals(emptyList(), debts.observePayments().first())
             assertEquals(null, debts.byId(id)!!.disbursementTransactionId)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
+    @Test fun upgradeFromVersion19KeepsCategoriesTopLevel() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-19-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/19.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO categories(id,name,nameKey,type,archived,budgetMinor,preferencesImported) VALUES (1,'Food','food','EXPENSE',0,5000,1), (2,'Pay','pay','INCOME',1,NULL,1)")
+            sqlite.version = 19
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val categories = db.ledgerDao().categories().associateBy { it.id }
+            assertEquals(listOf("Food", "Pay"), categories.values.map { it.name })
+            assertEquals(5000L, categories.getValue(1).budgetMinor)
+            assertTrue(categories.getValue(2).archived)
+            assertTrue(categories.values.all { it.parentId == null })
+            val sub = db.ledgerDao().saveCategory(ph.notifly.domain.model.Category(name = "Groceries", type = ph.notifly.domain.model.TransactionType.EXPENSE, parentId = 1))
+            assertEquals(1L, db.ledgerDao().categoryById(sub)!!.parentId)
         } finally { db.close(); context.deleteDatabase(name) }
     }
 

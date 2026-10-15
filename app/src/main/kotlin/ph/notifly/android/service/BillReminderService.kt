@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.job.JobParameters
 import android.app.job.JobService
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -62,27 +63,17 @@ class BillReminderService : JobService() {
      */
     private suspend fun remind() {
         val lead = preferences.billReminderDays.first() ?: return
-        val manager = getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        if (!canPostReminders(this)) return
         val quiet = preferences.hideAmounts.first() || preferences.pinSet.first()
         val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Bill reminders", NotificationManager.IMPORTANCE_DEFAULT))
         bills.observeBills().first().filter { it.status == TransactionStatus.CONFIRMED }.forEach { bill ->
             val due = bill.nextDue ?: return@forEach
             val days = due.toEpochDays() - today.toEpochDays()
             if (days > lead || days < 0 || bill.remindedFor == due) return@forEach
             val whenText = when (days) { 0L -> "today"; 1L -> "tomorrow"; else -> "in $days days" }
-            val open = PendingIntent.getActivity(this, bill.id.toInt(),
-                Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, "bills").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            val public = Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_popup_reminder)
-                .setContentTitle("A bill is due $whenText").build()
-            manager.notify(bill.id.toInt(), Notification.Builder(this, CHANNEL)
-                .setSmallIcon(android.R.drawable.ic_popup_reminder)
-                .setContentTitle("${bill.name} due $whenText")
-                .setContentText(if (quiet) "Tap to mark it paid" else "${money(bill.amountMinor)} · Tap to mark it paid")
-                .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public)
-                .setContentIntent(open).setAutoCancel(true).build())
+            postReminder(this, bill.id.toInt(), "${bill.name} due $whenText",
+                if (quiet) "Tap to mark it paid" else "${money(bill.amountMinor)} · Tap to mark it paid",
+                "A bill is due $whenText", "bills")
             bills.markReminded(bill.id, due)
         }
         val statuses = debtStatuses(debts.observeDebts().first(), debts.observePayments().first(), transactions.observeAll().first())
@@ -93,17 +84,9 @@ class BillReminderService : JobService() {
             if (days > lead || days < 0 || debt.remindedFor == due.dueOn) return@forEach
             val whenText = when (days) { 0L -> "today"; 1L -> "tomorrow"; else -> "in $days days" }
             val id = DEBT_NOTIFICATION_OFFSET + debt.id.toInt()
-            val open = PendingIntent.getActivity(this, id,
-                Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, "debt/${debt.id}").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            val public = Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_popup_reminder)
-                .setContentTitle("A payment is due $whenText").build()
-            manager.notify(id, Notification.Builder(this, CHANNEL)
-                .setSmallIcon(android.R.drawable.ic_popup_reminder)
-                .setContentTitle("${debt.name} payment due $whenText")
-                .setContentText(if (quiet) "Tap to record it" else "${money(due.amountMinor)} · Tap to record it")
-                .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public)
-                .setContentIntent(open).setAutoCancel(true).build())
+            postReminder(this, id, "${debt.name} payment due $whenText",
+                if (quiet) "Tap to record it" else "${money(due.amountMinor)} · Tap to record it",
+                "A payment is due $whenText", "debt/${debt.id}")
             debts.markReminded(debt.id, due.dueOn)
         }
     }
@@ -114,8 +97,47 @@ class BillReminderService : JobService() {
     override fun onDestroy() { scope.cancel(); super.onDestroy() }
 
     internal companion object {
-        const val CHANNEL = "bill_reminders"
+        /** High importance so reminders sound and vibrate; the silent "bill_reminders" channel is deleted on first use. */
+        const val CHANNEL = "reminders_v2"
+        private const val LEGACY_CHANNEL = "bill_reminders"
         /** Keeps debt notification IDs clear of bill IDs, which share this channel. */
         const val DEBT_NOTIFICATION_OFFSET = 1 shl 30
+        const val TEST_NOTIFICATION_ID = Int.MAX_VALUE
+
+        /** True when the app may post at all: the Android 13 permission and the app-level switch both allow it. */
+        fun canPostReminders(context: Context): Boolean =
+            (Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
+                context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+
+        /**
+         * Posts one private reminder: [title] and [text] show unlocked, only [publicTitle] on the lock screen.
+         * Tapping opens [route] in the app, or just the app when null.
+         */
+        fun postReminder(context: Context, id: Int, title: String, text: String, publicTitle: String, route: String?) {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            manager.deleteNotificationChannel(LEGACY_CHANNEL)
+            manager.createNotificationChannel(NotificationChannel(CHANNEL, "Reminders", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Bill and debt due dates"
+                enableVibration(true)
+            })
+            val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            if (route != null) intent.putExtra(MainActivity.EXTRA_ROUTE, route)
+            val open = PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val public = Notification.Builder(context, CHANNEL).setSmallIcon(android.R.drawable.ic_popup_reminder)
+                .setContentTitle(publicTitle).build()
+            manager.notify(id, Notification.Builder(context, CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_popup_reminder)
+                .setContentTitle(title).setContentText(text)
+                .setCategory(Notification.CATEGORY_REMINDER)
+                .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public)
+                .setContentIntent(open).setAutoCancel(true).build())
+        }
+
+        /** Posts a ledger-free test reminder; returns false, posting nothing, when notifications are not allowed. */
+        fun sendTestReminder(context: Context): Boolean {
+            if (!canPostReminders(context)) return false
+            postReminder(context, TEST_NOTIFICATION_ID, "Test reminder", "Reminders are working.", "Test reminder", null)
+            return true
+        }
     }
 }

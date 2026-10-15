@@ -122,10 +122,10 @@ class HomeAccountsTest {
             }
         Assert.assertTrue("Large balances must wrap instead of clipping", amountLayout!!.lineCount > 1)
         Assert.assertFalse("All balance digits must remain visible", amountLayout!!.hasVisualOverflow)
-        compose.onNodeWithText("35% of limit used").assertExists()
+        compose.onNodeWithText("35%", useUnmergedTree = true).assertExists()
         compose.runOnIdle { model.hideAmounts(true) }
         compose.waitUntil { model.state.value.hideAmounts }
-        compose.onNodeWithText("35% of limit used").assertDoesNotExist()
+        compose.onNodeWithText("35%", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithText("Utilization hidden").assertExists()
     }
 
@@ -145,7 +145,7 @@ class HomeAccountsTest {
         compose.waitUntil { model.state.value.hideAmounts }
         listOf(false, true).forEach { theme ->
             compose.runOnIdle { dark = theme }
-            listOf(35, 36, 50, 75).forEach { percent ->
+            listOf(29, 30, 50, 75).forEach { percent ->
                 compose.runOnIdle { accountRows.value = listOf(accountRows.value.single().copy(balanceMinor = percent * 1_000L)) }
                 compose.waitUntil { model.state.value.accounts.single().creditUtilizationPercent == percent }
                 compose.onNodeWithText("Utilization hidden", useUnmergedTree = true)
@@ -260,7 +260,7 @@ class HomeAccountsTest {
         screenshot("home-accounts-light.png")
         compose.runOnIdle { dark = true; scale = 1.5f }
         compose.onNodeWithText("Travel card").performScrollTo().assertExists()
-        compose.onNodeWithText("Add a credit limit").assertExists()
+        compose.onNodeWithText("Add a credit limit").assertDoesNotExist()
         compose.onNodeWithText("Archived").assertExists()
         screenshot("home-accounts-dark-large.png")
         show("Negative bank balance")

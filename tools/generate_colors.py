@@ -32,6 +32,11 @@ ACCENTS = (
     "confirmed", "on_confirmed",
 )
 UTILIZATION = ("utilization_attention", "utilization_warning", "utilization_alert")
+# Fixed HCT source hues for the utilisation bar (yellow, orange, red), nudged up to HARMONIZE_DEGREES toward each seed.
+UTILIZATION_HUES = {"utilization_attention": 95, "utilization_warning": 55, "utilization_alert": 28}
+HARMONIZE_DEGREES = 10
+# Text on surface_container needs 4.5:1; the bar also needs 3:1 against the track (surface_container_highest).
+UTILIZATION_TEXT_CONTRAST, UTILIZATION_BAR_CONTRAST = 4.5, 3.0
 # Chart slices use the primary hue ramp. Category charts have a separate categorical palette;
 # their distinct hues are an approved data-visualization exception to Ube's single-hue brand rule.
 # Each mode's steps pass the dataviz ordinal check against surface_container_high.
@@ -80,6 +85,33 @@ BRAND = {
         "confirmed": "#7443E6", "on_confirmed": "#F4F0F8",
     },
 }
+
+
+def luminance(hex_value):
+    def lin(c):
+        c /= 255
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = (int(hex_value[i:i + 2], 16) for i in (1, 3, 5))
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+
+
+def contrast(a, b):
+    first, second = luminance(a), luminance(b)
+    return (max(first, second) + 0.05) / (min(first, second) + 0.05)
+
+
+def utilization_color(role, seed, dark, surface, track):
+    """Fixed hue harmonized toward the seed; the first tone, from the mode's preferred end, that clears both contrast floors."""
+    seed_hue = Hct(seed).hue
+    delta = (seed_hue - UTILIZATION_HUES[role] + 540) % 360 - 180
+    hue = (UTILIZATION_HUES[role] + max(-HARMONIZE_DEGREES, min(HARMONIZE_DEGREES, delta * 0.5))) % 360
+    for tone in (range(70, 92) if dark else range(60, 20, -1)):
+        candidate = Hct(seed)
+        candidate.hue, candidate.chroma, candidate.tone = hue, 70, tone
+        hex_value = candidate.hex
+        if contrast(hex_value, surface) >= UTILIZATION_TEXT_CONTRAST and contrast(hex_value, track) >= UTILIZATION_BAR_CONTRAST:
+            return hex_value
+    raise SystemExit(f"no tone clears contrast for {role} on {surface}")
 
 
 def camel(name):
@@ -133,10 +165,7 @@ for name, seed in SEEDS.items():
     theme = theme_from_color(
         seed, 0.0, Variant.TONALSPOT,
         [CustomColor("#1E6B45", "income", True),
-         CustomColor("#BA1A1A", "expense", True),
-         CustomColor("#005AC1", "utilization_attention", True),
-         CustomColor("#8A5100", "utilization_warning", True),
-         CustomColor("#BA1A1A", "utilization_alert", True)],
+         CustomColor("#BA1A1A", "expense", True)],
     )
     for mode in ("light", "dark"):
         scheme = getattr(theme.schemes, mode)
@@ -161,8 +190,10 @@ for name, seed in SEEDS.items():
             "on_expense_container": expense["on_color_container"],
             "confirmed": theme.schemes.light.primary, "on_confirmed": theme.schemes.light.on_primary,
         }
+        surface = brand.get("surface_container", scheme.surface_container)
+        track = brand.get("surface_container_highest", scheme.surface_container_highest)
         for role in UTILIZATION:
-            accents[role] = custom[role]["color"]
+            accents[role] = utilization_color(role, seed, mode == "dark", surface, track)
         out.append(f"private val {name}{mode.title()}Accents = NotiflyAccents(")
         for role in ACCENTS:
             out.append(f"    {color(brand.get(role, accents[role]))},")
@@ -185,7 +216,7 @@ for name, seed in SEEDS.items():
         out.append("")
 
 out += [
-    "internal fun schemeFor(palette: NotiflyPalette, dark: Boolean = false): ColorScheme =",
+    "fun schemeFor(palette: NotiflyPalette, dark: Boolean = false): ColorScheme =",
     "    when (palette) {",
 ]
 for name in SEEDS:

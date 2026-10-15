@@ -12,6 +12,8 @@ import com.mikepenz.aboutlibraries.ui.compose.produceLibraries
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -593,8 +595,6 @@ private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: B
     val locked = account.account.excludedFromBalance
     val masked = hidden || (locked && !revealed)
     val percent = account.creditUtilizationPercent
-    val source = account.manual?.let { "Updated ${shortDate(it.setAt.toLocalDateTime(TimeZone.currentSystemDefault()).date)}" }
-        ?: "From confirmed transactions"
     val name = account.account.name
     Surface(modifier = modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)
         .then(if (reordering) Modifier else Modifier.clickable(onClickLabel = "Show $name transactions", onClick = edit))
@@ -611,13 +611,13 @@ private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: B
             } ?: 1
         }
         Column {
-            // Logo, name and the trailing control share one 48dp row; the trailing slot is always reserved.
+            // Logo, name and the trailing control share one 48dp row; the name takes the rest when there is no control.
             Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 AppIcon(account.account.linkedApps.minOrNull(), name, size = 28.dp, circle = false)
                 Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f))
-                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                if (reordering || locked || card) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                     when {
                         reordering -> Box(handleModifier.size(48.dp), contentAlignment = Alignment.Center) {
                             Icon(painterResource(Res.drawable.symbol_drag_indicator), contentDescription = "Drag to reorder",
@@ -635,20 +635,27 @@ private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: B
             Column(Modifier.padding(end = Space.sm), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 AnimatedMoney(account.estimate, masked, "account-${account.account.id}", loaded, style = balanceStyle,
                     modifier = Modifier.fillMaxWidth(), minLines = balanceLines, maxLines = Int.MAX_VALUE)
-                Text(listOfNotNull("Archived".takeIf { account.account.archived }, "Locked".takeIf { locked })
-                    .joinToString(" · ").ifEmpty { if (card) "Debt owed" else "Balance" },
-                    style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                val status = listOfNotNull("Archived".takeIf { account.account.archived }, "Locked".takeIf { locked })
+                    .joinToString(" · ").ifEmpty { if (card) "" else "Balance" }
+                if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.labelMedium, maxLines = 1,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(if (card && percent != null) {
-                    if (masked) "Utilization hidden" else "${utilizationLevel(percent).label()} · ${if (percent >= 1000) "999+" else percent}% of limit used"
-                } else if (card) "Add a credit limit" else source,
+                val barTarget = if (card && percent != null && !masked) percent.coerceAtMost(100) / 100f else 0f
+                val barId = account.account.id
+                val firstShow = remember(barId) { barRevealed.add(barId) }
+                var barStarted by remember(barId) { mutableStateOf(!firstShow) }
+                val entranceHeld = LocalEntranceHeld.current
+                LaunchedEffect(barId, entranceHeld) { if (!entranceHeld) barStarted = true }
+                val barProgress by animateFloatAsState(if (barStarted) barTarget else 0f, tween(700, easing = EmphasizedDecelerate), label = "Utilization")
+                val barColor by animateColorAsState(utilizationColor(percent ?: 0), tween(300), label = "Utilization colour")
+                if (card && percent != null) Text(if (masked) "Utilization hidden" else "${if (percent >= 1000) "999+" else percent}%",
                     style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = if (!masked && percent != null) utilizationColor(percent) else MaterialTheme.colorScheme.onSurfaceVariant)
+                    color = if (masked) MaterialTheme.colorScheme.onSurfaceVariant else barColor,
+                    modifier = Modifier.semantics { if (!masked) contentDescription = "${if (percent >= 1000) "999+" else percent}% of credit limit used" })
                 // Every tile reserves the bar slot, spaced like the bottom padding, so rows line up.
                 Box(Modifier.padding(top = Space.sm).fillMaxWidth().height(4.dp)) {
                     if (card && percent != null && !masked) LinearProgressIndicator(
-                        progress = { percent.coerceAtMost(100) / 100f }, modifier = Modifier.fillMaxSize(),
-                        color = utilizationColor(percent), trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        progress = { barProgress }, modifier = Modifier.fillMaxSize(),
+                        color = barColor, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         drawStopIndicator = {})
                 }
             }
@@ -657,12 +664,8 @@ private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: B
     }
 }
 
-private fun UtilizationLevel.label() = when (this) {
-    UtilizationLevel.NORMAL -> "Within range"
-    UtilizationLevel.ATTENTION -> "Attention"
-    UtilizationLevel.WARNING -> "Warning"
-    UtilizationLevel.ALERT -> "Alert"
-}
+/** Account ids whose utilisation bar has already filled this launch. */
+private val barRevealed = mutableSetOf<Long>()
 
 @Composable
 private fun utilizationColor(percent: Int) = when (utilizationLevel(percent)) {
@@ -934,11 +937,15 @@ private fun TransactionSearchResults(s: TransactionsState, appLabels: Map<String
     }
 }
 
-/** Offers the supplied categories plus the current value if absent; selecting one calls [onValueChange]. */
+/**
+ * Offers the supplied categories plus the current value if absent; selecting one calls [onValueChange].
+ * A name in [parentOf] (sub name to parent name) is listed as "Parent › Sub"; the value stays the plain name.
+ */
 @Composable
-internal fun CategoryField(value: String, categories: List<String>, onValueChange: (String) -> Unit) {
+internal fun CategoryField(value: String, categories: List<String>, parentOf: Map<String, String> = emptyMap(), onValueChange: (String) -> Unit) {
     val options = if (value in categories) categories else categories + value
-    ChoiceField("Category", value, options, searchable = true, emptyLabel = "categories", label = { it }) { onValueChange(it) }
+    ChoiceField("Category", value, options, searchable = true, emptyLabel = "categories",
+        label = { name -> parentOf[name]?.let { "$it › $name" } ?: name }) { onValueChange(it) }
 }
 
 /**
@@ -1199,7 +1206,10 @@ fun EditorScreen(model: EditorModel, appLabels: Map<String, String> = emptyMap()
         } else item {
             // One item, so the field indices the error scroll targets stay put.
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                CategoryField(s.category, s.categories.filter { it.type == s.type && (!it.archived || it.id == s.original?.categoryId) }.map { it.name }) { model.edit(category = it) }
+                val choices = s.categories.filter { it.type == s.type && (!it.archived || it.id == s.original?.categoryId) }.nested()
+                val names = choices.associate { it.id to it.name }
+                CategoryField(s.category, choices.map { it.name },
+                    choices.mapNotNull { c -> c.parentId?.let { names[it] }?.let { c.name to it } }.toMap()) { model.edit(category = it) }
                 val payable = s.debts.filter { it.direction.paymentType == s.type && (it.paidOffAt == null || it.id == s.debtId) }
                 if (payable.isNotEmpty() || s.debtId != null) {
                     val options = listOf<Debt?>(null) + payable
@@ -1356,6 +1366,7 @@ fun SettingsScreen(
     ledger: ph.notifly.domain.repository.LedgerRepository? = null,
     notificationsAllowed: Boolean = true,
     requestNotifications: () -> Unit = {},
+    sendTestReminder: () -> Unit = {},
     buildLabel: String = "unknown",
 ) {
     val s by model.state.collectAsState()
@@ -1377,6 +1388,8 @@ fun SettingsScreen(
                 SettingsRow("Budgets", "Set a monthly limit and split it across categories", onClick = { model.navigate("budgets") })
                 SettingsRow("Pay schedule", paySummary(s.paySchedule), onClick = { model.navigate("pay-schedule") })
                 BillReminderRow(s.billReminderDays, notificationsAllowed, requestNotifications, model::billReminders)
+                SettingsRow("Send test reminder", "Posts a sample notification. Do Not Disturb or a silent ringer can still mute it.",
+                    onClick = sendTestReminder)
                 SettingsRow("Demo mode", "Explore with random sample transactions. Your own data is left untouched.",
                     checked = demo, onCheckedChange = onDemo)
             }
@@ -1501,7 +1514,7 @@ internal fun BillReminderRow(days: Int?, notificationsAllowed: Boolean, requestN
 fun BudgetsScreen(model: BudgetsModel) {
     val s = model.state.collectAsState().value ?: run { CircularProgressIndicator(); return }
     // Archived categories stay listed while they hold a budget, since it still counts toward the cap.
-    val categories = s.categories.filter { !it.archived || it.budgetMinor != null }
+    val categories = s.categories.filter { it.parentId == null && (!it.archived || it.budgetMinor != null) }
     val monthly = model.monthlyDraft ?: s.monthly?.let(::amountText).orEmpty()
     val plannedIncome = model.plannedIncomeDraft ?: s.plannedIncome?.let(::amountText).orEmpty()
     LaunchedEffect(s.groups) { model.loadGroups(s.groups) }
@@ -1834,7 +1847,7 @@ fun OnboardingScreen(
                     TextButton(onClick = next, modifier = WideButton) { Text("Skip — add manually") }
                 }
                 page == 2 && !batteryExempt -> {
-                    Button(onClick = requestBatteryExemption, modifier = WideButton) { Text("Open battery settings") }
+                    Button(onClick = requestBatteryExemption, modifier = WideButton) { Text("Allow background use") }
                     TextButton(onClick = next, modifier = WideButton) { Text("Skip for now") }
                 }
                 else -> Button(onClick = next, modifier = WideButton) { Text("Continue") }
@@ -1865,8 +1878,10 @@ fun OnboardingScreen(
                         SetupStatus(Res.drawable.symbol_battery_android_full, "Background capture", batteryExempt,
                             if (batteryExempt) "Unrestricted. Captures arrive promptly."
                             else "Battery-optimised. Capture still works, but may be delayed on some phones.")
-                        if (!batteryExempt) Text("In the list that opens, switch the filter to All apps, then pick Notifly.",
+                        if (!batteryExempt) Text("Tap Allow in the dialog. If Android shows a list instead, switch the filter to All apps, then pick Notifly.",
                             style = MaterialTheme.typography.bodyMedium, color = muted)
+                        Text("On Samsung phones, also remove Notifly from Sleeping apps in Battery settings; Android can't do that for you.",
+                            style = MaterialTheme.typography.bodySmall, color = muted)
                     }
                 }
             }

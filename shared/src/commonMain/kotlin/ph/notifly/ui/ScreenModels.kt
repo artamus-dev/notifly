@@ -102,6 +102,9 @@ data class InsightsState(
     val pending: Int = 0,
     val categoryBudgets: Map<String, Long> = emptyMap(),
     val groupBudgets: List<GroupBudgetInsight> = emptyList(),
+    /** Parent category name to id, for the parents that have sub-categories; their rows open a breakdown. */
+    val parentIds: Map<String, Long> = emptyMap(),
+    val incomeParentIds: Map<String, Long> = emptyMap(),
     val accounts: List<AccountBalance> = emptyList(),
     /** True until the first real emission so the placeholder frame never shows figures. */
     val hideAmounts: Boolean = true,
@@ -213,9 +216,12 @@ class InsightsModel(repository: TransactionRepository, private val preferences: 
         groupBudgetInsights(groups, categories, config.plannedIncomeMinor)
     }
     val categoriesWithBudgets = ledger.observeCategories().map { categories -> categories.filter { it.type == TransactionType.EXPENSE && it.budgetMinor != null }.associate { it.name to it.budgetMinor!! } }
+    private val tree = ledger.observeCategories().map(::categoryTree)
     val state = combine(combine(repository.observeAll(), ledger.observeAccounts(), disbursements, ::Triple), requested,
-        ledger.observeFinancialConfiguration().combine(preferences.hideAmounts, ::Pair), categoriesWithBudgets.combine(budgetData, ::Pair),
-        localToday().combine(preferences.paySchedule, ::Pair)) { (rows, accounts, excluded), request, (config, hide), (categoryBudgets, groupBudgets), (today, schedule) ->
+        ledger.observeFinancialConfiguration().combine(preferences.hideAmounts, ::Pair),
+        combine(categoriesWithBudgets, budgetData, tree, ::Triple),
+        localToday().combine(preferences.paySchedule, ::Pair)) { (rows, accounts, excluded), request, (config, hide), (categoryBudgets, groupBudgets, tree), (today, schedule) ->
+        val parentOf = tree.parentOf
         val zone = TimeZone.currentSystemDefault()
         val counted = rows.filter { it.id !in excluded }
         val payPeriod = schedule?.periodOn(today)
@@ -225,17 +231,17 @@ class InsightsModel(repository: TransactionRepository, private val preferences: 
             else -> request
         }
         val selected = when (range) {
-            is InsightRange.Rolling -> rangeInsights(counted, today.minus(range.days - 1, DateTimeUnit.DAY), today, zone)
-            InsightRange.PayCycle -> payPeriod?.let { rangeInsights(counted, it.start, today, zone, it.previousStart) }
-            is InsightRange.Custom -> rangeInsights(counted, range.start, range.end, zone)
+            is InsightRange.Rolling -> rangeInsights(counted, today.minus(range.days - 1, DateTimeUnit.DAY), today, zone, parentOf = parentOf, incomeParentOf = tree.incomeParentOf)
+            InsightRange.PayCycle -> payPeriod?.let { rangeInsights(counted, it.start, today, zone, it.previousStart, parentOf, tree.incomeParentOf) }
+            is InsightRange.Custom -> rangeInsights(counted, range.start, range.end, zone, parentOf = parentOf, incomeParentOf = tree.incomeParentOf)
         }
         val years = insightYears(counted, zone)
         InsightsState(
-            range = range, selected = selected, windows = INSIGHT_WINDOWS.map { windowInsights(counted, today, it, zone) },
+            range = range, selected = selected, windows = INSIGHT_WINDOWS.map { windowInsights(counted, today, it, zone, parentOf, tree.incomeParentOf) },
             payPeriod = payPeriod, hasPaySchedule = schedule != null, years = years,
-            yearConfirmed = years.firstOrNull()?.let { yearInsights(counted, it, today, zone).confirmed } ?: 0,
-            month = monthInsights(counted, today, zone), budget = config.monthlyCapMinor,
-            pending = rows.count { it.status == TransactionStatus.NEEDS_REVIEW }, categoryBudgets = categoryBudgets, groupBudgets = groupBudgets,
+            yearConfirmed = years.firstOrNull()?.let { yearInsights(counted, it, today, zone, parentOf).confirmed } ?: 0,
+            month = monthInsights(counted, today, zone, parentOf), budget = config.monthlyCapMinor,
+            pending = rows.count { it.status == TransactionStatus.NEEDS_REVIEW }, categoryBudgets = categoryBudgets, groupBudgets = groupBudgets, parentIds = tree.parentIds, incomeParentIds = tree.incomeParentIds,
             accounts = accountBalances(accounts, rows), hideAmounts = hide, loaded = true,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), InsightsState())
@@ -256,14 +262,50 @@ class YearModel(repository: TransactionRepository, preferences: AppPreferences, 
     private val debtData = if (debts == null) flowOf(emptyList<Debt>() to emptyList<DebtPayment>())
         else combine(debts.observeDebts(), debts.observePayments()) { records, links -> records to links }
     val state = combine(repository.observeAll(), debtData, preferences.hideAmounts, localToday(),
-        ledger.observeFinancialConfiguration()) { rows, debt, hide, today, config ->
+        ledger.observeFinancialConfiguration().combine(ledger.observeCategories(), ::Pair)) { rows, debt, hide, today, (config, categories) ->
         val zone = TimeZone.currentSystemDefault()
         val excluded = debt.first.mapNotNull { it.disbursementTransactionId }.toSet()
         val cashRows = rows.filter { it.id !in excluded }
-        val insights = yearInsights(cashRows, year, today, zone)
+        val insights = yearInsights(cashRows, year, today, zone, categoryTree(categories).parentOf)
         YearState(insights, hide, loaded = true, progress = yearProgress(cashRows, insights, today, zone,
             config.monthlyCapMinor, debtStatuses(debt.first, debt.second, rows)))
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), YearState())
+}
+
+data class CategoryBreakdownState(
+    val parent: String = "",
+    val income: Boolean = false,
+    val start: LocalDate? = null,
+    val end: LocalDate? = null,
+    val today: LocalDate? = null,
+    /** The parent's own share first, then each sub, as [CategorySpend] named for display. */
+    val shares: List<CategorySpend> = emptyList(),
+    val total: Long = 0L,
+    val hideAmounts: Boolean = true,
+    val loaded: Boolean = false,
+)
+
+/** Splits one parent category's total across itself and its sub-categories over a window that starts as the one Insights showed. */
+class CategoryBreakdownModel(repository: TransactionRepository, preferences: AppPreferences, ledger: LedgerRepository,
+                             debts: DebtRepository?, private val categoryId: Long, start: LocalDate?, end: LocalDate?) : ScreenModel() {
+    private val disbursements = disbursementIds(debts)
+    private val window = MutableStateFlow(if (start != null && end != null) start to end else null)
+    val state = combine(combine(repository.observeAll(), disbursements, ::Pair), ledger.observeCategories(), window,
+        preferences.hideAmounts, localToday()) { (rows, excluded), categories, requested, hide, today ->
+        val parent = categories.find { it.id == categoryId } ?: return@combine CategoryBreakdownState(hideAmounts = hide, loaded = true)
+        val (from, to) = requested ?: (today.minus(INSIGHT_WINDOWS.first() - 1, DateTimeUnit.DAY) to today)
+        val subs = categoryTree(categories).subsOf[parent.id].orEmpty()
+        val zone = TimeZone.currentSystemDefault()
+        val income = parent.type == TransactionType.INCOME
+        val shares = subcategoryBreakdown(rows.filter { it.id !in excluded }, parent.name, subs, from, to, zone, income)
+        CategoryBreakdownState(parent.name, income, from, to, today,
+            shares.map { if (it.category == parent.name) it.copy(category = "${parent.name} (unassigned)") else it },
+            shares.sumOf { it.spent }, hide, loaded = true)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CategoryBreakdownState())
+    fun days(value: Int) {
+        val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+        window.value = today.minus(value - 1, DateTimeUnit.DAY) to today
+    }
 }
 
 enum class PayCadence { WEEKLY, BIWEEKLY, MONTHLY }

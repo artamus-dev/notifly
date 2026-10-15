@@ -25,6 +25,7 @@ import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.*
 
 import androidx.compose.foundation.layout.*
+import kotlinx.datetime.LocalDate
 import androidx.compose.material3.*
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
@@ -137,6 +138,7 @@ fun NotiflyApp(
     shouldLockOnStop: () -> Boolean = { true },
     notificationsAllowed: Boolean = true,
     requestNotifications: () -> Unit = {},
+    sendTestReminder: () -> Unit = {},
     launchRoute: String? = null,
     launchRouteKey: Int = 0,
     onDarkChanged: (Boolean) -> Unit = {},
@@ -329,6 +331,19 @@ fun NotiflyApp(
                     settled = transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible) }
                 composable("insights") { val m = viewModel { InsightsModel(transactions, preferences, ledger, debts) }; Events(m, handle)
                     AppDestination("Insights", snackbar, actions = { SettingsAction() }, flexible = true, subtitle = if (demo) "Demo" else null) { InsightsScreen(m, appLabels) } }
+                composable("insights/category/{id}?start={start}&end={end}", arguments = listOf(
+                    navArgument("id") { type = NavType.LongType },
+                    navArgument("start") { type = NavType.IntType; defaultValue = -1 },
+                    navArgument("end") { type = NavType.IntType; defaultValue = -1 })) {
+                    val id = it.arguments?.read { getLong("id") } ?: 0L
+                    val from = it.arguments?.read { getInt("start") } ?: -1
+                    val to = it.arguments?.read { getInt("end") } ?: -1
+                    val m = viewModel(key = "insights-category-$id") {
+                        CategoryBreakdownModel(transactions, preferences, ledger, debts, id,
+                            from.takeIf { d -> d >= 0 }?.let(LocalDate::fromEpochDays), to.takeIf { d -> d >= 0 }?.let(LocalDate::fromEpochDays))
+                    }; Events(m, handle)
+                    AppDestination("Breakdown", snackbar, onBack = { if (!nav.popBackStack()) navigate("insights") }, maxWidth = FormWidth) { CategoryBreakdownScreen(m) }
+                }
                 composable("year/{year}", arguments = listOf(navArgument("year") { type = NavType.IntType })) {
                     val year = it.arguments?.read { getInt("year") } ?: 0
                     val m = viewModel(key = "year-$year") { YearModel(transactions, preferences, debts, year, ledger) }; Events(m, handle)
@@ -439,7 +454,7 @@ fun NotiflyApp(
                     val listHolder = rememberSaveableStateHolder()
                     val settingsList: @Composable () -> Unit = {
                         SettingsScreen(m, permissionAvailable, requestPermission, versionName, isDebugBuild, biometricAvailable, authenticateBiometric,
-                            buildLabel = buildLabel, crashReportingAvailable = crashReportingAvailable, ledger = ledger, demo = demo, onDemo = { if (!it) demoModel.clear(); demo = it }, transactions = transactions, allowDataTransfer = !demo, notificationsAllowed = notificationsAllowed, requestNotifications = requestNotifications,
+                            buildLabel = buildLabel, crashReportingAvailable = crashReportingAvailable, ledger = ledger, demo = demo, onDemo = { if (!it) demoModel.clear(); demo = it }, transactions = transactions, allowDataTransfer = !demo, notificationsAllowed = notificationsAllowed, requestNotifications = requestNotifications, sendTestReminder = sendTestReminder,
                             onDataMessage = { snackbar.showSnackbar(it) })
                     }
                     val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
