@@ -2,6 +2,25 @@
 
 Generated from published GitHub releases. Do not edit by hand.
 
+## [v0.8.1](https://github.com/kryoware/notifly/releases/tag/v0.8.1) — 2026-10-15
+
+<!-- Release notes generated using configuration in .github/release.yml at v0.8.1 -->
+
+## What's Changed
+### ✨ Features
+* feat: add Android app backup and restore by @kryoware in https://github.com/kryoware/notifly/pull/85
+* feat(widgets): Add loading animation and picker previews by @kryoware in https://github.com/kryoware/notifly/pull/86
+### 🐛 Fixes
+* fix(ui): Refine category lists and budget controls by @kryoware in https://github.com/kryoware/notifly/pull/84
+### 🛠️ Other Changes
+* chore(deps): bump the actions group with 2 updates by @dependabot[bot] in https://github.com/kryoware/notifly/pull/80
+* chore(deps): bump the gradle-minor group with 4 updates by @dependabot[bot] in https://github.com/kryoware/notifly/pull/81
+* chore(deps): bump androidx.compose.ui:ui-test-junit4 from 1.13.0-alpha02 to 1.13.0-beta01 by @dependabot[bot] in https://github.com/kryoware/notifly/pull/82
+* chore(deps): bump androidx.compose.ui:ui-test-manifest from 1.13.0-alpha02 to 1.13.0-beta01 by @dependabot[bot] in https://github.com/kryoware/notifly/pull/83
+
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.8.0...v0.8.1
+
 ## [v0.7.0](https://github.com/kryoware/notifly/releases/tag/v0.7.0) — 2026-10-10
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.7.0 -->
