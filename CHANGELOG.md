@@ -2,6 +2,21 @@
 
 Generated from published GitHub releases. Do not edit by hand.
 
+## [v0.8.2](https://github.com/kryoware/notifly/releases/tag/v0.8.2) — 2026-10-15
+
+<!-- Release notes generated using configuration in .github/release.yml at v0.8.2 -->
+
+## What's Changed
+### ✨ Features
+* feat: polish balance count-up, account cards, reminders, setup and add sub-categories by @kryoware in https://github.com/kryoware/notifly/pull/89
+### 🐛 Fixes
+* fix(ui): Adapt to folds and preserve unfinished work by @kryoware in https://github.com/kryoware/notifly/pull/87
+### 🛠️ Other Changes
+* ci: collapse Android CI into one job and skip docs-only runs by @kryoware in https://github.com/kryoware/notifly/pull/90
+
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.8.1...v0.8.2
+
 ## [v0.8.1](https://github.com/kryoware/notifly/releases/tag/v0.8.1) — 2026-10-15
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.8.1 -->
