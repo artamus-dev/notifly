@@ -88,6 +88,8 @@ interface LedgerDao : TransactionDao {
     @Query("UPDATE categories SET parentId = NULL WHERE parentId = :id") suspend fun promoteSubcategories(id: Long)
     @Query("SELECT * FROM budget_groups ORDER BY id") fun observeBudgetGroups(): Flow<List<BudgetGroupEntity>>
     @Query("SELECT * FROM budget_group_categories") fun observeBudgetGroupCategories(): Flow<List<BudgetGroupCategoryEntity>>
+    @Query("SELECT * FROM budget_groups ORDER BY id") suspend fun budgetGroups(): List<BudgetGroupEntity>
+    @Query("SELECT * FROM budget_group_categories") suspend fun budgetGroupCategories(): List<BudgetGroupCategoryEntity>
     @Query("SELECT * FROM financial_config WHERE id = 1") fun observeFinancialConfig(): Flow<FinancialConfigEntity?>
     @Query("SELECT * FROM financial_config WHERE id = 1") suspend fun financialConfig(): FinancialConfigEntity?
     @Upsert suspend fun saveBudgetGroup(group: BudgetGroupEntity): Long
@@ -141,7 +143,7 @@ interface LedgerDao : TransactionDao {
             upsertCategory(category.copy(budgetMinor = amount, preferencesImported = true))
         }
         val groupIds = groups.mapNotNull { it.id.takeIf { id -> id > 0 } }.toSet()
-        val existingGroups = observeBudgetGroups().first()
+        val existingGroups = budgetGroups()
         existingGroups.filter { it.id !in groupIds }.forEach { deleteBudgetGroup(it.id) }
         existingGroups.filter { it.id in groupIds }.forEach { clearGroupCategories(it.id) }
         groups.forEach { saveGroup(it) }
@@ -150,8 +152,8 @@ interface LedgerDao : TransactionDao {
     @androidx.room.Transaction
     suspend fun saveFinancialConfiguration(config: FinancialConfiguration) {
         config.validate()
-        val groups = observeBudgetGroups().first()
-        val memberships = observeBudgetGroupCategories().first().groupBy { it.groupId }
+        val groups = budgetGroups()
+        val memberships = budgetGroupCategories().groupBy { it.groupId }
         val grouped = memberships.values.flatten().map { it.categoryId }.toSet()
         var allocated = 0L
         categories().filter { it.type == "EXPENSE" && it.id !in grouped }.forEach { category ->
