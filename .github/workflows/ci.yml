@@ -4,9 +4,19 @@ on:
   pull_request:
     branches:
       - master
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.serena/**'
+      - '.impeccable/**'
   push:
     branches:
       - master
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.serena/**'
+      - '.impeccable/**'
 
 env:
   NOTIFLY_SOURCE_REF: ${{ github.head_ref || github.ref_name }}
@@ -19,10 +29,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  setup:
-    name: Setup & License Catalog
+  # setup-gradle keys its cache by job id; reusing `test` keeps master's warm build cache.
+  test:
+    name: Test, Build & Lint
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     env:
       HAS_MODEL: ${{ secrets.NOTIFLY_MODEL_TOKEN != '' }}
       # Tame heap on 7 GB CI runners to avoid OOM.
@@ -49,49 +60,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
-
-      - name: Validate Gradle wrapper
-        uses: gradle/actions/wrapper-validation@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        with:
-          packages: platform-tools
-
-      - name: Regenerate license catalog
-        run: ./gradlew :shared:exportLibraryDefinitions
-
-  lint:
-    name: Lint
-    needs: setup
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      HAS_MODEL: ${{ secrets.NOTIFLY_MODEL_TOKEN != '' }}
-      GRADLE_OPTS: >-
-        -Dorg.gradle.jvmargs=-Xmx2560M
-        -Dkotlin.daemon.jvmargs=-Xmx2048M
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Fetch classifier model
-        if: env.HAS_MODEL == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.NOTIFLY_MODEL_TOKEN }}
-        run: bash tools/fetch_model.sh
-
-      - name: Set up JDK
-        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
-        with:
-          distribution: temurin
-          java-version: '17'
-
+      # Validates the Gradle wrapper by default.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
 
@@ -100,59 +69,14 @@ jobs:
         with:
           packages: platform-tools
 
-      - name: Run lint
+      - name: Unit tests and debug APK
+        run: ./gradlew :shared:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug
+
+      # Separate invocation so lint still reports when tests fail. Running lint and Robolectric
+      # workers in one build risks OOM on the 7 GB runner.
+      - name: Lint
+        if: ${{ !cancelled() }}
         run: ./gradlew :app:lintDebug :shared:lintDebug
-
-      - name: Upload lint reports
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: lint-reports
-          path: |
-            */build/reports/lint-results*.html
-            */build/reports/lint-results*.xml
-          retention-days: 7
-          if-no-files-found: ignore
-
-  test:
-    name: Unit Tests
-    needs: setup
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      HAS_MODEL: ${{ secrets.NOTIFLY_MODEL_TOKEN != '' }}
-      GRADLE_OPTS: >-
-        -Dorg.gradle.jvmargs=-Xmx2560M
-        -Dkotlin.daemon.jvmargs=-Xmx2048M
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Fetch classifier model
-        if: env.HAS_MODEL == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.NOTIFLY_MODEL_TOKEN }}
-        run: bash tools/fetch_model.sh
-
-      - name: Set up JDK
-        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        with:
-          packages: platform-tools
-
-      - name: Run unit tests
-        run: ./gradlew :shared:testDebugUnitTest :app:testDebugUnitTest
 
       - name: Upload test reports
         if: failure()
@@ -165,42 +89,13 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  build:
-    name: Build Debug APK
-    needs: setup
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      HAS_MODEL: ${{ secrets.NOTIFLY_MODEL_TOKEN != '' }}
-      GRADLE_OPTS: >-
-        -Dorg.gradle.jvmargs=-Xmx2560M
-        -Dkotlin.daemon.jvmargs=-Xmx2048M
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Upload lint reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          persist-credentials: false
-
-      - name: Fetch classifier model
-        if: env.HAS_MODEL == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.NOTIFLY_MODEL_TOKEN }}
-        run: bash tools/fetch_model.sh
-
-      - name: Set up JDK
-        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        with:
-          packages: platform-tools
-
-      - name: Build debug APK
-        run: ./gradlew :app:assembleDebug
+          name: lint-reports
+          path: |
+            */build/reports/lint-results*.html
+            */build/reports/lint-results*.xml
+          retention-days: 7
+          if-no-files-found: ignore
