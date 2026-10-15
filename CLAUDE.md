@@ -68,14 +68,6 @@ honest. Do not create an Xcode project until the iOS capture story is decided
 
 ## Structure
 
-```
-app/      Android entry point + NotificationCaptureService
-shared/   commonMain: domain, data, ui (Compose), di
-          androidMain: notification source, DB builder, Koin actuals
-          iosMain: unavailable source, DB builder, Koin actuals
-          commonTest: parser regression suite
-```
-
 Layering is Data → Domain → Presentation. Domain is pure Kotlin with no platform
 imports. Repositories are interfaces in domain, implemented in data.
 

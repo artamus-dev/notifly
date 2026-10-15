@@ -109,6 +109,7 @@ interface LedgerDao : TransactionDao {
         group.validate()
         val categories = categories().filter { it.type == "EXPENSE" }.associateBy { it.id }
         require(group.categoryIds.all { it in categories }) { "Choose existing expense categories." }
+        require(group.categoryIds.none { categories.getValue(it).parentId != null }) { "Sub-categories spend against their parent's budget." }
         group.categoryIds.forEach { id ->
             val existing = categoryGroup(id)
             require(existing == null || existing.groupId == group.id) { "A category can belong to one budget group." }
@@ -136,6 +137,7 @@ interface LedgerDao : TransactionDao {
         budgets.forEach { (id, amount) ->
             val category = currentCategories.getValue(id)
             require(category.type == "EXPENSE" && (amount == null || amount > 0))
+            require(amount == null || category.parentId == null) { "Sub-categories spend against their parent's budget." }
             upsertCategory(category.copy(budgetMinor = amount, preferencesImported = true))
         }
         val groupIds = groups.mapNotNull { it.id.takeIf { id -> id > 0 } }.toSet()
@@ -308,7 +310,7 @@ interface LedgerDao : TransactionDao {
         }
         budgets.forEach { (name, budget) ->
             val category = categoryForName(name, "EXPENSE")
-            if (!category.preferencesImported) upsertCategory(category.copy(budgetMinor = budget, preferencesImported = true))
+            if (!category.preferencesImported) upsertCategory(category.copy(budgetMinor = budget.takeIf { category.parentId == null }, preferencesImported = true))
         }
         seedCategories()
     }

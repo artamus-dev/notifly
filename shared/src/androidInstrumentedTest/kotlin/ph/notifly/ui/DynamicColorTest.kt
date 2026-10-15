@@ -41,6 +41,10 @@ class DynamicColorTest {
                     assertContrast(accents.onIncomeContainer, accents.incomeContainer)
                     assertContrast(accents.onExpenseContainer, accents.expenseContainer)
                     assertContrast(accents.onConfirmed, accents.confirmed)
+                    listOf(accents.utilizationAttention, accents.utilizationWarning, accents.utilizationAlert).forEach {
+                        assertContrast(it, scheme.surfaceContainer)
+                        assertContrast(it, scheme.surfaceContainerHighest, minimum = 3f)
+                    }
                     listOf(scheme.surfaceContainerHigh, scheme.surfaceContainerHighest).forEach { background ->
                         (accents.chart + accents.categories).forEach { foreground ->
                             assertContrast(foreground, background, minimum = 3f)

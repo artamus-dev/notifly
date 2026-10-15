@@ -117,6 +117,11 @@ class LedgerPersistenceTest {
             assertFailsWith<IllegalArgumentException> { dao.saveCategory(Category(name = "Cafe", type = TransactionType.EXPENSE, parentId = groceries)) }
             assertFailsWith<IllegalArgumentException> { dao.saveCategory(Category(name = "Tips", type = TransactionType.EXPENSE, parentId = income)) }
             assertFailsWith<IllegalArgumentException> { dao.saveCategory(dao.categoryById(food)!!.toDomain().copy(parentId = food)) }
+            // Subs spend against the parent, so they take no budget of their own or group membership.
+            assertFailsWith<IllegalArgumentException> { dao.saveBudgetPlan(FinancialConfiguration(), mapOf(groceries to 500L), emptyList()) }
+            assertFailsWith<IllegalArgumentException> { dao.saveGroup(BudgetGroup(name = "Sub group", fixedLimitMinor = 100, categoryIds = setOf(groceries))) }
+            dao.saveBudgetPlan(FinancialConfiguration(), mapOf(food to 1200L, groceries to null), emptyList())
+            assertEquals(1200L, dao.categoryById(food)!!.budgetMinor)
             // A category that has subs cannot become a sub.
             val travel = dao.saveCategory(Category(name = "Travel", type = TransactionType.EXPENSE))
             assertFailsWith<IllegalArgumentException> { dao.saveCategory(dao.categoryById(food)!!.toDomain().copy(parentId = travel)) }
