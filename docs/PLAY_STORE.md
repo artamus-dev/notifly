@@ -21,6 +21,16 @@ The list stays on the device and is not used for advertising or profiling.
 visibility, scope package queries to supported apps and document that limitation.
 Do not claim approval until the permission declaration has been reviewed.
 
+## Battery optimization exemption justification
+
+`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` lets the user open Android's system dialog to
+allow Notifly to run unrestricted. The notification listener must stay alive to
+capture allow-listed finance notifications as they arrive; when Android pauses the
+app, payment alerts are delayed or missed. The request is made only when the user
+taps "Allow background use" during setup, is optional, and the app works without it.
+Google Play restricts this permission to apps whose core function is affected by
+battery optimization; do not claim approval until the declaration has been reviewed.
+
 ## Data Safety section
 
 Declare *Crash logs* and *Diagnostics* under App activity: collected, not shared

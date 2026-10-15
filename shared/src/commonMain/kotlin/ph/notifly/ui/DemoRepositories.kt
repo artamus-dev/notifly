@@ -238,7 +238,16 @@ class DemoLedger(private val transactions: TransactionRepository, private val bi
             "A ${category.type.name.lowercase()} category with that name already exists. Choose another name."
         }
         val id = category.id.takeIf { it > 0 } ?: (categories.value.maxOfOrNull { it.id } ?: 0) + 1
-        categories.value = categories.value.filterNot { it.id == id } + category.copy(id = id, name = name)
+        category.parentId?.let { parentId ->
+            val parent = categories.value.find { it.id == parentId }
+            require(parent != null && parent.id != id && parent.type == category.type && parent.parentId == null) {
+                "Choose a top-level ${category.type.name.lowercase()} category as the parent."
+            }
+            require(categories.value.none { it.parentId == id }) { "A category with sub-categories can't become a sub-category." }
+        }
+        categories.value = categories.value.filterNot { it.id == id } +
+            category.copy(id = id, name = name, budgetMinor = category.budgetMinor.takeIf { category.parentId == null })
+        if (category.parentId != null) budgetGroups.value = budgetGroups.value.map { it.copy(categoryIds = it.categoryIds - id) }
         transactions.observeAll().first().filter { it.categoryId == id || (it.categoryId == null && it.category.equals(old?.name, true) && it.type == category.type) }
             .forEach { transactions.upsert(it.copy(categoryId = id, category = name)) }
         if (old != null && old.type == TransactionType.EXPENSE && old.name != name) bills.moveCategory(old.name, name)
@@ -268,7 +277,7 @@ class DemoLedger(private val transactions: TransactionRepository, private val bi
                 .forEach { transactions.upsert(it.copy(categoryId = destination.id, category = destination.name)) }
             if (source.type == TransactionType.EXPENSE) bills.moveCategory(source.name, destination.name)
         }
-        categories.value = categories.value.filterNot { it.id == id }
+        categories.value = categories.value.filterNot { it.id == id }.map { if (it.parentId == id) it.copy(parentId = null) else it }
         budgetGroups.value = budgetGroups.value.map { it.copy(categoryIds = it.categoryIds - id) }
     }
     override suspend fun saveBudgetGroup(group: BudgetGroup): Long {

@@ -8,6 +8,7 @@ import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atTime
 import kotlinx.datetime.toInstant
+import ph.notifly.domain.model.Category
 import ph.notifly.domain.model.Transaction
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.TransactionType
@@ -149,6 +150,54 @@ class InsightsTest {
         assertEquals(6, insights.confirmed)
         assertEquals(null, insights.monthlySpend[9])
         assertEquals(listOf(2026), insightYears(rows, zone))
+    }
+
+    private val tree = categoryTree(listOf(
+        Category(1, "Food", TransactionType.EXPENSE), Category(2, "Groceries", TransactionType.EXPENSE, parentId = 1),
+        Category(3, "Dining", TransactionType.EXPENSE, parentId = 1), Category(4, "Transport", TransactionType.EXPENSE)))
+    private val nested = listOf(
+        row("2026-09-26", 10_000, category = "Food"), row("2026-09-25", 4_000, category = "Groceries"),
+        row("2026-09-24", 6_000, category = "Dining"), row("2026-09-20", 5_000, category = "Transport"),
+        row("2026-09-10", 3_000, category = "Groceries"), row("2026-09-02", 2_000, category = "Dining"),
+    )
+
+    @Test fun parentRollsUpItsSubsAcrossRangeMonthAndYear() {
+        val parentOf = tree.parentOf
+        assertEquals(mapOf("Groceries" to "Food", "Dining" to "Food"), parentOf)
+        val range = rangeInsights(nested, LocalDate(2026, 9, 20), today, zone, parentOf = parentOf)
+        assertEquals(listOf("Food" to 20_000L, "Transport" to 5_000L), range.categories.map { it.category to it.spent })
+        assertEquals(range.current.spent, range.categories.sumOf { it.spent })
+        assertEquals(mapOf("Food" to 25_000L, "Transport" to 5_000L), monthInsights(nested, today, zone, parentOf).categories)
+        val year = yearInsights(nested, 2026, today, zone, parentOf)
+        assertEquals(listOf("Food" to 25_000L, "Transport" to 5_000L), year.categories.map { it.category to it.spent })
+        // Without the map nothing changes.
+        assertEquals(4, rangeInsights(nested, LocalDate(2026, 9, 1), today, zone).categories.size)
+    }
+
+    @Test fun aSubOfOneTypeDoesNotRollUpTheSameNameInTheOther() {
+        val mixed = categoryTree(listOf(
+            Category(1, "Housing", TransactionType.EXPENSE), Category(2, "Bills", TransactionType.EXPENSE, parentId = 1),
+            Category(3, "Bills", TransactionType.INCOME)))
+        assertEquals(mapOf("Bills" to "Housing"), mixed.parentOf)
+        assertEquals(emptyMap(), mixed.incomeParentOf)
+        val rows = listOf(row("2026-09-25", 4_000, category = "Bills"), row("2026-09-25", 9_000, TransactionType.INCOME, "Bills"))
+        val w = rangeInsights(rows, LocalDate(2026, 9, 20), today, zone, parentOf = mixed.parentOf, incomeParentOf = mixed.incomeParentOf)
+        assertEquals(listOf("Housing"), w.categories.map { it.category })
+        assertEquals(listOf("Bills"), w.incomeCategories.map { it.category })
+    }
+
+    @Test fun breakdownSharesSumToTheParentTotalAndLeaveTransferFeesAlone() {
+        val fee = Transaction(title = "[TEST] Move", amountMinor = 50_000, type = TransactionType.TRANSFER, status = TransactionStatus.CONFIRMED,
+            category = "Transfer", feeMinor = 1_500, occurredAt = LocalDate.parse("2026-09-25").atTime(LocalTime(12, 0)).toInstant(zone),
+            sourceApp = null, captureId = null, accountId = 1, toAccountId = 2)
+        val all = nested + fee
+        val start = LocalDate(2026, 9, 20)
+        val shares = subcategoryBreakdown(all, "Food", tree.subsOf.getValue(1), start, today, zone)
+        assertEquals(listOf("Food" to 10_000L, "Dining" to 6_000L, "Groceries" to 4_000L), shares.map { it.category to it.spent })
+        val rolled = rangeInsights(all, start, today, zone, parentOf = tree.parentOf)
+        assertEquals(rolled.categories.first { it.category == "Food" }.spent, shares.sumOf { it.spent })
+        assertEquals(1_500L, rolled.categories.first { it.category == TRANSFER_FEES }.spent)
+        assertEquals(null, shares.find { it.category == TRANSFER_FEES })
     }
 
     @Test fun percentChangeNeedsABaseline() {

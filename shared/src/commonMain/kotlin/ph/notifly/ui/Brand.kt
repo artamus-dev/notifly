@@ -7,6 +7,7 @@ import notifly.shared.generated.resources.*
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.EaseOutCubic
+import androidx.compose.animation.core.EaseOutExpo
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,7 +33,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import kotlin.math.roundToLong
 import ph.notifly.ui.theme.accents
+import ph.notifly.ui.theme.tabular
 import ph.notifly.ui.theme.voice
 import ph.notifly.ui.theme.Space
 
@@ -118,26 +121,44 @@ internal val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 /** Keys already counted up since process start, so each balance rolls once per app launch. */
 private val countedUp = mutableSetOf<String>()
 
+private class CountUp(var from: Long, var to: Long, var revealed: Boolean)
+
 /**
- * Progress 0..1 for a one-time entrance of the figure named [key]. Plays when [ready] first turns true,
- * unless [hidden] then or the key already played this launch; unhiding later does not play it.
- * The roll waits at zero while [LocalEntranceHeld] covers the screen, so it is seen rather than spent under an overlay.
+ * The figure [target] (centavos) to show for [key]. Plays a one-time climb from zero when [ready] first turns true,
+ * unless [hidden] then or the key already played this launch; unhiding later does not play it. Later changes of [target]
+ * tween from the figure on screen. The first climb waits at zero while [LocalEntranceHeld] covers the screen.
  */
 @Composable
-internal fun rememberCountUp(key: String, ready: Boolean, hidden: Boolean): () -> Float {
+internal fun rememberCountUp(target: Long, key: String, ready: Boolean, hidden: Boolean): () -> Long {
     val play = remember(key, ready) { ready && countedUp.add(key) && !hidden }
-    val progress = remember(key, play) { Animatable(if (play) 0f else 1f) }
+    val state = remember(key, play) { CountUp(if (play) 0L else target, target, !play) }
+    val fraction = remember(key, play) { Animatable(if (play) 0f else 1f) }
     val held = LocalEntranceHeld.current
-    LaunchedEffect(progress, held) { if (play && !held) progress.animateTo(1f, tween(1200, easing = EaseOutCubic)) }
-    return { progress.value }
+    LaunchedEffect(target, held, hidden) {
+        if (hidden) {
+            state.from = target; state.to = target; state.revealed = true
+            fraction.snapTo(1f)
+            return@LaunchedEffect
+        }
+        if (!state.revealed) {
+            state.to = target
+            if (held) return@LaunchedEffect
+            state.revealed = true
+            fraction.animateTo(1f, tween(900, easing = EaseOutExpo))
+        } else if (state.to != target) {
+            state.from = state.from + ((state.to - state.from) * fraction.value).roundToLong()
+            state.to = target
+            fraction.snapTo(0f)
+            fraction.animateTo(1f, tween(450, easing = EaseOutCubic))
+        } else if (fraction.value < 1f) {
+            fraction.animateTo(1f, tween(450, easing = EaseOutCubic))
+        }
+    }
+    return { state.from + ((state.to - state.from) * fraction.value).roundToLong() }
 }
 
-/** Swaps each digit for floor(digit × [progress]); length, separators and sign stay put so width never shifts. */
-internal fun rollDigits(text: String, progress: Float): String =
-    if (progress >= 1f) text else text.map { if (it in '0'..'9') '0' + ((it - '0') * progress).toInt() else it }.joinToString("")
-
 /**
- * [minor] in centavos as money whose digits roll up once per [key] per launch when [ready].
+ * [minor] in centavos as money that counts up once per [key] per launch when [ready] and tweens on later changes.
  * [hidden] obscures the figure; an entrance first made ready while hidden is skipped (see [rememberCountUp]).
  * TalkBack reads the final figure with [prefix], or "Amount hidden" while hidden.
  * [minLines] reserves vertical space even when the amount fits on fewer lines.
@@ -146,12 +167,11 @@ internal fun rollDigits(text: String, progress: Float): String =
 internal fun CountUpMoney(
     minor: Long, key: String, ready: Boolean, hidden: Boolean, cents: Color, style: TextStyle, modifier: Modifier = Modifier,
     prefix: String = "", color: Color = Color.Unspecified, maxLines: Int = Int.MAX_VALUE, autoSize: TextAutoSize? = null, minLines: Int = 1,
-    progress: () -> Float = rememberCountUp(key, ready, hidden),
+    shown: () -> Long = rememberCountUp(minor, key, ready, hidden),
 ) {
-    val final = money(minor)
-    Text(AnnotatedString(prefix) + splitMoney(rollDigits(final, progress()), cents), color = color, style = style,
+    Text(AnnotatedString(prefix) + splitMoney(shown(), cents), color = color, style = style.tabular(),
         maxLines = maxLines, minLines = minLines, autoSize = autoSize,
-        modifier = modifier.then(hiddenMoneyModifier(hidden)).semantics { contentDescription = prefix + final })
+        modifier = modifier.then(hiddenMoneyModifier(hidden)).semantics { contentDescription = if (hidden) "Amount hidden" else prefix + money(minor) })
 }
 
 /** Sign in front of the currency, with a true minus: −₱1,529.00. */

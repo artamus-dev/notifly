@@ -11,7 +11,7 @@ enum class UtilizationLevel { NORMAL, ATTENTION, WARNING, ALERT }
 fun utilizationLevel(percent: Int): UtilizationLevel = when {
     percent >= 75 -> UtilizationLevel.ALERT
     percent >= 50 -> UtilizationLevel.WARNING
-    percent > 35 -> UtilizationLevel.ATTENTION
+    percent >= 30 -> UtilizationLevel.ATTENTION
     else -> UtilizationLevel.NORMAL
 }
 

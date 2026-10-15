@@ -334,6 +334,26 @@ wipe a newer schema as a downgrade, so restore refuses it.
 **Workaround:** Set the PIN again after restoring on a new device. Update the
 app before restoring a backup from a newer version.
 
+### KI-024: Samsung "Sleeping apps" can still stop capture
+
+- **Status:** Accepted
+- **Severity:** Medium
+- **Area:** platform
+- **Affects:** Samsung One UI devices with Device care > Battery > Background usage limits
+- **Found:** 2026-10-15
+- **Tracking:** none
+
+**Symptoms:** Alerts stop becoming drafts after the phone has been idle, even though
+notification access is on and Android's battery exemption is granted. Not verified
+on hardware; the emulator has no One UI.
+
+**Cause:** One UI adds its own "Sleeping apps" and "Deep sleeping apps" lists on top
+of Android's battery optimisation. There is no API to read or change them, so
+Notifly cannot detect or fix it.
+
+**Workaround:** In Settings > Battery > Background usage limits, remove Notifly
+from the sleeping and deep sleeping lists and add it to "Never sleeping apps".
+
 ## Resolved
 
 ### KI-017: A partial debt credit can't be changed after linking

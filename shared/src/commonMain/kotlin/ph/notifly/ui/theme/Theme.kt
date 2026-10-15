@@ -43,8 +43,9 @@ internal fun ThemeMode.isDark(): Boolean = when (this) {
 @Composable
 internal expect fun platformDynamicColorScheme(dark: Boolean): ColorScheme?
 
-/** Keep financial semantics on the same accessible role pairs as the system theme. */
-internal fun ColorScheme.financialAccents(): NotiflyAccents {
+/** Keep financial semantics on the same accessible role pairs as the system theme; utilisation uses the Ube tokens for [dark]. */
+internal fun ColorScheme.financialAccents(dark: Boolean): NotiflyAccents {
+    val utilization = accentsFor(NotiflyPalette.Ube, dark)
     // Android's dynamic container foregrounds can be too pale for chart tracks.
     fun chartColour(colour: Color): Color = (0..10).firstNotNullOf { step ->
         val candidate = lerp(colour, onSurface, step / 10f)
@@ -60,7 +61,8 @@ internal fun ColorScheme.financialAccents(): NotiflyAccents {
         income = primary, incomeContainer = primaryContainer, onIncomeContainer = onPrimaryContainer,
         expense = onSurface, expenseContainer = surfaceContainerHigh, onExpenseContainer = onSurface,
         confirmed = primary, onConfirmed = onPrimary,
-        utilizationAttention = primary, utilizationWarning = secondary, utilizationAlert = tertiary,
+        utilizationAttention = utilization.utilizationAttention, utilizationWarning = utilization.utilizationWarning,
+        utilizationAlert = utilization.utilizationAlert,
         chart = listOf(primary, secondary, tertiary, onPrimaryContainer, onSecondaryContainer).map(::chartColour),
         categories = listOf(primary, secondary, tertiary, onSurfaceVariant, onPrimaryContainer, onSecondaryContainer, onTertiaryContainer).map(::chartColour),
     )
@@ -147,7 +149,7 @@ fun NotiflyTheme(
     val dark = themeMode.isDark()
     val dynamicScheme = if (palette == NotiflyPalette.Wallpaper) platformDynamicColorScheme(dark) else null
     SideEffect { onDarkChanged(dark) }
-    CompositionLocalProvider(LocalNotiflyAccents provides (dynamicScheme?.financialAccents() ?: accentsFor(palette, dark))) {
+    CompositionLocalProvider(LocalNotiflyAccents provides (dynamicScheme?.financialAccents(dark) ?: accentsFor(palette, dark))) {
         MaterialExpressiveTheme(
             colorScheme = dynamicScheme ?: schemeFor(palette, dark),
             typography = notiflyTypography(),

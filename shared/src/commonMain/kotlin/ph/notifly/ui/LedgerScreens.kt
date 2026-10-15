@@ -357,11 +357,18 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
 
 private val categoryOrder = compareBy<Category>({ it.archived }, { it.name.lowercase() })
 
+/** Each top-level category in [categoryOrder] followed by its sub-categories; a sub whose parent is missing counts as top-level. */
+internal fun List<Category>.nested(): List<Category> {
+    val ids = mapTo(HashSet()) { it.id }
+    val subs = filter { it.parentId in ids }.groupBy { it.parentId }
+    return filter { it.parentId !in ids }.sortedWith(categoryOrder).flatMap { listOf(it) + subs[it.id].orEmpty().sortedWith(categoryOrder) }
+}
+
 @Composable
 fun CategoriesScreen(model: LedgerSettingsModel) {
     val s by model.state.collectAsState()
     var type by remember { mutableStateOf(TransactionType.EXPENSE) }
-    val categories = remember(s.categories, type) { s.categories.filter { it.type == type }.sortedWith(categoryOrder) }
+    val categories = remember(s.categories, type) { s.categories.filter { it.type == type }.nested() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         item { Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             listOf(TransactionType.INCOME, TransactionType.EXPENSE).forEach { item ->
@@ -374,9 +381,13 @@ fun CategoriesScreen(model: LedgerSettingsModel) {
         item { Button(onClick = { model.navigate("category/0/${type.name}") }, Modifier.fillMaxWidth()) { Text("Add category") } }
         if (s.loaded && categories.isEmpty()) item { Text("Add a ${type.name.lowercase()} category to organize your transactions.") }
         if (categories.isNotEmpty()) item { SettingsGroup {
+            val parents = categories.mapNotNull { it.parentId }.toSet()
             categories.forEach { category ->
-                SettingsRow(category.name, if (category.archived) "Archived" else category.budgetMinor?.let { "Monthly budget · ${money(it)}" },
-                    onClick = { model.navigate("category/${category.id}/${type.name}") })
+                Box(if (category.parentId in categories.map { it.id }) Modifier.padding(start = Space.lg) else Modifier) {
+                    SettingsRow(category.name, if (category.archived) "Archived" else category.budgetMinor?.let { "Monthly budget · ${money(it)}" }
+                        ?: if (category.id in parents) "Has sub-categories" else null,
+                        onClick = { model.navigate("category/${category.id}/${type.name}") })
+                }
             }
         } }
     }
@@ -394,6 +405,7 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
     var name by rememberSaveable(id) { mutableStateOf(original?.name.orEmpty()) }
     var archived by rememberSaveable(id) { mutableStateOf(original?.archived ?: false) }
     var nameError by rememberSaveable(id) { mutableStateOf<String?>(null) }
+    var parentId by rememberSaveable(id) { mutableStateOf(original?.parentId) }
     val nameFocus = remember { FocusRequester() }
     val formState = rememberLazyListState()
     var saveAttempt by rememberSaveable(id) { mutableIntStateOf(0) }
@@ -410,7 +422,7 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
             s.categories.any { it.id != id && it.type == type && it.name.equals(name.trim(), true) } -> "This category already exists."
             else -> null
         }
-        if (nameError == null) model.save(Category(id, name.trim(), type, archived, original?.budgetMinor))
+        if (nameError == null) model.save(Category(id, name.trim(), type, archived, original?.budgetMinor.takeIf { parentId == null }, parentId))
     }
     var showDelete by remember(id) { mutableStateOf(false) }
     var destinationId by remember(id) { mutableStateOf<Long?>(null) }
@@ -422,6 +434,13 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
             item { OutlinedTextField(name, { name = it; nameError = null }, enabled = original?.name != "Other", label = { Text("Name") },
                 modifier = Modifier.fillMaxWidth().focusRequester(nameFocus), singleLine = true, isError = nameError != null,
                 supportingText = nameError?.let { { Text(it) } }) }
+            if (s.categories.none { it.parentId == id && id != 0L } && original?.name != "Other") item {
+                val parents = s.categories.filter { it.type == type && it.parentId == null && it.id != id && (!it.archived || it.id == parentId) }
+                    .sortedWith(categoryOrder)
+                ChoiceField("Parent category", parents.find { it.id == parentId }?.name ?: "None", listOf<Category?>(null) + parents,
+                    supporting = "Group this under another category. Its spend and budget roll up into the parent.",
+                    label = { it?.name ?: "None" }) { parentId = it?.id }
+            }
             if (original != null) item { SettingsGroup { SettingsRow("Archived", "Preserve history and budgets; hide from new entries",
                 checked = archived, onCheckedChange = if (original.name != "Other") { { archived = it } } else null) } }
             if (original != null && original.name != "Other") item {
@@ -440,6 +459,7 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
                 if (usage == null) CircularProgressIndicator()
                 else {
                     Text("${usage.transactions} ${if (usage.transactions == 1) "transaction" else "transactions"} · ${usage.bills} ${if (usage.bills == 1) "bill" else "bills"} attached.")
+                    if (s.categories.any { it.parentId == id }) Text("Its sub-categories become top-level categories.")
                     if (attached > 0) Text("Records will be moved to the selected category. The source category’s budget and group membership will be removed; the destination keeps its settings.")
                     else Text("The source category’s budget and group membership will be removed.")
                     if (attached > 0) {

@@ -104,6 +104,32 @@ class LedgerPersistenceTest {
         } finally { db.close() }
     }
 
+    @Test fun subCategoriesFollowParentRulesAndArePromotedWhenTheParentIsDeleted() = runTest {
+        val db = database()
+        try {
+            val dao = db.ledgerDao()
+            val food = dao.saveCategory(Category(name = "Food", type = TransactionType.EXPENSE, budgetMinor = 1000))
+            val income = dao.saveCategory(Category(name = "Gigs", type = TransactionType.INCOME))
+            val groceries = dao.saveCategory(Category(name = "Groceries", type = TransactionType.EXPENSE, budgetMinor = 500, parentId = food))
+            assertEquals(food, dao.categoryById(groceries)!!.parentId)
+            assertNull(dao.categoryById(groceries)!!.budgetMinor)
+            assertEquals(1000L, dao.categoryById(food)!!.budgetMinor)
+            assertFailsWith<IllegalArgumentException> { dao.saveCategory(Category(name = "Cafe", type = TransactionType.EXPENSE, parentId = groceries)) }
+            assertFailsWith<IllegalArgumentException> { dao.saveCategory(Category(name = "Tips", type = TransactionType.EXPENSE, parentId = income)) }
+            assertFailsWith<IllegalArgumentException> { dao.saveCategory(dao.categoryById(food)!!.toDomain().copy(parentId = food)) }
+            // A category that has subs cannot become a sub.
+            val travel = dao.saveCategory(Category(name = "Travel", type = TransactionType.EXPENSE))
+            assertFailsWith<IllegalArgumentException> { dao.saveCategory(dao.categoryById(food)!!.toDomain().copy(parentId = travel)) }
+            // Names stay unique per type, subs included.
+            assertFailsWith<IllegalArgumentException> { dao.saveCategory(Category(name = "groceries", type = TransactionType.EXPENSE, parentId = travel)) }
+            // Archiving a parent leaves its subs as they are.
+            dao.saveCategory(dao.categoryById(food)!!.toDomain().copy(archived = true))
+            assertEquals(food, dao.categoryById(groceries)!!.parentId)
+            dao.deleteCategory(food, null)
+            assertNull(dao.categoryById(groceries)!!.parentId)
+        } finally { db.close() }
+    }
+
     @Test fun renamedExpenseCategoryKeepsBillAndLegacyReferencesForDeletion() = runTest {
         val db = database()
         try {

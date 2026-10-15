@@ -21,6 +21,10 @@ class ColorContrastTest {
                     assertContrast(palette, dark, "onSurface", scheme.onSurface, surface)
                     assertContrast(palette, dark, "onSurfaceVariant", scheme.onSurfaceVariant, surface)
                 }
+                listOf(accents.utilizationAttention, accents.utilizationWarning, accents.utilizationAlert).forEach {
+                    assertContrast(palette, dark, "utilization text", it, scheme.surfaceContainer)
+                    assertContrast(palette, dark, "utilization bar", it, scheme.surfaceContainerHighest, 3.0)
+                }
                 assertContrast(palette, dark, "preview cents", scheme.onSurfaceVariant, scheme.surfaceContainerHigh)
                 listOf(
                     "primary" to (scheme.onPrimary to scheme.primary),

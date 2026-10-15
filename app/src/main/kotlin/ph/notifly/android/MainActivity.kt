@@ -29,6 +29,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.receiveAsFlow
 import org.koin.android.ext.android.inject
+import ph.notifly.android.service.BillReminderService
 import ph.notifly.android.service.NotificationCaptureService
 import ph.notifly.domain.source.TransactionSource
 import ph.notifly.ui.NotiflyApp
@@ -83,6 +84,32 @@ class MainActivity : ComponentActivity() {
             .authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = onSuccess()
             })
+    }
+    /** Opens Notifly's own listener toggle on API 30+, else the list of apps. */
+    private fun openNotificationAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
+                    Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                    ComponentName(this, NotificationCaptureService::class.java).flattenToString()))
+                return
+            } catch (_: ActivityNotFoundException) {}
+        }
+        openSystemSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+    }
+    /** Shows the system "allow Notifly to run in the background" dialog, or the battery settings list if it is missing. */
+    @android.annotation.SuppressLint("BatteryLife")
+    private fun requestBatteryExemption() {
+        try {
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:$packageName")))
+        } catch (_: ActivityNotFoundException) {
+            openSystemSettings(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        }
+    }
+    private fun requestNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        else startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
     }
     private fun openSystemSettings(action: String) {
         try { startActivity(Intent(action)) }
@@ -156,9 +183,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             NotiflyApp(
                 permissionAvailable = available.value,
-                requestPermission = { openSystemSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) },
+                requestPermission = ::openNotificationAccess,
                 batteryExempt = batteryExempt.value,
-                requestBatteryExemption = { openSystemSettings(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) },
+                requestBatteryExemption = ::requestBatteryExemption,
                 versionName = BuildConfig.VERSION_NAME,
                 buildLabel = "${BuildConfig.BUILD_TYPE}-${BuildConfig.SOURCE_REF}-${BuildConfig.SOURCE_SHA}",
                 isDebugBuild = BuildConfig.DEBUG,
@@ -171,11 +198,8 @@ class MainActivity : ComponentActivity() {
                 onReady = { ready = true },
                 shouldLockOnStop = { !isChangingConfigurations },
                 notificationsAllowed = notificationsAllowed.value,
-                requestNotifications = {
-                    if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
-                        notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                    else startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
-                },
+                requestNotifications = ::requestNotifications,
+                sendTestReminder = { if (!BillReminderService.sendTestReminder(this)) requestNotifications() },
                 launchRoute = launchRoute.value,
                 launchRouteKey = launchRouteKey.intValue,
                 messages = messageFlow,

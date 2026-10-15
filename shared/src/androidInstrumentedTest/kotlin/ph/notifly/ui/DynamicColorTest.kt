@@ -29,11 +29,11 @@ class DynamicColorTest {
         }
         compose.runOnIdle {
             assertEquals(2, schemes.size)
-            schemes.forEach { scheme ->
+            schemes.forEachIndexed { index, scheme ->
                 assertEquals(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S, scheme != null)
                 if (scheme != null) {
                     assertContrast(scheme.onSurfaceVariant, scheme.surfaceContainerHigh)
-                    val accents = scheme.financialAccents()
+                    val accents = scheme.financialAccents(dark = index == 1)
                     listOf(scheme.surface, scheme.surfaceContainerLow).forEach { surface ->
                         assertContrast(accents.income, surface)
                         assertContrast(accents.expense, surface)

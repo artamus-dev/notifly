@@ -13,6 +13,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
@@ -135,7 +137,8 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
             } }
             if (rolling != null) item { Box(Modifier.padding(top = 12.dp)) { PaceCard(s.windows, rolling.days, model::days, hidden) } }
             item { Box(Modifier.padding(top = 12.dp)) {
-                CategoryCard("Spending by category", span, compared, w.categories, w.current.spent, "spending", "spent", lowerIsBetter = true, hidden, grow, categorySlots)
+                CategoryCard("Spending by category", span, compared, w.categories, w.current.spent, "spending", "spent", lowerIsBetter = true, hidden, grow, categorySlots,
+                    s.parentIds) { model.navigate("insights/category/$it?start=${w.start.toEpochDays()}&end=${w.end.toEpochDays()}") }
             } }
             if (w.largest.isNotEmpty()) {
                 item(span = full) { SectionHeader("Largest expenses · $span", topPadding = 12.dp) }
@@ -154,11 +157,37 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
                     MaterialTheme.accents.income, hidden, grow)
             } }
             item { Box(Modifier.padding(top = 12.dp)) {
-                CategoryCard("Income by category", span, compared, w.incomeCategories, w.current.income, "income", "received", lowerIsBetter = false, hidden, grow, categorySlots)
+                CategoryCard("Income by category", span, compared, w.incomeCategories, w.current.income, "income", "received", lowerIsBetter = false, hidden, grow, categorySlots,
+                    s.incomeParentIds) { model.navigate("insights/category/$it?start=${w.start.toEpochDays()}&end=${w.end.toEpochDays()}") }
             } }
             item(span = full) { SectionHeader("Largest income · $span", topPadding = 12.dp) }
             items(w.largestIncome, key = { it.id }, span = { full }) { t -> TransactionRow(t, appLabels, { model.navigate("edit/${t.id}") }, hideAmount = hidden) }
         }
+    }
+}
+
+/** One parent category's spend split across itself and its sub-categories, over a window chosen with the chips. */
+@Composable
+fun CategoryBreakdownScreen(model: CategoryBreakdownModel) {
+    val s by model.state.collectAsState()
+    val growth = remember(s.start, s.end) { Animatable(0f) }
+    LaunchedEffect(growth) { growth.animateTo(1f, tween(700, easing = EmphasizedDecelerate)) }
+    val start = s.start; val end = s.end; val today = s.today
+    if (!s.loaded) { CircularProgressIndicator(); return }
+    if (start == null || end == null || today == null) { Text("Category no longer exists."); return }
+    val days = start.daysUntil(end) + 1
+    val span = if (end == today && days in INSIGHT_WINDOWS) "the last $days days" else "${shortDate(start)} – ${shortDate(end)}"
+    val slots = categoryColorSlots(listOf(s.shares.map { it.category }), MaterialTheme.accents.categories.size)
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg,
+        bottom = Space.lg + LocalBottomNavigationClearance.current), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+        item { Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            INSIGHT_WINDOWS.forEach { n ->
+                FilterChip(selected = end == today && days == n, onClick = { model.days(n) }, label = { Text("$n days") })
+            }
+            if (end != today || days !in INSIGHT_WINDOWS) FilterChip(selected = true, onClick = {}, label = { Text(span) })
+        } }
+        item { CategoryCard(s.parent, span, "the span before", s.shares, s.total, if (s.income) "income" else "spending",
+            if (s.income) "received" else "spent", lowerIsBetter = !s.income, s.hideAmounts, { growth.value }, slots) }
     }
 }
 
@@ -482,10 +511,14 @@ private fun BudgetCard(m: MonthInsights, budget: Long?, hidden: Boolean, grow: (
     }
 }
 
-/** Splits [total] across [categories] with a donut and meters, each compared with the previous window; [noun] and [caption] word the unit. */
+/**
+ * Splits [total] across [categories] with a donut and meters, each compared with the previous window; [noun] and [caption] word the unit.
+ * A category named in [parentIds] has sub-categories: its row is tappable and calls [open] with its id.
+ */
 @Composable
 private fun CategoryCard(title: String, span: String, compared: String, categories: List<CategorySpend>, total: Long, noun: String, caption: String,
-                         lowerIsBetter: Boolean, hidden: Boolean, grow: () -> Float, categorySlots: Map<String, Int>) {
+                         lowerIsBetter: Boolean, hidden: Boolean, grow: () -> Float, categorySlots: Map<String, Int>,
+                         parentIds: Map<String, Long> = emptyMap(), open: (Long) -> Unit = {}) {
     Card(Modifier.fillMaxWidth(), colors = brandCardColors()) {
         Column(Modifier.padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
@@ -496,10 +529,15 @@ private fun CategoryCard(title: String, span: String, compared: String, categori
             if (categories.isEmpty()) Text("No $noun in $span.")
             if (categories.size > 1) ShareDonut(categories.map { it.category to it.spent }, caption, title, hidden, categorySlots)
             categories.forEachIndexed { i, c ->
-                Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                val parentId = parentIds[c.category]
+                Column(Modifier.then(if (parentId == null) Modifier else Modifier.clip(MaterialTheme.shapes.small)
+                    .clickable(onClickLabel = "Show ${c.category} breakdown") { open(parentId) }),
+                    verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(c.category, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                         Text(money(c.spent), style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden))
+                        if (parentId != null) Icon(painterResource(Res.drawable.symbol_keyboard_arrow_right), null, modifier = mirroredIconModifier(),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Meter(ratio(c.spent, total), categoryColor(c.category, categorySlots), grow = grow)
                     Row(verticalAlignment = Alignment.CenterVertically) {
