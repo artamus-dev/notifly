@@ -234,3 +234,4 @@ If your project uses traditional Android Views instead of Jetpack Compose, you w
 * **Contextual Top Bar:** Implement `ActionMode.Callback` and trigger it using `startSupportActionMode()` when the user long-presses an item. This automatically overlays the standard `Toolbar` with the selection actions.
 * **Swipe Actions:** Attach an `ItemTouchHelper` with a `SimpleCallback` to your `RecyclerView` and override `onChildDraw` to paint the background and icon when the user swipes.
 <!-- ci paths-ignore check -->
+<!-- ci skip-rules check -->
