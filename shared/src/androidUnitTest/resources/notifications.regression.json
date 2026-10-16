@@ -75,5 +75,6 @@
   {"id":"loan-bare-pending","source":"MariBank","text":"Your Mari Loan cash loan repayment of 3,175.50 is due on October 16. Payment pending.","type":null,"model_direction":"other","parser_type":"other","parser_review_reason":""},
   {"id":"cashback-promotion-only","source":"Maya","text":"Earn up to PHP100 cashback when you spend with your Maya Card. Offer ends tomorrow.","type":null,"model_direction":"other"},
   {"id":"loan-paid-unicode-whitespace","source":"MariBank","text":"Successfully  PAID 4,200.75 for Mari Loan.","type":"expense","amount_minor":420075,"model_direction":"expense","model_confident":true,"parser_review_reason":"uncategorized"},
-  {"id":"unidentified-loan-bare-currency","source":"Bank","text":"Successfully paid 3,175.50 for a loan.","type":null,"no_amount":true}
+  {"id":"unidentified-loan-bare-currency","source":"Bank","text":"Successfully paid 3,175.50 for a loan.","type":null,"no_amount":true},
+  {"id":"bare-gcash-distant-failure-footer","source":"GCash","text":"You have received 500.00 of GCash from ALEX REYES. Ref 123. For questions about any of your failed or reversed transaction, contact our support hotline.","type":"income","amount_minor":50000}
 ]

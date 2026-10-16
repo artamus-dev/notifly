@@ -26,13 +26,15 @@ internal object AmountContexts {
     private val pendingRefund = Regex("(?i)\\brefund\\b.{0,30}\\b(?:pending|processing|not$ws+completed)\\b")
 
     fun transactionStatus(text: String): String? {
-        val amounts = money.findAll(text).toList()
+        // Bare/loan/compact matches span their template wording; measure from the number itself.
+        val amounts = money.findAll(text).map { it.range }.toList() +
+            listOf(bare, loanPaid, loanDue, compact).flatMap { p -> p.findAll(text).map { it.groups[1]?.range ?: it.range } }
         fun close(start: Int, end: Int): Boolean {
             if (amounts.isEmpty()) return true
             for (amount in amounts) {
-                if (start < amount.range.last + 1 && end > amount.range.first)
+                if (start < amount.last + 1 && end > amount.first)
                     return tokens.findAll(text.substring(start, end)).count() < 20 && text.substring(start, end).count { it == '\n' } <= 2
-                val gap = if (end <= amount.range.first) text.substring(end, amount.range.first) else text.substring(amount.range.last + 1, start)
+                val gap = if (end <= amount.first) text.substring(end, amount.first) else text.substring(amount.last + 1, start)
                 if (tokens.findAll(gap).count() < 10 && gap.count { it == '\n' } <= 2) return true
             }
             return false
