@@ -67,12 +67,14 @@ import ph.notifly.ui.theme.voice
 @Composable
 fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyMap()) {
     val s by model.state.collectAsState()
+    val read by model.readState.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var picking by rememberSaveable { mutableStateOf(false) }
     // Charts and meters redraw from zero for new data: a visit, a tab switch or a range change.
     val growth = remember(tab, s.range) { Animatable(0f) }
     LaunchedEffect(growth) { growth.animateTo(1f, tween(700, easing = EmphasizedDecelerate)) }
     val grow: () -> Float = { growth.value }
+    if (read.failed && !read.loaded) { ReadErrorState(model::retryRead, Modifier.fillMaxSize()); return }
     val w = s.selected ?: return
     val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
     val span = rangeNoun(w, s.range)
@@ -88,6 +90,7 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
     LazyVerticalStaggeredGrid(StaggeredGridCells.Adaptive(360.dp), Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = Space.lg + LocalBottomNavigationClearance.current),
         verticalItemSpacing = Space.md, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+        if (read.failed) item(span = full) { ReadErrorBanner(true, model::retryRead) }
         item(span = full) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 FilterChip(

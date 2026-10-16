@@ -2,6 +2,8 @@ package ph.notifly.domain.source
 
 import kotlinx.coroutines.flow.Flow
 import ph.notifly.domain.model.RawCapture
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 
 /**
  * THE platform boundary.
@@ -28,6 +30,17 @@ data class NotificationEvent(
     val postedAtMillis: Long,
     val readContent: () -> NotificationContent,
 )
+
+/** Clock skew tolerated before a posted time counts as being in the future. */
+private val POSTED_SKEW = 5.minutes
+
+/**
+ * When the notification happened: its posted time, so a listener replay after reconnect keeps the original date
+ * instead of today's. A missing (not positive) time, or one later than [now] plus a few minutes of clock skew,
+ * counts as [now]; a time inside the skew is capped at [now]. This is the platform's posted time, not a bank's posting time.
+ */
+fun NotificationEvent.occurredAt(now: Instant): Instant =
+    if (postedAtMillis <= 0) now else Instant.fromEpochMilliseconds(postedAtMillis).let { if (it > now + POSTED_SKEW) now else minOf(it, now) }
 
 /** [extras] is a dump of every text-like notification field, populated on debug builds only. */
 data class NotificationContent(val title: String, val text: String, val extras: Map<String, String> = emptyMap())

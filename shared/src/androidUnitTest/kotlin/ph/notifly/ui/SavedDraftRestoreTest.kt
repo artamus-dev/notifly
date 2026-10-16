@@ -1,0 +1,162 @@
+package ph.notifly.ui
+
+import android.os.Bundle
+import android.os.Parcel
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import ph.notifly.domain.model.TransactionType
+import kotlin.test.*
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+class SavedDraftRestoreTest {
+    /** What the framework does at process death: serialize the handle's state, then rebuild a handle from the bytes. */
+    private fun SavedStateHandle.afterProcessDeath(): SavedStateHandle {
+        val bundle = savedStateProvider().saveState()
+        val parcel = Parcel.obtain()
+        try {
+            parcel.writeBundle(bundle)
+            parcel.setDataPosition(0)
+            return SavedStateHandle.createHandle(parcel.readBundle(Bundle::class.java.classLoader), null)
+        } finally { parcel.recycle() }
+    }
+
+    @Test fun anUnsavedTransactionFormComesBackAfterProcessDeathWithTheSameDirtyBaseline() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val transactions = DemoTransactions()
+        val handle = SavedStateHandle()
+        val editor = EditorModel(transactions, 0L, ledger = DemoLedger(transactions), apps = DemoAllowList(), savedState = handle)
+        try {
+            runCurrent()
+            val loadedDate = editor.state.value.date
+            val loadedTime = editor.state.value.time
+            assertTrue(editor.state.value.loaded)
+            assertFalse(editor.state.value.dirty)
+            assertFalse(handle.contains("editor-draft"), "an untouched form leaves nothing behind")
+
+            // Changing the date resets the time, so the time is set as its own edit.
+            editor.edit(date = "2026-03-04")
+            editor.edit(title = "[TEST] lunch", amount = "123.45", type = TransactionType.EXPENSE, accountId = 1, time = "12:30")
+            runCurrent()
+            assertTrue(editor.state.value.dirty)
+
+            val restoredHandle = handle.afterProcessDeath()
+            val restored = EditorModel(transactions, 0L, ledger = DemoLedger(transactions), apps = DemoAllowList(), savedState = restoredHandle)
+            try {
+                runCurrent()
+                val s = restored.state.value
+                assertEquals("[TEST] lunch", s.title)
+                assertEquals("123.45", s.amount)
+                assertEquals(1L, s.accountId)
+                assertEquals("2026-03-04", s.date)
+                assertEquals("12:30", s.time)
+                assertTrue(s.dirty, "the restored form is still unsaved work")
+                assertTrue(s.loaded)
+                // Nothing was written to the ledger to make that happen.
+                assertTrue(transactions.observeAll().first().none { it.title == "[TEST] lunch" })
+                // Reverting every field to what was loaded makes it clean again, so the discard prompt stays honest.
+                restored.edit(date = loadedDate)
+                restored.edit(title = "", amount = "", accountId = null, time = loadedTime)
+                assertFalse(restored.state.value.dirty)
+            } finally { restored.viewModelScope.cancel() }
+        } finally { editor.viewModelScope.cancel(); Dispatchers.resetMain() }
+    }
+
+    @Test fun anEditedExistingTransactionRestoresOverTheStoredRowAndNeverKeepsRawNotificationText() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val transactions = DemoTransactions()
+        val captures = DemoCaptures()
+        val body = captures.observeLog().first().first { it.id == 1L }.body
+        val rowId = transactions.upsert(transactions.byId(2)!!.copy(id = 0, title = "[TEST] captured", captureId = 1L))
+        val row = transactions.byId(rowId)!!
+        val handle = SavedStateHandle()
+        val editor = EditorModel(transactions, row.id, captures, ledger = DemoLedger(transactions), apps = DemoAllowList(), savedState = handle)
+        try {
+            runCurrent()
+            editor.startEditing()
+            editor.edit(title = "[TEST] renamed")
+            runCurrent()
+            val saved = handle.afterProcessDeath()
+            val draft = saved.get<androidx.savedstate.SavedState>("editor-draft")!!
+            assertTrue(draft.toEditorDraft()!!.title == "[TEST] renamed")
+            assertNotNull(body)
+            (draft as Bundle).keySet().forEach { key -> assertFalse(draft.getString(key)?.contains(body!!) == true, "raw text must not reach saved state") }
+
+            val restored = EditorModel(transactions, row.id, captures, ledger = DemoLedger(transactions), apps = DemoAllowList(), savedState = saved)
+            try {
+                runCurrent()
+                assertEquals("[TEST] renamed", restored.state.value.title)
+                assertFalse(restored.state.value.viewing, "unsaved edits reopen in the editor, not the read-only view")
+                assertEquals(row.title, restored.state.value.original?.title)
+                assertTrue(restored.state.value.dirty)
+                assertEquals(body, restored.state.value.sourceText, "the notification text reloads from its capture instead")
+            } finally { restored.viewModelScope.cancel() }
+        } finally { editor.viewModelScope.cancel(); Dispatchers.resetMain() }
+    }
+
+    @Test fun aSavedFormDoesNotComeBackOnceItsRowIsGone() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val transactions = DemoTransactions()
+        val handle = SavedStateHandle()
+        handle.storeEditorDraft("editor-draft", EditorDraft("stale", "1.00", "Other", TransactionType.EXPENSE, "2026-03-04", "10:00", 1, null, null, null, "", null))
+        val missing = EditorModel(transactions, 987_654L, ledger = DemoLedger(transactions), apps = DemoAllowList(), savedState = handle)
+        try {
+            runCurrent()
+            assertEquals("Transaction no longer exists.", missing.state.value.error)
+            assertEquals("", missing.state.value.title)
+            assertFalse(handle.contains("editor-draft"))
+        } finally { missing.viewModelScope.cancel(); Dispatchers.resetMain() }
+    }
+
+    @Test fun budgetEditsComeBackAfterProcessDeathAndSavedBudgetsAreUntouched() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val transactions = DemoTransactions()
+        val ledger = DemoLedger(transactions)
+        val handle = SavedStateHandle()
+        val model = BudgetsModel(ledger, handle)
+        try {
+            runCurrent()
+            model.monthlyDraft = "25000"
+            model.plannedIncomeDraft = "40000"
+            model.categoryDrafts[3L] = "1500"
+            model.addGroup()
+            model.updateGroup(model.groupDrafts!!.single().copy(name = "Needs", amount = "20", percent = true, categoryIds = setOf(3L, 4L)))
+            Snapshot.sendApplyNotifications()
+            runCurrent()
+
+            val restored = BudgetsModel(ledger, handle.afterProcessDeath())
+            try {
+                assertEquals("25000", restored.monthlyDraft)
+                assertEquals("40000", restored.plannedIncomeDraft)
+                assertEquals(mapOf(3L to "1500"), restored.categoryDrafts.toMap())
+                val group = restored.groupDrafts!!.single()
+                assertEquals(BudgetGroupDraft(group.id, "Needs", "20", true, setOf(3L, 4L)), group)
+                // A group added after restoring still gets its own temporary ID.
+                restored.addGroup()
+                assertEquals(2, restored.groupDrafts!!.map { it.id }.distinct().size)
+                // Discarding clears the saved copy too.
+                restored.discardDrafts()
+                Snapshot.sendApplyNotifications()
+                runCurrent()
+            } finally { restored.viewModelScope.cancel() }
+
+            model.discardDrafts()
+            Snapshot.sendApplyNotifications()
+            runCurrent()
+            assertFalse(handle.contains("budgets-draft"))
+        } finally { model.viewModelScope.cancel(); Dispatchers.resetMain() }
+    }
+}

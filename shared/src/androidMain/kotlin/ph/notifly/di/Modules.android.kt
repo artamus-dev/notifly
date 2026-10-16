@@ -17,7 +17,7 @@ actual val androidModule: Module = module {
     single { ph.notifly.data.local.InstalledApps(get(), get()) }
     single { ph.notifly.data.local.appPreferences(get()) }
     single { ModelNotificationParser(get(), get()) }
-    single<TransactionSource> { NotificationTransactionSource(get(), get(), get(), get(), get(), get(), get(), get()) }
+    single<TransactionSource> { NotificationTransactionSource(get(), get(), get(), get(), get(), get(), get()) }
     single { ph.notifly.data.share.SharedImageReader(get()) }
     single<ph.notifly.data.share.TextRecognizer> { ph.notifly.data.share.MlKitTextRecognizer() }
     single<ph.notifly.domain.source.SharedImageSource> {

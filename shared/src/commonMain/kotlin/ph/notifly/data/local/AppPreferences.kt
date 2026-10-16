@@ -8,7 +8,9 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -30,7 +32,12 @@ sealed interface PinResult {
     data object Ok : PinResult
     data object Wrong : PinResult
     data class LockedFor(val seconds: Long) : PinResult
+    /** Lock settings could not be read; the caller must stay locked and offer a retry. */
+    data object Unavailable : PinResult
 }
+
+/** [Unreadable] covers a failed read and a half-written or undecodable PIN; neither may unlock the app. */
+enum class PinState { None, Set, Unreadable }
 
 private const val MAX_PIN_FAILURES = 5
 private val PIN_LOCKOUT = 30.seconds
@@ -94,6 +101,16 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     private val billReminderDaysKey = intPreferencesKey("bill_reminder_days")
     private val billPromptDismissedKey = booleanPreferencesKey("bill_reminder_prompt_dismissed")
     private val payScheduleKey = stringPreferencesKey("pay_schedule")
+    private fun pinStateOf(prefs: Preferences): PinState {
+        val hash = prefs[pinHashKey]
+        val salt = prefs[pinSaltKey]
+        return when {
+            hash == null && salt == null -> PinState.None
+            hash == null || salt == null -> PinState.Unreadable
+            runCatching { Base64.decode(hash); Base64.decode(salt) }.isSuccess -> PinState.Set
+            else -> PinState.Unreadable
+        }
+    }
     private val data = store.data.catch { exception ->
         if (exception is IOException) emit(emptyPreferences()) else throw exception
     }
@@ -112,7 +129,12 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     }
     val keepRawText = data.map { it[retentionKey] ?: false }
     val crashReporting = data.map { it[crashReportingKey] ?: false }
-    val pinSet = data.map { it[pinHashKey] != null }
+    /** Reads the lock settings without the cosmetic fallback: any failure is [PinState.Unreadable], never "no PIN". */
+    val pinState: Flow<PinState> = store.data.map(::pinStateOf)
+        .catch { if (it is CancellationException) throw it else emit(PinState.Unreadable) }
+        .distinctUntilChanged()
+    /** True for [PinState.Unreadable] too, so quiet-mode surfaces (widgets, reminders) hide amounts when the lock is unknown. */
+    val pinSet = pinState.map { it != PinState.None }.distinctUntilChanged()
     val biometricUnlock = data.map { it[pinHashKey] != null && (it[biometricKey] ?: false) }
     val monthlyBudget = data.map { it[monthlyBudgetKey] }
     /** Days before a bill's due date to remind (0 = the day itself), or null when reminders are off. */
@@ -231,26 +253,30 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     }
     /** Stores the biometric opt-in; [biometricUnlock] remains false until a PIN hash is present. */
     suspend fun setBiometricUnlock(value: Boolean) { store.edit { it[biometricKey] = value } }
-    /** Seconds left on a PIN lockout, rounded up, or 0. Biometric unlock must honour it too. */
+    /** Seconds left on a PIN lockout, rounded up, or 0. Biometric unlock must honour it too. Read failures propagate: an unreadable lockout is not "no lockout". */
     suspend fun lockoutSeconds(now: Instant = Clock.System.now()): Long {
-        val left = (data.first()[pinLockedUntilKey] ?: 0L) - now.toEpochMilliseconds()
+        val left = (store.data.first()[pinLockedUntilKey] ?: 0L) - now.toEpochMilliseconds()
         return if (left > 0) (left + 999) / 1000 else 0L
     }
     /**
      * Checks [pin]; every [MAX_PIN_FAILURES] consecutive misses locks entry for [PIN_LOCKOUT].
      * [now] determines lockout expiry; remaining seconds are rounded up. A match clears failures.
-     * Without an active lockout, returns [PinResult.Ok] if the hash or salt is absent.
-     * A caught read [IOException] uses empty preferences and also returns Ok.
-     * Other read failures, hashing failures, and preference-write failures propagate.
-     *
-     * @throws IllegalArgumentException if a stored hash or salt cannot be decoded from Base64.
+     * Without an active lockout, returns [PinResult.Ok] only when neither hash nor salt is stored.
+     * A read [IOException], or a hash and salt that are half-present or undecodable, returns [PinResult.Unavailable].
+     * Hashing failures and preference-write failures propagate.
      */
     suspend fun verifyPin(pin: String, now: Instant = Clock.System.now()): PinResult {
-        lockoutSeconds(now).takeIf { it > 0 }?.let { return PinResult.LockedFor(it) }
-        val prefs = data.first()
+        val prefs = try { store.data.first() } catch (_: IOException) { return PinResult.Unavailable }
+        val lockLeft = ((prefs[pinLockedUntilKey] ?: 0L) - now.toEpochMilliseconds()).let { if (it > 0) (it + 999) / 1000 else 0L }
+        if (lockLeft > 0) return PinResult.LockedFor(lockLeft)
         val nowMillis = now.toEpochMilliseconds()
-        val hash = prefs[pinHashKey]?.let { Base64.decode(it) } ?: return PinResult.Ok
-        val salt = Base64.decode(prefs[pinSaltKey] ?: return PinResult.Ok)
+        when (pinStateOf(prefs)) {
+            PinState.None -> return PinResult.Ok
+            PinState.Unreadable -> return PinResult.Unavailable
+            PinState.Set -> Unit
+        }
+        val hash = Base64.decode(prefs[pinHashKey]!!)
+        val salt = Base64.decode(prefs[pinSaltKey]!!)
         val matches = withContext(Dispatchers.Default) { constantTimeEquals(pbkdf2(pin, salt), hash) }
         var locked = false
         store.edit {

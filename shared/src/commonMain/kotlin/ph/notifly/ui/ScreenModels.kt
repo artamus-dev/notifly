@@ -4,9 +4,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
@@ -44,10 +47,37 @@ sealed interface UiEvent {
     data class Message(val text: String, val undo: Transaction? = null, val onUndo: (suspend () -> Unit)? = null) : UiEvent
 }
 
+/** Whether a model's observation broke ([failed]) and whether it ever delivered data ([loaded]); an empty ledger is loaded, not failed. */
+data class ReadState(val failed: Boolean = false, val loaded: Boolean = false)
+
 open class ScreenModel : ViewModel() {
     protected val mutableEvents = MutableSharedFlow<UiEvent>()
     val events = mutableEvents.asSharedFlow()
     private val reporter by lazy { KoinPlatformTools.defaultContext().getOrNull()?.get<ErrorReporter>() ?: ErrorReporter.None }
+    private val readTrigger = MutableStateFlow(0)
+    private val mutableReadState = MutableStateFlow(ReadState())
+    /** Drives the loading, error-with-retry and stale-data states of every observation wrapped in [guarded]. */
+    val readState = mutableReadState.asStateFlow()
+    /** Restarts the observations wrapped in [guarded], e.g. after a storage error. */
+    fun retryRead() {
+        mutableReadState.update { it.copy(failed = false) }
+        readTrigger.update { it + 1 }
+    }
+    /**
+     * Keeps a storage or conversion failure in the upstream from escaping to the model's scope: it is reported and
+     * shown through [readState], the last good value stays, and [retryRead] collects the upstream again. Cancellation passes through.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    protected fun <T> Flow<T>.guarded(): Flow<T> {
+        val upstream = this
+        return readTrigger.flatMapLatest {
+            upstream.onEach { mutableReadState.value = ReadState(failed = false, loaded = true) }.catch { e ->
+                if (e !is Exception || e is CancellationException) throw e
+                reporter.report(e, ErrorSite.SCREEN_MODEL)
+                mutableReadState.update { it.copy(failed = true) }
+            }
+        }
+    }
     protected val metrics by lazy { KoinPlatformTools.defaultContext().getOrNull()?.get<TransactionMetrics>() ?: TransactionMetrics.None }
     protected fun recordConfirmation(sourceApp: String?, type: TransactionType) {
         metrics.record(TransactionMetricEvent.KEPT, sourceApp, type, TransactionMetricReason.USER_CONFIRMED)
@@ -132,7 +162,7 @@ class HomeModel(
     val state = combine(savedState, pendingOrder) { saved, pending ->
         if (pending == null) saved else saved.copy(accounts = homeAccountOrder(saved.accounts, pending))
     }.combine(billLine) { s, (next, detected) -> s.copy(nextBill = next, detectedBills = detected)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LedgerState())
+    }.guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LedgerState())
 
     fun reorderAccounts(ids: List<Long>) {
         if (pendingOrder.value != null || ids == state.value.accounts.map { it.account.id }) return
@@ -244,7 +274,7 @@ class InsightsModel(repository: TransactionRepository, private val preferences: 
             pending = rows.count { it.status == TransactionStatus.NEEDS_REVIEW }, categoryBudgets = categoryBudgets, groupBudgets = groupBudgets, parentIds = tree.parentIds, incomeParentIds = tree.incomeParentIds,
             accounts = accountBalances(accounts, rows), hideAmounts = hide, loaded = true,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), InsightsState())
+    }.guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), InsightsState())
     fun select(range: InsightRange) { requested.value = range }
     fun days(value: Int) = select(InsightRange.Rolling(value))
 }
@@ -355,7 +385,7 @@ class PayScheduleModel(private val preferences: AppPreferences) : ScreenModel() 
 /** The monthly cap and expense categories; null until both have loaded. */
 data class BudgetGroupDraft(val id: Long, val name: String, val amount: String, val percent: Boolean, val categoryIds: Set<Long>)
 data class BudgetsState(val monthly: Long?, val plannedIncome: Long?, val categories: List<Category>, val groups: List<BudgetGroup>)
-class BudgetsModel(private val ledger: LedgerRepository) : ScreenModel() {
+class BudgetsModel(private val ledger: LedgerRepository, savedState: SavedStateHandle? = null) : ScreenModel() {
     private val mutableBusy = MutableStateFlow(false)
     val busy = mutableBusy.asStateFlow()
     /** Edits live here rather than in the screen so folding between one and two panes keeps them; saved values stay until the pane closes. */
@@ -365,6 +395,17 @@ class BudgetsModel(private val ledger: LedgerRepository) : ScreenModel() {
     val categoryDrafts = mutableStateMapOf<Long, String>()
     fun discardDrafts() { monthlyDraft = null; plannedIncomeDraft = null; groupDrafts = null; categoryDrafts.clear() }
     private var nextDraftId = -1L
+    init {
+        // Unsaved allocations survive process death; saved budgets are never touched to make that work.
+        savedState?.loadBudgetsDraft("budgets-draft")?.let { d ->
+            monthlyDraft = d.monthly; plannedIncomeDraft = d.plannedIncome; groupDrafts = d.groups; categoryDrafts.putAll(d.categories)
+            nextDraftId = (d.groups?.minOfOrNull { it.id } ?: 0L).coerceAtMost(0L) - 1
+        }
+        if (savedState != null) viewModelScope.launch {
+            snapshotFlow { BudgetsDraft(monthlyDraft, plannedIncomeDraft, groupDrafts, categoryDrafts.toMap()) }
+                .collect { savedState.storeBudgetsDraft("budgets-draft", it) }
+        }
+    }
     fun updateGroup(draft: BudgetGroupDraft) { groupDrafts = groupDrafts.orEmpty().map { if (it.id == draft.id) draft else it } }
     fun addGroup() { groupDrafts = groupDrafts.orEmpty() + BudgetGroupDraft(nextDraftId--, "", "", false, emptySet()) }
     fun removeGroup(id: Long) { groupDrafts = groupDrafts.orEmpty().filterNot { it.id == id } }
@@ -374,7 +415,7 @@ class BudgetsModel(private val ledger: LedgerRepository) : ScreenModel() {
     } }
     val state = combine(ledger.observeFinancialConfiguration(), ledger.observeCategories(), ledger.observeBudgetGroups()) { config, categories, groups ->
         BudgetsState(config.monthlyCapMinor, config.plannedIncomeMinor, categories.filter { it.type == TransactionType.EXPENSE }, groups)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    }.guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     /** Writes the cap and every category whose budget changed; the caller has already checked the cap. */
     fun save(monthly: Long?, plannedIncome: Long?, budgets: Map<Long, Long?>, groups: List<BudgetGroup>): kotlinx.coroutines.Job {
         if (mutableBusy.value) return work {}
@@ -458,7 +499,7 @@ class TransactionsModel(private val repository: TransactionRepository, ledger: L
             accountOptions = rows.flatMap { listOfNotNull(it.accountId, it.toAccountId) }.distinct().sortedBy { names[it]?.lowercase() },
             categoryOptions = rows.map { it.category }.distinct().sortedBy { it.lowercase() },
             appOptions = rows.map { it.sourceApp }.distinct().sortedWith(compareBy(nullsLast()) { app -> app?.let { labels[it] ?: it }?.lowercase() }))
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TransactionsState())
+    }.guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TransactionsState())
     fun search(value: String) { query.value = value }
     /** Lets search match a source app by the name the user sees. */
     fun appLabels(value: Map<String, String>) { appLabels.value = value }
@@ -481,28 +522,40 @@ class TransactionsModel(private val repository: TransactionRepository, ledger: L
         })
         mutableEvents.emit(UiEvent.Message("Transaction deleted", undo = t, onUndo = restorePayments))
     }
+    private val mutableBatchBusy = MutableStateFlow(false)
+    /** True while a bulk confirm or delete runs, so the screen can disable its actions and a second tap can't start a duplicate. */
+    val batchBusy = mutableBatchBusy.asStateFlow()
     /**
-     * Confirms supplied review rows asynchronously, leaving other statuses unchanged.
-     * Non-cancellation failures stop the batch and emit an error message; earlier saves remain committed.
+     * Confirms the review rows among [rows] in one unit, leaving other statuses unchanged: either every row is
+     * confirmed or none is. [onDone] runs only after the commit, so the caller keeps its selection when this fails.
+     * A failure emits an error message and nothing else; cancellation is rethrown. Ignored while a batch is running.
      */
-    fun confirmAll(rows: List<Transaction>) = work {
+    fun confirmAll(rows: List<Transaction>, onDone: () -> Unit = {}): kotlinx.coroutines.Job {
         val pending = rows.filter { it.status == TransactionStatus.NEEDS_REVIEW }
-        pending.forEach {
-            repository.upsert(it.copy(status = TransactionStatus.CONFIRMED))
-            recordConfirmation(it.sourceApp, it.type)
+        if (pending.isEmpty() || !mutableBatchBusy.compareAndSet(false, true)) return work {}
+        return work {
+            try {
+                repository.atomically { pending.forEach { repository.upsert(it.copy(status = TransactionStatus.CONFIRMED)) } }
+                pending.forEach { recordConfirmation(it.sourceApp, it.type) }
+                onDone()
+                mutableEvents.emit(UiEvent.Message("${pending.size} transactions confirmed"))
+            } finally { mutableBatchBusy.value = false }
         }
-        if (pending.isNotEmpty()) mutableEvents.emit(UiEvent.Message("${pending.size} transactions confirmed"))
     }
     /**
-     * Deletes supplied rows asynchronously without an undo payload.
-     * Non-cancellation failures stop the batch and emit an error message; earlier deletions remain committed.
+     * Deletes [rows] in one unit, without an undo payload: either every row goes (with its bill settlements and
+     * debt links) or none does. [onDone] runs only after the commit. Failures and cancellation behave as in [confirmAll].
      */
-    fun deleteAll(rows: List<Transaction>) = work {
-        rows.forEach {
-            repository.delete(it.id)
-            if (it.status == TransactionStatus.NEEDS_REVIEW) recordDiscard(it.sourceApp, it.type)
+    fun deleteAll(rows: List<Transaction>, onDone: () -> Unit = {}): kotlinx.coroutines.Job {
+        if (rows.isEmpty() || !mutableBatchBusy.compareAndSet(false, true)) return work {}
+        return work {
+            try {
+                repository.atomically { rows.forEach { repository.delete(it.id) } }
+                rows.filter { it.status == TransactionStatus.NEEDS_REVIEW }.forEach { recordDiscard(it.sourceApp, it.type) }
+                onDone()
+                mutableEvents.emit(UiEvent.Message("${rows.size} transactions deleted"))
+            } finally { mutableBatchBusy.value = false }
         }
-        if (rows.isNotEmpty()) mutableEvents.emit(UiEvent.Message("${rows.size} transactions deleted"))
     }
 }
 
@@ -558,7 +611,9 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                   private val ledger: LedgerRepository, apps: AllowListRepository, private val draftId: Long? = null,
                   private val bills: BillRepository? = null, private val billId: Long? = null,
                   private val billDueOn: LocalDate? = null,
-                  private val debts: DebtRepository? = null, private val payingDebtId: Long? = null) : ScreenModel() {
+                  private val debts: DebtRepository? = null, private val payingDebtId: Long? = null,
+                  /** Where unsaved fields survive process death; [savedKey] names this editor's slot when several share one handle. */
+                  private val savedState: SavedStateHandle? = null, private val savedKey: String = "editor-draft") : ScreenModel() {
     // Existing rows start read-only so the form doesn't flash, or grab focus, before a confirmed row loads.
     private val mutableState = MutableStateFlow(EditorState(viewing = id != 0L))
     val state = mutableState.asStateFlow()
@@ -569,6 +624,9 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
     private var linkedDebtId: Long? = null
     /** That link's partial credit, so a failed save can restore it as it was. */
     private var linkedCreditMinor: Long? = null
+    /** Off once the editor's work is committed or deleted, so a leftover draft can't come back. */
+    private var keepDraft = true
+    private fun discardSavedDraft() { keepDraft = false; savedState?.storeEditorDraft(savedKey, null) }
     init { work {
         ledger.initialize()
         val t = if (id == 0L) null else repository.byId(id)
@@ -630,6 +688,12 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         }
         mutableState.value = state.value.withBaseline()
         val found = id == 0L || t != null
+        // Fields typed before the process died go back over the freshly loaded row; the loaded values stay the dirty baseline.
+        if (found && state.value.error == null) savedState?.loadEditorDraft(savedKey)?.let { mutableState.value = state.value.withDraft(it) }
+        if (savedState != null) viewModelScope.launch {
+            state.filter { it.loaded }.map { if (it.dirty) it.toDraft() else null }.distinctUntilChanged()
+                .collect { if (keepDraft) savedState.storeEditorDraft(savedKey, it) }
+        }
         var known: Set<Long>? = null
         viewModelScope.launch {
             combine(ledger.observeAccounts(), ledger.observeCategories(), apps.observeAll()) { accounts, categories, allowed ->
@@ -671,8 +735,9 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
     /**
      * Validates the editor fields and asynchronously saves a confirmed transaction, then navigates
      * to Transactions, or to Bills after linking a bill payment. Bill payments offer Undo that removes
-     * the settlement and saved transaction. A rejected settlement removes a newly created transaction
-     * and shows an error. Other save failures attempt to remove a newly inserted manual transaction.
+     * the settlement and saved transaction. The row, its consumed draft, debt link changes and bill
+     * settlement commit as one unit: any failure, including a rejected settlement, leaves storage
+     * as it was and shows an error. Metrics and navigation follow only a committed save.
      * Calls before loading or during a save are ignored. Invalid fields and save failures are exposed
      * in [state]; coroutine cancellation is rethrown.
      */
@@ -711,15 +776,9 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         val occurredAt = s.occurredAt()!!
         val title = s.title.trim().ifBlank { "${account.name} → ${destination?.name}" }
         work {
-            var createdId: Long? = null
-            var unlinkedFrom: Long? = null
             try {
                 val previousDebt = linkedDebtId
                 val nextDebt = s.debtId.takeIf { s.type != TransactionType.TRANSFER }
-                // Unlink first: a linked row can't change type, and a type change is what usually drops the link.
-                if (debts != null && s.original != null && previousDebt != null && previousDebt != nextDebt) {
-                    debts.unlink(s.original.id); unlinkedFrom = previousDebt
-                }
                 val transaction = s.original?.copy(title = title, amountMinor = amount,
                     category = s.category, categoryId = s.categoryId, type = s.type, status = TransactionStatus.CONFIRMED,
                     occurredAt = occurredAt, accountId = account.id, toAccountId = s.toAccountId,
@@ -728,16 +787,18 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                         status = TransactionStatus.CONFIRMED, category = s.category, categoryId = s.categoryId,
                         occurredAt = occurredAt, createdAt = Clock.System.now(), sourceApp = s.sourceApp,
                         captureId = s.captureId, accountId = account.id, toAccountId = s.toAccountId, feeMinor = fee)
-                val savedId = if (draftId != null) ledger.confirmDraft(draftId, transaction) else repository.upsert(transaction)
-                if (s.original == null && draftId == null) createdId = savedId
-                if (debts != null && nextDebt != null && nextDebt != previousDebt) debts.link(nextDebt, savedId)
                 val due = billDue
-                val paymentId = if (billId != null && due != null && bills != null) bills.settle(billId, due, savedId) else -1L
-                if (billId != null && paymentId < 0) {
-                    if (s.original == null) repository.delete(savedId)
-                    mutableState.value = state.value.copy(error = "This bill occurrence changed. No payment was recorded; please try again.")
-                    return@work
+                // One commit: the row, its consumed draft, the debt link and the bill settlement stand or fall together.
+                val (savedId, paymentId) = repository.atomically {
+                    // Unlink first: a linked row can't change type, and a type change is what usually drops the link.
+                    if (debts != null && s.original != null && previousDebt != null && previousDebt != nextDebt) debts.unlink(s.original.id)
+                    val savedId = if (draftId != null) ledger.confirmDraft(draftId, transaction) else repository.upsert(transaction)
+                    if (debts != null && nextDebt != null && nextDebt != previousDebt) debts.link(nextDebt, savedId)
+                    val paymentId = if (billId != null && due != null && bills != null) bills.settle(billId, due, savedId) else -1L
+                    require(billId == null || paymentId >= 0) { "This bill occurrence changed. No payment was recorded; please try again." }
+                    savedId to paymentId
                 }
+                discardSavedDraft()
                 if (s.original?.status == TransactionStatus.NEEDS_REVIEW || draftId != null) {
                     recordConfirmation(transaction.sourceApp, transaction.type)
                 }
@@ -747,7 +808,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                 if (paymentId > 0) {
                     mutableEvents.emit(UiEvent.Navigate("bills"))
                     mutableEvents.emit(UiEvent.Message("$billName marked paid", onUndo = { bills?.unsettle(paymentId); repository.delete(savedId) }))
-                } else if (payingDebtId != null && createdId != null) {
+                } else if (payingDebtId != null && s.original == null && draftId == null) {
                     mutableEvents.emit(UiEvent.Navigate("debt/$payingDebtId"))
                     // Deleting the transaction also removes its link, so Undo needs nothing else.
                     mutableEvents.emit(UiEvent.Message("Payment recorded", onUndo = { repository.delete(savedId) }))
@@ -755,8 +816,6 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                createdId?.let { runCatching { repository.delete(it) } }
-                if (createdId == null) unlinkedFrom?.let { debt -> s.original?.let { runCatching { debts?.link(debt, it.id, linkedCreditMinor) } } }
                 val reason = (e as? IllegalArgumentException)?.message?.takeIf { it != "Failed requirement." }
                 mutableState.value = state.value.copy(error = reason ?: "Couldn't save the transaction. Please try again.")
             } finally { mutableState.value = state.value.copy(saving = false) }
@@ -767,6 +826,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         val t = state.value.original ?: return@work
         val restoreDebt = debtLinkRestorer(debts, t.id)
         repository.delete(t.id)
+        discardSavedDraft()
         if (t.status == TransactionStatus.NEEDS_REVIEW) recordDiscard(t.sourceApp, t.type)
         mutableEvents.emit(UiEvent.Message("Transaction deleted", t, onUndo = restoreDebt))
     }
@@ -796,6 +856,7 @@ class SettingsModel(private val preferences: AppPreferences) : ScreenModel() {
             PinResult.Ok -> { preferences.clearPin(); mutableEvents.emit(UiEvent.Message("App PIN removed.")) }
             PinResult.Wrong -> mutableEvents.emit(UiEvent.Message("Wrong PIN."))
             is PinResult.LockedFor -> mutableEvents.emit(UiEvent.Message("Too many attempts. Try again in ${result.seconds}s."))
+            PinResult.Unavailable -> mutableEvents.emit(UiEvent.Message("Couldn't check your PIN. Try again."))
         }
     }
     fun biometric(value: Boolean) = work { preferences.setBiometricUnlock(value) }
