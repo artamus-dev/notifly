@@ -11,9 +11,12 @@ import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.plus
+import kotlinx.datetime.toLocalDateTime
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -103,10 +106,14 @@ class NotificationCaptureAtomicityTest {
         val db = database()
         try {
             db.allowedAppDao().upsert(AllowedAppEntity("Globe", "Globe", "Telco", listening = true, finance = true))
-            // Posted weeks ago and replayed now: "Oct 15" is still this year's date, not next year's.
-            val posted = LocalDate(2026, 10, 2).atStartOfDayIn(TimeZone.currentSystemDefault())
-            source(db).capture(event("replay", "Globe", "Your Globe Postpaid bill of PHP 1,499.00 is due on Oct 15.", posted.toEpochMilliseconds()))
-            assertEquals(LocalDate(2026, 10, 15).toEpochDays(), db.billDao().observeBills().first().single().startsOnDay)
+            // Posted 40 days ago and replayed now. Measured from today, a yearless date 35 days back would roll to next
+            // year; measured from the posted date it is the date the notice meant.
+            val zone = TimeZone.currentSystemDefault()
+            val postedOn = (Clock.System.now() - 40.days).toLocalDateTime(zone).date
+            val dueOn = postedOn.plus(5, DateTimeUnit.DAY)
+            source(db).capture(event("replay", "Globe", "Your Globe Postpaid bill of PHP 1,499.00 is due on ${dueOn.month.name} ${dueOn.day}.",
+                postedOn.atStartOfDayIn(zone).toEpochMilliseconds()))
+            assertEquals(dueOn.toEpochDays(), db.billDao().observeBills().first().single().startsOnDay)
         } finally { db.close() }
     }
 

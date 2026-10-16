@@ -171,7 +171,8 @@ fun NotiflyApp(
     val appearance by preferences.appearance.collectAsState(null)
     val onboarded by preferences.onboardingComplete.collectAsState(null)
     var lockRetry by remember { mutableIntStateOf(0) }
-    val pinState by remember(preferences, lockRetry) { preferences.pinState }.collectAsState(null)
+    // A fresh Flow per retry: collectAsState only restarts for a different instance, and a failed read completes the old one.
+    val pinState by remember(preferences, lockRetry) { preferences.pinState.map { it } }.collectAsState(null)
     val biometricUnlock by preferences.biometricUnlock.collectAsState(false)
     val session = viewModel { AppSessionModel() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (shouldLockOnStop()) session.unlocked = false }
