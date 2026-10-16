@@ -2,6 +2,17 @@
 
 Generated from published GitHub releases. Do not edit by hand.
 
+## [v0.8.3](https://github.com/kryoware/notifly/releases/tag/v0.8.3) — 2026-10-16
+
+<!-- Release notes generated using configuration in .github/release.yml at v0.8.3 -->
+
+## What's Changed
+### 🐛 Fixes
+* fix: harden ledger writes, lock recovery, and money presentation by @kryoware in https://github.com/kryoware/notifly/pull/92
+
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.8.2...v0.8.3
+
 ## [v0.8.2](https://github.com/kryoware/notifly/releases/tag/v0.8.2) — 2026-10-15
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.8.2 -->
