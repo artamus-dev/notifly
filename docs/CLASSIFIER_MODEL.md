@@ -79,8 +79,8 @@ and shared `AmountContext.kt` helper in agreement with `classifier.py` and
 probabilities, numeric invariance, filtering, rule fallback and a capture-to-Room
 check that verifies review status, zero confirmed balance, privacy and deduplication.
 `shared/src/androidUnitTest/resources/notifications.regression.json` replays the
-77 regression cases, retaining the existing 62 cases and adding the six October
-loan/cashback screenshots plus nine guards from the training project. Related
+78 regression cases, retaining the existing 62 cases and adding the six October
+loan/cashback screenshots plus nine guards from the training project and a bare-amount footer guard. Related
 training templates exist; passing these checks
 demonstrates regression behavior, not accuracy on unseen notifications.
 
