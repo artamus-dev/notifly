@@ -121,6 +121,30 @@ class SavedDraftRestoreTest {
         } finally { missing.viewModelScope.cancel(); Dispatchers.resetMain() }
     }
 
+    @Test fun validationOnAnUntouchedFormSurvivesProcessDeath() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val transactions = DemoTransactions()
+        val handle = SavedStateHandle()
+        val editor = EditorModel(transactions, 0L, ledger = DemoLedger(transactions), apps = DemoAllowList(), savedState = handle)
+        try {
+            runCurrent()
+            editor.save()
+            runCurrent()
+            assertFalse(editor.state.value.dirty)
+            assertNotNull(editor.state.value.titleError)
+            assertNotNull(editor.state.value.amountError)
+
+            val restored = EditorModel(transactions, 0L, ledger = DemoLedger(transactions), apps = DemoAllowList(), savedState = handle.afterProcessDeath())
+            try {
+                runCurrent()
+                assertEquals(editor.state.value.error, restored.state.value.error)
+                assertEquals(editor.state.value.titleError, restored.state.value.titleError)
+                assertEquals(editor.state.value.amountError, restored.state.value.amountError)
+                assertFalse(restored.state.value.dirty)
+            } finally { restored.viewModelScope.cancel() }
+        } finally { editor.viewModelScope.cancel(); Dispatchers.resetMain() }
+    }
+
     @Test fun budgetEditsComeBackAfterProcessDeathAndSavedBudgetsAreUntouched() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val transactions = DemoTransactions()

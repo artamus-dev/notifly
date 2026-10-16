@@ -691,7 +691,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         // Fields typed before the process died go back over the freshly loaded row; the loaded values stay the dirty baseline.
         if (found && state.value.error == null) savedState?.loadEditorDraft(savedKey)?.let { mutableState.value = state.value.withDraft(it) }
         if (savedState != null) viewModelScope.launch {
-            state.filter { it.loaded }.map { if (it.dirty) it.toDraft() else null }.distinctUntilChanged()
+            state.filter { it.loaded }.map { s -> s.toDraft().takeIf { found && (s.dirty || it.errors.isNotEmpty()) } }.distinctUntilChanged()
                 .collect { if (keepDraft) savedState.storeEditorDraft(savedKey, it) }
         }
         var known: Set<Long>? = null
