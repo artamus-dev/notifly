@@ -252,6 +252,7 @@ class HomeAccountsTest {
         compose.waitUntil { model.state.value.loaded }
         compose.onNodeWithContentDescription("Accounts, 0 to review").assertExists()
         compose.runOnIdle { accountRows.value = listOf(Account(1, "One wallet", AccountType.WALLET)) }
+        compose.waitUntil { model.state.value.accounts.size == 1 }
         compose.onNodeWithText("One wallet").performScrollTo().assertExists()
         compose.onNodeWithText("Reorder").assertDoesNotExist()
         compose.runOnIdle {
@@ -261,6 +262,8 @@ class HomeAccountsTest {
                 Account(2, "Travel card", AccountType.CARD, balanceMinor = 345_678L, balanceAsOf = Clock.System.now()),
                 Account(3, "Negative bank balance", AccountType.BANK, balanceMinor = -987_654L, balanceAsOf = Clock.System.now()))
         }
+        // Model state is computed on Dispatchers.Default, which Compose idling does not track.
+        compose.waitUntil { model.state.value.accounts.size == 3 }
         compose.onNodeWithText("Reorder").performScrollTo()
         screenshot("home-accounts-light.png")
         compose.runOnIdle { dark = true; scale = 1.5f }
