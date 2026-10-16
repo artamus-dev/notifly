@@ -82,8 +82,19 @@ class NotificationClassifier(modelJson: String) {
     ): Prediction {
         require(minConfidence in 0.0..1.0) { "Confidence threshold must be between 0 and 1" }
         require(text.codePointCount(0, text.length) <= maxChars) { "Notification is too long" }
-        val context = AmountContexts.select(text)
-        val scoped = context?.text ?: text
+        val status = AmountContexts.transactionStatus(text)
+        when (status) {
+            "failed" -> return Prediction("other", "other", 1.0, null, mapOf("expense" to 0.0, "income" to 0.0, "other" to 1.0))
+            "ambiguous" -> return Prediction(null, null, 0.0, "ambiguous_transaction_status", emptyMap())
+            "refund" -> return Prediction(
+                when (ownAccountTransfer) { null -> null; true -> "transfer"; false -> "income" },
+                "income", 1.0, if (ownAccountTransfer == null) "unknown_ownership" else null,
+                mapOf("expense" to 0.0, "income" to 1.0, "other" to 0.0)
+            )
+        }
+        val eventText = text
+        val context = AmountContexts.select(eventText)
+        val scoped = context?.text ?: eventText
         val normalized = whitespace.replace(numbers.replace(scoped.lowercase(Locale.ROOT), "0"), " ").trim()
         require(normalized.isNotEmpty()) { "Notification text must be nonempty" }
         val counts = mutableMapOf<Int, Int>()

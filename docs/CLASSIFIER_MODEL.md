@@ -14,8 +14,8 @@ with push access are trusted with it; fork PRs never receive it. Builds without 
 and skip only the three model-dependent tests in `ModelNotificationParserTest`.
 Release builds fail without it.
 
-The asset is a 124,898-byte, format-version-2 export from the `notifly-model`
-training project: character 3–5 gram TF-IDF and logistic regression with int8
+The asset is a 124,593-byte, format-version-2 export (release `2026-10-17`) from
+the `notifly-model` training project: character 3–5 gram TF-IDF and logistic regression with int8
 weights. Kotlin performs inference using Android's built-in JSON support and
 standard math. No network, downloaded model, GPU or extra ML runtime is needed.
 The GPU is used only by the training project. Amount and account/reference digit
@@ -29,14 +29,18 @@ using exact `Long` minor units.
   a transaction. An uncertain prediction uses the existing rules with low
   direction confidence; missing amounts still create no transaction.
 - PHP, peso-sign, `P` amounts and explicit paid/received/sent GCash amounts are
-  supported. Unsupported currencies, sub-cent amounts, overflow, failed/pending
+  supported. The supplied currencyless Mari Loan paid/due and SLoan due templates
+  also establish PHP; arbitrary account digits and references remain unsupported.
+  Unsupported currencies, sub-cent amounts, overflow, failed/pending
   payments and inputs longer than 4,096 Unicode code points are unrecognized.
 - Whole-word evidence is scoped to fewer than ten intervening words and at most
   two physical lines from the amount. `Holdings`, `withholding`, `unpaid` and
   `unreceived` do not match `hold`, `paid` or `received`. Training and inference
   use the same amount window. Transaction probability decreases with word/line
   distance; nearby balance, price/promotion and incomplete-payment notices are
-  rejected. A distant email footer cannot establish an incoming payment.
+  rejected. Completed refunds for earlier rejected payments remain income; failed
+  refunds and ambiguous completion statuses are rejected. A distant email footer
+  cannot establish an incoming payment.
 - `PHP10000.00` remains 10,000 pesos. `400K` becomes 400,000, `20k` becomes
   20,000 and `1.25k` becomes 1,250 using exact minor-unit arithmetic. Bare compact
   amounts require nearby transaction evidence and assume PHP. `400KB`, `20km`,
@@ -45,6 +49,10 @@ using exact `Long` minor units.
   settlement review. Explicit incoming payment wording still suggests income.
   Several plausible amounts also lower amount confidence; a nearby balance is
   excluded before transaction amount selection.
+- Unpaid statements and loan reminders can fall back to a low-confidence bill
+  suggestion even when the direction model predicts `other`. Existing dated bill
+  capture runs first. A paid loan uses the repayment amount, excluding the trailing
+  bare remaining amount due. Amountless transfers remain unrecognized.
 - Transfer ownership cannot be established by the model. Existing finance-app
   counterparty and own-account hints still flag likely transfers for review;
   existing capture deduplication and transfer-leg pairing are retained.
@@ -71,8 +79,9 @@ and shared `AmountContext.kt` helper in agreement with `classifier.py` and
 probabilities, numeric invariance, filtering, rule fallback and a capture-to-Room
 check that verifies review status, zero confirmed balance, privacy and deduplication.
 `shared/src/androidUnitTest/resources/notifications.regression.json` replays the
-same 62 regression cases maintained in the training project, including the two
-reported screenshots. Related training templates exist; passing these checks
+77 regression cases, retaining the existing 62 cases and adding the six October
+loan/cashback screenshots plus nine guards from the training project. Related
+training templates exist; passing these checks
 demonstrates regression behavior, not accuracy on unseen notifications.
 
 Run `./gradlew :shared:testDebugUnitTest :app:assembleDebug` after an update.

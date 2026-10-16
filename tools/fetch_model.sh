@@ -3,8 +3,8 @@
 # Needs `gh` authenticated (or GH_TOKEN) with read access to that repo.
 set -euo pipefail
 
-VERSION=2026-10-07
-SHA256=c2f3c6dd6c038baed4f62fad41c51efd5cd388d3f2498138b54647949d1d4d21
+VERSION=2026-10-17
+SHA256=674d24677d9acdaf4161d457b5ab7e9e46634cc694d607f7e30f0c1e78e58c39
 DIR="$(dirname "$0")/../shared/src/main/assets"
 
 mkdir -p "$DIR"
