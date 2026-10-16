@@ -1603,8 +1603,10 @@ fun BudgetsScreen(model: BudgetsModel) {
         Button(onClick = save, enabled = !busy, modifier = WideButton) { Text(saveLabel) }
     }, topBarAction = { TextButton(onClick = save, enabled = !busy) { Text(saveLabel) }
     }) { contentModifier ->
+        Column(contentModifier.fillMaxSize()) {
+            ReadErrorBanner(read.failed, model::retryRead, Modifier.padding(horizontal = Space.lg))
             LazyColumn(
-                contentModifier.padding(horizontal = Space.lg),
+                Modifier.weight(1f).padding(horizontal = Space.lg),
                 state = formState,
                 contentPadding = PaddingValues(bottom = Space.lg),
                 verticalArrangement = Arrangement.spacedBy(Space.lg),
@@ -1700,7 +1702,7 @@ fun BudgetsScreen(model: BudgetsModel) {
                         supportingText = if (attempted && invalid(value)) { { Text(AMOUNT_ERROR) } } else null)
                 }
             }
-
+        }
         }
 }
 
