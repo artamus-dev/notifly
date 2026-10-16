@@ -1,0 +1,72 @@
+import unittest
+import json
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+import run_android_checks
+from run_android_checks import parse_result
+
+CLASS = 'ph.notifly.ui.ExactMoneyTest'
+def output(code=0, cls=CLASS, count=1):
+    def record(status):
+        return f'INSTRUMENTATION_STATUS: class={cls}\nINSTRUMENTATION_STATUS: test=exact\nINSTRUMENTATION_STATUS: numtests={count}\nINSTRUMENTATION_STATUS_CODE: {status}\n'
+    return record(1) + record(code) + 'INSTRUMENTATION_CODE: -1\n'
+
+class DeviceResultTest(unittest.TestCase):
+    def test_pass_class_and_method(self):
+        self.assertTrue(parse_result(output(), CLASS)['passed'])
+        self.assertTrue(parse_result(output(), CLASS+'#exact')['passed'])
+
+    def test_reject_incomplete_or_wrong_results(self):
+        for raw, selector in ((output(-2), CLASS), (output(-3), CLASS),
+                              (output(-4), CLASS), (output(cls='Other'), CLASS),
+                              (output(), CLASS+'#missing'), (output(count=2), CLASS),
+                              ('INSTRUMENTATION_CODE: -1', CLASS),
+                              (output().replace('INSTRUMENTATION_CODE: -1', 'INSTRUMENTATION_CODE: 0'), CLASS),
+                              (output()+'INSTRUMENTATION_FAILED: crash', CLASS)):
+            with self.subTest(raw=raw):
+                self.assertFalse(parse_result(raw, selector)['passed'])
+
+class DeviceRunnerTest(unittest.TestCase):
+    def test_invokes_each_selector_and_persists_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            selectors = [CLASS, "ph.notifly.ui.OtherTest"]
+            calls = []
+            def command(args, timeout=60):
+                calls.append(args)
+                if args[-1] == "get-state":
+                    return "device"
+                if "sys.boot_completed" in args:
+                    return "1"
+                if "instrument" in args:
+                    return output(cls=args[args.index("class")+1])
+                return "fixture"
+            argv = ['runner', '--serial', 'test-device', '--no-build', '--output', str(root/'temp/results')]
+            for selector in selectors:
+                argv += ['--class', selector]
+            with patch.object(run_android_checks, 'ROOT', root), patch.object(run_android_checks, 'command', side_effect=command), patch('sys.argv', argv):
+                self.assertEqual(0, run_android_checks.main())
+            report = json.loads((root/'temp/results/results.json').read_text())
+            self.assertTrue(report['passed'])
+            instrumentation = [c for c in calls if 'instrument' in c]
+            self.assertEqual(selectors, [c[c.index('class')+1] for c in instrumentation])
+
+    def test_duplicate_selector_rejected_before_device_access(self):
+        argv = ['runner', '--serial', 'test', '--class', CLASS, '--class', CLASS]
+        with patch('sys.argv', argv), patch.object(run_android_checks, 'command') as command:
+            with self.assertRaises(SystemExit) as error:
+                run_android_checks.main()
+            self.assertEqual(2, error.exception.code)
+            command.assert_not_called()
+
+    def test_preflight_failure_persists_failed_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            argv = ['runner', '--serial', 'test-device', '--output', str(root/'temp/results')]
+            with patch.object(run_android_checks, 'ROOT', root), patch.object(run_android_checks, 'command', side_effect=RuntimeError('not ready')), patch('sys.argv', argv):
+                self.assertEqual(1, run_android_checks.main())
+            self.assertFalse(json.loads((root/'temp/results/results.json').read_text())['passed'])
+
+if __name__ == '__main__':
+    unittest.main()
