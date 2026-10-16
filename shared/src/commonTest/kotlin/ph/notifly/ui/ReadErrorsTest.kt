@@ -32,7 +32,7 @@ class ReadErrorsTest {
                 emitAll(demo.observeAll())
             }
         }
-        val model = TransactionsModel(flaky, DemoLedger(demo))
+        val model = TransactionsModel(flaky, DemoLedger(demo), computeDispatcher = StandardTestDispatcher(testScheduler))
         try {
             val collector = launch { model.state.collect {} }
             runCurrent()
@@ -58,8 +58,8 @@ class ReadErrorsTest {
         val empty = object : TransactionRepository by demo {
             override fun observeAll() = flowOf(emptyList<ph.notifly.domain.model.Transaction>())
         }
-        val failing = TransactionsModel(broken, DemoLedger(demo))
-        val legitimatelyEmpty = TransactionsModel(empty, DemoLedger(demo))
+        val failing = TransactionsModel(broken, DemoLedger(demo), computeDispatcher = StandardTestDispatcher(testScheduler))
+        val legitimatelyEmpty = TransactionsModel(empty, DemoLedger(demo), computeDispatcher = StandardTestDispatcher(testScheduler))
         try {
             val collectors = listOf(launch { failing.state.collect {} }, launch { legitimatelyEmpty.state.collect {} })
             runCurrent()
@@ -73,7 +73,7 @@ class ReadErrorsTest {
     @Test fun cancellingTheModelIsNotAReadFailure() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val demo = DemoTransactions()
-        val model = TransactionsModel(demo, DemoLedger(demo))
+        val model = TransactionsModel(demo, DemoLedger(demo), computeDispatcher = StandardTestDispatcher(testScheduler))
         val collector = launch { model.state.collect {} }
         runCurrent()
         model.viewModelScope.cancel()

@@ -327,7 +327,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
       val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
       val twoPane = directive.maxHorizontalPartitions > 1
       val main: @Composable () -> Unit = {
-        LazyVerticalGrid(columns = GridCells.Fixed(2),
+        LazyVerticalGrid(columns = GridCells.Adaptive(180.dp * maxOf(1f, LocalDensity.current.fontScale)),
             modifier = Modifier.fillMaxSize().padding(horizontal = Space.lg)
                 .onGloballyPositioned { drag.coordinates = it }
                 .accountDragGestures(drag, reordering && !saving, { currentAccounts }, model::reorderAccounts),
@@ -616,11 +616,11 @@ private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: B
             } ?: 1
         }
         Column {
-            // Logo, name and the trailing control share one 48dp row; the name takes the rest when there is no control.
-            Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically,
+            // Reserve two name lines on every tile; controls retain a 48dp minimum at large font scales.
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 AppIcon(account.account.linkedApps.minOrNull(), name, size = 28.dp, circle = false)
-                Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                Text(name, style = MaterialTheme.typography.titleSmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f))
                 if (reordering || locked || card) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                     when {

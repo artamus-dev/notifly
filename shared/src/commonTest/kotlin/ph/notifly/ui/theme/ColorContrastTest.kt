@@ -1,5 +1,7 @@
 package ph.notifly.ui.theme
 
+import ph.notifly.ui.splitMoney
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Color
 import kotlin.math.max
 import kotlin.math.min
@@ -42,6 +44,21 @@ class ColorContrastTest {
                 assertContrast(palette, dark, "outline", scheme.outline, scheme.surface, 3.0)
                 assertContrast(palette, dark, "selected control", scheme.primary, scheme.surface, 3.0)
                 assertContrast(palette, dark, "confirmed tick", accents.onConfirmed, accents.confirmed, 3.0)
+            }
+        }
+    }
+
+    @Test fun renderedCentsMeetSmallTextContrastOnTheirActualSurfaces() {
+        NotiflyPalette.entries.forEach { palette ->
+            listOf(false, true).forEach { dark ->
+                val scheme = schemeFor(palette, dark)
+                listOf(scheme.onSurface to scheme.surfaceContainer,
+                    scheme.onPrimaryContainer to scheme.primaryContainer).forEach { (ink, surface) ->
+                    // Exercise the shared renderer, including callers still passing a translucent tint.
+                    val rendered = splitMoney(68723349L, ink.copy(alpha = 0.55f))
+                    val cents = rendered.spanStyles.last().item.color.compositeOver(surface)
+                    assertContrast(palette, dark, "rendered cents", cents, surface)
+                }
             }
         }
     }

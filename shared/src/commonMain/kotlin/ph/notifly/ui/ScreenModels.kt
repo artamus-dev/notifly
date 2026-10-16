@@ -8,6 +8,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -146,6 +148,7 @@ class HomeModel(
     private val preferences: AppPreferences,
     private val ledger: LedgerRepository,
     bills: BillRepository? = null,
+    private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ScreenModel() {
     private val billLine = (bills?.observeBills() ?: flowOf(emptyList())).combine(localToday()) { all, today ->
         val next = upcoming(all, today).all.firstOrNull()?.let { NextBill(it.bill.name, it.bill.amountMinor, (it.dueOn.toEpochDays() - today.toEpochDays()).toInt()) }
@@ -158,11 +161,11 @@ class HomeModel(
         val balances = homeAccountOrder(accountBalances(accounts, rows), order)
         LedgerState(rows, balances.countedNet(), balances, drafts.size, hide, loaded = true,
             locked = balances.lockedNet(), lockedAccounts = balances.count { it.account.excludedFromBalance })
-    }
+    }.flowOn(computeDispatcher)
     val state = combine(savedState, pendingOrder) { saved, pending ->
         if (pending == null) saved else saved.copy(accounts = homeAccountOrder(saved.accounts, pending))
     }.combine(billLine) { s, (next, detected) -> s.copy(nextBill = next, detectedBills = detected)
-    }.guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LedgerState())
+    }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LedgerState())
 
     fun reorderAccounts(ids: List<Long>) {
         if (pendingOrder.value != null || ids == state.value.accounts.map { it.account.id }) return
@@ -238,7 +241,8 @@ internal fun groupBudgetInsights(groups: List<BudgetGroup>, categories: List<Cat
 }
 
 class InsightsModel(repository: TransactionRepository, private val preferences: AppPreferences, ledger: LedgerRepository,
-                    debts: DebtRepository? = null) : ScreenModel() {
+                    debts: DebtRepository? = null,
+                    computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
     private val disbursements = disbursementIds(debts)
     /** Null follows the pay schedule: the pay period once one is set, otherwise the last 7 days. */
     private val requested = MutableStateFlow<InsightRange?>(null)
@@ -274,7 +278,7 @@ class InsightsModel(repository: TransactionRepository, private val preferences: 
             pending = rows.count { it.status == TransactionStatus.NEEDS_REVIEW }, categoryBudgets = categoryBudgets, groupBudgets = groupBudgets, parentIds = tree.parentIds, incomeParentIds = tree.incomeParentIds,
             accounts = accountBalances(accounts, rows), hideAmounts = hide, loaded = true,
         )
-    }.guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), InsightsState())
+    }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), InsightsState())
     fun select(range: InsightRange) { requested.value = range }
     fun days(value: Int) = select(InsightRange.Rolling(value))
 }
@@ -469,7 +473,8 @@ data class TransactionsState(val rows: List<Transaction> = emptyList(), val filt
 class TransactionsModel(private val repository: TransactionRepository, ledger: LedgerRepository,
                         private val bills: BillRepository? = null, initialFilters: TransactionFilters = TransactionFilters(),
                         private val debts: DebtRepository? = null, private val zone: TimeZone = TimeZone.currentSystemDefault(),
-                        private val preferences: AppPreferences? = null) : ScreenModel() {
+                        private val preferences: AppPreferences? = null,
+                        computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
     private val sessionSearches = MutableStateFlow<List<String>>(emptyList())
     val recentSearches = preferences?.recentSearches?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()) ?: sessionSearches
     fun rememberSearch(value: String) = work {
@@ -486,20 +491,24 @@ class TransactionsModel(private val repository: TransactionRepository, ledger: L
     private val filters = MutableStateFlow(initialFilters)
     private val query = MutableStateFlow("")
     private val appLabels = MutableStateFlow(emptyMap<String, String>())
-    val state = combine(repository.observeAll(), filters, ledger.observeAccounts(), query, appLabels) { rows, f, accounts, q, labels ->
+    // These choices depend on the ledger and app names, not the query or active filters.
+    private val catalog = combine(repository.observeAll(), ledger.observeAccounts(), appLabels) { rows, accounts, labels ->
         val names = accounts.associate { it.id to it.name }
+        TransactionsState(rows = rows, accountNames = names, accountIcons = accountIcons(accounts),
+            accountOptions = rows.flatMap { listOfNotNull(it.accountId, it.toAccountId) }.distinct().sortedBy { names[it]?.lowercase() },
+            categoryOptions = rows.map { it.category }.distinct().sortedBy { it.lowercase() },
+            appOptions = rows.map { it.sourceApp }.distinct().sortedWith(compareBy(nullsLast()) { app -> app?.let { labels[it] ?: it }?.lowercase() })) to labels
+    }
+    val state = combine(catalog, filters, query) { (all, labels), f, q ->
+        val names = all.accountNames
         val needle = q.trim()
         // Accepts what a row shows, e.g. "−₱1,529.00"; without cents it matches the whole peso, so "1529" finds ₱1,529.50.
         val amountNeedle = needle.filterNot { it in "₱,+-−" || it.isWhitespace() }
         val amount = parseAmountMinor(amountNeedle) ?: 0L.takeIf { amountNeedle.isNotEmpty() && amountNeedle.all { it == '0' } }
         val exactCents = '.' in amountNeedle
-        TransactionsState(rows.filter { f.matches(it, zone) && (needle.isEmpty() || amount != null && (if (exactCents) it.amountMinor == amount else it.amountMinor / 100 == amount / 100) || listOfNotNull(it.title, it.category, names[it.accountId], it.toAccountId?.let(names::get),
-            it.sourceApp, it.sourceApp?.let(labels::get)).any { field -> field.contains(needle, ignoreCase = true) }) },
-            f, names, q, accountIcons(accounts),
-            accountOptions = rows.flatMap { listOfNotNull(it.accountId, it.toAccountId) }.distinct().sortedBy { names[it]?.lowercase() },
-            categoryOptions = rows.map { it.category }.distinct().sortedBy { it.lowercase() },
-            appOptions = rows.map { it.sourceApp }.distinct().sortedWith(compareBy(nullsLast()) { app -> app?.let { labels[it] ?: it }?.lowercase() }))
-    }.guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TransactionsState())
+        all.copy(rows = all.rows.filter { f.matches(it, zone) && (needle.isEmpty() || amount != null && (if (exactCents) it.amountMinor == amount else it.amountMinor / 100 == amount / 100) || listOfNotNull(it.title, it.category, names[it.accountId], it.toAccountId?.let(names::get),
+            it.sourceApp, it.sourceApp?.let(labels::get)).any { field -> field.contains(needle, ignoreCase = true) }) }, filters = f, query = q)
+    }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TransactionsState())
     fun search(value: String) { query.value = value }
     /** Lets search match a source app by the name the user sees. */
     fun appLabels(value: Map<String, String>) { appLabels.value = value }

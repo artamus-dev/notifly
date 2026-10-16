@@ -183,7 +183,7 @@ class ScreenModelsTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             val repository = DemoTransactions()
-            val model = TransactionsModel(repository, DemoLedger(repository))
+            val model = TransactionsModel(repository, DemoLedger(repository), computeDispatcher = StandardTestDispatcher(testScheduler))
             val t = repository.byId(2)!!
             assertEquals(TransactionStatus.NEEDS_REVIEW, t.status)
             model.confirm(t)
@@ -212,7 +212,7 @@ class ScreenModelsTest {
                     transactions.delete(id)
                 }
             }
-            val model = TransactionsModel(repository, DemoLedger(transactions), bills)
+            val model = TransactionsModel(repository, DemoLedger(transactions), bills, computeDispatcher = StandardTestDispatcher(testScheduler))
             val event = backgroundScope.async(start = CoroutineStart.UNDISPATCHED) { model.events.first() }
 
             model.delete(transaction)
@@ -235,7 +235,7 @@ class ScreenModelsTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             val repository = DemoTransactions()
-            val model = TransactionsModel(repository, DemoLedger(repository))
+            val model = TransactionsModel(repository, DemoLedger(repository), computeDispatcher = StandardTestDispatcher(testScheduler))
             val rows = repository.observeAll().first()
             model.confirmAll(rows)
             runCurrent()
@@ -253,7 +253,7 @@ class ScreenModelsTest {
             val repository = DemoTransactions()
             repository.upsert(repository.byId(2)!!.copy(id = 0,
                 type = ph.notifly.domain.model.TransactionType.TRANSFER, toAccountId = 2, status = TransactionStatus.NEEDS_REVIEW))
-            val model = TransactionsModel(repository, DemoLedger(repository))
+            val model = TransactionsModel(repository, DemoLedger(repository), computeDispatcher = StandardTestDispatcher(testScheduler))
             val states = mutableListOf<TransactionsState>()
             val job = launch { model.state.collect { states.add(it) } }
             runCurrent()
@@ -272,7 +272,7 @@ class ScreenModelsTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             val repository = DemoTransactions()
-            val model = TransactionsModel(repository, DemoLedger(repository), initialFilters = TransactionFilters(needsReview = true))
+            val model = TransactionsModel(repository, DemoLedger(repository), initialFilters = TransactionFilters(needsReview = true), computeDispatcher = StandardTestDispatcher(testScheduler))
             val states = mutableListOf<TransactionsState>()
             val job = launch { model.state.collect { states.add(it) } }
             runCurrent()
@@ -452,12 +452,59 @@ class ScreenModelsTest {
             runCurrent()
         } finally { Dispatchers.resetMain() }
     }
+    @Test fun searchAndFiltersReuseOptionsWhileLedgerAndLabelsRefreshThem() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repository = DemoTransactions()
+        val ledger = DemoLedger(repository)
+        val model = TransactionsModel(repository, ledger, computeDispatcher = StandardTestDispatcher(testScheduler))
+        val collector = backgroundScope.launch { model.state.collect {} }
+        try {
+            runCurrent()
+            val initial = model.state.value
+            assertTrue(initial.rows.isNotEmpty())
+            model.search("no matching rows")
+            runCurrent()
+            assertTrue(model.state.value.rows.isEmpty())
+            assertSame(initial.accountOptions, model.state.value.accountOptions)
+            assertSame(initial.categoryOptions, model.state.value.categoryOptions)
+            assertSame(initial.appOptions, model.state.value.appOptions)
+            model.filter(TransactionFilters(types = setOf(TransactionType.INCOME)))
+            runCurrent()
+            assertSame(initial.accountOptions, model.state.value.accountOptions)
+            assertSame(initial.categoryOptions, model.state.value.categoryOptions)
+            assertSame(initial.appOptions, model.state.value.appOptions)
+
+            val source = initial.rows.first { it.sourceApp != null }.sourceApp!!
+            model.appLabels(mapOf(source to "[TEST] renamed app"))
+            model.search("renamed app")
+            model.filter(TransactionFilters())
+            runCurrent()
+            assertEquals(initial.rows.filter { it.sourceApp == source }, model.state.value.rows)
+            assertNotSame(initial.appOptions, model.state.value.appOptions)
+
+            repository.upsert(initial.rows.first().copy(id = 0, title = "[TEST] new category", category = "[TEST] category"))
+            model.search("")
+            runCurrent()
+            assertTrue("[TEST] category" in model.state.value.categoryOptions)
+            assertEquals(initial.rows.size + 1, model.state.value.rows.size)
+            val account = ledger.observeAccounts().first().first()
+            ledger.saveAccount(account.copy(name = "[TEST] renamed account"))
+            runCurrent()
+            assertEquals("[TEST] renamed account", model.state.value.accountNames[account.id])
+        } finally {
+            collector.cancel()
+            model.viewModelScope.cancel()
+            runCurrent()
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test fun searchMatchesAccountNamesAndAppLabels() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             val repository = DemoTransactions()
             repository.upsert(repository.byId(2)!!.copy(id = 0, title = "[TEST] search", accountId = 2))
-            val model = TransactionsModel(repository, DemoLedger(repository))
+            val model = TransactionsModel(repository, DemoLedger(repository), computeDispatcher = StandardTestDispatcher(testScheduler))
             val states = mutableListOf<TransactionsState>()
             val job = launch { model.state.collect { states.add(it) } }
             runCurrent()
@@ -478,7 +525,7 @@ class ScreenModelsTest {
         try {
             val repository = DemoTransactions()
             repository.upsert(repository.byId(2)!!.copy(id = 0, title = "[TEST] amount", amountMinor = 123456))
-            val model = TransactionsModel(repository, DemoLedger(repository))
+            val model = TransactionsModel(repository, DemoLedger(repository), computeDispatcher = StandardTestDispatcher(testScheduler))
             val states = mutableListOf<TransactionsState>()
             val job = launch { model.state.collect { states.add(it) } }
             runCurrent()

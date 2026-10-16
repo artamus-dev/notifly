@@ -25,6 +25,31 @@ class AccountsTest {
         assertEquals(50, accountBalances(listOf(card), listOf(pending.copy(status = TransactionStatus.CONFIRMED))).single().creditUtilizationPercent)
     }
 
+    @Test fun indexedBalancesMatchIndependentAccountScans() {
+        val random = kotlin.random.Random(411)
+        val accounts = (1L..80L).map { id ->
+            Account(id, "[TEST] $id", AccountType.entries[(id % AccountType.entries.size).toInt()],
+                balanceMinor = id * 117, balanceAsOf = Instant.fromEpochMilliseconds(id % 7))
+        }.let { it + it.first().copy(balanceAsOf = Instant.fromEpochMilliseconds(9)) }
+        val rows = (1L..10_000L).map { id ->
+            Transaction(id = id, title = "[TEST] row", amountMinor = random.nextLong(1, 100_000),
+                type = TransactionType.entries[random.nextInt(TransactionType.entries.size)],
+                status = TransactionStatus.entries[random.nextInt(TransactionStatus.entries.size)],
+                category = "Other", occurredAt = Instant.fromEpochMilliseconds(random.nextLong(0, 15)),
+                sourceApp = null, captureId = null, accountId = random.nextLong(1, 86),
+                toAccountId = random.nextLong(1, 86), currency = if (id % 9 == 0L) "USD" else "PHP", feeMinor = id % 100)
+        } + listOf(row(1, 990, TransactionType.TRANSFER, to = 1).copy(feeMinor = 17),
+            row(999, 320, TransactionType.TRANSFER, to = 2))
+        val expected = accounts.map { account ->
+            val movement = rows.filter { it.status == TransactionStatus.CONFIRMED && it.currency == "PHP" && it.occurredAt > account.balanceAsOf }
+                .sumOf { accountMovement(it, account) }
+            AccountBalance(account, account.balanceMinor + if (account.type == AccountType.CARD) -movement else movement)
+        }
+        assertEquals(expected, accountBalances(accounts, rows))
+        assertEquals(emptyList(), accountBalances(emptyList(), rows))
+        assertEquals(accounts.map { AccountBalance(it, it.balanceMinor) }, accountBalances(accounts, emptyList()))
+    }
+
     @Test fun homeOrderReconcilesWithoutChangingBalancesOrVisibility() {
         val accounts = listOf(
             AccountBalance(Account(1, "Alpha", AccountType.BANK), -50L),
