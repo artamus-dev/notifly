@@ -1,0 +1,132 @@
+# Agent workflow
+
+## Setup and checks
+
+Use the committed wrapper, JDK 17 and SDK versions in `gradle/libs.versions.toml`.
+Keep working dependencies/wrapper unchanged during setup. Run:
+
+```sh
+python tools/setup_agent.py
+python tools/check_money.py
+python -m unittest discover -s tools -p 'test_*.py'
+./gradlew :shared:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :shared:lintDebug
+```
+
+PowerShell uses `.\gradlew.bat`. `allTests` includes iOS targets and requires macOS.
+The money guard follows naming conventions and direct local aliases; it is not a
+Kotlin type checker. Review indirect/interprocedural money flows for exactness too.
+
+`setup_agent.py` obtains the authenticated GitHub numeric ID/login and sets only
+repository-local `user.email` to its noreply address. `--check` verifies effective
+author and committer identities, including environment overrides. Offline use
+accepts previously verified `--github-id ID --github-login LOGIN`. Keep global Git
+settings unchanged. Run `--check` before committing.
+
+## Device verification and evidence
+
+Call T3 `device_list`, then `device_open` and retain its exact launcher/config/session
+flags. iOS is unavailable on Windows. Check `adb devices -l` and running
+instrumentation before choosing an unused emulator; set `ANDROID_SERIAL` explicitly.
+Install `:app:installDebug`; this project has `debug`, not `dev`. Manual activity is
+`ph.notifly.android.debug/ph.notifly.android.MainActivity`; an older release may also
+be installed. Use isolated synthetic/demo data, never edit the user's ledger.
+
+Run the focused UI suite with:
+
+```sh
+python tools/run_android_checks.py --serial emulator-5554
+```
+
+This builds/installs the shared test APK and runs each selector separately. Repeat
+`--class package.Class` or `--class package.Class#method` for focused checks. Use
+`--no-build` only for a known current test APK. A zero exit from adb is insufficient:
+the runner rejects missing requested classes, failures, zero tests, all-skipped tests,
+unmatched starts/completions and inconsistent counts. `temp/android-checks/results.json`
+records the requested selectors, actual tests and outcome.
+
+The default suite includes `HomeEvidenceTest`: fixed fake accounts/transactions,
+explicit light/dark theme and font scales, settled animations, no wall-clock rows or
+bills. It writes four captures plus fixture metadata to test-app storage; the runner
+pulls them under project-root `temp/` and records commit/dirty state, device/API,
+resolution/density, theme/font scale, fixture version and image hashes. Keep the same
+fixture and device geometry for before/after comparisons. The screenshots exclude
+system chrome. PR CI uploads results/screenshots even on failure.
+
+Capture files and videos belong under `temp/`, never tracked source. Restore any
+manual device configuration changes and report settings that could not be restored.
+A passing test does not prove manual expanded-window, iOS, Figma or sync verification.
+
+### Device service recovery
+
+For a registration error, diagnose without changing state:
+
+```sh
+python tools/device_doctor.py --state-dir ABSOLUTE_AGENT_DEVICE_STATE
+```
+
+A legacy regular-file `daemon.lock` can conflict with newer directory-lock versions.
+The following recovery uses the exact recorded legacy CLI version's supported stop
+command, verifies its PID is absent and its lock bytes unchanged, then archives the
+file beside its original path. It never kills processes or recursively removes state:
+
+```sh
+python tools/device_doctor.py --state-dir ABSOLUTE_AGENT_DEVICE_STATE --repair-legacy-lock --legacy-cli ABSOLUTE_OLD_AGENT_DEVICE_MJS
+```
+
+Retry T3 `device_list`/`device_open` after recovery. An existing lock directory is
+left untouched; it is not proof of a healthy service. If T3's hub still fails, retain
+its exact error and use SDK tooling for supported verification. T3 hub restart and
+oversized provider handoff fixes belong to T3, whose source is outside this repo.
+Stop after one unchanged failure/retry; continue independent work instead of polling
+or repeating the same repair. Never remove another session's locks or stop its emulator.
+
+## Delegation and recovery
+
+Read the live provider/model catalog rather than guessing availability. Use the
+requested model, or an already authorized fallback. Keep each task ID and a stable
+request ID; a task ID alone does not mean the provider started successfully.
+
+Inspect the full tool result: `isError`, textual provider failures/rate limits, status,
+terminal status and pending runs. Report queued/starting/running/failed accurately.
+When results disagree, resolve with `task_status` before reporting progress. A worker
+returning an error has completed no implementation unless its actual diff proves otherwise.
+Use `python tools/task_result.py RESPONSE.json` to classify saved delegation/status
+responses; it rejects inconsistent running/terminal-failure combinations.
+
+When context recovery reports insufficient allowance, retry with a compact current
+state or a fresh scoped task on an authorized provider. Repeating the same oversized
+handoff cannot recover it. Read task summaries first; paginate only relevant history.
+For T3 review rounds create a new delegated task, not a message to its backing thread.
+
+Handoffs live at the exact worktree-specific Git path returned by
+`git rev-parse --path-format=absolute --git-path handoffs`. Follow environment rules
+for creation before implementation/delegation and read-back verification. Keep the
+same session path; update only your own. Current state comes first:
+
+```text
+Session ID: ...
+Absolute handoff path: ...
+Worktree: ...
+Branch: ...
+Done: current commit and implemented work
+Verified: checks actually completed, current result paths
+Remaining steps: exact pending work and task IDs/statuses
+Limitations: failed/unavailable verification
+Resume commands: executable commands with explicit paths/serials
+```
+
+Replace superseded current-state fields instead of appending contradictory versions.
+Keep any necessary history below a clearly marked History heading. Reviews and
+investigations are read-only and create no handoffs/scratch files.
+
+## Review and PR
+
+Use `.github/pull_request_template.md`, conventional commit title, applicable sections
+and checklist lines. For a new PR use `master`; for existing PRs retain their base.
+Before creation review the full diff against that base with `codex-review`: empty/zero
+inputs, duplicates, rounding/sums, nulls, privacy and migration numbering. Use body
+files to preserve multiline text. Link every worked-on PR with T3 `link_pull_request`.
+
+Report implementation separately from verification. Record measured test counts,
+skips, warnings, missing checks and known limitations; no performance claims without
+measurements. For monitoring, use T3's watcher rather than custom polling loops.

@@ -47,6 +47,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Agent tooling and exact-money guard
+        run: |
+          python3 tools/check_money.py
+          python3 -m unittest discover -s tools -p 'test_*.py'
+
       # Fork and Dependabot runs have no secret; model tests skip and the build uses rules only.
       - name: Fetch classifier model
         if: env.HAS_MODEL == 'true'
@@ -99,3 +104,49 @@ jobs:
             */build/reports/lint-results*.xml
           retention-days: 7
           if-no-files-found: ignore
+
+  ui:
+    name: Exact money and UI evidence
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx2560M -Dkotlin.daemon.jvmargs=-Xmx2048M
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools emulator system-images;android-37;google_apis;x86_64
+      - name: Build test APK
+        run: |
+          ./gradlew :shared:assembleDebugAndroidTest
+          ./gradlew --stop
+      - name: Boot isolated emulator
+        run: |
+          mkdir -p temp/android-checks
+          sudo chmod 666 /dev/kvm
+          echo no | avdmanager create avd --name notifly_ci --package 'system-images;android-37;google_apis;x86_64' --device pixel_6
+          "$ANDROID_HOME/emulator/emulator" -avd notifly_ci -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > temp/android-checks/emulator.log 2>&1 &
+          timeout 180 adb -s emulator-5554 wait-for-device
+          timeout 180 bash -c 'until [ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+          adb -s emulator-5554 shell input keyevent 82
+      - name: Verify requested tests and collect synthetic captures
+        run: python3 tools/run_android_checks.py --serial emulator-5554 --no-build
+      - name: Upload UI results and screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-evidence
+          path: temp/android-checks/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Stop owned emulator
+        if: always()
+        run: adb -s emulator-5554 emu kill || true

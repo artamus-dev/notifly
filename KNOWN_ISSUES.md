@@ -44,6 +44,24 @@ IDs are `KI-NNN`, assigned in order and never reused.
 
 ## Open
 
+### KI-027: Home review labels clip at large fonts on narrow phones
+
+- **Status:** Open
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** v0.8.2, narrow Android windows with large font settings
+- **Found:** 2026-10-17
+- **Tracking:** none
+
+**Symptoms:** At 360 dp width and 1.5 font scale, the Transactions label in
+Home's three review shortcuts clips. The shortcut remains accessible by its
+full accessibility label and opens the review list.
+
+**Cause:** The review shortcuts retain three columns while the text grows.
+Reproduced by `HomeEvidenceTest.lightLarge` and `darkLarge` using synthetic data.
+
+**Workaround:** Open the Transactions tab directly or use the shortcut's icon.
+
 ### KI-025: Bill and debt editor drafts do not survive process death
 
 - **Status:** Open
