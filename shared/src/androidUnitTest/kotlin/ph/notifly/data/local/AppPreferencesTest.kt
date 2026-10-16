@@ -6,12 +6,14 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.PreferencesSerializer
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.stringPreferencesKey
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
@@ -95,6 +97,58 @@ class AppPreferencesTest {
         assertEquals(false, preferences.keepRawText.first())
         assertEquals(false, preferences.crashReporting.first())
         assertEquals(emptyList(), preferences.homeAccountOrder.first())
+    }
+
+    @Test fun unreadableLockSettingsStayLockedInsteadOfReadingAsNoPin() = runBlocking {
+        val preferences = AppPreferences(failingStore(IOException("read failed")))
+
+        assertEquals(PinState.Unreadable, preferences.pinState.first())
+        assertEquals(true, preferences.pinSet.first())
+        assertEquals(false, preferences.biometricUnlock.first())
+        assertEquals(PinResult.Unavailable, preferences.verifyPin("123456"))
+        assertFailsWith<IOException> { preferences.lockoutSeconds() }
+        // Non-IO failures are unreadable too: the gate must never fall open.
+        assertEquals(PinState.Unreadable, AppPreferences(failingStore(IllegalStateException("broken"))).pinState.first())
+    }
+
+    @Test fun halfWrittenOrUndecodablePinIsUnreadableNotOk() = runBlocking {
+        val hashOnly = memoryStore().also { store ->
+            store.updateData { it.toMutablePreferences().apply { set(stringPreferencesKey("pin_hash"), "AAAA") } }
+        }
+        val saltOnly = memoryStore().also { store ->
+            store.updateData { it.toMutablePreferences().apply { set(stringPreferencesKey("pin_salt"), "AAAA") } }
+        }
+        val garbage = memoryStore().also { store ->
+            store.updateData { it.toMutablePreferences().apply {
+                set(stringPreferencesKey("pin_hash"), "***"); set(stringPreferencesKey("pin_salt"), "AAAA")
+            } }
+        }
+        listOf(hashOnly, saltOnly, garbage).forEach { store ->
+            val preferences = AppPreferences(store)
+            assertEquals(PinState.Unreadable, preferences.pinState.first())
+            assertEquals(PinResult.Unavailable, preferences.verifyPin("123456"))
+        }
+        val fresh = AppPreferences(memoryStore())
+        assertEquals(PinState.None, fresh.pinState.first())
+        assertEquals(false, fresh.pinSet.first())
+        assertEquals(PinResult.Ok, fresh.verifyPin("123456"))
+    }
+
+    @Test fun lockStateRecoversWhenTheStoreReadsAgain() = runBlocking {
+        val backing = memoryStore().also { it.updateData { prefs -> prefs } }
+        val real = AppPreferences(backing)
+        real.setPin("123456")
+        var healthy = false
+        val flaky = object : DataStore<Preferences> {
+            override val data = flow { if (!healthy) throw IOException("transient") else emitAll(backing.data) }
+            override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences) = backing.updateData(transform)
+        }
+        val preferences = AppPreferences(flaky)
+        assertEquals(PinState.Unreadable, preferences.pinState.first())
+        healthy = true
+        assertEquals(PinState.Set, preferences.pinState.first())
+        assertEquals(PinResult.Wrong, preferences.verifyPin("000000"))
+        assertEquals(PinResult.Ok, preferences.verifyPin("123456"))
     }
 
     @Test fun nonIoReadFailuresAreRethrown() {

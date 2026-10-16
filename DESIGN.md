@@ -102,7 +102,7 @@ The system is Material 3 Expressive in structure (navigation bar, ListItem, Mate
 - Pending is an outlined ring; confirmed is a filled tick. This pair is the product's core semantic and never changes meaning.
 - Tonal depth, flat at rest. Shadows are rare.
 - Soft, rounded, tactile: pill buttons, 24dp cards, 10dp chips.
-- Money is tabular, signed, and split: pesos at full weight, centavos dimmed.
+- Money is tabular, signed, and split: pesos and centavos at full contrast.
 - Fraunces appears only as brand voice; it is never used for data.
 - Four static palettes ship (Ube, Evergreen, Slate, Clay), alongside an optional Wallpaper palette on Android 12+. Ube is the identity and the only palette used on brand surfaces (launcher icon, splash, store art). The others are user themes: they must satisfy the same roles and pass `ColorContrastTest`, but nothing is specified against them.
 
@@ -168,7 +168,7 @@ Wallpaper uses the system dynamic colour scheme on Android 12+, respecting the e
 - **Stamp** (Geist Mono Medium, +0.12em, uppercase): `labelSmall` only; receipt-style metadata and state tags.
 
 ### Named Rules
-**The Tabular Money Rule.** Every peso amount uses `tabular()` (`tnum`) so columns line up. Centavos are dimmed (about 55% content colour) via `splitMoney`.
+**The Tabular Money Rule.** Every peso amount uses `tabular()` (`tnum`) so columns line up. Centavos use the full-opacity theme foreground via `splitMoney`; reducing opacity made small amounts fail text contrast on hero and account surfaces. Exact values appear immediately, with a brief scale settle to acknowledge updates rather than a numeric count-up.
 
 **The Voice-Not-Data Rule.** Fraunces never sets numbers, labels, controls, or screen headings. It is voice only: taglines and empty states.
 
@@ -256,7 +256,7 @@ Material motion patterns with the system's remove-animations setting honoured. B
 
 ### Do:
 - **Do** show pending as its own line under the confirmed balance, labelled "not counted".
-- **Do** set all money with tabular figures and dim the centavos.
+- **Do** set all money with tabular figures and fully opaque centavos.
 - **Do** step container tones for depth instead of adding shadows.
 - **Do** pair every status ring or tick with words.
 - **Do** use Material Symbols from `composeResources/drawable/symbol_*.xml`.

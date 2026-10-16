@@ -269,6 +269,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                listeningApps: List<String> = emptyList(), accessOn: Boolean = true, requestAccess: () -> Unit = {},
                settled: Boolean = true) {
     val s by model.state.collectAsState()
+    val read by model.readState.collectAsState()
     val saving by model.savingOrder.collectAsState(false)
     // Archived accounts keep naming their rows but get no tile; both totals still count them.
     val homeAccounts = remember(s.accounts) { s.accounts.filterNot { it.account.archived } }
@@ -315,7 +316,10 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
     Box(Modifier.fillMaxSize()) {
     Scaffold(
         topBar = {
-            TopAppBar(title = { Wordmark(if (demo) "DEMO" else null) }, actions = { SettingsAction() })
+            Column {
+                TopAppBar(title = { Wordmark(if (demo) "DEMO" else null) }, actions = { SettingsAction() })
+                ReadErrorBanner(read.failed && read.loaded, model::retryRead, Modifier.padding(horizontal = Space.lg))
+            }
         },
         snackbarHost = { if (snackbar != null) AppSnackbarHost(snackbar) },
     ) { padding ->
@@ -323,7 +327,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
       val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
       val twoPane = directive.maxHorizontalPartitions > 1
       val main: @Composable () -> Unit = {
-        LazyVerticalGrid(columns = GridCells.Fixed(2),
+        LazyVerticalGrid(columns = GridCells.Adaptive(180.dp * maxOf(1f, LocalDensity.current.fontScale)),
             modifier = Modifier.fillMaxSize().padding(horizontal = Space.lg)
                 .onGloballyPositioned { drag.coordinates = it }
                 .accountDragGestures(drag, reordering && !saving, { currentAccounts }, model::reorderAccounts),
@@ -391,7 +395,8 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
       }
       BoxWithConstraints(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
         val paneWidth = (maxWidth - directive.horizontalPartitionSpacerSize) / 2
-        if (!twoPane) main()
+        if (read.failed && !read.loaded) ReadErrorState(model::retryRead, Modifier.fillMaxSize())
+        else if (!twoPane) main()
         else SupportingPaneScaffold(directive,
             calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, SupportingPaneScaffoldDefaults.adaptStrategies(), null),
             mainPane = { AnimatedPane(Modifier.preferredWidth(paneWidth)) { main() } },
@@ -611,11 +616,11 @@ private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: B
             } ?: 1
         }
         Column {
-            // Logo, name and the trailing control share one 48dp row; the name takes the rest when there is no control.
-            Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically,
+            // Reserve two name lines on every tile; controls retain a 48dp minimum at large font scales.
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 AppIcon(account.account.linkedApps.minOrNull(), name, size = 28.dp, circle = false)
-                Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                Text(name, style = MaterialTheme.typography.titleSmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f))
                 if (reordering || locked || card) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                     when {
@@ -686,6 +691,8 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                        snackbar: SnackbarHostState? = null, demo: Boolean = false) {
     val s by model.state.collectAsState()
     val recentSearches by model.recentSearches.collectAsState()
+    val batchBusy by model.batchBusy.collectAsState()
+    val read by model.readState.collectAsState()
     val listState = rememberLazyListState()
     var selectedIds by rememberSaveable(stateSaver = IdSetSaver) { mutableStateOf<Set<Long>>(emptySet()) }
     var confirmBulkDelete by rememberSaveable { mutableStateOf(false) }
@@ -738,11 +745,11 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                         selectedIds = if (s.rows.all { it.id in selectedIds }) selectedIds - s.rows.map { it.id }.toSet()
                             else selectedIds + s.rows.map { it.id }
                     }) { Icon(painterResource(if (allSelected) Res.drawable.symbol_deselect else Res.drawable.symbol_select_all), selectLabel) } }
-                    IconTooltip("Confirm selected transactions") { IconButton(onClick = { model.confirmAll(selectedRows); selectedIds = emptySet() },
-                        enabled = selectedRows.any { it.status == TransactionStatus.NEEDS_REVIEW }) {
+                    IconTooltip("Confirm selected transactions") { IconButton(onClick = { model.confirmAll(selectedRows) { selectedIds = emptySet() } },
+                        enabled = !batchBusy && selectedRows.any { it.status == TransactionStatus.NEEDS_REVIEW }) {
                         Icon(painterResource(Res.drawable.symbol_check), contentDescription = "Confirm selected transactions")
                     } }
-                    IconTooltip("Delete selected transactions") { IconButton(onClick = { confirmBulkDelete = true }) {
+                    IconTooltip("Delete selected transactions") { IconButton(onClick = { confirmBulkDelete = true }, enabled = !batchBusy) {
                         Icon(painterResource(Res.drawable.symbol_delete), contentDescription = "Delete selected transactions", tint = MaterialTheme.colorScheme.error)
                     } }
                 },
@@ -827,8 +834,11 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                 }
             }
         }
+        ReadErrorBanner(read.failed && read.loaded, model::retryRead, Modifier.padding(horizontal = Space.lg))
         val filtering = s.filters != TransactionFilters()
-        if (s.rows.isEmpty() && (s.query.isNotBlank() || filtering)) {
+        if (read.failed && !read.loaded) {
+            ReadErrorState(model::retryRead, Modifier.fillMaxSize())
+        } else if (s.rows.isEmpty() && (s.query.isNotBlank() || filtering)) {
             val query = s.query.trim()
             EmptyState(if (query.isEmpty()) "Nothing matches these filters" else "No matches for “$query”",
                 if (filtering) "Clear filters to see every transaction." else "Try a description, amount, category, account or app name.",
@@ -905,9 +915,8 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
         onDismissRequest = { confirmBulkDelete = false },
         title = { Text("Delete ${selectedRows.size} transactions?") },
         text = { Text("This action cannot be undone.") },
-        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = {
-            model.deleteAll(selectedRows)
-            selectedIds = emptySet()
+        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), enabled = !batchBusy, onClick = {
+            model.deleteAll(selectedRows) { selectedIds = emptySet() }
             confirmBulkDelete = false
         }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { confirmBulkDelete = false }) { Text("Cancel") } },
@@ -1512,7 +1521,11 @@ internal fun BillReminderRow(days: Int?, notificationsAllowed: Boolean, requestN
 
 @Composable
 fun BudgetsScreen(model: BudgetsModel) {
-    val s = model.state.collectAsState().value ?: run { CircularProgressIndicator(); return }
+    val read by model.readState.collectAsState()
+    val s = model.state.collectAsState().value ?: run {
+        if (read.failed) ReadErrorState(model::retryRead, Modifier.fillMaxSize()) else CircularProgressIndicator()
+        return
+    }
     // Archived categories stay listed while they hold a budget, since it still counts toward the cap.
     val categories = s.categories.filter { it.parentId == null && (!it.archived || it.budgetMinor != null) }
     val monthly = model.monthlyDraft ?: s.monthly?.let(::amountText).orEmpty()
@@ -1590,8 +1603,10 @@ fun BudgetsScreen(model: BudgetsModel) {
         Button(onClick = save, enabled = !busy, modifier = WideButton) { Text(saveLabel) }
     }, topBarAction = { TextButton(onClick = save, enabled = !busy) { Text(saveLabel) }
     }) { contentModifier ->
+        Column(contentModifier.fillMaxSize()) {
+            ReadErrorBanner(read.failed, model::retryRead, Modifier.padding(horizontal = Space.lg))
             LazyColumn(
-                contentModifier.padding(horizontal = Space.lg),
+                Modifier.weight(1f).padding(horizontal = Space.lg),
                 state = formState,
                 contentPadding = PaddingValues(bottom = Space.lg),
                 verticalArrangement = Arrangement.spacedBy(Space.lg),
@@ -1687,7 +1702,7 @@ fun BudgetsScreen(model: BudgetsModel) {
                         supportingText = if (attempted && invalid(value)) { { Text(AMOUNT_ERROR) } } else null)
                 }
             }
-
+        }
         }
 }
 

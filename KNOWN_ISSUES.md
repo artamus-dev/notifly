@@ -44,6 +44,45 @@ IDs are `KI-NNN`, assigned in order and never reused.
 
 ## Open
 
+### KI-025: Bill and debt editor drafts do not survive process death
+
+- **Status:** Open
+- **Severity:** Medium
+- **Area:** ui
+- **Affects:** Unsaved bill and debt forms; transaction and budget forms now restore saved drafts
+- **Found:** 2026-10-16
+- **Tracking:** none
+
+**Symptoms:** If Android evicts the app process while a bill or debt form is
+unfinished, reopening the form reloads the stored record and loses unsaved edits.
+Activity rotation alone retains these fields. Identified by source review;
+process-death device verification is pending.
+
+**Cause:** `BillEditorModel` and `DebtEditorModel` keep draft fields in ViewModel
+memory without a saved-state bridge (`ui/ScreenModels.kt`, `ui/DebtModels.kt`).
+
+**Workaround:** Save the form before leaving the app for a long period.
+
+### KI-026: Some screens cannot retry a failed local data read
+
+- **Status:** Open
+- **Severity:** Medium
+- **Area:** ui
+- **Affects:** Bills, Debts, Year in review, category breakdowns and transaction-editor lookup lists
+- **Found:** 2026-10-16
+- **Tracking:** none
+
+**Symptoms:** A local database read or row-conversion error on these paths can
+stop observation or close the app instead of showing a retry action. Home,
+Insights, Transactions and Budgets now expose recoverable read errors. Identified
+by source review; no storage fault was injected on a device.
+
+**Cause:** The remaining model flows and editor lookup collectors do not use the
+guarded observation path in `ui/ScreenModels.kt` and `ui/DebtModels.kt`.
+
+**Workaround:** Reopen the screen or restart the app after the storage problem
+has recovered.
+
 ### KI-019: Demo navigation returns Home after Android display changes
 
 - **Status:** Open

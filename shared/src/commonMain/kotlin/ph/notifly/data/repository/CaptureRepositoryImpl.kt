@@ -4,7 +4,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import androidx.room.Transactor.SQLiteTransactionType
+import androidx.room.useWriterConnection
+import ph.notifly.data.local.AppDatabase
 import ph.notifly.data.local.AppPreferences
+import ph.notifly.domain.model.Bill
 import ph.notifly.domain.model.Transaction
 import ph.notifly.data.local.RawCaptureDao
 import ph.notifly.data.local.toDomain
@@ -21,6 +25,7 @@ class CaptureRepositoryImpl(
     private val clock: Clock = Clock.System,
     private val preferences: AppPreferences? = null,
     private val retention: Duration = RawCapture.RETENTION_HOURS.hours,
+    private val database: AppDatabase? = null,
 ) : CaptureRepository {
     private val writeLock = Mutex()
 
@@ -39,6 +44,18 @@ class CaptureRepositoryImpl(
 
     override suspend fun recordDraft(capture: RawCapture, draft: ph.notifly.domain.model.CapturedDraft): Long = writeLock.withLock {
         dao.recordDraft(retained(capture).toEntity(), draft.toEntity())
+    }
+
+    override suspend fun recordBill(capture: RawCapture, bill: Bill): Long = writeLock.withLock {
+        bill.validate()
+        val db = checkNotNull(database) { "Recording a detected bill needs the database." }
+        val entity = retained(capture).toEntity()
+        val billEntity = bill.copy(id = 0).toEntity()
+        db.useWriterConnection { connection ->
+            connection.withTransaction(SQLiteTransactionType.IMMEDIATE) {
+                dao.recordOnce(entity).also { if (it != -1L) db.billDao().recordDetected(billEntity) }
+            }
+        }
     }
 
     override suspend fun recordParsed(capture: RawCapture, transaction: Transaction): Long = writeLock.withLock {

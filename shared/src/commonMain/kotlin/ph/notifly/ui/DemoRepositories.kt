@@ -174,6 +174,7 @@ class DemoAllowList : AllowListRepository {
 class DemoCaptures : CaptureRepository {
     private val transactions = DemoTransactions()
     override suspend fun recordDraft(capture: RawCapture, draft: CapturedDraft): Long = record(capture)
+    override suspend fun recordBill(capture: RawCapture, bill: Bill): Long = record(capture)
     override suspend fun recordParsed(capture: RawCapture, transaction: Transaction): Long {
         val id = record(capture)
         transactions.upsert(transaction.copy(captureId = id))

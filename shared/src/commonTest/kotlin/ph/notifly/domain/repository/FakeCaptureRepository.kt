@@ -14,6 +14,7 @@ class FakeCaptureRepository(
 ) : CaptureRepository {
     val transactions = FakeTransactionRepository()
     override suspend fun recordDraft(capture: RawCapture, draft: ph.notifly.domain.model.CapturedDraft): Long = record(capture)
+    override suspend fun recordBill(capture: RawCapture, bill: ph.notifly.domain.model.Bill): Long = record(capture)
     override suspend fun recordParsed(capture: RawCapture, transaction: ph.notifly.domain.model.Transaction): Long {
         val id = record(capture)
         transactions.upsert(transaction.copy(captureId = id))

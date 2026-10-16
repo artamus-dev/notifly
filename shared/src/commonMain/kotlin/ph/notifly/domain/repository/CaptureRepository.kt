@@ -8,6 +8,12 @@ interface CaptureRepository {
     fun observeLog(filter: CaptureResult? = null): Flow<List<RawCapture>>
     suspend fun record(capture: RawCapture): Long
     suspend fun recordDraft(capture: RawCapture, draft: ph.notifly.domain.model.CapturedDraft): Long
+    /**
+     * Atomically saves the capture and the bill it proposes, which is deduplicated like [BillRepository.recordDetected].
+     * Both commit or neither does, so a replay can never find a receipt without its bill. -1 means already captured
+     * and no bill is added.
+     */
+    suspend fun recordBill(capture: RawCapture, bill: ph.notifly.domain.model.Bill): Long
     /** Atomically save the capture and its unconfirmed draft; -1 means already captured. */
     suspend fun recordParsed(capture: RawCapture, transaction: ph.notifly.domain.model.Transaction): Long
     suspend fun clearLog()

@@ -76,9 +76,23 @@ private fun countsToward(row: Transaction, account: Account) =
 /** Change to the displayed figure, which is debt for cards: money in lowers it. */
 private fun Account.balanceDelta(movement: Long) = if (type == AccountType.CARD) -movement else movement
 
-fun accountBalances(accounts: List<Account>, rows: List<Transaction>): List<AccountBalance> = accounts.map { account ->
-    val movement = rows.filter { countsToward(it, account) }.sumOf { accountMovement(it, account) }
-    AccountBalance(account, account.balanceMinor + account.balanceDelta(movement))
+fun accountBalances(accounts: List<Account>, rows: List<Transaction>): List<AccountBalance> {
+    val byId = accounts.withIndex().groupBy { it.value.id }
+    val movements = LongArray(accounts.size)
+    for (row in rows) {
+        if (row.status != TransactionStatus.CONFIRMED || row.currency != "PHP") continue
+        fun add(id: Long?) {
+            byId[id]?.forEach { (index, account) ->
+                if (row.occurredAt > account.balanceAsOf) movements[index] += accountMovement(row, account)
+            }
+        }
+        add(row.accountId)
+        // A self-transfer follows accountMovement's destination-first rule exactly once.
+        if (row.type == TransactionType.TRANSFER && row.toAccountId != row.accountId) add(row.toAccountId)
+    }
+    return accounts.mapIndexed { index, account ->
+        AccountBalance(account, account.balanceMinor + account.balanceDelta(movements[index]))
+    }
 }
 
 sealed interface AccountHistoryItem {

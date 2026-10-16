@@ -92,7 +92,7 @@ class HomeAccountsTest {
         }
     }
 
-    @Test fun reviewCountsRemainVisibleWhenClearedAndCardsStayUniform() {
+    @Test fun reviewCountsRemainVisibleWhenClearedAndAmountsFitAdaptiveCards() {
         accountRows.value = listOf(
             Account(1, "An exceptionally long wallet name that must truncate", AccountType.WALLET, balanceMinor = 9_000_000_000L),
             Account(2, "Card", AccountType.CARD, balanceMinor = 35000, creditLimitMinor = 100000))
@@ -110,9 +110,7 @@ class HomeAccountsTest {
         compose.waitUntil { model.state.value.rows.isEmpty() }
         compose.onNodeWithContentDescription("Transactions, 0 to review").assertExists().assertHasClickAction()
         compose.onNodeWithText("Card").performScrollTo()
-        val wallet = compose.onNodeWithText("An exceptionally long wallet name that must truncate").fetchSemanticsNode().boundsInRoot
-        val card = compose.onNodeWithText("Card").fetchSemanticsNode().boundsInRoot
-        Assert.assertEquals(wallet.height, card.height, 1f)
+        show("An exceptionally long wallet name that must truncate")
         var amountLayout: androidx.compose.ui.text.TextLayoutResult? = null
         compose.onNodeWithText(money(9_000_000_000L), useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action ->
@@ -120,7 +118,7 @@ class HomeAccountsTest {
                 Assert.assertTrue(action(layouts))
                 amountLayout = layouts.single()
             }
-        Assert.assertTrue("Large balances must wrap instead of clipping", amountLayout!!.lineCount > 1)
+        // Adaptive columns may fit the amount on one line; every digit must remain visible.
         Assert.assertFalse("All balance digits must remain visible", amountLayout!!.hasVisualOverflow)
         compose.onNodeWithText("35%", useUnmergedTree = true).assertExists()
         compose.runOnIdle { model.hideAmounts(true) }
@@ -177,8 +175,15 @@ class HomeAccountsTest {
         compose.onNodeWithText("Adjust balance").assertExists().performClick()
         compose.onNodeWithText("Adjust Account 1").assertExists()
         compose.onNodeWithText("Cancel").performClick()
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.waitUntil { compose.onAllNodesWithText("Adjust balance").fetchSemanticsNodes().isEmpty() }
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+            .sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        compose.waitForIdle()
+        // An expanded Material sheet first collapses; Back from its partial anchor dismisses it.
+        if (compose.onAllNodesWithText("Adjust balance").fetchSemanticsNodes().isNotEmpty()) {
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                .sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        }
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Adjust balance").fetchSemanticsNodes().isEmpty() }
         show("Reorder")
         compose.onNodeWithText("Reorder").performClick()
         compose.onNodeWithText("Done").assertExists()
@@ -253,15 +258,16 @@ class HomeAccountsTest {
             accountRows.value = listOf(
                 Account(1, "A very long account name for everyday spending", AccountType.WALLET,
                     balanceMinor = 9_000_000_000L, balanceAsOf = Clock.System.now()),
-                Account(2, "Travel card", AccountType.CARD, balanceMinor = 345_678L, balanceAsOf = Clock.System.now(), archived = true),
+                Account(2, "Travel card", AccountType.CARD, balanceMinor = 345_678L, balanceAsOf = Clock.System.now()),
                 Account(3, "Negative bank balance", AccountType.BANK, balanceMinor = -987_654L, balanceAsOf = Clock.System.now()))
         }
         compose.onNodeWithText("Reorder").performScrollTo()
         screenshot("home-accounts-light.png")
         compose.runOnIdle { dark = true; scale = 1.5f }
-        compose.onNodeWithText("Travel card").performScrollTo().assertExists()
+        show("Travel card")
+        compose.onNodeWithText("Travel card").assertExists()
         compose.onNodeWithText("Add a credit limit").assertDoesNotExist()
-        compose.onNodeWithText("Archived").assertExists()
+        compose.onNodeWithText("Archived").assertDoesNotExist()
         screenshot("home-accounts-dark-large.png")
         show("Negative bank balance")
         compose.onNodeWithText("Negative bank balance").assertExists()

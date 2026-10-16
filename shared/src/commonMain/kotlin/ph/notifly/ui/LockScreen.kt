@@ -27,6 +27,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import notifly.shared.generated.resources.Res
@@ -150,10 +151,28 @@ internal fun PinSetupScreen(onDismiss: () -> Unit, onDone: (String) -> Unit) {
     }
 }
 
+private const val UNREADABLE_PIN_MESSAGE = "Couldn't check your PIN. Try again."
+
+/** Shown instead of the keypad while the stored lock can't be read; Notifly stays locked rather than assuming there is no PIN. */
+@Composable
+fun LockUnavailableScreen(onRetry: () -> Unit) {
+    Surface(Modifier.fillMaxSize()) {
+        PinContent(Modifier.safeDrawingPadding()) {
+            Text("Notifly is locked", textAlign = TextAlign.Center, style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(Space.md))
+            Text("Notifly couldn't read your lock settings, so it's staying locked. Try again. If this keeps happening, clearing Notifly's app data resets the lock and deletes local data.",
+                Modifier.widthIn(max = 360.dp).semantics { liveRegion = LiveRegionMode.Polite }, textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(Space.lg))
+            Button(onClick = onRetry) { Text("Try again") }
+        }
+    }
+}
+
 /**
  * Submits a complete PIN to [verify] and calls [onUnlock] for an Ok result or biometric success.
  * When [biometric] is enabled, prompts once on resume per composition and allows manual retries.
- * Wrong PIN and lockout results are displayed; exceptions from [verify] are not caught here.
+ * Wrong PIN, lockout and [PinResult.Unavailable] results are displayed; a failed check never unlocks.
  */
 @Composable
 fun LockScreen(
@@ -168,8 +187,9 @@ fun LockScreen(
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val biometricUnlock: () -> Unit = { scope.launch {
-        val seconds = lockoutSeconds()
-        if (seconds > 0) error = "Too many attempts. Try again in ${seconds}s." else onUnlock()
+        val seconds = try { lockoutSeconds() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        if (seconds == null) error = UNREADABLE_PIN_MESSAGE
+        else if (seconds > 0) error = "Too many attempts. Try again in ${seconds}s." else onUnlock()
     } }
     // The lock is composed on ON_STOP, and a prompt raised while backgrounded is dropped; wait for resume, prompt once per lock.
     val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value == Lifecycle.State.RESUMED
@@ -178,10 +198,12 @@ fun LockScreen(
     LaunchedEffect(entry) {
         if (entry.length < PIN_LENGTH) return@LaunchedEffect
         delay(150) // Show the final dot before checking the PIN.
-        error = when (val result = verify(entry)) {
+        val result = try { verify(entry) } catch (e: CancellationException) { throw e } catch (_: Exception) { PinResult.Unavailable }
+        error = when (result) {
             PinResult.Ok -> { onUnlock(); null }
             PinResult.Wrong -> "Incorrect PIN. Try again."
             is PinResult.LockedFor -> "Too many attempts. Try again in ${result.seconds}s."
+            PinResult.Unavailable -> UNREADABLE_PIN_MESSAGE
         }
         entry = ""
     }

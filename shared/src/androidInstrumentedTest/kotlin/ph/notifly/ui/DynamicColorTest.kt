@@ -3,6 +3,7 @@ package ph.notifly.ui
 import android.os.Build
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -32,6 +33,11 @@ class DynamicColorTest {
             schemes.forEachIndexed { index, scheme ->
                 assertEquals(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S, scheme != null)
                 if (scheme != null) {
+                    listOf(scheme.onSurface to scheme.surfaceContainer,
+                        scheme.onPrimaryContainer to scheme.primaryContainer).forEach { (ink, surface) ->
+                        val cents = splitMoney(68723349L, ink.copy(alpha = 0.55f)).spanStyles.last().item.color
+                        assertContrast(cents.compositeOver(surface), surface)
+                    }
                     assertContrast(scheme.onSurfaceVariant, scheme.surfaceContainerHigh)
                     val accents = scheme.financialAccents(dark = index == 1)
                     listOf(scheme.surface, scheme.surfaceContainerLow).forEach { surface ->
