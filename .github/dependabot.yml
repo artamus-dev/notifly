@@ -15,6 +15,10 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    ignore:
+      # Dependabot once proposed the unpublished 1.13.0-alpha02.test; no such plugin version exists.
+      - dependency-name: 'org.jetbrains.compose'
+        versions: ['*.test']
     groups:
       gradle-minor:
         update-types: [minor, patch]

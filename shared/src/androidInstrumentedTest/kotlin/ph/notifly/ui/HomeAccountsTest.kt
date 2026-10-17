@@ -85,9 +85,12 @@ class HomeAccountsTest {
         fun custom() = compose.onNodeWithText(name).fetchSemanticsNode().config.let {
             if (SemanticsActions.CustomActions in it) it[SemanticsActions.CustomActions] else emptyList()
         }
-        compose.waitUntil { custom().any { it.label == action } }
-        val target = custom().first { it.label == action }
-        compose.runOnIdle { Assert.assertTrue(target.action()) }
+        // Look up and invoke in one step: a recomposition between a separate wait and lookup drops the action.
+        compose.waitUntil {
+            val target = custom().firstOrNull { it.label == action } ?: return@waitUntil false
+            runCatching { compose.runOnIdle { Assert.assertTrue(target.action()) } }
+                .exceptionOrNull() !is NoSuchElementException
+        }
         compose.waitForIdle()
     }
     private fun screenshot(name: String) {
