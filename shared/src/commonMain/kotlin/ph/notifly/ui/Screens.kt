@@ -447,33 +447,53 @@ private fun HomeRecent(s: LedgerState, appLabels: Map<String, String>, accessOn:
 }
 }
 
-/** Shows review counts with navigation always enabled; [accounts] counts drafts awaiting account assignment. */
+/** Shows review counts with navigation always enabled; [accounts] counts drafts awaiting account assignment. Shortcuts stack as full-width rows when three side-by-side labels cannot fit at the current font scale. */
 @Composable
 private fun HomeReviews(transactions: Int, bills: Int, accounts: Int, navigate: (String) -> Unit) {
+    val shortcuts = listOf(Triple("Transactions", transactions, "transactions?filter=review") to Res.drawable.symbol_receipt_long,
+        Triple("Bills", bills, "bills") to Res.drawable.symbol_event_upcoming,
+        Triple("Accounts", accounts, "account-review") to Res.drawable.symbol_account_balance_wallet)
     Column {
         SectionHeader("Review")
-        Row(Modifier.fillMaxWidth().padding(bottom = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            listOf(Triple("Transactions", transactions, "transactions?filter=review") to Res.drawable.symbol_receipt_long,
-                Triple("Bills", bills, "bills") to Res.drawable.symbol_event_upcoming,
-                Triple("Accounts", accounts, "account-review") to Res.drawable.symbol_account_balance_wallet).forEach { (action, icon) ->
-                val (label, count, route) = action
-                val active = count > 0
-                Surface(onClick = { navigate(route) }, modifier = Modifier.weight(1f).semantics {
-                    contentDescription = "$label, $count to review"
-                    stateDescription = if (active) "Needs review" else "All clear"
-                }, shape = MaterialTheme.shapes.tray,
-                    color = if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-                    contentColor = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) {
-                    Column(Modifier.clearAndSetSemantics {}.padding(horizontal = Space.sm, vertical = Space.md), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-                            Icon(painterResource(icon), null, Modifier.size(20.dp))
-                            Text(count.toString(), style = MaterialTheme.typography.titleMedium.tabular())
-                        }
-                        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1,
-                            autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 12.sp))
-                    }
-                }
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = Space.sm)) {
+            val stacked = maxWidth < (300 * LocalDensity.current.fontScale).dp
+            if (stacked) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                shortcuts.forEach { (action, icon) -> ReviewShortcut(action, icon, true, Modifier.fillMaxWidth(), navigate) }
+            } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                shortcuts.forEach { (action, icon) -> ReviewShortcut(action, icon, false, Modifier.weight(1f), navigate) }
             }
+        }
+    }
+}
+
+@Composable
+private fun ReviewShortcut(action: Triple<String, Int, String>, icon: DrawableResource, stacked: Boolean, modifier: Modifier,
+                           navigate: (String) -> Unit) {
+    val (label, count, route) = action
+    val active = count > 0
+    Surface(onClick = { navigate(route) }, modifier = modifier.semantics {
+        contentDescription = "$label, $count to review"
+        stateDescription = if (active) "Needs review" else "All clear"
+    }, shape = MaterialTheme.shapes.tray,
+        color = if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) {
+        val iconAndCount: @Composable () -> Unit = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                Icon(painterResource(icon), null, Modifier.size(20.dp))
+                Text(count.toString(), style = MaterialTheme.typography.titleMedium.tabular())
+            }
+        }
+        val labelText: @Composable () -> Unit = {
+            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 12.sp))
+        }
+        if (stacked) Row(Modifier.clearAndSetSemantics {}.padding(horizontal = Space.sm, vertical = Space.md),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            iconAndCount()
+            labelText()
+        } else Column(Modifier.clearAndSetSemantics {}.padding(horizontal = Space.sm, vertical = Space.md), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            iconAndCount()
+            labelText()
         }
     }
 }
