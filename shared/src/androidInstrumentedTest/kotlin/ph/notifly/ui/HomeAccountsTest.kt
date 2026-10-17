@@ -88,8 +88,12 @@ class HomeAccountsTest {
         // Look up and invoke in one step: a recomposition between a separate wait and lookup drops the action.
         compose.waitUntil {
             val target = custom().firstOrNull { it.label == action } ?: return@waitUntil false
-            runCatching { compose.runOnIdle { Assert.assertTrue(target.action()) } }
-                .exceptionOrNull() !is NoSuchElementException
+            try {
+                compose.runOnIdle { Assert.assertTrue(target.action()) }
+                true
+            } catch (_: NoSuchElementException) {
+                false
+            }
         }
         compose.waitForIdle()
     }
