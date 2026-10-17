@@ -32,6 +32,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -44,6 +45,12 @@ import io.github.koalaplot.core.pie.DefaultSlice
 import io.github.koalaplot.core.pie.PieChart
 import io.github.koalaplot.core.style.KoalaPlotTheme
 import io.github.koalaplot.core.util.ExperimentalKoalaPlotApi
+import io.androidpoet.drafter.sankey.SankeyChart
+import io.androidpoet.drafter.sankey.SankeyChartRenderer
+import io.androidpoet.drafter.sankey.model.SankeyData
+import io.androidpoet.drafter.sankey.model.SankeyLink
+import io.androidpoet.drafter.sankey.model.SankeyNode
+import io.androidpoet.drafter.theme.DrafterTheme
 import kotlin.math.abs
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -85,6 +92,9 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
     val categorySlots = categoryColorSlots(s.windows.map { window ->
         (if (tab == 0) window.categories else window.incomeCategories).map { it.category }
     }, MaterialTheme.accents.categories.size)
+    val flowCategorySlots = categoryColorSlots(s.windows.map { window ->
+        window.categories.map { it.category } + window.incomeCategories.map { it.category }
+    }, MaterialTheme.accents.categories.size)
     if (picking) RangePickerDialog(s.range as? InsightRange.Custom, w, today, onDismiss = { picking = false }) { model.select(it) }
     val full = StaggeredGridItemSpan.FullLine
     LazyVerticalStaggeredGrid(StaggeredGridCells.Adaptive(360.dp), Modifier.fillMaxSize(),
@@ -123,6 +133,9 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
         }
         if (pay != null) item { Box(Modifier.padding(top = 12.dp)) { PayPeriodCard(pay, w, today, hidden) { model.navigate("pay-schedule") } } }
         item { Box(Modifier.padding(top = 12.dp)) { CashFlowCard(w, span, compared, hidden, s.loaded) } }
+        if (w.current.income > 0L || w.current.spent > 0L) item(span = full) {
+            IncomeExpenseFlowCard(w, span, hidden, flowCategorySlots)
+        }
         if (s.accounts.isNotEmpty()) item { Box(Modifier.padding(top = 12.dp)) { AccountsCard(s.accounts, hidden) } }
         if (s.years.isNotEmpty()) item { Box(Modifier.padding(top = 12.dp)) { YearCard(s.years, s.yearConfirmed, today) { model.navigate("year/$it") } } }
         item(span = full) {
@@ -167,6 +180,114 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
             items(w.largestIncome, key = { it.id }, span = { full }) { t -> TransactionRow(t, appLabels, { model.navigate("edit/${t.id}") }, hideAmount = hidden) }
         }
     }
+}
+
+/** Shows confirmed income flowing through the selected period into spending and any remainder. */
+@Composable
+private fun IncomeExpenseFlowCard(
+    window: WindowInsights,
+    span: String,
+    hidden: Boolean,
+    categorySlots: Map<String, Int>,
+) {
+    val data = incomeExpenseSankeyData(window, categorySlots)
+    val renderer = remember(data) { SankeyChartRenderer(data) }
+    Card(Modifier.fillMaxWidth(), colors = brandCardColors()) {
+        Column(Modifier.padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+            Text("Where money went · $span", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                Column(Modifier.weight(1f)) {
+                    Text("Income", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(money(window.current.income), style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text("Spent", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(money(window.current.spent), style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden))
+                }
+                if (window.current.income > window.current.spent) Column(Modifier.weight(1f)) {
+                    Text("Left over", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(money(window.current.income - window.current.spent), style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden))
+                }
+            }
+            DrafterTheme(dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f) {
+                SankeyChart(
+                    renderer = renderer,
+                    modifier = Modifier.fillMaxWidth().height(300.dp).semantics {
+                        contentDescription = "Income to spending flow for $span. " +
+                            (if (hidden) "Amounts hidden. " else "") +
+                            data.nodes.joinToString { it.label }
+                    },
+                    animate = true,
+                )
+            }
+            if (window.current.spent > window.current.income) {
+                Text("Spending above this period’s income is shown from existing balance.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/**
+ * Creates a balanced three-column flow using exact Long sums. Drafter needs Float link widths, so
+ * only the final, dimensionless chart weights use the existing display ratio helper.
+ */
+@Composable
+private fun incomeExpenseSankeyData(
+    window: WindowInsights,
+    categorySlots: Map<String, Int>,
+): SankeyData {
+    data class Bucket(val label: String, val amount: Long, val color: Color)
+
+    @Composable
+    fun topBuckets(shares: List<CategorySpend>, fallback: Color): List<Bucket> {
+        val sorted = shares.filter { it.spent > 0L }.sortedByDescending { it.spent }
+        if (sorted.size <= 6) return sorted.map { Bucket(it.category, it.spent, categoryColor(it.category, categorySlots)) }
+        val visible = sorted.take(5).map { Bucket(it.category, it.spent, categoryColor(it.category, categorySlots)) }
+        return visible + Bucket("Other categories", sorted.drop(5).sumOf { it.spent }, fallback)
+    }
+
+    val income = topBuckets(window.incomeCategories, MaterialTheme.accents.income)
+    val expenses = topBuckets(window.categories, MaterialTheme.colorScheme.error)
+    val incomeTotal = window.current.income
+    val expenseTotal = window.current.spent
+    val throughput = maxOf(incomeTotal, expenseTotal)
+    val nodes = mutableListOf<SankeyNode>()
+    val links = mutableListOf<SankeyLink>()
+
+    income.forEachIndexed { index, bucket ->
+        val id = "income_$index"
+        nodes += SankeyNode(id, bucket.label, column = 0, color = bucket.color)
+        links += SankeyLink(id, "inflow", ratio(bucket.amount, throughput))
+    }
+    val unlistedIncome = incomeTotal - income.sumOf { it.amount }
+    if (unlistedIncome > 0L) {
+        nodes += SankeyNode("income_other", "Other income", column = 0, color = MaterialTheme.accents.income)
+        links += SankeyLink("income_other", "inflow", ratio(unlistedIncome, throughput))
+    }
+    val existingBalance = (expenseTotal - incomeTotal).coerceAtLeast(0L)
+    if (existingBalance > 0L) {
+        nodes += SankeyNode("existing_balance", "Existing balance", column = 0, color = MaterialTheme.colorScheme.tertiary)
+        links += SankeyLink("existing_balance", "inflow", ratio(existingBalance, throughput))
+    }
+    nodes += SankeyNode("inflow", "Available", column = 1, color = MaterialTheme.colorScheme.primary)
+
+    expenses.forEachIndexed { index, bucket ->
+        val id = "expense_$index"
+        nodes += SankeyNode(id, bucket.label, column = 2, color = bucket.color)
+        links += SankeyLink("inflow", id, ratio(bucket.amount, throughput))
+    }
+    val unlistedExpense = expenseTotal - expenses.sumOf { it.amount }
+    if (unlistedExpense > 0L) {
+        nodes += SankeyNode("expense_other", "Other spending", column = 2, color = MaterialTheme.colorScheme.error)
+        links += SankeyLink("inflow", "expense_other", ratio(unlistedExpense, throughput))
+    }
+    val leftOver = (incomeTotal - expenseTotal).coerceAtLeast(0L)
+    if (leftOver > 0L) {
+        nodes += SankeyNode("left_over", "Left over", column = 2, color = MaterialTheme.accents.income)
+        links += SankeyLink("inflow", "left_over", ratio(leftOver, throughput))
+    }
+    return SankeyData(nodes = nodes, links = links)
 }
 
 /** One parent category's spend split across itself and its sub-categories, over a window chosen with the chips. */

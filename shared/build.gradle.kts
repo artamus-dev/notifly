@@ -36,6 +36,7 @@ kotlin {
             implementation(compose.components.resources)
             implementation(libs.aboutlibraries.compose.m3)
             implementation(libs.koalaplot.core)
+            implementation(libs.drafter)
 
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.datetime)

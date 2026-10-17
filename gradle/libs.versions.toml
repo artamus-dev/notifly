@@ -26,6 +26,7 @@ tesseract4android = "4.9.0"
 sentryPlugin = "6.23.0"
 aboutLibraries = "15.2.0"
 koalaplot = "0.12.1"
+drafter = "0.2.0"
 glance = "1.2.0"
 
 [libraries]
@@ -59,6 +60,7 @@ sentry-android = { module = "io.sentry:sentry-android", version.ref = "sentry" }
 tesseract4android = { module = "cz.adaptech.tesseract4android:tesseract4android", version.ref = "tesseract4android" }
 aboutlibraries-compose-m3 = { module = "com.mikepenz:aboutlibraries-compose-m3", version.ref = "aboutLibraries" }
 koalaplot-core = { module = "io.github.koalaplot:koalaplot-core", version.ref = "koalaplot" }
+drafter = { module = "io.github.androidpoet:drafter", version.ref = "drafter" }
 glance-appwidget = { module = "androidx.glance:glance-appwidget", version.ref = "glance" }
 glance-material3 = { module = "androidx.glance:glance-material3", version.ref = "glance" }
 
