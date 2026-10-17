@@ -62,6 +62,29 @@ Capture files and videos belong under `temp/`, never tracked source. Restore any
 manual device configuration changes and report settings that could not be restored.
 A passing test does not prove manual expanded-window, iOS, Figma or sync verification.
 
+### Verifying a release (R8) build on a device
+
+Release shares the application ID `ph.notifly.android` with whatever release the AVD already
+carries, and signing keys differ, so `adb install -r` fails with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`.
+Never uninstall an install you did not make: pick an AVD nobody is running, check
+`adb -s SERIAL shell pm list packages`, and get the owner's approval before an uninstall (it erases
+that app's data). `avdmanager create avd` can fail on a broken system-image directory; prefer an
+existing AVD. Start only emulators you will stop, and always pass `-s SERIAL`.
+
+Share a synthetic `[TEST]` image with `python tools/share_test_image.py share --serial SERIAL`,
+then `burst` for a screenshot montage that catches short snackbars (`am start -a SEND` cannot
+grant a readable URI). `cleanup` removes the image. Airplane mode: `adb shell cmd connectivity
+airplane-mode enable`.
+
+`OcrModelPackagingTest` (app `androidTest`) fails when `traineddata` is compressed in the packaged
+app: the library module's `noCompress` does not carry over, so keep both settings.
+
+### Windows shell
+
+Working-tree files are CRLF: match it when editing from scripts, or text replacements silently miss.
+Git Bash `/tmp` is not Windows Python's `/tmp`: pass `$(cygpath -w PATH)` to `adb push` and Python,
+and set `MSYS_NO_PATHCONV=1` for `adb shell` paths starting with `/`.
+
 ### Device service recovery
 
 For a registration error, diagnose without changing state:
