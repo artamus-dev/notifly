@@ -2,6 +2,18 @@ package ph.notifly.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
+import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffold
+import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldDefaults
+import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
+import androidx.compose.material3.adaptive.layout.ThreePaneScaffoldDestinationItem
+import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
+import androidx.compose.material3.adaptive.layout.calculateThreePaneScaffoldValue
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -131,5 +143,23 @@ class NavigationRefinementsTest {
         val message = compose.onNodeWithText("Saved").fetchSemanticsNode().boundsInRoot
         val save = compose.onNodeWithText("Save").fetchSemanticsNode().boundsInRoot
         Assert.assertTrue(message.bottom < save.top)
+    }
+
+    @OptIn(ExperimentalMaterial3AdaptiveApi::class)
+    @Test fun scaffoldPaneFocusDoesNotFocusFirstFieldInTouchMode() {
+        lateinit var input: InputModeManager
+        compose.setContent {
+            input = LocalInputModeManager.current
+            NotiflyTheme {
+                val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
+                ListDetailPaneScaffold(directive,
+                    calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(),
+                        ThreePaneScaffoldDestinationItem<Nothing>(ListDetailPaneScaffoldRole.List)),
+                    listPane = { TouchSafePane { TextField("", {}, Modifier.testTag("search")) } },
+                    detailPane = { TouchSafePane {} })
+            }
+        }
+        compose.runOnIdle { Assume.assumeTrue(input.inputMode == InputMode.Touch) }
+        compose.onNodeWithTag("search").assertIsNotFocused()
     }
 }

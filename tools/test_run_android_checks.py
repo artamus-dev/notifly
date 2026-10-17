@@ -52,6 +52,28 @@ class DeviceRunnerTest(unittest.TestCase):
             instrumentation = [c for c in calls if 'instrument' in c]
             self.assertEqual(selectors, [c[c.index('class')+1] for c in instrumentation])
 
+    def test_retries_selector_once_after_startup_crash(self):
+        crash = 'INSTRUMENTATION_RESULT: shortMsg=Process crashed.\nINSTRUMENTATION_CODE: 0\n'
+        for responses, expected_passed, expected_runs in (([crash, output()], True, 2), ([crash, crash], False, 2)):
+            with self.subTest(responses=responses), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                pending = list(responses)
+                runs = []
+                def command(args, timeout=60):
+                    if args[-1] == "get-state":
+                        return "device"
+                    if "sys.boot_completed" in args:
+                        return "1"
+                    if "instrument" in args:
+                        runs.append(args)
+                        return pending.pop(0)
+                    return "fixture"
+                argv = ['runner', '--serial', 'test-device', '--no-build', '--class', CLASS, '--output', str(root/'temp/results')]
+                with patch.object(run_android_checks, 'ROOT', root), patch.object(run_android_checks, 'command', side_effect=command), patch('sys.argv', argv):
+                    self.assertEqual(0 if expected_passed else 1, run_android_checks.main())
+                self.assertEqual(expected_runs, len(runs))
+                self.assertTrue((root/'temp/results/instrumentation-0-crashed.txt').exists())
+
     def test_duplicate_selector_rejected_before_device_access(self):
         argv = ['runner', '--serial', 'test', '--class', CLASS, '--class', CLASS]
         with patch('sys.argv', argv), patch.object(run_android_checks, 'command') as command:
