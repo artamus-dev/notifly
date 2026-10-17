@@ -67,7 +67,7 @@ internal fun ColorScheme.financialAccents(dark: Boolean): NotiflyAccents {
         utilizationWarning = utilizationColour(utilization.utilizationWarning),
         utilizationAlert = utilizationColour(utilization.utilizationAlert),
         chart = listOf(primary, secondary, tertiary, onPrimaryContainer, onSecondaryContainer).map(::chartColour),
-        categories = listOf(primary, secondary, tertiary, onSurfaceVariant, onPrimaryContainer, onSecondaryContainer, onTertiaryContainer).map(::chartColour),
+        categories = categoryPalette(primary, dark).map(::chartColour),
     )
 }
 
