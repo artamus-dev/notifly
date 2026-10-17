@@ -29,7 +29,7 @@ Zero-effort capture: money events are read from notifications the user already r
 ## Capabilities and Constraints
 
 - Notification text never leaves the device; only confirmed transactions sync. Never log notification content.
-- Parsed transactions default to NEEDS_REVIEW; never auto-confirm income or expenses. Transfers between the user's own accounts are user-triggered and already processed, so they are confirmed on capture. No amount means no transaction.
+- Review status, transfer and missing-amount rules: see the invariants in `AGENTS.md`.
 - Money is `Long` minor units (centavos).
 - Manual entry remains available. No login or signup; the ledger works locally on the device.
 - Features present: home with balance and review prompt, transactions list with bulk actions, add/edit, allow-list, notification log with parse results, insights, app lock, account balances, transfer detection, debt tracking (loans, installments, IOUs and money owed to you, paid down only by linked confirmed transactions), theme palettes.

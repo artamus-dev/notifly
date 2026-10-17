@@ -58,8 +58,17 @@ resolution/density, theme/font scale, fixture version and image hashes. Keep the
 fixture and device geometry for before/after comparisons. The screenshots exclude
 system chrome. PR CI uploads results/screenshots even on failure.
 
-Capture files and videos belong under `temp/`, never tracked source. Restore any
-manual device configuration changes and report settings that could not be restored.
+Capture files and videos belong under `temp/`, never tracked source. Before changing
+device configuration, record `adb shell wm density`, `wm size`, `settings get system
+font_scale` and `cmd uimode night`, then restore those exact values: `wm density reset`
+also drops an override the device already had. Report settings that could not be restored.
+
+Known failures, so a red run is not misread as a regression:
+
+- `ExpressiveControlsTest#timePickerCancelPreservesValueAndConfirmUpdatesIt` fails with
+  "Failed to inject touch input" on the Android 17 emulator images, on `master` too.
+- `BulkActionsAtomicTest` can miss its UI event under heavy parallel Gradle load; rerun
+  the class alone before treating it as a failure.
 A passing test does not prove manual expanded-window, iOS, Figma or sync verification.
 
 ### Verifying a release (R8) build on a device
@@ -126,6 +135,16 @@ When context recovery reports insufficient allowance, retry with a compact curre
 state or a fresh scoped task on an authorized provider. Repeating the same oversized
 handoff cannot recover it. Read task summaries first; paginate only relevant history.
 For T3 review rounds create a new delegated task, not a message to its backing thread.
+
+Worktree-isolated agents may write only inside their own worktree: have each write its
+result file there (e.g. `temp/agents/<id>-result.md`) and collect it when integrating.
+Run at most three implementation agents in parallel; more trips shared rate limits and
+each runs its own Gradle daemons. A paused agent's worktree can be pruned; its branch
+survives, so recreate the worktree from that branch or relaunch with a restart note.
+
+Compose resource processing regenerates `shared/src/commonMain/composeResources/files/aboutlibraries.json`
+(`shared/build.gradle.kts`). Commit a diff there only with a `:shared` dependency change;
+otherwise restore the file before committing.
 
 Handoffs live at the exact worktree-specific Git path returned by
 `git rev-parse --path-format=absolute --git-path handoffs`. Follow environment rules
