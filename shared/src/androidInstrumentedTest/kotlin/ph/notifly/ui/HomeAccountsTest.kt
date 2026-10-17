@@ -175,15 +175,16 @@ class HomeAccountsTest {
         compose.onNodeWithText("Adjust balance").assertExists().performClick()
         compose.onNodeWithText("Adjust Account 1").assertExists()
         compose.onNodeWithText("Cancel").performClick()
-        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
-            .sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-        compose.waitForIdle()
-        // An expanded Material sheet first collapses; Back from its partial anchor dismisses it.
-        if (compose.onAllNodesWithText("Adjust balance").fetchSemanticsNodes().isNotEmpty()) {
+        // Back may first hide the cancelled dialog's keyboard (slow emulators), then collapse an
+        // expanded Material sheet, before a Back from its partial anchor dismisses it.
+        val sheetOpen = { compose.onAllNodesWithText("Adjust balance").fetchSemanticsNodes().isNotEmpty() }
+        repeat(3) {
+            if (!sheetOpen()) return@repeat
             androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
                 .sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            runCatching { compose.waitUntil(2000) { !sheetOpen() } }
         }
-        compose.waitUntil(5000) { compose.onAllNodesWithText("Adjust balance").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(5000) { !sheetOpen() }
         show("Reorder")
         compose.onNodeWithText("Reorder").performClick()
         compose.onNodeWithText("Done").assertExists()
