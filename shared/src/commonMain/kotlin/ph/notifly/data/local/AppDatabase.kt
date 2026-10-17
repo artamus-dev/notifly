@@ -8,7 +8,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 
-const val DATABASE_VERSION = 20
+const val DATABASE_VERSION = 21
 
 @Database(
     entities = [TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class, BudgetGroupEntity::class, BudgetGroupCategoryEntity::class, FinancialConfigEntity::class, RecordIdentityAliasEntity::class, DebtEntity::class, DebtPaymentEntity::class],
@@ -31,6 +31,13 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
 }
 
 val databaseMigrations = arrayOf(
+    object : androidx.room.migration.Migration(20, 21) {
+        /** Confirms transfers still awaiting review and queues them for sync like any confirmed row. Database errors propagate. */
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            connection.prepare("INSERT OR REPLACE INTO pending_changes(transactionId, operation) SELECT id, 'UPSERT' FROM transactions WHERE type = 'TRANSFER' AND status = 'NEEDS_REVIEW' AND currency = 'PHP'").use { it.step() }
+            connection.prepare("UPDATE transactions SET status = 'CONFIRMED' WHERE type = 'TRANSFER' AND status = 'NEEDS_REVIEW'").use { it.step() }
+        }
+    },
     object : androidx.room.migration.Migration(19, 20) {
         /** Adds the optional parent category; every existing category stays top-level. Database errors propagate. */
         override fun migrate(connection: androidx.sqlite.SQLiteConnection) {

@@ -7,6 +7,7 @@ enum class TransactionType { INCOME, EXPENSE, TRANSFER }
 /**
  * CONFIRMED    — the user has seen and accepted it. Counts toward the headline balance.
  * NEEDS_REVIEW — parsed but unconfirmed. Shown separately; excluded from the headline balance.
+ *                A TRANSFER between own accounts is user-triggered, so it is always CONFIRMED.
  * UNRECOGNIZED — never becomes a Transaction. See [RawCapture] instead.
  */
 enum class TransactionStatus { CONFIRMED, NEEDS_REVIEW }

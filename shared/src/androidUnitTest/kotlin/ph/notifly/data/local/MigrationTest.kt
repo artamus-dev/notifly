@@ -172,7 +172,8 @@ class MigrationTest {
             db.ledgerDao().importPreferences(mapOf("bank" to balance), mapOf("Coffee" to 1000L))
             assertEquals(9000L, db.ledgerDao().accountById(bank.id)!!.balanceMinor)
             assertEquals(200L, db.ledgerDao().accountById(bank.id)!!.balanceAsOfMillis)
-            assertEquals(10L, db.transactionDao().pendingChanges().single().transactionId)
+            assertEquals(setOf(10L, 12L), db.transactionDao().pendingChanges().map { it.transactionId }.toSet())
+            assertEquals("CONFIRMED", rows.single { it.id == 12L }.status)
             db.ledgerDao().importPreferences(mapOf("bank" to balance), mapOf("Coffee" to 1000L))
             assertEquals(accounts.size, db.ledgerDao().accounts().size)
         } finally { db.close(); context.deleteDatabase(name) }
@@ -212,6 +213,31 @@ class MigrationTest {
             db.transactionDao().deleteLocally(1)
             assertEquals(emptyList(), debts.observePayments().first())
             assertEquals(null, debts.byId(id)!!.disbursementTransactionId)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
+    @Test fun upgradeFromVersion20ConfirmsReviewTransfersAndQueuesThemForSync() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-20-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/20.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO transactions(id,title,amountMinor,currency,type,status,category,occurredAtMillis,createdAtMillis,note,accountId,toAccountId) VALUES (1,'[TEST] Move',500,'PHP','TRANSFER','NEEDS_REVIEW','Transfer',1000,1000,'',1,2), (2,'[TEST] Coffee',200,'PHP','EXPENSE','NEEDS_REVIEW','Food',2000,2000,'',1,NULL)")
+            sqlite.version = 20
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val rows = db.transactionDao().observeAll().first().associateBy { it.id }
+            assertEquals("CONFIRMED", rows.getValue(1).status)
+            assertEquals("NEEDS_REVIEW", rows.getValue(2).status)
+            assertEquals(listOf(1L), db.transactionDao().pendingChanges().map { it.transactionId })
         } finally { db.close(); context.deleteDatabase(name) }
     }
 

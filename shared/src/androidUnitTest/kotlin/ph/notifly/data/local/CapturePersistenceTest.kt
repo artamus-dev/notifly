@@ -96,7 +96,7 @@ class CapturePersistenceTest {
         return db
     }
 
-    @Test fun transferPairMergesIntoOneReviewRow() = runTest {
+    @Test fun transferPairMergesIntoOneConfirmedRow() = runTest {
         val db = transferDb()
         try {
             db.seedTestAccounts()
@@ -109,11 +109,27 @@ class CapturePersistenceTest {
             val rows = db.transactionDao().observeAll().first()
             assertEquals(1, rows.size)
             assertEquals("TRANSFER", rows.single().type)
-            assertEquals("NEEDS_REVIEW", rows.single().status)
+            assertEquals("CONFIRMED", rows.single().status)
+            assertEquals(rows.single().id, db.transactionDao().pendingChanges().single().transactionId)
             assertEquals("Maya → MariBank", rows.single().title)
             assertEquals("com.maya" to "com.maribank", rows.single().fromApp to rows.single().toApp)
             assertEquals(2, captures.observeLog().first().size)
             assertEquals(0L, db.transactionDao().observeConfirmedNetMinor().first())
+        } finally { db.close() }
+    }
+    @Test fun capturedTransferWithBothEndsIsStoredConfirmed() = runTest {
+        val db = transferDb()
+        try {
+            db.seedTestAccounts()
+            val captures = CaptureRepositoryImpl(db.rawCaptureDao())
+            val at = Clock.System.now()
+            val capture = RawCapture(sourceApp = "Maya", capturedAt = at, body = null, result = CaptureResult.NEEDS_REVIEW, reason = "Parsed", fingerprint = "both-ends")
+            captures.recordDraft(capture, CapturedDraft(title = "Transfer", amountMinor = 50000, type = TransactionType.TRANSFER,
+                inbound = false, occurredAt = at, sourceApp = "com.maya", accountId = 1, toAccountId = 2))
+            val row = db.transactionDao().observeAll().first().single()
+            assertEquals("TRANSFER", row.type)
+            assertEquals("CONFIRMED", row.status)
+            assertEquals(row.id, db.transactionDao().pendingChanges().single().transactionId)
         } finally { db.close() }
     }
     @Test fun mergedTransferIsNotMatchedAgain() = runTest {

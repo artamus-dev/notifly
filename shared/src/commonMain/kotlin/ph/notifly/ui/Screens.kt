@@ -275,7 +275,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
     val homeAccounts = remember(s.accounts) { s.accounts.filterNot { it.account.archived } }
     val currentAccounts by rememberUpdatedState(homeAccounts)
     val pendingRows = s.rows.filter { it.status == TransactionStatus.NEEDS_REVIEW }
-    val pendingTotal = pendingRows.sumOf { when (it.type) { TransactionType.INCOME -> it.amountMinor; TransactionType.EXPENSE -> -it.amountMinor; TransactionType.TRANSFER -> -it.feeMinor } }
+    val pendingTotal = pendingNet(pendingRows, s.accounts)
     val gridState = rememberLazyGridState()
     val drag = remember(gridState) { HomeAccountDrag(gridState) }
     var reordering by remember { mutableStateOf(false) }

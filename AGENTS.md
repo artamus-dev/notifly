@@ -7,7 +7,8 @@ Notifications are parsed on-device only from explicitly allowed apps.
 
 - Raw notification bodies and shared images stay on-device and out of logs/network
   payloads. Only confirmed transactions may sync; OCR images are not persisted.
-- Parsed transactions start `NEEDS_REVIEW`; pending rows never change the headline
+- Parsed transactions start `NEEDS_REVIEW`, except transfers between own accounts
+  (user-triggered), which are `CONFIRMED` on capture; pending rows never change the headline
   balance. Missing amounts remain unrecognized; never invent financial values.
 - Money uses `Long` minor units. Animate presentation while retaining exact values.
   `python tools/check_money.py` enforces direct lossy conversions and animations.

@@ -25,6 +25,18 @@ class AccountsTest {
         assertEquals(50, accountBalances(listOf(card), listOf(pending.copy(status = TransactionStatus.CONFIRMED))).single().creditUtilizationPercent)
     }
 
+    @Test fun pendingNetIgnoresReviewRowsOnLockedAccounts() {
+        val open = AccountBalance(Account(1, "[TEST] Open", AccountType.WALLET), 0)
+        val locked = AccountBalance(Account(2, "[TEST] Locked", AccountType.WALLET, excludedFromBalance = true), 0)
+        fun row(id: Long, account: Long, type: TransactionType, minor: Long, status: TransactionStatus = TransactionStatus.NEEDS_REVIEW) =
+            Transaction(id = id, title = "[TEST] row", amountMinor = minor, type = type, status = status, category = "Other",
+                occurredAt = Instant.fromEpochMilliseconds(1000), sourceApp = null, captureId = null, accountId = account)
+        val rows = listOf(row(1, 1, TransactionType.EXPENSE, 300), row(2, 1, TransactionType.INCOME, 1000),
+            row(3, 2, TransactionType.EXPENSE, 5000), row(4, 1, TransactionType.EXPENSE, 700, TransactionStatus.CONFIRMED))
+        assertEquals(700L, pendingNet(rows, listOf(open, locked)))
+        assertEquals(-4300L, pendingNet(rows, listOf(open)))
+    }
+
     @Test fun indexedBalancesMatchIndependentAccountScans() {
         val random = kotlin.random.Random(411)
         val accounts = (1L..80L).map { id ->

@@ -57,7 +57,7 @@ interface RawCaptureDao : LedgerDao {
      * currency, opposite leg directions, different finance apps, at most [TRANSFER_WINDOW] apart),
      * the newest matching row is merged into a single TRANSFER with both ends set instead of inserting
      * a second draft. A merged row has no single direction, so it never pairs again. The incoming
-     * capture is kept and the row remains awaiting review.
+     * capture is kept and the row is confirmed: a transfer between the user's own accounts is already processed.
      * Database and entity-conversion failures propagate and roll back the operation.
      *
      * @throws IllegalArgumentException if [transaction] is not awaiting review.
@@ -102,7 +102,7 @@ interface RawCaptureDao : LedgerDao {
             val fromName = accountById(from)?.name ?: "Account"
             val toName = accountById(to)?.name ?: "Account"
             saveLocally(TransactionEntity(id = other?.id ?: 0, title = "$fromName → $toName",
-                amountMinor = incoming.amountMinor, currency = "PHP", type = "TRANSFER", status = "NEEDS_REVIEW",
+                amountMinor = incoming.amountMinor, currency = "PHP", type = "TRANSFER", status = "CONFIRMED",
                 category = "Transfer", occurredAtMillis = other?.occurredAt?.toEpochMilliseconds() ?: incoming.occurredAtMillis,
                 sourceApp = other?.sourceApp ?: incoming.sourceApp, captureId = other?.captureId ?: incoming.captureId,
                 note = "", accountId = from, toAccountId = to,
@@ -113,7 +113,7 @@ interface RawCaptureDao : LedgerDao {
             otherDraft?.let { deleteDraft(it.id) }
         } else if (accountId != null && (incoming.type != "TRANSFER" || incoming.toAccountId != null) && inbound != null) {
             saveLocally(TransactionEntity(title = incoming.title, amountMinor = incoming.amountMinor, currency = "PHP",
-                type = incoming.type, status = "NEEDS_REVIEW", category = if (incoming.type == "TRANSFER") "Transfer" else "Other",
+                type = incoming.type, status = if (incoming.type == "TRANSFER") "CONFIRMED" else "NEEDS_REVIEW", category = if (incoming.type == "TRANSFER") "Transfer" else "Other",
                 occurredAtMillis = incoming.occurredAtMillis, sourceApp = incoming.sourceApp,
                 captureId = captureId, note = "", accountId = accountId, toAccountId = incoming.toAccountId,
                 feeMinor = if (incoming.type == "TRANSFER") incoming.feeMinor else 0))

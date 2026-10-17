@@ -140,7 +140,8 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         require(transaction.feeMinor >= 0 && transaction.amountMinor <= Long.MAX_VALUE - transaction.feeMinor)
         require(transaction.type == TransactionType.TRANSFER || transaction.feeMinor == 0L)
         val id = transaction.id.takeIf { it != 0L } ?: nextId++
-        rows.value = (rows.value.filterNot { it.id == id } + transaction.copy(id = id))
+        val status = if (transaction.type == TransactionType.TRANSFER) TransactionStatus.CONFIRMED else transaction.status
+        rows.value = (rows.value.filterNot { it.id == id } + transaction.copy(id = id, status = status))
             .sortedWith(compareByDescending<Transaction> { it.occurredAt }.thenByDescending { it.createdAt })
         return id
     }
