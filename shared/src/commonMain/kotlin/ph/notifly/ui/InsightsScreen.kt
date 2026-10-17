@@ -728,7 +728,7 @@ internal fun categoryColorSlots(windows: List<List<String>>, size: Int): Map<Str
     groups.flatten().distinct().sorted().forEach { name ->
         val taken = groups.filter { name in it }.flatMap { group -> group.mapNotNull { slots[it] } }.toSet()
         val start = name.hashCode().ushr(1) % size
-        // ponytail: greedy per name; a window with more categories than hues still reuses them. Expand the generator palette if that matters.
+        // ponytail: greedy per name; a window with more categories than hues (16 generated) still reuses them. Expand the generator palette if that matters.
         slots[name] = (0 until size).map { (start + it) % size }.firstOrNull { it !in taken } ?: start
     }
     return slots
