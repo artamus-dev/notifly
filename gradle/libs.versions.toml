@@ -10,6 +10,7 @@ coroutines = "1.11.0"
 androidxLifecycle = "2.11.0"
 androidxNavigation = "2.9.2"
 androidxActivity = "1.13.0"
+androidxBiometric = "1.1.0"
 room = "2.8.5"
 sqlite = "2.6.1"
 datastore = "1.1.7"
@@ -43,6 +44,7 @@ androidx-lifecycle-viewmodel = { module = "org.jetbrains.androidx.lifecycle:life
 androidx-lifecycle-runtime-compose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose", version.ref = "androidxLifecycle" }
 androidx-navigation-compose = { module = "org.jetbrains.androidx.navigation:navigation-compose", version.ref = "androidxNavigation" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidxActivity" }
+androidx-biometric = { module = "androidx.biometric:biometric", version.ref = "androidxBiometric" }
 
 room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
 room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }

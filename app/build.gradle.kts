@@ -107,6 +107,7 @@ dependencies {
     implementation(compose.runtime)
     implementation(libs.compose.material3)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.biometric)
     implementation(libs.kotlinx.datetime)
     implementation(libs.koin.android)
     implementation(libs.glance.appwidget)
