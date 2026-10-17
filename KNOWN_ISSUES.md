@@ -165,39 +165,6 @@ Service Extension only sees this app's own pushes.
 **Workaround:** None. The iOS capture story (bank aggregator, file import, or
 manual only) is undecided.
 
-### KI-002: Biometric unlock needs Android 11+
-
-- **Status:** Accepted
-- **Severity:** Low
-- **Area:** security
-- **Affects:** Android 8.0–10 (API 26–29)
-- **Found:** 2026-09-26
-- **Tracking:** none
-
-**Symptoms:** On API 26–29 the app lock offers PIN only; no biometric prompt.
-
-**Cause:** Framework `BiometricPrompt` needs API 30 for `BIOMETRIC_STRONG`
-(`app/src/main/kotlin/ph/notifly/android/MainActivity.kt`).
-
-**Workaround:** Use the PIN. Switch to `androidx.biometric` if older devices matter.
-
-### KI-003: Bill reminders do not fire at a fixed time of day
-
-- **Status:** Accepted
-- **Severity:** Low
-- **Area:** platform
-- **Affects:** All Android versions
-- **Found:** 2026-10-04
-- **Tracking:** none
-
-**Symptoms:** Bill reminders arrive at varying times of day.
-
-**Cause:** `BillReminderService` runs as a 12-hour periodic `JobScheduler` job,
-which cannot target a clock time
-(`app/src/main/kotlin/ph/notifly/android/NotiflyApplication.kt`).
-
-**Workaround:** None. Switch to inexact `AlarmManager` if users want a fixed time.
-
 ### KI-004: Crash reporting misses very early startup crashes
 
 - **Status:** Accepted
@@ -321,6 +288,43 @@ Notifly cannot detect or fix it.
 from the sleeping and deep sleeping lists and add it to "Never sleeping apps".
 
 ## Resolved
+
+### KI-003: Bill reminders do not fire at a fixed time of day
+
+- **Status:** Fixed in the next release (unreleased)
+- **Severity:** Low
+- **Area:** platform
+- **Affects:** All Android versions
+- **Found:** 2026-10-04
+- **Tracking:** none
+
+**Symptoms:** Bill reminders arrive at varying times of day.
+
+**Cause:** `BillReminderService` runs as a 12-hour periodic `JobScheduler` job,
+which cannot target a clock time
+(`app/src/main/kotlin/ph/notifly/android/NotiflyApplication.kt`).
+
+**Workaround:** None. Switch to inexact `AlarmManager` if users want a fixed time.
+
+**Fix:** Bill reminders run from a daily inexact `AlarmManager` alarm at 9:00 local time that starts a one-off reminder check (`app/.../service/BillReminderSchedule.kt`). The alarm is re-armed on app start, reboot and clock or time-zone changes; when 9:00 has already passed at reboot, the missed check runs then. Android may still deliver an inexact alarm somewhat after 9:00, especially in Doze.
+
+### KI-002: Biometric unlock needs Android 11+
+
+- **Status:** Fixed in the next release (unreleased)
+- **Severity:** Low
+- **Area:** security
+- **Affects:** Android 8.0–10 (API 26–29)
+- **Found:** 2026-09-26
+- **Tracking:** none
+
+**Symptoms:** On API 26–29 the app lock offers PIN only; no biometric prompt.
+
+**Cause:** Framework `BiometricPrompt` needs API 30 for `BIOMETRIC_STRONG`
+(`app/src/main/kotlin/ph/notifly/android/MainActivity.kt`).
+
+**Workaround:** Use the PIN. Switch to `androidx.biometric` if older devices matter.
+
+**Fix:** The app lock uses `androidx.biometric` with `BIOMETRIC_STRONG`, so Android 8–10 get the biometric prompt too (`MainActivity` is now a `FragmentActivity`). On Android 8–8.1 the library's own fingerprint dialog uses an AppCompat dialog theme from `Theme.Notifly`. The PIN fallback is unchanged.
 
 ### KI-027: Home review labels clip at large fonts on narrow phones
 
