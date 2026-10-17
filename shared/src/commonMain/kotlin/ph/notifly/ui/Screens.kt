@@ -456,7 +456,8 @@ private fun HomeReviews(transactions: Int, bills: Int, accounts: Int, navigate: 
     Column {
         SectionHeader("Review")
         BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = Space.sm)) {
-            val stacked = maxWidth < (300 * LocalDensity.current.fontScale).dp
+            // Three cells, two gaps and padding around a "Transactions" label at its 10sp autosize floor.
+            val stacked = maxWidth < (64 + 200 * LocalDensity.current.fontScale).dp
             if (stacked) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 shortcuts.forEach { (action, icon) -> ReviewShortcut(action, icon, true, Modifier.fillMaxWidth(), navigate) }
             } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
