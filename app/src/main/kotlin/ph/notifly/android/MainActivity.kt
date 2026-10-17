@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
     private val source: TransactionSource by inject()
     private val installedApps: ph.notifly.data.local.InstalledApps by inject()
     private val sharedImages: ph.notifly.domain.source.SharedImageSource by inject()
+    private val accurateOcr: ph.notifly.data.share.AccurateOcrModel by inject()
     private val available = mutableStateOf(false)
     private val batteryExempt = mutableStateOf(false)
     private val biometricAvailable = mutableStateOf(false)
@@ -190,6 +191,7 @@ class MainActivity : ComponentActivity() {
                 buildLabel = "${BuildConfig.BUILD_TYPE}-${BuildConfig.SOURCE_REF}-${BuildConfig.SOURCE_SHA}",
                 isDebugBuild = BuildConfig.DEBUG,
                 crashReportingAvailable = BuildConfig.SENTRY_DSN.isNotBlank(),
+                accurateOcr = accurateOcr,
                 biometricAvailable = biometricAvailable.value,
                 authenticateBiometric = ::authenticate,
                 launchAnimation = launch,
@@ -224,6 +226,7 @@ class MainActivity : ComponentActivity() {
         val sender = referrer?.takeIf { it.scheme == "android-app" }?.host
         val images = sharedImages
         val results = launchModel.shareResults
+        messages.trySend("Reading image…")
         launchModel.viewModelScope.launch {
             val result = try {
                 when (val result = images.import(uri.toString(), sender)) {

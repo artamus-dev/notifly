@@ -52,7 +52,7 @@ class AndroidSharedImageSource(
             return SharedImageResult.Rejected(e.message ?: "Couldn't import that image.")
         }
         val text = try {
-            // Not cancellable: the bitmap is recycled below and ML Kit may still be reading it.
+            // Not cancellable: the bitmap is recycled below and the OCR engine may still be reading it.
             OcrRows.toText(withContext(NonCancellable) { recognizer.recognize(image.bitmap) })
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

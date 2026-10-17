@@ -136,6 +136,7 @@ fun NotiflyApp(
     buildLabel: String = "unknown",
     isDebugBuild: Boolean = false,
     crashReportingAvailable: Boolean = false,
+    accurateOcr: ph.notifly.data.share.AccurateOcrModel? = null,
     biometricAvailable: Boolean = false,
     authenticateBiometric: (onSuccess: () -> Unit) -> Unit = {},
     launchAnimation: LaunchAnimationState? = null,
@@ -195,7 +196,8 @@ fun NotiflyApp(
     val snackbar = remember { SnackbarHostState() }
     // Nothing shows before unlock; a PIN setting that has not loaded yet counts as locked.
     val holdMessages = pinState != PinState.None && !session.unlocked
-    LaunchedEffect(messages, holdMessages) { if (!holdMessages) messages.collect { snackbar.showSnackbar(it, duration = SnackbarDuration.Short) } }
+    // Each message replaces the one showing, so the "Reading image…" progress never delays its result.
+    LaunchedEffect(messages, holdMessages) { if (!holdMessages) messages.collect { snackbar.currentSnackbarData?.dismiss(); launch { snackbar.showSnackbar(it, duration = SnackbarDuration.Short) } } }
     val scope = rememberCoroutineScope()
     val handle: (UiEvent) -> Unit = { event -> when (event) {
         is UiEvent.Navigate -> navigation.open(event.route)
@@ -411,7 +413,7 @@ fun NotiflyApp(
                             }
                         } })
                 }
-                composable("settings") { val m = viewModel { SettingsModel(preferences) }; Events(m, handle)
+                composable("settings") { val m = viewModel { SettingsModel(preferences, accurateOcr) }; Events(m, handle)
                     // Drafts live in the retained model, so any way of leaving Budgets (system Back included) must discard them.
                     val budgets = viewModel(key = "settings-pane-budgets") { BudgetsModel(ledger, createSavedStateHandle()) }
                     LaunchedEffect(settingsPane) { if (settingsPane != "budgets") budgets.discardDrafts() }

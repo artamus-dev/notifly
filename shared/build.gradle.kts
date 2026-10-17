@@ -57,7 +57,7 @@ kotlin {
             implementation(compose.preview)
             implementation(libs.koin.android)
             implementation(libs.sentry.android)
-            implementation(libs.mlkit.text.recognition)
+            implementation(libs.tesseract4android)
         }
         androidUnitTest.dependencies {
             implementation(libs.robolectric)
@@ -76,6 +76,8 @@ room {
 }
 
 aboutLibraries {
+    // Tesseract4Android's POM declares no license; the custom definition supplies it.
+    collect { configPath = file("aboutlibraries") }
     export {
         outputFile = file("src/commonMain/composeResources/files/aboutlibraries.json")
         variant = "release"
@@ -106,6 +108,8 @@ android {
         minSdk = libs.versions.minSdk.get().toInt()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    // openFd (used to size-check the bundled model copy) fails on compressed assets.
+    androidResources { noCompress += "traineddata" }
     testOptions {
         targetSdk = libs.versions.targetSdk.get().toInt()
         unitTests.isIncludeAndroidResources = true

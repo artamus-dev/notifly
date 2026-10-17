@@ -10,9 +10,11 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineDispatcher
+import ph.notifly.data.share.AccurateOcrModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
@@ -853,8 +855,14 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
 
 data class SettingsState(val palette: NotiflyPalette = NotiflyPalette.Ube, val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val crashReporting: Boolean = false,
+    /** Download percent while the accurate model is being fetched, else null. */
+    val ocrProgress: Int? = null, val ocrFailed: Boolean = false, val accurateOcr: Boolean = false,
     val pinSet: Boolean = false, val biometric: Boolean = false, val billReminderDays: Int? = null, val paySchedule: PaySchedule? = null)
-class SettingsModel(private val preferences: AppPreferences) : ScreenModel() {
+class SettingsModel(private val preferences: AppPreferences, private val accurateModel: AccurateOcrModel? = null) : ScreenModel() {
+    val accurateOcrAvailable = accurateModel != null
+    private val ocrProgress = MutableStateFlow<Int?>(null)
+    private val ocrFailed = MutableStateFlow(false)
+    private var ocrJob: Job? = null
     val state = combine(preferences.palette, preferences.themeMode, preferences.crashReporting) { palette, mode, crash ->
         SettingsState(palette, mode, crashReporting = crash)
     }
@@ -862,12 +870,34 @@ class SettingsModel(private val preferences: AppPreferences) : ScreenModel() {
         .combine(preferences.biometricUnlock) { s, bio -> s.copy(biometric = bio) }
         .combine(preferences.billReminderDays) { s, days -> s.copy(billReminderDays = days) }
         .combine(preferences.paySchedule) { s, schedule -> s.copy(paySchedule = schedule) }
+        .combine(preferences.accurateOcr) { s, on -> s.copy(accurateOcr = on) }
+        .combine(ocrProgress) { s, progress -> s.copy(ocrProgress = progress) }
+        .combine(ocrFailed) { s, failed -> s.copy(ocrFailed = failed) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SettingsState())
     /** Asynchronously stores the reminder lead time in days, or disables reminders for null; non-cancellation failures become UI messages. */
     fun billReminders(days: Int?) = work { preferences.setBillReminderDays(days) }
     fun palette(value: NotiflyPalette) = work { preferences.setPalette(value) }
     fun themeMode(value: ThemeMode) = work { preferences.setThemeMode(value) }
     fun crashReporting(value: Boolean) = work { preferences.setCrashReporting(value) }
+    /** Turning on downloads the model and stores the choice only once it is verified; off removes it. Never retries by itself. */
+    fun accurateOcr(value: Boolean) {
+        val model = accurateModel ?: return
+        ocrJob?.cancel()
+        ocrFailed.value = false
+        ocrJob = work {
+            if (value) {
+                ocrProgress.value = 0
+                try {
+                    if (model.download { ocrProgress.value = it }) preferences.setAccurateOcr(true) else ocrFailed.value = true
+                } finally {
+                    ocrProgress.value = null
+                }
+            } else {
+                model.delete()
+                preferences.setAccurateOcr(false)
+            }
+        }
+    }
     fun setPin(pin: String) = work { preferences.setPin(pin); mutableEvents.emit(UiEvent.Message("App PIN set.")) }
     /** Verifies [current] before removing the PIN; wrong attempts and lockout are reported as UI messages. */
     fun clearPin(current: String) = work {

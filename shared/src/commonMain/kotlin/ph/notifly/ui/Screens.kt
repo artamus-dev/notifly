@@ -1450,6 +1450,17 @@ fun SettingsScreen(
                 )
                 SettingsRow("Notification log", "See what was captured and what couldn't be read", onClick = { model.navigate("log") })
                 SettingsRow("Allowed apps", "Choose which notifications Notifly reads", onClick = { model.navigate("allow-list") })
+                if (model.accurateOcrAvailable) SettingsRow(
+                    "Accurate text recognition",
+                    when {
+                        s.ocrProgress != null -> "Downloading… ${s.ocrProgress}%"
+                        s.ocrFailed -> "Download failed · try again"
+                        s.accurateOcr -> "On · uses the accurate model"
+                        else -> "Downloads a 15 MB model from GitHub for shared images"
+                    },
+                    checked = s.accurateOcr || s.ocrProgress != null,
+                    onCheckedChange = model::accurateOcr,
+                )
                 SettingsRow("Finance apps", "Detect transfers between your bank and wallet apps", onClick = { model.navigate("finance-apps") })
             }
         }
