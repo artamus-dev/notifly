@@ -44,21 +44,6 @@ IDs are `KI-NNN`, assigned in order and never reused.
 
 ## Open
 
-### KI-019: Demo navigation returns Home after Android display changes
-
-- **Status:** Open
-- **Severity:** Low
-- **Area:** ui
-- **Affects:** Demo mode, changing Android font size, display size or night mode while viewing Year in review
-- **Found:** 2026-10-10
-- **Tracking:** none
-
-**Symptoms:** The demo recap returns to Home after a display configuration change. Reproduced with phone and tablet emulator layouts. Real-ledger navigation has not been verified.
-
-**Cause:** Not proven, but narrowed by code analysis. The back stack is a positional `rememberSaveable` (navigation-compose 2.9.x `rememberNavController` is `rememberSaveable`-backed, not a retained ViewModel), remembered inside `key(demo) { rememberNavController() }` (`shared/.../ui/NotiflyApp.kt:171`). The saveable key therefore embeds the `demo` value. `demo` is `rememberSaveable { mutableStateOf(demo) }` (`:151`) whose initial value is the `MainActivity` parameter, always `false` (no `demo` arg is passed). In real mode `demo == false` equals that initial value, so the `key(false)` matches the saved key even if restoration is flaky and the nav always restores. In demo mode `demo == true` differs from the initial `false`; if the first composition pass after recreation reads `demo` before its saved `true` is applied (or the saved value is not consumed), the nav is looked up under `key(false)`, finds nothing, and a fresh controller is created on the start destination (Home). The early returns at `:244-245` (while appearance/onboarded/pinSet load) are ruled out as the direct cause: `SaveableStateRegistry.performSave` retains restored state for composables not composed that cycle, and both `demo` and the nav are remembered before the return. Still needs a real-device check of `demo` and the current route across a config change.
-
-**Workaround:** Reopen Insights and select the review year after changing display settings.
-
 ### KI-020: A debug reinstall can leave the app on a blank screen
 
 - **Status:** Open
@@ -288,6 +273,23 @@ Notifly cannot detect or fix it.
 from the sleeping and deep sleeping lists and add it to "Never sleeping apps".
 
 ## Resolved
+
+### KI-019: Demo navigation returns Home after Android display changes
+
+- **Status:** Fixed in the next release (unreleased)
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Demo mode, changing Android font size, display size or night mode while viewing Year in review
+- **Found:** 2026-10-10
+- **Tracking:** none
+
+**Symptoms:** The demo recap returns to Home after a display configuration change. Reproduced with phone and tablet emulator layouts. Real-ledger navigation has not been verified.
+
+**Cause:** Not proven, but narrowed by code analysis. The back stack is a positional `rememberSaveable` (navigation-compose 2.9.x `rememberNavController` is `rememberSaveable`-backed, not a retained ViewModel), remembered inside `key(demo) { rememberNavController() }` (`shared/.../ui/NotiflyApp.kt:171`). The saveable key therefore embeds the `demo` value. `demo` is `rememberSaveable { mutableStateOf(demo) }` (`:151`) whose initial value is the `MainActivity` parameter, always `false` (no `demo` arg is passed). In real mode `demo == false` equals that initial value, so the `key(false)` matches the saved key even if restoration is flaky and the nav always restores. In demo mode `demo == true` differs from the initial `false`; if the first composition pass after recreation reads `demo` before its saved `true` is applied (or the saved value is not consumed), the nav is looked up under `key(false)`, finds nothing, and a fresh controller is created on the start destination (Home). The early returns at `:244-245` (while appearance/onboarded/pinSet load) are ruled out as the direct cause: `SaveableStateRegistry.performSave` retains restored state for composables not composed that cycle, and both `demo` and the nav are remembered before the return. Still needs a real-device check of `demo` and the current route across a config change.
+
+**Workaround:** Reopen Insights and select the review year after changing display settings.
+
+**Fix:** The keyed-controller hypothesis above was wrong: real mode lost its route the same way. Several display changes in quick succession recreated the Activity while `NotiflyApp` was still waiting for appearance, onboarding and PIN state, before `NavHost` had set its graph, so the next save stored an empty back stack. The retained `AppSessionModel` now caches those values and seeds the first frame after recreation, so the graph is set immediately (`ui/NotiflyApp.kt`). `NavigationRestorationTest` fails without the fix. On an emulator, Year in review held through 16 rapid font, density and night-mode changes in both demo and real mode. A recreation right after process death, before preferences first load, is not covered.
 
 ### KI-003: Bill reminders do not fire at a fixed time of day
 
