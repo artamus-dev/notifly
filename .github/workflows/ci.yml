@@ -9,6 +9,7 @@ on:
       - 'docs/**'
       - '.serena/**'
       - '.impeccable/**'
+      - 'VERSION'
   push:
     branches:
       - master
@@ -17,6 +18,8 @@ on:
       - 'docs/**'
       - '.serena/**'
       - '.impeccable/**'
+      # Release Metadata commits only CHANGELOG.md and VERSION after the release already shipped.
+      - 'VERSION'
 
 env:
   NOTIFLY_SOURCE_REF: ${{ github.head_ref || github.ref_name }}

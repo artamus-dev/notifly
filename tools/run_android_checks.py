@@ -87,7 +87,9 @@ def main():
         if not args.no_build:
             wrapper = ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")
             command([str(wrapper), ":shared:assembleDebugAndroidTest"], timeout=1800)
-        command(adb + ["install", "-r", str(ROOT / "shared/build/outputs/apk/androidTest/debug/shared-debug-androidTest.apk")])
+        # A freshly booted CI emulator can take over a minute to install.
+        command(adb + ["install", "-r", str(ROOT / "shared/build/outputs/apk/androidTest/debug/shared-debug-androidTest.apk")],
+                timeout=300)
         report.update(commit=command(["git", "rev-parse", "HEAD"]).strip(),
                       dirty=bool(command(["git", "status", "--porcelain"]).strip()), serial=args.serial,
                       device=command(adb + ["shell", "getprop", "ro.product.model"]).strip(),
