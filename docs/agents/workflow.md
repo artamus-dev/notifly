@@ -22,6 +22,12 @@ author and committer identities, including environment overrides. Offline use
 accepts previously verified `--github-id ID --github-login LOGIN`. Keep global Git
 settings unchanged. Run `--check` before committing.
 
+## Optional Serena code intelligence
+
+For client configuration, pinned versions, runtime diagnostics, and the advisory
+hook, read [Serena setup and diagnosis](serena.md). Reference searches on KMP code
+require a text-search cross-check; successful connection alone is insufficient.
+
 ## Device verification and evidence
 
 Call T3 `device_list`, then `device_open` and retain its exact launcher/config/session

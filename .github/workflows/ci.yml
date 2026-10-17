@@ -8,6 +8,9 @@ on:
       - '**.md'
       - 'docs/**'
       - '.serena/**'
+      - '.codex/**'
+      - '.claude/**'
+      - '.mcp.json'
       - '.impeccable/**'
       - 'VERSION'
   push:
@@ -17,6 +20,9 @@ on:
       - '**.md'
       - 'docs/**'
       - '.serena/**'
+      - '.codex/**'
+      - '.claude/**'
+      - '.mcp.json'
       - '.impeccable/**'
       # Release Metadata commits only CHANGELOG.md and VERSION after the release already shipped.
       - 'VERSION'

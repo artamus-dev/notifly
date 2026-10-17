@@ -32,6 +32,7 @@ Notifications are parsed on-device only from explicitly allowed apps.
 
 ## Navigation
 
+- MCP/Serena setup or failures: read `docs/agents/serena.md`.
 - UI changes: read `DESIGN.md`; then `docs/agents/project.md` for palette generation,
   scoped XML exceptions and platform boundaries. Project rules override generic skills.
 - Lists: read `docs/MD3_LIST.md` before any list change; reuse `TransactionRow` patterns.
