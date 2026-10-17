@@ -30,6 +30,7 @@ import androidx.compose.material3.*
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.adaptive.layout.AnimatedPane
+import androidx.compose.material3.adaptive.layout.ThreePaneScaffoldPaneScope
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffold
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldDefaults
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
@@ -53,7 +54,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -362,8 +367,8 @@ fun NotiflyApp(
                     ListDetailPaneScaffold(directive,
                         calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(),
                             ThreePaneScaffoldDestinationItem(if (debtPane == null) ListDetailPaneScaffoldRole.List else ListDetailPaneScaffoldRole.Detail, debtPane)),
-                        listPane = { AnimatedPane { listHolder.SaveableStateProvider("list") { DebtsScreen(m, if (debtPane == null) snackbar else null, demo) } } },
-                        detailPane = { AnimatedPane {
+                        listPane = { TouchSafePane { listHolder.SaveableStateProvider("list") { DebtsScreen(m, if (debtPane == null) snackbar else null, demo) } } },
+                        detailPane = { TouchSafePane {
                             val selectedDebt = debtPane
                             if (selectedDebt != null) key(selectedDebt) {
                                 val status = s.statuses.find { it.debt.id == selectedDebt }
@@ -408,8 +413,8 @@ fun NotiflyApp(
                     ListDetailPaneScaffold(directive,
                         calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(),
                             ThreePaneScaffoldDestinationItem(if (billPane == null) ListDetailPaneScaffoldRole.List else ListDetailPaneScaffoldRole.Detail, billPane)),
-                        listPane = { AnimatedPane { listHolder.SaveableStateProvider("list") { BillsScreen(m, appLabels, if (billPane == null) snackbar else null, demo, notificationsAllowed, requestNotifications) } } },
-                        detailPane = { AnimatedPane {
+                        listPane = { TouchSafePane { listHolder.SaveableStateProvider("list") { BillsScreen(m, appLabels, if (billPane == null) snackbar else null, demo, notificationsAllowed, requestNotifications) } } },
+                        detailPane = { TouchSafePane {
                             val selectedBill = billPane
                             if (selectedBill != null) paneEditor(selectedBill) else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text("Select a bill", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -444,8 +449,8 @@ fun NotiflyApp(
                     ListDetailPaneScaffold(directive,
                         calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(),
                             ThreePaneScaffoldDestinationItem(if (paneId == null) ListDetailPaneScaffoldRole.List else ListDetailPaneScaffoldRole.Detail, paneId)),
-                        listPane = { AnimatedPane { listHolder.SaveableStateProvider("list") { TransactionsScreen(m, appLabels, if (paneId == null) snackbar else null, demo) } } },
-                        detailPane = { AnimatedPane {
+                        listPane = { TouchSafePane { listHolder.SaveableStateProvider("list") { TransactionsScreen(m, appLabels, if (paneId == null) snackbar else null, demo) } } },
+                        detailPane = { TouchSafePane {
                             paneId?.let { paneEditor(it) } ?: Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text("Select a transaction", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -466,8 +471,8 @@ fun NotiflyApp(
                     ListDetailPaneScaffold(directive,
                         calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(),
                             ThreePaneScaffoldDestinationItem(if (settingsPane == null) ListDetailPaneScaffoldRole.List else ListDetailPaneScaffoldRole.Detail, settingsPane)),
-                        listPane = { AnimatedPane { listHolder.SaveableStateProvider("list") { AppDestination("Settings", if (settingsPane == null) snackbar else null, onBack = leave, maxWidth = FormWidth, content = settingsList) } } },
-                        detailPane = { AnimatedPane {
+                        listPane = { TouchSafePane { listHolder.SaveableStateProvider("list") { AppDestination("Settings", if (settingsPane == null) snackbar else null, onBack = leave, maxWidth = FormWidth, content = settingsList) } } },
+                        detailPane = { TouchSafePane {
                             val selectedSetting = settingsPane
                             if (selectedSetting == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text("Choose a setting", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -716,6 +721,21 @@ internal fun SettingsAction() {
     IconTooltip("Settings") { IconButton(onClick = open) { Icon(painterResource(Res.drawable.symbol_settings), "Settings") } }
 }
 internal val WideWidth = 840.dp
+
+/**
+ * [AnimatedPane] whose content ignores the scaffold's automatic pane focus in touch mode.
+ * ThreePaneScaffold focuses the destination pane on every value change; focus then enters the
+ * pane's first focusable, which expanded Transactions search and opened the keyboard on each visit.
+ * Keyboard and D-pad users keep the pane focus.
+ */
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@Composable
+internal fun ThreePaneScaffoldPaneScope.TouchSafePane(content: @Composable () -> Unit) = AnimatedPane {
+    val input = LocalInputModeManager.current
+    Box(Modifier.focusProperties { onEnter = { if (input.inputMode == InputMode.Touch) cancelFocusChange() } }.focusGroup()) {
+        content()
+    }
+}
 
 /**
  * Wraps centered, width-limited content with a top bar and destination actions.

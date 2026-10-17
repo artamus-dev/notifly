@@ -16,7 +16,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
-import androidx.compose.material3.adaptive.layout.AnimatedPane
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffold
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldDefaults
 import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
@@ -175,8 +174,8 @@ fun LogScreen(model: LogModel, appLabels: Map<String, String> = emptyMap(), isDe
         val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
         ListDetailPaneScaffold(directive,
             calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(), null),
-            listPane = { AnimatedPane { listContent() } },
-            detailPane = { AnimatedPane {
+            listPane = { TouchSafePane { listContent() } },
+            detailPane = { TouchSafePane {
                 val capture = s.captures.find { it.id == selectedCaptureId }
                 if (capture != null) {
                     val label = appLabels[capture.sourceApp] ?: capture.sourceApp
