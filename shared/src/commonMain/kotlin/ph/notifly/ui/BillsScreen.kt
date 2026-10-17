@@ -104,22 +104,24 @@ fun BillsScreen(model: BillsModel, appLabels: Map<String, String> = emptyMap(), 
             }
         },
     ) { padding ->
-        BoxWithConstraints(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-          if (maxWidth >= WideWidth) Row(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f)) { UpcomingTab(model, s, appLabels, listState, notificationsAllowed, requestNotifications, openPaySheet) }
-            VerticalDivider()
-            Box(Modifier.weight(1f)) { CalendarTab(model, s, appLabels, selectedDay, { selected = it.toString() }, openPaySheet) }
-          } else Column(Modifier.fillMaxSize()) {
-            PrimaryTabRow(selectedTabIndex = tab) {
-                listOf("Upcoming", "Calendar").forEachIndexed { i, title ->
-                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(title) })
+        ReadContent(model, Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+              if (maxWidth >= WideWidth) Row(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f)) { UpcomingTab(model, s, appLabels, listState, notificationsAllowed, requestNotifications, openPaySheet) }
+                VerticalDivider()
+                Box(Modifier.weight(1f)) { CalendarTab(model, s, appLabels, selectedDay, { selected = it.toString() }, openPaySheet) }
+              } else Column(Modifier.fillMaxSize()) {
+                PrimaryTabRow(selectedTabIndex = tab) {
+                    listOf("Upcoming", "Calendar").forEachIndexed { i, title ->
+                        Tab(selected = tab == i, onClick = { tab = i }, text = { Text(title) })
+                    }
+                }
+                Crossfade(tab, label = "bills-tab") { current ->
+                    if (current == 0) UpcomingTab(model, s, appLabels, listState, notificationsAllowed, requestNotifications, openPaySheet)
+                    else CalendarTab(model, s, appLabels, selectedDay, { selected = it.toString() }, openPaySheet)
                 }
             }
-            Crossfade(tab, label = "bills-tab") { current ->
-                if (current == 0) UpcomingTab(model, s, appLabels, listState, notificationsAllowed, requestNotifications, openPaySheet)
-                else CalendarTab(model, s, appLabels, selectedDay, { selected = it.toString() }, openPaySheet)
             }
-        }
         }
     }
     paying?.let { due -> PaySheet(model, s, due, onDismiss = { payingId = null; payingDueOn = null }) }
@@ -419,6 +421,11 @@ private fun PaySheet(model: BillsModel, s: BillsState, due: BillDue, onDismiss: 
  */
 @Composable
 fun BillEditorScreen(model: BillEditorModel, appLabels: Map<String, String> = emptyMap()) {
+    ReadContent(model, Modifier.fillMaxSize()) { BillEditorScreenContent(model, appLabels) }
+}
+
+@Composable
+private fun BillEditorScreenContent(model: BillEditorModel, appLabels: Map<String, String> = emptyMap()) {
     val s by model.state.collectAsState()
     var showDate by rememberSaveable { mutableStateOf(false) }
     var delete by rememberSaveable { mutableStateOf(false) }

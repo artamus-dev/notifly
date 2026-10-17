@@ -1102,6 +1102,11 @@ private fun TransactionDetails(s: EditorState, appLabels: Map<String, String>, m
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun EditorScreen(model: EditorModel, appLabels: Map<String, String> = emptyMap()) {
+    ReadContent(model, Modifier.fillMaxSize()) { EditorScreenContent(model, appLabels) }
+}
+
+@Composable
+private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, String> = emptyMap()) {
     val s by model.state.collectAsState()
     var delete by rememberSaveable { mutableStateOf(false) }
     var sourceExpanded by rememberSaveable { mutableStateOf(false) }

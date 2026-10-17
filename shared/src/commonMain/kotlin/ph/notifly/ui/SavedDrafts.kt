@@ -5,6 +5,10 @@ import androidx.savedstate.SavedState
 import androidx.savedstate.read
 import androidx.savedstate.savedState
 import ph.notifly.domain.model.TransactionType
+import ph.notifly.domain.model.BillRepeat
+import ph.notifly.domain.model.DebtDirection
+import ph.notifly.domain.model.DebtKind
+import kotlinx.datetime.LocalDate
 
 /*
  * Unsaved form fields that must outlive process death. Only what the user typed or picked is kept: never a
@@ -92,4 +96,75 @@ internal fun SavedStateHandle.loadBudgetsDraft(key: String): BudgetsDraft? = get
 
 internal fun SavedStateHandle.storeBudgetsDraft(key: String, draft: BudgetsDraft) {
     if (draft.isEmpty) remove<SavedState>(key) else set(key, draft.toSavedState())
+}
+
+/** Only editable draft fields and validation messages; original records and lookup data reload. */
+internal fun BillEditorState.toSavedDraft(): SavedState = savedState {
+    putString("name", name)
+    putString("amount", amount)
+    putString("due", due.toString())
+    putString("repeat", repeat.name)
+    putString("category", category)
+    accountId?.let { putLong("accountId", it) }
+    nameError?.let { putString("e:name", it) }
+    amountError?.let { putString("e:amount", it) }
+    error?.let { putString("e:error", it) }
+}
+
+internal fun BillEditorState.withSavedDraft(draft: SavedState): BillEditorState = draft.read {
+    val name = getStringOrNull("name") ?: return@read this@withSavedDraft
+    val amount = getStringOrNull("amount") ?: return@read this@withSavedDraft
+    val due = getStringOrNull("due")?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return@read this@withSavedDraft
+    val repeat = getStringOrNull("repeat")?.let { name -> BillRepeat.entries.firstOrNull { it.name == name } } ?: return@read this@withSavedDraft
+    val category = getStringOrNull("category") ?: return@read this@withSavedDraft
+    val accountId = if (contains("accountId")) getLong("accountId") else null
+    copy(name = name, amount = amount, due = due, repeat = repeat, category = category, accountId = accountId,
+        nameError = getStringOrNull("e:name"), amountError = getStringOrNull("e:amount"), error = getStringOrNull("e:error"))
+}
+
+/** Only editable draft fields and validation messages; original records and lookup data reload. */
+internal fun DebtEditorState.toSavedDraft(): SavedState = savedState {
+    putString("name", name)
+    putString("counterparty", counterparty)
+    putString("principal", principal)
+    putString("total", total)
+    putString("installment", installment)
+    putString("count", count)
+    putString("paidBefore", paidBefore)
+    putString("note", note)
+    putString("fee", fee)
+    putString("direction", direction.name)
+    putString("kind", kind.name)
+    putString("repeat", repeat.name)
+    putString("firstDue", firstDue.toString())
+    putBoolean("feeUpfront", feeUpfront)
+    disbursementId?.let { putLong("disbursementId", it) }
+    nameError?.let { putString("e:name", it) }
+    principalError?.let { putString("e:principal", it) }
+    totalError?.let { putString("e:total", it) }
+    installmentError?.let { putString("e:installment", it) }
+    countError?.let { putString("e:count", it) }
+    paidBeforeError?.let { putString("e:paidBefore", it) }
+    feeError?.let { putString("e:fee", it) }
+    error?.let { putString("e:error", it) }
+}
+
+internal fun DebtEditorState.withSavedDraft(draft: SavedState): DebtEditorState = draft.read {
+    val name = getStringOrNull("name") ?: return@read this@withSavedDraft
+    val counterparty = getStringOrNull("counterparty") ?: return@read this@withSavedDraft
+    val principal = getStringOrNull("principal") ?: return@read this@withSavedDraft
+    val total = getStringOrNull("total") ?: return@read this@withSavedDraft
+    val installment = getStringOrNull("installment") ?: return@read this@withSavedDraft
+    val count = getStringOrNull("count") ?: return@read this@withSavedDraft
+    val paidBefore = getStringOrNull("paidBefore") ?: return@read this@withSavedDraft
+    val note = getStringOrNull("note") ?: return@read this@withSavedDraft
+    val fee = getStringOrNull("fee") ?: return@read this@withSavedDraft
+    val direction = getStringOrNull("direction")?.let { name -> DebtDirection.entries.firstOrNull { it.name == name } } ?: return@read this@withSavedDraft
+    val kind = getStringOrNull("kind")?.let { name -> DebtKind.entries.firstOrNull { it.name == name } } ?: return@read this@withSavedDraft
+    val repeat = getStringOrNull("repeat")?.let { name -> BillRepeat.entries.firstOrNull { it.name == name } } ?: return@read this@withSavedDraft
+    val firstDue = getStringOrNull("firstDue")?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return@read this@withSavedDraft
+    val feeUpfront = if (contains("feeUpfront")) getBoolean("feeUpfront") else return@read this@withSavedDraft
+    val disbursementId = if (contains("disbursementId")) getLong("disbursementId") else null
+    copy(name = name, counterparty = counterparty, principal = principal, total = total, installment = installment, count = count, paidBefore = paidBefore, note = note, fee = fee, direction = direction, kind = kind, repeat = repeat, firstDue = firstDue, feeUpfront = feeUpfront, disbursementId = disbursementId,
+        nameError = getStringOrNull("e:name"), principalError = getStringOrNull("e:principal"), totalError = getStringOrNull("e:total"), installmentError = getStringOrNull("e:installment"), countError = getStringOrNull("e:count"), paidBeforeError = getStringOrNull("e:paidBefore"), feeError = getStringOrNull("e:fee"), error = getStringOrNull("e:error"))
 }

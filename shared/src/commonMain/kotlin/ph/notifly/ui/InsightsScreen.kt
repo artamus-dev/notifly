@@ -172,6 +172,11 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
 /** One parent category's spend split across itself and its sub-categories, over a window chosen with the chips. */
 @Composable
 fun CategoryBreakdownScreen(model: CategoryBreakdownModel) {
+    ReadContent(model, Modifier.fillMaxSize()) { CategoryBreakdownScreenContent(model) }
+}
+
+@Composable
+private fun CategoryBreakdownScreenContent(model: CategoryBreakdownModel) {
     val s by model.state.collectAsState()
     val growth = remember(s.start, s.end) { Animatable(0f) }
     LaunchedEffect(growth) { growth.animateTo(1f, tween(700, easing = EmphasizedDecelerate)) }

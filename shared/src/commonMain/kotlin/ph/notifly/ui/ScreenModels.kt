@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.savedstate.SavedState
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -303,7 +304,7 @@ class YearModel(repository: TransactionRepository, preferences: AppPreferences, 
         val insights = yearInsights(cashRows, year, today, zone, categoryTree(categories).parentOf)
         YearState(insights, hide, loaded = true, progress = yearProgress(cashRows, insights, today, zone,
             config.monthlyCapMinor, debtStatuses(debt.first, debt.second, rows)))
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), YearState())
+    }.guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), YearState())
 }
 
 data class CategoryBreakdownState(
@@ -335,7 +336,7 @@ class CategoryBreakdownModel(repository: TransactionRepository, preferences: App
         CategoryBreakdownState(parent.name, income, from, to, today,
             shares.map { if (it.category == parent.name) it.copy(category = "${parent.name} (unassigned)") else it },
             shares.sumOf { it.spent }, hide, loaded = true)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CategoryBreakdownState())
+    }.guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CategoryBreakdownState())
     fun days(value: Int) {
         val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
         window.value = today.minus(value - 1, DateTimeUnit.DAY) to today
@@ -636,89 +637,98 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
     /** Off once the editor's work is committed or deleted, so a leftover draft can't come back. */
     private var keepDraft = true
     private fun discardSavedDraft() { keepDraft = false; savedState?.storeEditorDraft(savedKey, null) }
-    init { work {
-        ledger.initialize()
-        val t = if (id == 0L) null else repository.byId(id)
-        mutableState.value = if (id != 0L && t == null) EditorState(error = "Transaction no longer exists.")
-        else {
-            val now = Clock.System.now()
-            val local = (t?.occurredAt ?: now).toLocalDateTime(TimeZone.currentSystemDefault())
-            EditorState(t, t?.title.orEmpty(), t?.let { amountText(it.amountMinor) }.orEmpty(),
-                t?.category ?: "Other", t?.type ?: TransactionType.EXPENSE,
-                accountId = t?.accountId, toAccountId = t?.toAccountId, categoryId = t?.categoryId, sourceApp = t?.sourceApp,
-                fee = t?.takeIf { it.type == TransactionType.TRANSFER }?.let { amountText(it.feeMinor) }.orEmpty(),
-                date = local.date.toString(),
-                opened = now.takeIf { t == null }, viewing = t?.status == TransactionStatus.CONFIRMED,
-                time = local.hour.toString().padStart(2, '0') + ":" + local.minute.toString().padStart(2, '0'))
-        }
-        val draft = draftId?.let { value -> ledger.observeDrafts().first().find { it.id == value } }
-        if (draftId != null && draft == null) { mutableState.value = state.value.copy(ready = false, error = "Draft no longer exists."); return@work }
-        if (draft != null) {
-            val local = draft.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault())
-            mutableState.value = state.value.copy(fromDraft = true, opened = null, title = draft.title, amount = amountText(draft.amountMinor),
-                type = draft.type, category = if (draft.type == TransactionType.TRANSFER) "Transfer" else "Other",
-                accountId = if (draft.type == TransactionType.TRANSFER && draft.inbound == true) null else draft.accountId,
-                toAccountId = if (draft.type == TransactionType.TRANSFER && draft.inbound == true) draft.accountId else draft.toAccountId,
-                sourceApp = draft.sourceApp, captureId = draft.captureId, date = local.date.toString(),
-                fee = if (draft.type == TransactionType.TRANSFER && draft.feeMinor > 0) amountText(draft.feeMinor) else state.value.fee,
-                time = local.hour.toString().padStart(2, '0') + ":" + local.minute.toString().padStart(2, '0'))
-        }
-        if (billId != null) {
-            val bill = bills?.byId(billId)
-            val due = billDueOn ?: bill?.nextDue
-            if (bill == null || due == null) { mutableState.value = state.value.copy(ready = false, error = "Bill no longer exists."); return@work }
-            billDue = due
-            billName = bill.name
-            val categoryId = ledger.observeCategories().first().find { it.type == TransactionType.EXPENSE && it.name == bill.category }?.id
-            mutableState.value = state.value.copy(type = TransactionType.EXPENSE, title = bill.name, amount = amountText(bill.amountMinor),
-                category = bill.category, categoryId = categoryId, accountId = bill.accountId)
-        }
-        if (debts != null) {
-            val links = debts.observePayments().first()
-            val link = t?.let { tx -> links.find { it.transactionId == tx.id } }
-            linkedDebtId = link?.debtId
-            linkedCreditMinor = link?.creditedMinor
-            mutableState.value = state.value.copy(debtId = linkedDebtId)
-        }
-        if (payingDebtId != null) {
-            val debt = debts?.byId(payingDebtId)
-            if (debt == null) { mutableState.value = state.value.copy(ready = false, error = "Debt no longer exists."); return@work }
-            val status = debtStatuses(listOf(debt), debts.observePayments().first(), repository.observeAll().first()).single()
-            val amount = status.nextDue?.amountMinor ?: debt.installmentMinor?.coerceAtMost(status.remainingMinor) ?: status.remainingMinor
-            val type = debt.direction.paymentType
-            val categoryId = ledger.observeCategories().first().find { it.type == type && it.name == DEBT_PAYMENTS_CATEGORY }?.id
-            mutableState.value = state.value.copy(type = type, title = debt.name, amount = amount?.takeIf { it > 0 }?.let(::amountText).orEmpty(),
-                category = DEBT_PAYMENTS_CATEGORY, categoryId = categoryId, debtId = debt.id)
-        }
-        val linkedCaptureId = captureId ?: draft?.captureId ?: t?.captureId
-        if (linkedCaptureId != null) {
-            val capture = captures?.observeLog()?.first()?.find { it.id == linkedCaptureId }
-            mutableState.value = state.value.copy(sourceText = capture?.body, sourceApp = state.value.sourceApp ?: apps.observeAll().first().find { it.packageName == capture?.sourceApp || it.label == capture?.sourceApp }?.packageName, captureId = capture?.id ?: state.value.captureId)
-        }
-        mutableState.value = state.value.withBaseline()
-        val found = id == 0L || t != null
-        // Fields typed before the process died go back over the freshly loaded row; the loaded values stay the dirty baseline.
-        if (found && state.value.error == null) savedState?.loadEditorDraft(savedKey)?.let { mutableState.value = state.value.withDraft(it) }
-        if (savedState != null) viewModelScope.launch {
-            state.filter { it.loaded }.map { s -> s.toDraft().takeIf { found && (s.dirty || it.errors.isNotEmpty()) } }.distinctUntilChanged()
-                .collect { if (keepDraft) savedState.storeEditorDraft(savedKey, it) }
-        }
+    private var initialized = false
+    init {
         var known: Set<Long>? = null
+        var found = false
         viewModelScope.launch {
-            combine(ledger.observeAccounts(), ledger.observeCategories(), apps.observeAll()) { accounts, categories, allowed ->
-                Triple(accounts, categories, allowed)
-            }.collect { (accounts, categories, allowed) ->
-                // Saving waits for accounts, since validation and the transfer fee depend on them.
-                var next = state.value.copy(accounts = accounts, categories = categories, apps = allowed, ready = found)
-                // An account created from this editor's "Create an account" link is picked for it.
-                val added = known?.let { ids -> accounts.filter { it.id !in ids && !it.archived } }.orEmpty()
-                known = accounts.map { it.id }.toSet()
-                if (next.accountId == null && added.size == 1) next = next.copy(accountId = added.single().id, accountError = null)
-                mutableState.value = next
-            }
+            flow {
+                if (!initialized) {
+                    ledger.initialize()
+                    val t = if (id == 0L) null else repository.byId(id)
+                    mutableState.value = if (id != 0L && t == null) EditorState(error = "Transaction no longer exists.")
+                    else {
+                        val now = Clock.System.now()
+                        val local = (t?.occurredAt ?: now).toLocalDateTime(TimeZone.currentSystemDefault())
+                        EditorState(t, t?.title.orEmpty(), t?.let { amountText(it.amountMinor) }.orEmpty(),
+                            t?.category ?: "Other", t?.type ?: TransactionType.EXPENSE,
+                            accountId = t?.accountId, toAccountId = t?.toAccountId, categoryId = t?.categoryId, sourceApp = t?.sourceApp,
+                            fee = t?.takeIf { it.type == TransactionType.TRANSFER }?.let { amountText(it.feeMinor) }.orEmpty(),
+                            date = local.date.toString(),
+                            opened = now.takeIf { t == null }, viewing = t?.status == TransactionStatus.CONFIRMED,
+                            time = local.hour.toString().padStart(2, '0') + ":" + local.minute.toString().padStart(2, '0'))
+                    }
+                    val draft = draftId?.let { value -> ledger.observeDrafts().first().find { it.id == value } }
+                    if (draftId != null && draft == null) { mutableState.value = state.value.copy(ready = false, error = "Draft no longer exists."); return@flow }
+                    if (draft != null) {
+                        val local = draft.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault())
+                        mutableState.value = state.value.copy(fromDraft = true, opened = null, title = draft.title, amount = amountText(draft.amountMinor),
+                            type = draft.type, category = if (draft.type == TransactionType.TRANSFER) "Transfer" else "Other",
+                            accountId = if (draft.type == TransactionType.TRANSFER && draft.inbound == true) null else draft.accountId,
+                            toAccountId = if (draft.type == TransactionType.TRANSFER && draft.inbound == true) draft.accountId else draft.toAccountId,
+                            sourceApp = draft.sourceApp, captureId = draft.captureId, date = local.date.toString(),
+                            fee = if (draft.type == TransactionType.TRANSFER && draft.feeMinor > 0) amountText(draft.feeMinor) else state.value.fee,
+                            time = local.hour.toString().padStart(2, '0') + ":" + local.minute.toString().padStart(2, '0'))
+                    }
+                    if (billId != null) {
+                        val bill = bills?.byId(billId)
+                        val due = billDueOn ?: bill?.nextDue
+                        if (bill == null || due == null) { mutableState.value = state.value.copy(ready = false, error = "Bill no longer exists."); return@flow }
+                        billDue = due
+                        billName = bill.name
+                        val categoryId = ledger.observeCategories().first().find { it.type == TransactionType.EXPENSE && it.name == bill.category }?.id
+                        mutableState.value = state.value.copy(type = TransactionType.EXPENSE, title = bill.name, amount = amountText(bill.amountMinor),
+                            category = bill.category, categoryId = categoryId, accountId = bill.accountId)
+                    }
+                    if (debts != null) {
+                        val links = debts.observePayments().first()
+                        val link = t?.let { tx -> links.find { it.transactionId == tx.id } }
+                        linkedDebtId = link?.debtId
+                        linkedCreditMinor = link?.creditedMinor
+                        mutableState.value = state.value.copy(debtId = linkedDebtId)
+                    }
+                    if (payingDebtId != null) {
+                        val debt = debts?.byId(payingDebtId)
+                        if (debt == null) { mutableState.value = state.value.copy(ready = false, error = "Debt no longer exists."); return@flow }
+                        val status = debtStatuses(listOf(debt), debts.observePayments().first(), repository.observeAll().first()).single()
+                        val amount = status.nextDue?.amountMinor ?: debt.installmentMinor?.coerceAtMost(status.remainingMinor) ?: status.remainingMinor
+                        val type = debt.direction.paymentType
+                        val categoryId = ledger.observeCategories().first().find { it.type == type && it.name == DEBT_PAYMENTS_CATEGORY }?.id
+                        mutableState.value = state.value.copy(type = type, title = debt.name, amount = amount?.takeIf { it > 0 }?.let(::amountText).orEmpty(),
+                            category = DEBT_PAYMENTS_CATEGORY, categoryId = categoryId, debtId = debt.id)
+                    }
+                    val linkedCaptureId = captureId ?: draft?.captureId ?: t?.captureId
+                    if (linkedCaptureId != null) {
+                        val capture = captures?.observeLog()?.first()?.find { it.id == linkedCaptureId }
+                        mutableState.value = state.value.copy(sourceText = capture?.body, sourceApp = state.value.sourceApp ?: apps.observeAll().first().find { it.packageName == capture?.sourceApp || it.label == capture?.sourceApp }?.packageName, captureId = capture?.id ?: state.value.captureId)
+                    }
+                    mutableState.value = state.value.withBaseline()
+                    found = id == 0L || t != null
+                    // Fields typed before the process died go back over the freshly loaded row; the loaded values stay the dirty baseline.
+                    if (found && state.value.error == null) savedState?.loadEditorDraft(savedKey)?.let { mutableState.value = state.value.withDraft(it) }
+                    if (savedState != null) viewModelScope.launch {
+                        state.filter { it.loaded }.map { s -> s.toDraft().takeIf { found && (s.dirty || it.errors.isNotEmpty()) } }.distinctUntilChanged()
+                            .collect { if (keepDraft) savedState.storeEditorDraft(savedKey, it) }
+                    }
+                    initialized = true
+                }
+                combine(ledger.observeAccounts(), ledger.observeCategories(), apps.observeAll()) { accounts, categories, allowed ->
+                    Triple(accounts, categories, allowed)
+                }.combine(debts?.observeDebts() ?: flowOf(emptyList())) { lookups, debtRows -> lookups to debtRows }
+                    .collect { (lookups, debtRows) ->
+                        val (accounts, categories, allowed) = lookups
+                        // Saving waits for accounts, since validation and the transfer fee depend on them.
+                        var next = state.value.copy(accounts = accounts, categories = categories, apps = allowed, debts = debtRows, ready = found)
+                        // An account created from this editor's "Create an account" link is picked for it.
+                        val added = known?.let { ids -> accounts.filter { it.id !in ids && !it.archived } }.orEmpty()
+                        known = accounts.map { it.id }.toSet()
+                        if (next.accountId == null && added.size == 1) next = next.copy(accountId = added.single().id, accountError = null)
+                        mutableState.value = next
+                        emit(Unit)
+                    }
+            }.guarded().collect()
         }
-        if (debts != null) viewModelScope.launch { debts.observeDebts().collect { mutableState.value = state.value.copy(debts = it) } }
-    } }
+    }
     fun edit(title: String = state.value.title, amount: String = state.value.amount,
              category: String = state.value.category, type: TransactionType = state.value.type,
              date: String = state.value.date, time: String = state.value.time,
@@ -911,7 +921,7 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
         .combine(preferences.billReminderDays) { s, days -> s.copy(reminderDays = days) }
         .combine(preferences.billPromptDismissed) { s, dismissed -> s.copy(promptDismissed = dismissed) }
         .combine(localToday()) { s, day -> s.copy(today = day) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BillsState())
+        .guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BillsState())
 
     /** Asynchronously confirms or merges the bill and emits a success message; non-cancellation failures become UI messages. */
     fun confirm(bill: Bill) = work {
@@ -968,24 +978,38 @@ data class BillEditorState(
     val reviewing get() = original?.status == TransactionStatus.NEEDS_REVIEW
 }
 
-class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepository, id: Long, prefillDue: LocalDate? = null) : ScreenModel() {
+class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepository, id: Long, prefillDue: LocalDate? = null,
+                      private val savedState: SavedStateHandle? = null, private val savedKey: String = "bill-draft:$id") : ScreenModel() {
     private val mutableState = MutableStateFlow(BillEditorState())
     val state = mutableState.asStateFlow()
-    init { work {
-        ledger.initialize()
-        val bill = if (id == 0L) null else bills.byId(id)
-        if (id != 0L && bill == null) { mutableState.value = BillEditorState(error = "Bill no longer exists."); return@work }
-        mutableState.value = BillEditorState(bill, bill?.name.orEmpty(), bill?.let { amountText(it.amountMinor) }.orEmpty(),
-            due = bill?.let { it.nextDue ?: it.startsOn } ?: prefillDue ?: today(), repeat = bill?.repeat ?: BillRepeat.MONTHLY,
-            category = bill?.category ?: "Bills", accountId = bill?.accountId, ready = true)
+    private var keepDraft = true
+    private fun discardSavedDraft() { keepDraft = false; savedState?.remove<SavedState>(savedKey) }
+    private var initialized = false
+    init {
         viewModelScope.launch {
-            combine(ledger.observeCategories(), ledger.observeAccounts()) { categories, accounts ->
-                categories.filter { it.type == TransactionType.EXPENSE && !it.archived }.map { it.name } to accounts
-            }.collect { (categories, accounts) ->
-                mutableState.value = state.value.copy(categories = categories, accounts = accounts.filter { !it.archived || it.id == state.value.accountId })
-            }
+            flow {
+                if (!initialized) {
+                    ledger.initialize()
+                    val bill = if (id == 0L) null else bills.byId(id)
+                    if (id != 0L && bill == null) { mutableState.value = BillEditorState(error = "Bill no longer exists."); return@flow }
+                    mutableState.value = BillEditorState(bill, bill?.name.orEmpty(), bill?.let { amountText(it.amountMinor) }.orEmpty(),
+                        due = bill?.let { it.nextDue ?: it.startsOn } ?: prefillDue ?: today(), repeat = bill?.repeat ?: BillRepeat.MONTHLY,
+                        category = bill?.category ?: "Bills", accountId = bill?.accountId, ready = true)
+                    savedState?.get<SavedState>(savedKey)?.let { mutableState.value = state.value.withSavedDraft(it) }
+                    if (savedState != null) viewModelScope.launch {
+                        state.filter { it.ready }.collect { if (keepDraft) savedState[savedKey] = it.toSavedDraft() }
+                    }
+                    initialized = true
+                }
+                combine(ledger.observeCategories(), ledger.observeAccounts()) { categories, accounts ->
+                    categories.filter { it.type == TransactionType.EXPENSE && !it.archived }.map { it.name } to accounts
+                }.collect { (categories, accounts) ->
+                    mutableState.value = state.value.copy(categories = categories, accounts = accounts.filter { !it.archived || it.id == state.value.accountId })
+                    emit(Unit)
+                }
+            }.guarded().collect()
         }
-    } }
+    }
     /** Updates bill editor fields and clears inline errors without saving. */
     fun edit(name: String = state.value.name, amount: String = state.value.amount, due: LocalDate = state.value.due,
              repeat: BillRepeat = state.value.repeat, category: String = state.value.category, accountId: Long? = state.value.accountId) {
@@ -1025,6 +1049,7 @@ class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepositor
         work {
             try {
                 val text = action(bill)
+                discardSavedDraft()
                 mutableEvents.emit(UiEvent.Navigate("bills"))
                 mutableEvents.emit(UiEvent.Message(text))
             } finally { mutableState.value = state.value.copy(saving = false) }
@@ -1037,12 +1062,14 @@ class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepositor
     fun dismiss() = work {
         val bill = state.value.original ?: return@work
         bills.delete(bill.id)
+        discardSavedDraft()
         mutableEvents.emit(UiEvent.Navigate("bills"))
         mutableEvents.emit(UiEvent.Message("${bill.name} bill dismissed", onUndo = { bills.save(bill) }))
     }
     fun delete() = work {
         val bill = state.value.original ?: return@work
         bills.delete(bill.id)
+        discardSavedDraft()
         mutableEvents.emit(UiEvent.Navigate("bills"))
         mutableEvents.emit(UiEvent.Message("${bill.name} deleted"))
     }

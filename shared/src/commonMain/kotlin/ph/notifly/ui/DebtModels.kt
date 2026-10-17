@@ -1,5 +1,10 @@
 package ph.notifly.ui
 
+import androidx.lifecycle.SavedStateHandle
+import androidx.savedstate.SavedState
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.filter
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -65,7 +70,7 @@ class DebtsModel(private val debts: DebtRepository, private val transactions: Tr
         DebtsState(statuses = debtStatuses(d, p, t), links = p, transactions = t, accountNames = a.associate { it.id to it.name }, loaded = true)
     }.combine(preferences.hideAmounts) { s, hide -> s.copy(hideAmounts = hide) }
         .combine(localToday()) { s, day -> s.copy(today = day) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DebtsState())
+        .guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DebtsState())
 
     /**
      * Links without confirming: a payment still in review stays pending until the user confirms it.
@@ -145,25 +150,40 @@ data class DebtEditorState(
         transactions, linked - setOfNotNull(original?.disbursementTransactionId), today(), days = 365)
 }
 
-class DebtEditorModel(private val debts: DebtRepository, private val transactions: TransactionRepository, id: Long) : ScreenModel() {
+class DebtEditorModel(private val debts: DebtRepository, private val transactions: TransactionRepository, id: Long,
+                      private val savedState: SavedStateHandle? = null, private val savedKey: String = "debt-draft:$id") : ScreenModel() {
     private val mutableState = MutableStateFlow(DebtEditorState())
     val state = mutableState.asStateFlow()
-    init { work {
-        val debt = if (id == 0L) null else debts.byId(id)
-        if (id != 0L && debt == null) { mutableState.value = DebtEditorState(error = "Debt no longer exists."); return@work }
-        mutableState.value = if (debt == null) DebtEditorState(ready = true) else DebtEditorState(debt, debt.direction, debt.kind,
-            debt.name, debt.counterparty, amountText(debt.principalMinor),
-            if (debt.kind == DebtKind.OPEN && debt.totalPayableMinor != debt.principalMinor) amountText(debt.totalPayableMinor) else "",
-            debt.installmentMinor?.let(::amountText).orEmpty(), debt.installmentCount?.toString().orEmpty(),
-            debt.repeat ?: BillRepeat.MONTHLY, debt.firstDueOn ?: today(),
-            if (debt.paidBeforeMinor > 0) amountText(debt.paidBeforeMinor) else "", debt.note, fee = if (debt.feeMinor > 0) amountText(debt.feeMinor) else "", feeUpfront = debt.feeUpfront,
-            disbursementId = debt.disbursementTransactionId, ready = true)
+    private var keepDraft = true
+    private fun discardSavedDraft() { keepDraft = false; savedState?.remove<SavedState>(savedKey) }
+    private var initialized = false
+    init {
         viewModelScope.launch {
-            combine(transactions.observeAll(), debts.observeDebts(), debts.observePayments()) { t, d, p -> t to linkedToDebts(d, p) }
-                .collect { (t, linked) -> mutableState.value = state.value.copy(transactions = t, linked = linked) }
+            flow {
+                if (!initialized) {
+                    val debt = if (id == 0L) null else debts.byId(id)
+                    if (id != 0L && debt == null) { mutableState.value = DebtEditorState(error = "Debt no longer exists."); return@flow }
+                    mutableState.value = if (debt == null) DebtEditorState(ready = true) else DebtEditorState(debt, debt.direction, debt.kind,
+                        debt.name, debt.counterparty, amountText(debt.principalMinor),
+                        if (debt.kind == DebtKind.OPEN && debt.totalPayableMinor != debt.principalMinor) amountText(debt.totalPayableMinor) else "",
+                        debt.installmentMinor?.let(::amountText).orEmpty(), debt.installmentCount?.toString().orEmpty(),
+                        debt.repeat ?: BillRepeat.MONTHLY, debt.firstDueOn ?: today(),
+                        if (debt.paidBeforeMinor > 0) amountText(debt.paidBeforeMinor) else "", debt.note, fee = if (debt.feeMinor > 0) amountText(debt.feeMinor) else "", feeUpfront = debt.feeUpfront,
+                        disbursementId = debt.disbursementTransactionId, ready = true)
+                    savedState?.get<SavedState>(savedKey)?.let { mutableState.value = state.value.withSavedDraft(it) }
+                    if (savedState != null) viewModelScope.launch {
+                        state.filter { it.ready }.collect { if (keepDraft) savedState[savedKey] = it.toSavedDraft() }
+                    }
+                    initialized = true
+                }
+                combine(transactions.observeAll(), debts.observeDebts(), debts.observePayments()) { t, d, p -> t to linkedToDebts(d, p) }
+                    .collect { (t, linked) ->
+                        mutableState.value = state.value.copy(transactions = t, linked = linked)
+                        emit(Unit)
+                    }
+            }.guarded().collect()
         }
-    } }
-
+    }
     fun edit(direction: DebtDirection = state.value.direction, kind: DebtKind = state.value.kind, name: String = state.value.name,
              counterparty: String = state.value.counterparty, principal: String = state.value.principal, total: String = state.value.total,
              installment: String = state.value.installment, count: String = state.value.count, repeat: BillRepeat = state.value.repeat,
@@ -238,6 +258,7 @@ class DebtEditorModel(private val debts: DebtRepository, private val transaction
                 newDisbursement?.let { transactions.byId(it) }?.takeIf { it.category != LOAN_CATEGORY }?.let {
                     transactions.upsert(it.copy(category = LOAN_CATEGORY, categoryId = null))
                 }
+                discardSavedDraft()
                 mutableEvents.emit(UiEvent.Navigate("debt/$id"))
                 mutableEvents.emit(UiEvent.Message("${debt.name} saved"))
             } finally { mutableState.value = state.value.copy(saving = false) }
