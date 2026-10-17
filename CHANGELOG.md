@@ -2,6 +2,21 @@
 
 Generated from published GitHub releases. Do not edit by hand.
 
+## [v0.8.4](https://github.com/kryoware/notifly/releases/tag/v0.8.4) — 2026-10-17
+
+<!-- Release notes generated using configuration in .github/release.yml at v0.8.4 -->
+
+## What's Changed
+### 🐛 Fixes
+* fix(parser): recognise loan bills, paid loans and rejected-payment refunds by @kryoware in https://github.com/kryoware/notifly/pull/95
+* fix(ui): prevent automatic pane field focus in touch mode by @kryoware in https://github.com/kryoware/notifly/pull/97
+### 🛠️ Other Changes
+* chore: add agent verification and recovery guardrails by @kryoware in https://github.com/kryoware/notifly/pull/93
+* ci: fix android-37 emulator system image package name by @kryoware in https://github.com/kryoware/notifly/pull/94
+
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.8.3...v0.8.4
+
 ## [v0.8.3](https://github.com/kryoware/notifly/releases/tag/v0.8.3) — 2026-10-16
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.8.3 -->
