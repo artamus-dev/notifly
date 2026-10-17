@@ -32,14 +32,22 @@ class NotificationParser {
         val text = body.trim()
         if (text.isEmpty()) return ParseOutcome.Unrecognized("Empty notification body.")
         if (text.length > 8192) return ParseOutcome.Unrecognized("Notification exceeds the parser input limit.")
+        val status = AmountContexts.transactionStatus(text)
+        if (status == "failed" || status == "ambiguous")
+            return ParseOutcome.Unrecognized("Failed or conflicting transaction status.")
         val candidates = AmountContexts.find(text).filter { supportedCurrency(text, it.match) }
         if (candidates.isEmpty()) return ParseOutcome.Unrecognized("No supported amount found.")
-        val usable = candidates.filter { !it.blocked && it.cue != null }
+        val usable = candidates.filter {
+            !it.blocked && it.cue != null && it.nearest(listOf("earn up to")) == null
+        }
         val context = usable.minWithOrNull(compareBy<AmountContexts.Context> { it.cue!!.distance }.thenBy { it.cue!!.lines })
             ?: return ParseOutcome.Unrecognized("No nearby transaction evidence, or a balance notice, price alert or incomplete transaction.")
         val match = context.match
         val local = context.text
         val document = context.nearest(AmountContexts.documents)
+        val bill = context.nearest(AmountContexts.bills) != null &&
+            context.nearest(listOf("paid", "debited", "charged", "completed", "successful", "payment received", "received payment") +
+                AmountContexts.inbound.filter { it != "received" }) == null
         var inEvidence = context.nearest(AmountContexts.inbound)
         // Receiving a receipt/document does not mean receiving money.
         // Directly receiving the amount or a payment is income even with a receipt attached.
@@ -51,12 +59,13 @@ class NotificationParser {
                 "we received payment", "received a payment",
             )) == null) inEvidence = null
         val inWord = inEvidence?.word
-        val outEvidence = context.nearest(AmountContexts.outbound.filter { it != "payment" || inWord == null })
+        val outEvidence = if (status == "refund") null else
+            context.nearest(AmountContexts.outbound.filter { it != "payment" || inWord == null })
         val outWord = outEvidence?.word
         val isHold = context.nearest(AmountContexts.holds) != null
         val evidence = inEvidence ?: outEvidence ?: document ?: context.cue!!
         val distant = evidence.distance > 2 || evidence.lines > 0
-        val documentExpense = document != null && inWord == null
+        val documentExpense = bill || (document != null && inWord == null)
         val hint = if (documentExpense) null else directionHint
 
         val merchant = extractMerchant(local, hint ?: if (inWord != null && outWord == null) TransactionType.INCOME else null)
@@ -75,6 +84,8 @@ class NotificationParser {
         }
 
         val reason = when {
+            bill ->
+                "Bill notice needs review; check whether payment has actually settled."
             mentionedApp != null ->
                 "Mentions $mentionedApp, another of your finance apps. Probably a transfer — counting it would double your spending."
             isSelfTransfer ->
@@ -111,7 +122,7 @@ class NotificationParser {
             matchedDirection = hint?.let { "On-device model: ${it.name.lowercase()}" }
                 ?: evidence.word,
             amountConfidence = if (isHold || usable.map { it.match.groupValues[1] + it.match.groupValues[2] }.distinct().size > 1) Confidence.LOW else Confidence.HIGH,
-            directionConfidence = if (ambiguousDirection || modelDisagrees || distant || document != null || (hint == null && inWord == null && outWord == null)) {
+            directionConfidence = if (ambiguousDirection || modelDisagrees || distant || document != null || bill || (hint == null && inWord == null && outWord == null)) {
                 Confidence.LOW
             } else {
                 Confidence.HIGH

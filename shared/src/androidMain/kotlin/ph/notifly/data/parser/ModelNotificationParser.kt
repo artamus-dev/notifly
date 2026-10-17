@@ -31,7 +31,9 @@ class ModelNotificationParser(
         val model = classifier
         val prediction = model?.classify(source, body)
         val confident = model != null && prediction != null && prediction.confidence >= model.minConfidence
-        val document = AmountContexts.select(body)?.let { !it.blocked && it.nearest(AmountContexts.documents) != null } == true
+        val document = AmountContexts.select(body)?.let {
+            !it.blocked && (it.nearest(AmountContexts.documents) != null || it.nearest(AmountContexts.bills) != null)
+        } == true
         if (confident && prediction?.direction == "other" && !document) {
             return ParseOutcome.Unrecognized("On-device model identified a non-transaction notification.")
         }

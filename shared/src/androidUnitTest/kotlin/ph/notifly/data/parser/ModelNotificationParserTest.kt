@@ -62,8 +62,10 @@ class ModelNotificationParserTest {
         for (index in 0 until cases.length()) {
             val case = cases.getJSONObject(index)
             if (!case.has("model_direction")) continue
-            assertEquals(case.getString("model_direction"),
-                classifier.classify(case.getString("source"), case.getString("text")).direction, case.getString("id"))
+            val prediction = classifier.classify(case.getString("source"), case.getString("text"))
+            assertEquals(case.getString("model_direction"), prediction.direction, case.getString("id"))
+            if (case.optBoolean("model_confident"))
+                assertTrue(prediction.confidence >= classifier.minConfidence, case.getString("id"))
         }
     }
 
@@ -88,10 +90,10 @@ class ModelNotificationParserTest {
         assertEquals("income", original.direction)
         assertEquals(null, original.label) // Direction alone never proves account ownership.
         assertEquals("unknown_ownership", original.reason)
-        // Reference values from classifier.py using the 2026-10-07 asset pinned in tools/fetch_model.sh.
-        assertEquals(0.8312100246018728, original.confidence, 1e-9)
-        assertEquals(0.09676993015261035, original.probabilities.getValue("expense"), 1e-9)
-        assertEquals(0.07202004524551697, original.probabilities.getValue("other"), 1e-9)
+        // Reference values from classifier.py using the 2026-10-17 asset pinned in tools/fetch_model.sh.
+        assertEquals(0.9196627624562578, original.confidence, 1e-9)
+        assertEquals(0.04676544624387908, original.probabilities.getValue("expense"), 1e-9)
+        assertEquals(0.03357179129986321, original.probabilities.getValue("other"), 1e-9)
         assertTrue(classifier.demoOnly)
     }
 

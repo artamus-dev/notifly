@@ -175,15 +175,16 @@ class HomeAccountsTest {
         compose.onNodeWithText("Adjust balance").assertExists().performClick()
         compose.onNodeWithText("Adjust Account 1").assertExists()
         compose.onNodeWithText("Cancel").performClick()
-        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
-            .sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-        compose.waitForIdle()
-        // An expanded Material sheet first collapses; Back from its partial anchor dismisses it.
-        if (compose.onAllNodesWithText("Adjust balance").fetchSemanticsNodes().isNotEmpty()) {
+        // Back may first hide the cancelled dialog's keyboard (slow emulators), then collapse an
+        // expanded Material sheet, before a Back from its partial anchor dismisses it.
+        val sheetOpen = { compose.onAllNodesWithText("Adjust balance").fetchSemanticsNodes().isNotEmpty() }
+        repeat(3) {
+            if (!sheetOpen()) return@repeat
             androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
                 .sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            runCatching { compose.waitUntil(2000) { !sheetOpen() } }
         }
-        compose.waitUntil(5000) { compose.onAllNodesWithText("Adjust balance").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(5000) { !sheetOpen() }
         show("Reorder")
         compose.onNodeWithText("Reorder").performClick()
         compose.onNodeWithText("Done").assertExists()
@@ -252,6 +253,7 @@ class HomeAccountsTest {
         compose.waitUntil { model.state.value.loaded }
         compose.onNodeWithContentDescription("Accounts, 0 to review").assertExists()
         compose.runOnIdle { accountRows.value = listOf(Account(1, "One wallet", AccountType.WALLET)) }
+        compose.waitUntil { model.state.value.accounts.size == 1 }
         compose.onNodeWithText("One wallet").performScrollTo().assertExists()
         compose.onNodeWithText("Reorder").assertDoesNotExist()
         compose.runOnIdle {
@@ -261,6 +263,8 @@ class HomeAccountsTest {
                 Account(2, "Travel card", AccountType.CARD, balanceMinor = 345_678L, balanceAsOf = Clock.System.now()),
                 Account(3, "Negative bank balance", AccountType.BANK, balanceMinor = -987_654L, balanceAsOf = Clock.System.now()))
         }
+        // Model state is computed on Dispatchers.Default, which Compose idling does not track.
+        compose.waitUntil { model.state.value.accounts.size == 3 }
         compose.onNodeWithText("Reorder").performScrollTo()
         screenshot("home-accounts-light.png")
         compose.runOnIdle { dark = true; scale = 1.5f }
