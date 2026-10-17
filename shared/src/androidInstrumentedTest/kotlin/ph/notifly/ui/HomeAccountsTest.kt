@@ -81,8 +81,13 @@ class HomeAccountsTest {
         compose.waitForIdle()
     }
     private fun move(name: String, action: String) {
-        val actions = compose.onNodeWithText(name).fetchSemanticsNode().config[SemanticsActions.CustomActions]
-        compose.runOnIdle { Assert.assertTrue(actions.first { it.label == action }.action()) }
+        // The saved order can lead the recomposed semantics, so wait for the action instead of reading it once.
+        fun custom() = compose.onNodeWithText(name).fetchSemanticsNode().config.let {
+            if (SemanticsActions.CustomActions in it) it[SemanticsActions.CustomActions] else emptyList()
+        }
+        compose.waitUntil { custom().any { it.label == action } }
+        val target = custom().first { it.label == action }
+        compose.runOnIdle { Assert.assertTrue(target.action()) }
         compose.waitForIdle()
     }
     private fun screenshot(name: String) {
