@@ -85,6 +85,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
 import org.koin.compose.koinInject
 import ph.notifly.data.local.AppPreferences
+import ph.notifly.data.local.Appearance
 import ph.notifly.data.local.PinState
 import ph.notifly.domain.repository.*
 import ph.notifly.ui.theme.*
@@ -92,6 +93,11 @@ import ph.notifly.ui.theme.*
 /** Authentication lives only in this process and survives Activity configuration changes. */
 class AppSessionModel : ViewModel() {
     var unlocked by mutableStateOf(false)
+    // Last preference values seen. They seed the first frame after recreation: NavController.saveState() drops a restored back stack
+    // that a second recreation catches before NavHost sets its graph, and that happens while these are still loading.
+    var appearance: Appearance? = null
+    var onboarded: Boolean? = null
+    var pinState: PinState? = null
 }
 
 /** Demo repositories outlive Activity recreation (theme switch, fold, resize), so confirms aren't reseeded away. */
@@ -174,13 +180,14 @@ fun NotiflyApp(
     val apps = demoData?.apps ?: realApps
     val allowed by apps.observeAll().collectAsState(emptyList())
     val appLabels = remember(allowed) { allowed.associate { it.packageName to it.label } }
-    val appearance by preferences.appearance.collectAsState(null)
-    val onboarded by preferences.onboardingComplete.collectAsState(null)
+    val session = viewModel { AppSessionModel() }
+    val appearance by preferences.appearance.collectAsState(session.appearance)
+    val onboarded by preferences.onboardingComplete.collectAsState(session.onboarded)
     var lockRetry by remember { mutableIntStateOf(0) }
     // A fresh Flow per retry: collectAsState only restarts for a different instance, and a failed read completes the old one.
-    val pinState by remember(preferences, lockRetry) { preferences.pinState.map { it } }.collectAsState(null)
+    val pinState by remember(preferences, lockRetry) { preferences.pinState.map { it } }.collectAsState(session.pinState)
     val biometricUnlock by preferences.biometricUnlock.collectAsState(false)
-    val session = viewModel { AppSessionModel() }
+    SideEffect { appearance?.let { session.appearance = it }; onboarded?.let { session.onboarded = it }; pinState?.let { session.pinState = it } }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (shouldLockOnStop()) session.unlocked = false }
     val wide = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo()).maxHorizontalPartitions > 1
     val navigation = rememberAppNavigation(demo, wide)
