@@ -44,24 +44,6 @@ IDs are `KI-NNN`, assigned in order and never reused.
 
 ## Open
 
-### KI-027: Home review labels clip at large fonts on narrow phones
-
-- **Status:** Open
-- **Severity:** Low
-- **Area:** ui
-- **Affects:** v0.8.2, narrow Android windows with large font settings
-- **Found:** 2026-10-17
-- **Tracking:** none
-
-**Symptoms:** At 360 dp width and 1.5 font scale, the Transactions label in
-Home's three review shortcuts clips. The shortcut remains accessible by its
-full accessibility label and opens the review list.
-
-**Cause:** The review shortcuts retain three columns while the text grows.
-Reproduced by `HomeEvidenceTest.lightLarge` and `darkLarge` using synthetic data.
-
-**Workaround:** Open the Transactions tab directly or use the shortcut's icon.
-
 ### KI-019: Demo navigation returns Home after Android display changes
 
 - **Status:** Open
@@ -91,21 +73,6 @@ Reproduced by `HomeEvidenceTest.lightLarge` and `darkLarge` using synthetic data
 **Cause:** Not diagnosed. No AndroidRuntime crash was reported in the inspected logs.
 
 **Workaround:** Stop and reopen the debug app after installation.
-
-### KI-011: Large category sets can reuse chart hues
-
-- **Status:** Open
-- **Severity:** Low
-- **Area:** ui
-- **Affects:** v0.4.1+, Insights with more than eight categories of one transaction type within a single time window
-- **Found:** 2026-10-07
-- **Tracking:** none
-
-**Symptoms:** In one window with more than eight categories, some categories share a hue in the donut and legend. Categories shown together in a window get distinct hues up to eight.
-
-**Cause:** The generated categorical palette has eight hues (`tools/generate_colors.py`). `categoryColorSlots` in `shared/src/commonMain/kotlin/ph/notifly/ui/InsightsScreen.kt` keeps categories that share a window on different hues; a window with more than eight categories must reuse them. Expand the generator palette to lift the limit.
-
-**Workaround:** Use category labels and amounts to identify shares.
 
 ## Limitations
 
@@ -179,25 +146,6 @@ card's row, so the card can appear twice.
 **Cause:** Weekend shifts are applied (`shared/src/commonMain/kotlin/ph/notifly/domain/model/PaySchedule.kt`), but holiday calendars aren't known to the app.
 
 **Workaround:** None. The pay period starts on the scheduled date.
-
-### KI-012: Pending line on Home still includes review items from locked accounts
-
-- **Status:** Accepted
-- **Severity:** Low
-- **Area:** ledger
-- **Affects:** Accounts with "Lock funds" on that have transactions needing review
-- **Found:** 2026-10-07
-- **Tracking:** none
-
-**Symptoms:** The headline balance leaves out locked accounts, but the
-"pending · not counted" line below it totals every transaction needing review,
-including ones on a locked account.
-
-**Cause:** `pendingTotal` in `ui/Screens.kt` sums all review rows; the same rows
-drive the review count and prompts, which must stay complete.
-
-**Workaround:** Confirm or dismiss the review items; the line then disappears.
-
 
 ### KI-001: iOS cannot capture notifications
 
@@ -374,6 +322,26 @@ from the sleeping and deep sleeping lists and add it to "Never sleeping apps".
 
 ## Resolved
 
+### KI-027: Home review labels clip at large fonts on narrow phones
+
+- **Status:** Fixed in the next release (unreleased)
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** v0.8.2, narrow Android windows with large font settings
+- **Found:** 2026-10-17
+- **Tracking:** none
+
+**Symptoms:** At 360 dp width and 1.5 font scale, the Transactions label in
+Home's three review shortcuts clips. The shortcut remains accessible by its
+full accessibility label and opens the review list.
+
+**Cause:** The review shortcuts retain three columns while the text grows.
+Reproduced by `HomeEvidenceTest.lightLarge` and `darkLarge` using synthetic data.
+
+**Workaround:** Open the Transactions tab directly or use the shortcut's icon.
+
+**Fix:** Below a width derived from the font scale, Home's three review shortcuts stack as full-width rows (icon, count, label), so the label is never clipped (`HomeReviews` in `ui/Screens.kt`). Wide layouts and accessibility labels are unchanged.
+
 ### KI-026: Some screens cannot retry a failed local data read
 
 - **Status:** Fixed in the next release (unreleased)
@@ -423,6 +391,43 @@ through the existing saved-state draft mechanism, including bill detail panes.
 Successful saves and deletions clear the saved draft. Parcel round-trip tests
 cover new and existing forms without writing unsaved edits to the ledger.
 
+
+### KI-012: Pending line on Home still includes review items from locked accounts
+
+- **Status:** Fixed in the next release (unreleased)
+- **Severity:** Low
+- **Area:** ledger
+- **Affects:** Accounts with "Lock funds" on that have transactions needing review
+- **Found:** 2026-10-07
+- **Tracking:** none
+
+**Symptoms:** The headline balance leaves out locked accounts, but the
+"pending · not counted" line below it totals every transaction needing review,
+including ones on a locked account.
+
+**Cause:** `pendingTotal` in `ui/Screens.kt` sums all review rows; the same rows
+drive the review count and prompts, which must stay complete.
+
+**Workaround:** Confirm or dismiss the review items; the line then disappears.
+
+**Fix:** Transfers between the user's own accounts are user-triggered, so they are stored `CONFIRMED` on capture, import and save; migration 20→21 confirms transfers that were awaiting review. The pending line now leaves out review rows on locked accounts (`pendingNet` in `ui/Accounts.kt`), while the review count still includes them.
+
+### KI-011: Large category sets can reuse chart hues
+
+- **Status:** Fixed in the next release (unreleased)
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** v0.4.1+, Insights with more than eight categories of one transaction type within a single time window
+- **Found:** 2026-10-07
+- **Tracking:** none
+
+**Symptoms:** In one window with more than eight categories, some categories share a hue in the donut and legend. Categories shown together in a window get distinct hues up to eight.
+
+**Cause:** The generated categorical palette has eight hues (`tools/generate_colors.py`). `categoryColorSlots` in `shared/src/commonMain/kotlin/ph/notifly/ui/InsightsScreen.kt` keeps categories that share a window on different hues; a window with more than eight categories must reuse them. Expand the generator palette to lift the limit.
+
+**Workaround:** Use category labels and amounts to identify shares.
+
+**Fix:** Each palette has 16 categorical colours per mode in two lightness bands, ordered so the first eight stay the most distinct and neighbours differ in hue and lightness (`tools/generate_colors.py`). The wallpaper theme derives the same 16 at runtime from its primary hue (`ui/theme/CategoryPalette.kt`). Light-mode colours now meet 3:1 against chart surfaces. Categories beyond 16 in one window still reuse colours.
 
 ### KI-017: A partial debt credit can't be changed after linking
 
@@ -508,8 +513,6 @@ semantics-clearing modifier in `shared/src/commonMain/kotlin/ph/notifly/ui/Scree
 **Resolution:** Clear the decorative amount child before its hidden-money semantics.
 The existing row readout keeps the hidden state once and the confirm action separate.
 Home review cards also clear their decorative child content.
-
-
 
 ### KI-005: Transactions docked search exposes a filter chip edge on medium+ widths
 
