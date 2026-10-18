@@ -7,6 +7,7 @@ enum class TransactionType { INCOME, EXPENSE, TRANSFER }
 /**
  * CONFIRMED    — the user has seen and accepted it. Counts toward the headline balance.
  * NEEDS_REVIEW — parsed but unconfirmed. Shown separately; excluded from the headline balance.
+ *                Own-account transfers are always CONFIRMED (see AGENTS.md invariants).
  * UNRECOGNIZED — never becomes a Transaction. See [RawCapture] instead.
  */
 enum class TransactionStatus { CONFIRMED, NEEDS_REVIEW }
@@ -32,4 +33,5 @@ data class Transaction(
     val toApp: String? = null,
     // Charged to accountId on top of amountMinor; only transfers carry one.
     val feeMinor: Long = 0,
+    val identifiers: List<NotificationIdentifier>? = null,
 )

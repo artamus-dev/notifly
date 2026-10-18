@@ -1,5 +1,6 @@
 package ph.notifly.di
 
+import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.Module
 import org.koin.dsl.module
 import ph.notifly.data.diagnostics.SentryErrorReporter
@@ -19,7 +20,9 @@ actual val androidModule: Module = module {
     single { ModelNotificationParser(get(), get()) }
     single<TransactionSource> { NotificationTransactionSource(get(), get(), get(), get(), get(), get(), get()) }
     single { ph.notifly.data.share.SharedImageReader(get()) }
-    single<ph.notifly.data.share.TextRecognizer> { ph.notifly.data.share.MlKitTextRecognizer() }
+    single { ph.notifly.data.share.OcrModels(androidContext()) }
+    single<ph.notifly.data.share.AccurateOcrModel> { get<ph.notifly.data.share.OcrModels>() }
+    single<ph.notifly.data.share.TextRecognizer> { ph.notifly.data.share.TesseractTextRecognizer(get()) }
     single<ph.notifly.domain.source.SharedImageSource> {
         ph.notifly.domain.source.AndroidSharedImageSource(get(), get(), get(), get(), get(), get(), get())
     }

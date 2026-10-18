@@ -13,7 +13,7 @@ jobs:
     name: Update changelog and source version
     permissions:
       contents: write
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 10
     concurrency:
       group: release-metadata
@@ -41,7 +41,7 @@ jobs:
             git merge-base --is-ancestor "$RELEASE_TAG" HEAD
             gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp > "$RUNNER_TEMP/releases.json"
             git tag --merged HEAD > "$RUNNER_TEMP/merged-tags.txt"
-            python3 tools/update_release_metadata.py "$RUNNER_TEMP/releases.json" "$RUNNER_TEMP/merged-tags.txt"
+            python tools/update_release_metadata.py "$RUNNER_TEMP/releases.json" "$RUNNER_TEMP/merged-tags.txt"
             git add CHANGELOG.md VERSION
             if git diff --cached --quiet; then
               exit 0

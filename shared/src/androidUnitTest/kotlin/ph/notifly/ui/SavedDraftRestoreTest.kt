@@ -183,4 +183,84 @@ class SavedDraftRestoreTest {
             assertFalse(handle.contains("budgets-draft"))
         } finally { model.viewModelScope.cancel(); Dispatchers.resetMain() }
     }
+
+    @Test fun billDraftsRestoreFieldsAndValidationWithoutChangingStoredBills() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val transactions = DemoTransactions()
+        val bills = DemoBills()
+        val ledger = DemoLedger(transactions)
+        try {
+            for (id in listOf(0L, 1L)) {
+                val before = bills.observeBills().first()
+                val handle = SavedStateHandle()
+                val editor = BillEditorModel(bills, ledger, id, savedState = handle)
+                try {
+                    runCurrent()
+                    editor.edit(name = "[TEST] unfinished", amount = "0.009", due = kotlinx.datetime.LocalDate(2027, 2, 3),
+                        repeat = ph.notifly.domain.model.BillRepeat.WEEKLY, category = "Other", accountId = null)
+                    editor.save()
+                    runCurrent()
+                    assertNotNull(editor.state.value.amountError)
+                    val restored = BillEditorModel(bills, ledger, id, savedState = handle.afterProcessDeath())
+                    try {
+                        runCurrent()
+                        assertEquals(editor.state.value, restored.state.value)
+                        assertEquals(before, bills.observeBills().first(), "restoration never writes a bill")
+                    } finally { restored.viewModelScope.cancel() }
+                } finally { editor.viewModelScope.cancel(); runCurrent() }
+            }
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun debtDraftsRestoreFieldsAndValidationWithoutChangingStoredDebts() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val transactions = DemoTransactions()
+        val debts = DemoDebts()
+        try {
+            val existing = debts.observeDebts().first().first().id
+            for (id in listOf(0L, existing)) {
+                val before = debts.observeDebts().first()
+                val handle = SavedStateHandle()
+                val editor = DebtEditorModel(debts, transactions, id, savedState = handle)
+                try {
+                    runCurrent()
+                    editor.edit(name = "[TEST] unfinished", counterparty = "[TEST] person", principal = "100.01", total = "120.02",
+                        installment = "25.33", count = "3", paidBefore = "1.23", fee = "2.21", feeUpfront = true,
+                        direction = ph.notifly.domain.model.DebtDirection.OWED_TO_ME, kind = ph.notifly.domain.model.DebtKind.INSTALLMENT,
+                        repeat = ph.notifly.domain.model.BillRepeat.WEEKLY, firstDue = kotlinx.datetime.LocalDate(2027, 2, 3), note = "[TEST] draft")
+                    editor.save()
+                    runCurrent()
+                    assertNotNull(editor.state.value.totalError)
+                    val restored = DebtEditorModel(debts, transactions, id, savedState = handle.afterProcessDeath())
+                    try {
+                        runCurrent()
+                        assertEquals(editor.state.value, restored.state.value)
+                        assertEquals(before, debts.observeDebts().first(), "restoration never writes a debt")
+                    } finally { restored.viewModelScope.cancel() }
+                } finally { editor.viewModelScope.cancel(); runCurrent() }
+            }
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun successfulBillAndDebtSavesClearPersistedDrafts() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val transactions = DemoTransactions()
+        val billHandle = SavedStateHandle()
+        val debtHandle = SavedStateHandle()
+        val bill = BillEditorModel(DemoBills(), DemoLedger(transactions), 0, savedState = billHandle)
+        val debt = DebtEditorModel(DemoDebts(), transactions, 0, savedState = debtHandle)
+        try {
+            runCurrent()
+            bill.edit(name = "[TEST] bill", amount = "123.45")
+            debt.edit(name = "[TEST] debt", kind = ph.notifly.domain.model.DebtKind.OPEN, principal = "100", total = "125")
+            runCurrent()
+            assertTrue(billHandle.contains("bill-draft:0"))
+            assertTrue(debtHandle.contains("debt-draft:0"))
+            bill.save(); debt.save()
+            runCurrent()
+            assertFalse(billHandle.afterProcessDeath().contains("bill-draft:0"))
+            assertFalse(debtHandle.afterProcessDeath().contains("debt-draft:0"))
+        } finally { bill.viewModelScope.cancel(); debt.viewModelScope.cancel(); runCurrent(); Dispatchers.resetMain() }
+    }
+
 }

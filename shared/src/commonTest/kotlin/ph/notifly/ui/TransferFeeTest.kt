@@ -43,9 +43,7 @@ class TransferFeeTest {
         assertEquals(1500L, confirmed.toSyncTransaction().feeMinor)
         val repository = DemoTransactions()
         val before = repository.observeConfirmedNetMinor().first()
-        val id = repository.upsert(row)
-        assertEquals(before, repository.observeConfirmedNetMinor().first())
-        repository.upsert(confirmed.copy(id = id))
+        repository.upsert(row)
         assertEquals(before - 1500, repository.observeConfirmedNetMinor().first())
     }
 

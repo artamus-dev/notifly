@@ -191,6 +191,14 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+        <!-- Fires the 9:00 bill reminder check; reboot and clock changes re-arm its alarm. -->
+        <receiver android:name=".service.BillReminderReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
         <!-- The launcher starts this when a budget widget is placed, so it must be exported. -->
         <activity
             android:name=".widget.BudgetWidgetSetupActivity"

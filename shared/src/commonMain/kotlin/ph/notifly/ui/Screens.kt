@@ -275,7 +275,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
     val homeAccounts = remember(s.accounts) { s.accounts.filterNot { it.account.archived } }
     val currentAccounts by rememberUpdatedState(homeAccounts)
     val pendingRows = s.rows.filter { it.status == TransactionStatus.NEEDS_REVIEW }
-    val pendingTotal = pendingRows.sumOf { when (it.type) { TransactionType.INCOME -> it.amountMinor; TransactionType.EXPENSE -> -it.amountMinor; TransactionType.TRANSFER -> -it.feeMinor } }
+    val pendingTotal = pendingNet(pendingRows, s.accounts)
     val gridState = rememberLazyGridState()
     val drag = remember(gridState) { HomeAccountDrag(gridState) }
     var reordering by remember { mutableStateOf(false) }
@@ -447,33 +447,54 @@ private fun HomeRecent(s: LedgerState, appLabels: Map<String, String>, accessOn:
 }
 }
 
-/** Shows review counts with navigation always enabled; [accounts] counts drafts awaiting account assignment. */
+/** Shows review counts with navigation always enabled; [accounts] counts drafts awaiting account assignment. Shortcuts stack as full-width rows when three side-by-side labels cannot fit at the current font scale. */
 @Composable
 private fun HomeReviews(transactions: Int, bills: Int, accounts: Int, navigate: (String) -> Unit) {
+    val shortcuts = listOf(Triple("Transactions", transactions, "transactions?filter=review") to Res.drawable.symbol_receipt_long,
+        Triple("Bills", bills, "bills") to Res.drawable.symbol_event_upcoming,
+        Triple("Accounts", accounts, "account-review") to Res.drawable.symbol_account_balance_wallet)
     Column {
         SectionHeader("Review")
-        Row(Modifier.fillMaxWidth().padding(bottom = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            listOf(Triple("Transactions", transactions, "transactions?filter=review") to Res.drawable.symbol_receipt_long,
-                Triple("Bills", bills, "bills") to Res.drawable.symbol_event_upcoming,
-                Triple("Accounts", accounts, "account-review") to Res.drawable.symbol_account_balance_wallet).forEach { (action, icon) ->
-                val (label, count, route) = action
-                val active = count > 0
-                Surface(onClick = { navigate(route) }, modifier = Modifier.weight(1f).semantics {
-                    contentDescription = "$label, $count to review"
-                    stateDescription = if (active) "Needs review" else "All clear"
-                }, shape = MaterialTheme.shapes.tray,
-                    color = if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-                    contentColor = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) {
-                    Column(Modifier.clearAndSetSemantics {}.padding(horizontal = Space.sm, vertical = Space.md), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-                            Icon(painterResource(icon), null, Modifier.size(20.dp))
-                            Text(count.toString(), style = MaterialTheme.typography.titleMedium.tabular())
-                        }
-                        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1,
-                            autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 12.sp))
-                    }
-                }
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = Space.sm)) {
+            // Three cells, two gaps and padding around a "Transactions" label at its 10sp autosize floor.
+            val stacked = maxWidth < (64 + 200 * LocalDensity.current.fontScale).dp
+            if (stacked) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                shortcuts.forEach { (action, icon) -> ReviewShortcut(action, icon, true, Modifier.fillMaxWidth(), navigate) }
+            } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                shortcuts.forEach { (action, icon) -> ReviewShortcut(action, icon, false, Modifier.weight(1f), navigate) }
             }
+        }
+    }
+}
+
+@Composable
+private fun ReviewShortcut(action: Triple<String, Int, String>, icon: DrawableResource, stacked: Boolean, modifier: Modifier,
+                           navigate: (String) -> Unit) {
+    val (label, count, route) = action
+    val active = count > 0
+    Surface(onClick = { navigate(route) }, modifier = modifier.semantics {
+        contentDescription = "$label, $count to review"
+        stateDescription = if (active) "Needs review" else "All clear"
+    }, shape = MaterialTheme.shapes.tray,
+        color = if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) {
+        val iconAndCount: @Composable () -> Unit = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                Icon(painterResource(icon), null, Modifier.size(20.dp))
+                Text(count.toString(), style = MaterialTheme.typography.titleMedium.tabular())
+            }
+        }
+        val labelText: @Composable () -> Unit = {
+            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 12.sp))
+        }
+        if (stacked) Row(Modifier.clearAndSetSemantics {}.padding(horizontal = Space.sm, vertical = Space.md),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            iconAndCount()
+            labelText()
+        } else Column(Modifier.clearAndSetSemantics {}.padding(horizontal = Space.sm, vertical = Space.md), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            iconAndCount()
+            labelText()
         }
     }
 }
@@ -927,7 +948,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
 @Composable
 private fun TransactionSearchResults(s: TransactionsState, appLabels: Map<String, String>, open: (Transaction) -> Unit) {
     when {
-        s.query.isBlank() && s.filters.searchCount == 0 -> Text("Search by description, amount, category, account or app.",
+        s.query.isBlank() && s.filters.searchCount == 0 -> Text("Search by description, amount, identifier, category, account or app.",
             Modifier.padding(Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant)
         s.rows.isEmpty() -> Text(if (s.query.isBlank()) "Nothing matches these filters." else "No matches for “${s.query.trim()}”.",
             Modifier.padding(Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1088,6 +1109,7 @@ private fun TransactionDetails(s: EditorState, appLabels: Map<String, String>, m
             Fact("Date", "${shortDate(local.date)}, ${local.date.year}", false, false)
             Fact("Time", formatTime(s.time, is24HourClock()), false, false)
             Fact("Source", t.sourceApp?.let { appLabels[it] ?: it } ?: "Manual", false, false)
+            t.identifiers.orEmpty().forEach { Fact("${it.type.label} ID", it.value, false, false) }
             s.sourceText?.let {
                 Text("Source notification (device only): $it", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = Space.sm))
@@ -1102,6 +1124,11 @@ private fun TransactionDetails(s: EditorState, appLabels: Map<String, String>, m
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun EditorScreen(model: EditorModel, appLabels: Map<String, String> = emptyMap()) {
+    ReadContent(model, Modifier.fillMaxSize()) { EditorScreenContent(model, appLabels) }
+}
+
+@Composable
+private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, String> = emptyMap()) {
     val s by model.state.collectAsState()
     var delete by rememberSaveable { mutableStateOf(false) }
     var sourceExpanded by rememberSaveable { mutableStateOf(false) }
@@ -1250,6 +1277,9 @@ fun EditorScreen(model: EditorModel, appLabels: Map<String, String> = emptyMap()
                                 (listOf<String?>(null) + s.apps.filter { it.listening }.map { it.packageName } + s.sourceApp).distinct(),
                                 searchable = true, emptyLabel = "sources", searchText = { it.orEmpty() },
                                 label = { pkg -> pkg?.let { appLabels[it] ?: it } ?: "Manual" }) { model.edit(sourceApp = it) }
+                        }
+                        s.identifiers.orEmpty().forEach {
+                            Text("${it.type.label} ID: ${it.value}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (s.sourceText != null || s.original?.captureId != null || s.captureId != null)
                             Text("Source notification (device only): ${s.sourceText ?: "Raw text not retained. Turn on \"Keep raw text on device\" in the notification log to keep it for future notifications."}",
@@ -1445,6 +1475,17 @@ fun SettingsScreen(
                 )
                 SettingsRow("Notification log", "See what was captured and what couldn't be read", onClick = { model.navigate("log") })
                 SettingsRow("Allowed apps", "Choose which notifications Notifly reads", onClick = { model.navigate("allow-list") })
+                if (model.accurateOcrAvailable) SettingsRow(
+                    "Accurate text recognition",
+                    when {
+                        s.ocrProgress != null -> "Downloading… ${s.ocrProgress}%"
+                        s.ocrFailed -> "Download failed · try again"
+                        s.accurateOcr -> "On · uses the accurate model"
+                        else -> "Downloads a 15 MB model from GitHub for shared images"
+                    },
+                    checked = s.accurateOcr || s.ocrProgress != null,
+                    onCheckedChange = model::accurateOcr,
+                )
                 SettingsRow("Finance apps", "Detect transfers between your bank and wallet apps", onClick = { model.navigate("finance-apps") })
             }
         }

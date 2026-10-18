@@ -1,3 +1,5 @@
+import contextlib
+import io
 import unittest
 import json
 import tempfile
@@ -6,11 +8,18 @@ from unittest.mock import patch
 import run_android_checks
 from run_android_checks import parse_result
 
+def run_main():
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        code = run_android_checks.main()
+    return code, out.getvalue()
+
 CLASS = 'ph.notifly.ui.ExactMoneyTest'
 def output(code=0, cls=CLASS, count=1):
-    def record(status):
-        return f'INSTRUMENTATION_STATUS: class={cls}\nINSTRUMENTATION_STATUS: test=exact\nINSTRUMENTATION_STATUS: numtests={count}\nINSTRUMENTATION_STATUS_CODE: {status}\n'
-    return record(1) + record(code) + 'INSTRUMENTATION_CODE: -1\n'
+    classes = cls.split(',')
+    def record(name, status):
+        return f'INSTRUMENTATION_STATUS: class={name}\nINSTRUMENTATION_STATUS: test=exact\nINSTRUMENTATION_STATUS: numtests={count * len(classes)}\nINSTRUMENTATION_STATUS_CODE: {status}\n'
+    return ''.join(record(name, 1) + record(name, code) for name in classes) + 'INSTRUMENTATION_CODE: -1\n'
 
 class DeviceResultTest(unittest.TestCase):
     def test_pass_class_and_method(self):
@@ -27,8 +36,14 @@ class DeviceResultTest(unittest.TestCase):
             with self.subTest(raw=raw):
                 self.assertFalse(parse_result(raw, selector)['passed'])
 
+    def test_combined_run_fails_when_any_class_fails(self):
+        raw = output(cls=CLASS).replace('INSTRUMENTATION_CODE: -1\n', '') + output(-2, cls='ph.notifly.ui.OtherTest')
+        raw = raw.replace('numtests=1', 'numtests=2')
+        self.assertFalse(parse_result(raw, CLASS)['passed'])
+        self.assertFalse(parse_result(raw, 'ph.notifly.ui.OtherTest')['passed'])
+
 class DeviceRunnerTest(unittest.TestCase):
-    def test_invokes_each_selector_and_persists_report(self):
+    def test_runs_all_selectors_in_one_instrumentation_and_persists_report(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             selectors = [CLASS, "ph.notifly.ui.OtherTest"]
@@ -46,11 +61,13 @@ class DeviceRunnerTest(unittest.TestCase):
             for selector in selectors:
                 argv += ['--class', selector]
             with patch.object(run_android_checks, 'ROOT', root), patch.object(run_android_checks, 'command', side_effect=command), patch('sys.argv', argv):
-                self.assertEqual(0, run_android_checks.main())
+                code, text = run_main()
+                self.assertEqual(0, code)
+                self.assertIn(f'{CLASS}: PASS', text)
             report = json.loads((root/'temp/results/results.json').read_text())
             self.assertTrue(report['passed'])
             instrumentation = [c for c in calls if 'instrument' in c]
-            self.assertEqual(selectors, [c[c.index('class')+1] for c in instrumentation])
+            self.assertEqual([','.join(selectors)], [c[c.index('class')+1] for c in instrumentation])
 
     def test_retries_selector_once_after_startup_crash(self):
         crash = 'INSTRUMENTATION_RESULT: shortMsg=Process crashed.\nINSTRUMENTATION_CODE: 0\n'
@@ -70,15 +87,15 @@ class DeviceRunnerTest(unittest.TestCase):
                     return "fixture"
                 argv = ['runner', '--serial', 'test-device', '--no-build', '--class', CLASS, '--output', str(root/'temp/results')]
                 with patch.object(run_android_checks, 'ROOT', root), patch.object(run_android_checks, 'command', side_effect=command), patch('sys.argv', argv):
-                    self.assertEqual(0 if expected_passed else 1, run_android_checks.main())
+                    self.assertEqual(0 if expected_passed else 1, run_main()[0])
                 self.assertEqual(expected_runs, len(runs))
-                self.assertTrue((root/'temp/results/instrumentation-0-crashed.txt').exists())
+                self.assertTrue((root/'temp/results/instrumentation-crashed.txt').exists())
 
     def test_duplicate_selector_rejected_before_device_access(self):
         argv = ['runner', '--serial', 'test', '--class', CLASS, '--class', CLASS]
         with patch('sys.argv', argv), patch.object(run_android_checks, 'command') as command:
             with self.assertRaises(SystemExit) as error:
-                run_android_checks.main()
+                run_main()
             self.assertEqual(2, error.exception.code)
             command.assert_not_called()
 
@@ -87,7 +104,7 @@ class DeviceRunnerTest(unittest.TestCase):
             root = Path(directory)
             argv = ['runner', '--serial', 'test-device', '--output', str(root/'temp/results')]
             with patch.object(run_android_checks, 'ROOT', root), patch.object(run_android_checks, 'command', side_effect=RuntimeError('not ready')), patch('sys.argv', argv):
-                self.assertEqual(1, run_android_checks.main())
+                self.assertEqual(1, run_main()[0])
             self.assertFalse(json.loads((root/'temp/results/results.json').read_text())['passed'])
 
 if __name__ == '__main__':

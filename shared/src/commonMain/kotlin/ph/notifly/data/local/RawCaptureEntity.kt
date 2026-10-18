@@ -15,4 +15,5 @@ data class RawCaptureEntity(
     val reason: String,
     val fingerprint: String? = null,
     val extras: String? = null,
+    val identifiers: String? = null,
 )

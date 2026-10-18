@@ -41,6 +41,12 @@ UTILIZATION_TEXT_CONTRAST, UTILIZATION_BAR_CONTRAST = 4.5, 3.0
 # their distinct hues are an approved data-visualization exception to Ube's single-hue brand rule.
 # Each mode's steps pass the dataviz ordinal check against surface_container_high.
 CHART_TONES = {"light": (20, 30, 40, 50, 60), "dark": (80, 70, 60, 50, 40)}
+# Categorical palette: 16 hues, 22.5 degrees apart from the seed hue, in two tone bands. Tones keep every
+# entry at 3:1 against surface_container_high/highest; tools/test_generate_colors.py checks the spacing.
+CATEGORY_COUNT, CATEGORY_CHROMA = 16, 52
+CATEGORY_TONES = {"light": (38, 50), "dark": (58, 76)}
+# Bit-reversed hue slots: any prefix is spread around the wheel, and neighbouring entries are far apart.
+CATEGORY_SLOTS = (0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15)
 # Ube is the brand palette (docs/brand/ube.css): its roles are pinned to the
 # identity's swatches rather than derived. Tertiary marks pending review, which the brand draws in
 # lilac. Tonal spot fills whatever is not listed.
@@ -202,15 +208,12 @@ for name, seed in SEEDS.items():
         ramp = TonalPalette(Hct(brand.get("primary", scheme.primary)))
         out.append(f"    listOf({', '.join(color(ramp.get(t)) for t in CHART_TONES[mode])}),")
         base = Hct(seed)
-        category_tone = 55 if mode == "light" else 78
-        category_chroma = max(38, min(55, base.chroma))
-        category_colors = []
-        for index in range(8):
-            category_hct = Hct(seed)
-            category_hct.hue = (base.hue + index * 47) % 360
-            category_hct.chroma = category_chroma
-            category_hct.tone = category_tone
-            category_colors.append(category_hct.hex)
+        low, high = CATEGORY_TONES[mode]
+        # Even slots (45 degrees apart) take the first eight entries at the high tone, odd slots interleave at the low tone.
+        category_colors = [
+            TonalPalette((base.hue + slot * 360 / CATEGORY_COUNT) % 360, CATEGORY_CHROMA).get(high if rank < CATEGORY_COUNT // 2 else low)
+            for rank, slot in enumerate(CATEGORY_SLOTS)
+        ]
         out.append(f"    listOf({', '.join(color(value) for value in category_colors)}),")
         out.append(")")
         out.append("")

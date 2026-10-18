@@ -9,6 +9,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import ph.notifly.data.repository.CaptureRepositoryImpl
+import ph.notifly.data.parser.NotificationIdentifiers
 import ph.notifly.domain.model.*
 import kotlin.test.*
 import kotlin.time.Clock
@@ -17,6 +18,43 @@ import kotlin.time.Duration.Companion.seconds
 
 @RunWith(RobolectricTestRunner::class)
 class CapturePersistenceTest {
+    @Test fun nullableIdentifiersRoundTripAcrossDraftsTransfersAndRetention() = runTest {
+        val db = Room.inMemoryDatabaseBuilder<AppDatabase>(ApplicationProvider.getApplicationContext())
+            .setDriver(AndroidSQLiteDriver()).build()
+        try {
+            db.seedTestAccounts()
+            val repository = CaptureRepositoryImpl(db.rawCaptureDao())
+            val now = Clock.System.now()
+            val first = NotificationIdentifier(IdentifierType.REFERENCE, "001/AbC-123")
+            val second = NotificationIdentifier(IdentifierType.TRANSACTION, "TX-456")
+            val (capture, tx) = leg("Maya", "com.maya", TransactionType.EXPENSE, 50000, now, "identifier-out")
+            repository.recordParsed(capture.copy(identifiers = listOf(first)), tx.copy(identifiers = listOf(first)))
+            val (incoming, inTx) = leg("MariBank", "com.maribank", TransactionType.INCOME, 50000, now + 30.seconds, "identifier-in")
+            repository.recordParsed(incoming.copy(identifiers = listOf(first, second)), inTx.copy(identifiers = listOf(first, second)))
+            assertEquals(listOf(first, second), db.transactionDao().observeAll().first().single().toDomain().identifiers)
+            val draft = CapturedDraft(title = "[TEST] unknown account", amountMinor = 10000,
+                type = TransactionType.EXPENSE, inbound = false, occurredAt = now, sourceApp = "com.test",
+                identifiers = listOf(second))
+            repository.recordDraft(capture.copy(fingerprint = "identifier-draft", identifiers = listOf(second)), draft)
+            assertEquals(draft.identifiers, db.ledgerDao().drafts().single().toDomain().identifiers)
+            assertNull(repository.observeLog().first().first().body)
+            assertEquals(listOf(second), repository.observeLog().first().single { it.fingerprint == "identifier-draft" }.identifiers)
+            repository.clearLog()
+            assertEquals(listOf(first, second), db.transactionDao().observeAll().first().single().toDomain().identifiers)
+            assertEquals(listOf(second), db.ledgerDao().drafts().single().toDomain().identifiers)
+            val storedDraft = db.ledgerDao().drafts().single()
+            val savedId = db.ledgerDao().confirmDraft(storedDraft.id, Transaction(title = draft.title,
+                amountMinor = draft.amountMinor, type = draft.type, status = TransactionStatus.CONFIRMED,
+                category = "Other", occurredAt = now, sourceApp = draft.sourceApp, captureId = null, accountId = 1).toEntity())
+            assertEquals(listOf(second), db.transactionDao().byId(savedId)!!.toDomain().identifiers)
+            assertTrue(db.ledgerDao().drafts().isEmpty())
+            assertNull(decodeIdentifiers(null))
+            assertNull(encodeIdentifiers(emptyList()))
+            assertEquals(listOf(first), decodeIdentifiers(encodeIdentifiers(listOf(first, first))))
+            assertNull(decodeIdentifiers("FUTURE\tnew-value"))
+        } finally { db.close() }
+    }
+
     @Test fun legacyIgnoredCapturesRemainVisibleAndClearable() = runTest {
         val db = Room.inMemoryDatabaseBuilder<AppDatabase>(ApplicationProvider.getApplicationContext())
             .setDriver(AndroidSQLiteDriver()).build()
@@ -32,6 +70,23 @@ class CapturePersistenceTest {
             assertTrue(captures.observeLog(CaptureResult.PARSED).first().isEmpty())
             captures.clearLog()
             assertTrue(db.rawCaptureDao().observeLog(null).first().isEmpty())
+        } finally { db.close() }
+    }
+
+    @Test fun passcodeNoticePersistsRawCaptureButNoExtractedIdentifiers() = runTest {
+        val db = Room.inMemoryDatabaseBuilder<AppDatabase>(ApplicationProvider.getApplicationContext())
+            .setDriver(AndroidSQLiteDriver()).build()
+        try {
+            val body = "Ref: ABC789. One-time passcode: 123456."
+            val capture = RawCapture(sourceApp = "wallet", capturedAt = Clock.System.now(), body = body,
+                result = CaptureResult.IGNORED, reason = "Secret content", identifiers = NotificationIdentifiers.extract(body))
+            assertNull(capture.identifiers)
+
+            db.rawCaptureDao().record(capture.toEntity())
+
+            val saved = db.rawCaptureDao().observeLog(null).first().single().toDomain()
+            assertEquals(body, saved.body)
+            assertNull(saved.identifiers)
         } finally { db.close() }
     }
 
@@ -96,7 +151,7 @@ class CapturePersistenceTest {
         return db
     }
 
-    @Test fun transferPairMergesIntoOneReviewRow() = runTest {
+    @Test fun transferPairMergesIntoOneConfirmedRow() = runTest {
         val db = transferDb()
         try {
             db.seedTestAccounts()
@@ -109,11 +164,27 @@ class CapturePersistenceTest {
             val rows = db.transactionDao().observeAll().first()
             assertEquals(1, rows.size)
             assertEquals("TRANSFER", rows.single().type)
-            assertEquals("NEEDS_REVIEW", rows.single().status)
+            assertEquals("CONFIRMED", rows.single().status)
+            assertEquals(rows.single().id, db.transactionDao().pendingChanges().single().transactionId)
             assertEquals("Maya → MariBank", rows.single().title)
             assertEquals("com.maya" to "com.maribank", rows.single().fromApp to rows.single().toApp)
             assertEquals(2, captures.observeLog().first().size)
             assertEquals(0L, db.transactionDao().observeConfirmedNetMinor().first())
+        } finally { db.close() }
+    }
+    @Test fun capturedTransferWithBothEndsIsStoredConfirmed() = runTest {
+        val db = transferDb()
+        try {
+            db.seedTestAccounts()
+            val captures = CaptureRepositoryImpl(db.rawCaptureDao())
+            val at = Clock.System.now()
+            val capture = RawCapture(sourceApp = "Maya", capturedAt = at, body = null, result = CaptureResult.NEEDS_REVIEW, reason = "Parsed", fingerprint = "both-ends")
+            captures.recordDraft(capture, CapturedDraft(title = "Transfer", amountMinor = 50000, type = TransactionType.TRANSFER,
+                inbound = false, occurredAt = at, sourceApp = "com.maya", accountId = 1, toAccountId = 2))
+            val row = db.transactionDao().observeAll().first().single()
+            assertEquals("TRANSFER", row.type)
+            assertEquals("CONFIRMED", row.status)
+            assertEquals(row.id, db.transactionDao().pendingChanges().single().transactionId)
         } finally { db.close() }
     }
     @Test fun mergedTransferIsNotMatchedAgain() = runTest {

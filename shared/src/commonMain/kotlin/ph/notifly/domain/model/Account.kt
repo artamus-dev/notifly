@@ -79,6 +79,7 @@ data class CapturedDraft(
     val accountHint: String? = null,
     /** Only a TRANSFER carries a fee. */
     val feeMinor: Long = 0,
+    val identifiers: List<NotificationIdentifier>? = null,
 )
 
 fun billingDate(year: Int, month: Int, day: Int): LocalDate {

@@ -8,6 +8,9 @@ on:
       - '**.md'
       - 'docs/**'
       - '.serena/**'
+      - '.codex/**'
+      - '.claude/**'
+      - '.mcp.json'
       - '.impeccable/**'
       - 'VERSION'
   push:
@@ -17,6 +20,9 @@ on:
       - '**.md'
       - 'docs/**'
       - '.serena/**'
+      - '.codex/**'
+      - '.claude/**'
+      - '.mcp.json'
       - '.impeccable/**'
       # Release Metadata commits only CHANGELOG.md and VERSION after the release already shipped.
       - 'VERSION'
@@ -32,10 +38,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # setup-gradle keys its cache by job id; reusing `test` keeps master's warm build cache.
   test:
     name: Test, Build & Lint
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 30
     env:
       HAS_MODEL: ${{ secrets.NOTIFLY_MODEL_TOKEN != '' }}
@@ -52,15 +57,24 @@ jobs:
 
       - name: Agent tooling and exact-money guard
         run: |
-          python3 tools/check_money.py
-          python3 -m unittest discover -s tools -p 'test_*.py'
+          python tools/check_money.py
+          python -m unittest discover -s tools -p 'test_*.py'
+
+      # Key on the script so a VERSION/SHA256 bump refetches; saved copies passed its checksum.
+      - name: Cache classifier model
+        id: model-cache
+        if: env.HAS_MODEL == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: shared/src/main/assets/notification_model.json
+          key: notifly-model-${{ runner.os }}-${{ hashFiles('tools/fetch_model.sh') }}
 
       # Fork and Dependabot runs have no secret; model tests skip and the build uses rules only.
       - name: Fetch classifier model
-        if: env.HAS_MODEL == 'true'
+        if: env.HAS_MODEL == 'true' && steps.model-cache.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ secrets.NOTIFLY_MODEL_TOKEN }}
-        run: bash tools/fetch_model.sh
+        run: '& "C:/Program Files/Git/bin/bash.exe" tools/fetch_model.sh'
 
       - name: Set up JDK
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
@@ -68,9 +82,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # Validates the Gradle wrapper by default.
+      # Validates the Gradle wrapper by default. The self-hosted runner keeps ~/.gradle between runs,
+      # so restoring and saving the Actions cache only adds transfer time.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+        with:
+          cache-disabled: true
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
@@ -79,6 +96,10 @@ jobs:
 
       - name: Unit tests and debug APK
         run: ./gradlew :shared:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug
+
+      # The build regenerates this file from resolved dependencies; a diff means it was committed stale.
+      - name: Library definitions current
+        run: git diff --exit-code -- shared/src/commonMain/composeResources/files/aboutlibraries.json
 
       # Separate invocation so lint still reports when tests fail. Running lint and Robolectric
       # workers in one build risks OOM on the 7 GB runner.
@@ -111,7 +132,7 @@ jobs:
   ui:
     name: Exact money and UI evidence
     needs: test
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 30
     env:
       GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx2560M -Dkotlin.daemon.jvmargs=-Xmx2048M
@@ -126,6 +147,8 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+        with:
+          cache-disabled: true
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: platform-tools emulator ${{ env.SYSTEM_IMAGE }}
@@ -133,20 +156,79 @@ jobs:
         run: |
           ./gradlew :shared:assembleDebugAndroidTest
           ./gradlew --stop
-      - name: Boot isolated emulator
+      # The Windows runner kills a step's child processes when the step ends, so boot and checks share one step.
+      - name: Boot isolated emulator, verify requested tests and collect synthetic captures
         run: |
-          mkdir -p temp/android-checks
-          sudo chmod 666 /dev/kvm
-          # Emulator needs 1.8x -partition-size free; only ~5 GB is left after SDK and build, so drop unused toolchains.
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
-          df -h / | tee temp/android-checks/disk.txt
-          echo no | avdmanager create avd --name notifly_ci --package "$SYSTEM_IMAGE" --device pixel_6
-          "$ANDROID_HOME/emulator/emulator" -avd notifly_ci -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -partition-size 4096 > temp/android-checks/emulator.log 2>&1 &
-          timeout 180 adb -s emulator-5554 wait-for-device
-          timeout 180 bash -c 'until [ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+          New-Item -ItemType Directory -Force temp/android-checks | Out-Null
+          Get-PSDrive C | Format-Table | Out-File temp/android-checks/disk.txt
+          # avdmanager cannot read devices.xml from the android-37.0 image, so write the AVD directly.
+          $avdHome = "$HOME/.android/avd"
+          $avdDir = "$avdHome/notifly_ci.avd"
+          $config = @"
+          avd.ini.encoding=UTF-8
+          AvdId=notifly_ci
+          avd.ini.displayname=notifly_ci
+          abi.type=x86_64
+          hw.cpu.arch=x86_64
+          hw.cpu.ncore=2
+          hw.ramSize=2048
+          hw.gpu.enabled=yes
+          hw.gpu.mode=software
+          hw.lcd.width=720
+          hw.lcd.height=1600
+          hw.lcd.density=320
+          hw.keyboard=yes
+          hw.mainKeys=no
+          hw.audioInput=no
+          hw.audioOutput=no
+          hw.camera.back=none
+          hw.camera.front=none
+          hw.sdCard=no
+          disk.dataPartition.size=4G
+          image.sysdir.1=system-images/android-37.0/google_apis/x86_64/
+          tag.id=google_apis
+          target=android-37.0
+          skin.name=720x1600
+          showDeviceFrame=no
+          "@
+          $sdk = $env:ANDROID_HOME
+          $fingerprint = $config + (Get-Content "$sdk/system-images/android-37.0/google_apis/x86_64/source.properties" -Raw) +
+            (Get-Content "$sdk/emulator/source.properties" -Raw)
+          $stamp = "$avdDir/ci-fingerprint.txt"
+          # Reuse the clean post-boot snapshot only while the AVD config, system image and emulator are unchanged.
+          $reuse = (Test-Path "$avdDir/snapshots/default_boot") -and (Test-Path $stamp) -and
+            ((Get-Content $stamp -Raw) -eq $fingerprint)
+          # -no-snapshot-save on every run discards test state, so each run starts from the same clean device.
+          $emulatorArgs = '-avd','notifly_ci','-port','5554','-no-window','-no-audio','-no-boot-anim','-no-snapshot-save','-gpu','swiftshader_indirect'
+          if (-not $reuse) {
+            Remove-Item -Recurse -Force $avdDir, "$avdHome/notifly_ci.ini" -ErrorAction SilentlyContinue
+            New-Item -ItemType Directory -Force $avdDir | Out-Null
+            Set-Content "$avdHome/notifly_ci.ini" "avd.ini.encoding=UTF-8`npath=$avdDir`ntarget=android-37.0"
+            Set-Content "$avdDir/config.ini" $config
+            $emulatorArgs += '-no-snapshot-load'
+          }
+          $started = Get-Date
+          Start-Process -FilePath "$sdk/emulator/emulator.exe" -WindowStyle Hidden `
+            -RedirectStandardOutput temp/android-checks/emulator.log -RedirectStandardError temp/android-checks/emulator.err `
+            -ArgumentList $emulatorArgs
+          $deadline = (Get-Date).AddSeconds(360)
+          do {
+            Start-Sleep -Seconds 3
+            $booted = (adb -s emulator-5554 shell getprop sys.boot_completed 2>$null) -join ''
+          } until ($booted.Trim() -eq '1' -or (Get-Date) -gt $deadline)
+          if ($booted.Trim() -ne '1') { throw 'emulator did not boot' }
+          $bootSeconds = [int]((Get-Date) - $started).TotalSeconds
+          "reuse=$reuse bootSeconds=$bootSeconds" | Tee-Object temp/android-checks/boot.txt
+          if (-not $reuse) {
+            # Saved before any APK install, so the snapshot holds only a freshly booted device.
+            adb -s emulator-5554 emu avd snapshot save default_boot
+            Set-Content $stamp $fingerprint -NoNewline
+          } elseif ($bootSeconds -gt 90) {
+            # A rejected snapshot falls back to a cold boot; drop the stamp so the next run saves a fresh one.
+            Remove-Item $stamp
+          }
           adb -s emulator-5554 shell input keyevent 82
-      - name: Verify requested tests and collect synthetic captures
-        run: python3 tools/run_android_checks.py --serial emulator-5554 --no-build
+          python tools/run_android_checks.py --serial emulator-5554 --no-build
       - name: Upload UI results and screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -157,4 +239,6 @@ jobs:
           if-no-files-found: error
       - name: Stop owned emulator
         if: always()
-        run: adb -s emulator-5554 emu kill || true
+        run: |
+          adb -s emulator-5554 emu kill
+          exit 0

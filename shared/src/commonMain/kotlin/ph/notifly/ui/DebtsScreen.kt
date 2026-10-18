@@ -70,37 +70,39 @@ fun DebtsScreen(model: DebtsModel, snackbar: SnackbarHostState? = null, demo: Bo
         snackbarHost = { if (snackbar != null) AppSnackbarHost(snackbar) },
         floatingActionButton = { AddTransactionFab("Add debt", expanded = !listState.canScrollBackward) { model.navigate("debt-edit/0") } },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), contentAlignment = Alignment.TopCenter) {
-            if (s.loaded && s.statuses.isEmpty()) {
-                EmptyState("Nothing owed.", "Add a loan, an installment plan, or money between you and someone else. Payments come from your transactions.",
-                    Modifier.fillMaxSize())
-            } else if (s.loaded) LazyColumn(Modifier.widthIn(max = WideWidth).fillMaxSize().padding(horizontal = 16.dp), state = listState,
-                contentPadding = PaddingValues(top = 12.dp, bottom = FAB_CLEARANCE)) {
-                item { DebtSummary(s) }
-                val sections = listOf(DebtDirection.I_OWE to s.owe, DebtDirection.OWED_TO_ME to s.owed).filter { it.second.isNotEmpty() }
-                if (sections.size > 1) item {
-                    Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = filter == DebtDirection.entries.size, onClick = { filter = DebtDirection.entries.size }, label = { Text("All") })
-                        DebtDirection.entries.forEach { d ->
-                            FilterChip(selected = filter == d.ordinal, onClick = { filter = d.ordinal }, label = { Text(d.sectionTitle()) })
+        ReadContent(model, Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                if (s.loaded && s.statuses.isEmpty()) {
+                    EmptyState("Nothing owed.", "Add a loan, an installment plan, or money between you and someone else. Payments come from your transactions.",
+                        Modifier.fillMaxSize())
+                } else if (s.loaded) LazyColumn(Modifier.widthIn(max = WideWidth).fillMaxSize().padding(horizontal = 16.dp), state = listState,
+                    contentPadding = PaddingValues(top = 12.dp, bottom = FAB_CLEARANCE)) {
+                    item { DebtSummary(s) }
+                    val sections = listOf(DebtDirection.I_OWE to s.owe, DebtDirection.OWED_TO_ME to s.owed).filter { it.second.isNotEmpty() }
+                    if (sections.size > 1) item {
+                        Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = filter == DebtDirection.entries.size, onClick = { filter = DebtDirection.entries.size }, label = { Text("All") })
+                            DebtDirection.entries.forEach { d ->
+                                FilterChip(selected = filter == d.ordinal, onClick = { filter = d.ordinal }, label = { Text(d.sectionTitle()) })
+                            }
                         }
                     }
-                }
-                sections.filter { filter == DebtDirection.entries.size || filter == it.first.ordinal }.forEach { (direction, rows) ->
-                    item(key = "header:$direction") { SectionHeader(direction.sectionTitle()) }
-                    items(rows.sortedWith(compareBy({ it.nextDue == null }, { it.nextDue?.dueOn }, { it.debt.name.lowercase() })), key = { "debt:" + it.debt.id }) {
-                        DebtRow(it, s.today, s.hideAmounts) { model.navigate("debt/${it.debt.id}") }
+                    sections.filter { filter == DebtDirection.entries.size || filter == it.first.ordinal }.forEach { (direction, rows) ->
+                        item(key = "header:$direction") { SectionHeader(direction.sectionTitle()) }
+                        items(rows.sortedWith(compareBy({ it.nextDue == null }, { it.nextDue?.dueOn }, { it.debt.name.lowercase() })), key = { "debt:" + it.debt.id }) {
+                            DebtRow(it, s.today, s.hideAmounts) { model.navigate("debt/${it.debt.id}") }
+                        }
                     }
-                }
-                if (s.paidOff.isNotEmpty()) {
-                    item(key = "paid-off") {
-                        ListItem(onClick = { showPaidOff = !showPaidOff }, modifier = Modifier.padding(top = 16.dp),
-                            content = { Text("Paid off (${s.paidOff.size})", style = MaterialTheme.typography.titleSmall) },
-                            trailingContent = { Icon(painterResource(Res.drawable.symbol_expand_more), if (showPaidOff) "Hide paid off" else "Show paid off",
-                                Modifier.rotate(if (showPaidOff) 180f else 0f)) })
-                    }
-                    if (showPaidOff) items(s.paidOff, key = { "paid:" + it.debt.id }) {
-                        DebtRow(it, s.today, s.hideAmounts) { model.navigate("debt/${it.debt.id}") }
+                    if (s.paidOff.isNotEmpty()) {
+                        item(key = "paid-off") {
+                            ListItem(onClick = { showPaidOff = !showPaidOff }, modifier = Modifier.padding(top = 16.dp),
+                                content = { Text("Paid off (${s.paidOff.size})", style = MaterialTheme.typography.titleSmall) },
+                                trailingContent = { Icon(painterResource(Res.drawable.symbol_expand_more), if (showPaidOff) "Hide paid off" else "Show paid off",
+                                    Modifier.rotate(if (showPaidOff) 180f else 0f)) })
+                        }
+                        if (showPaidOff) items(s.paidOff, key = { "paid:" + it.debt.id }) {
+                            DebtRow(it, s.today, s.hideAmounts) { model.navigate("debt/${it.debt.id}") }
+                        }
                     }
                 }
             }
@@ -207,6 +209,11 @@ internal fun DebtDetailActions(model: DebtsModel, status: DebtStatus) {
 /** One debt: what is left, the facts it was set up with, linked payments, and the schedule. */
 @Composable
 fun DebtDetailScreen(model: DebtsModel, s: DebtsState, id: Long) {
+    ReadContent(model, Modifier.fillMaxSize()) { DebtDetailContent(model, s, id) }
+}
+
+@Composable
+private fun DebtDetailContent(model: DebtsModel, s: DebtsState, id: Long) {
     val status = s.statuses.find { it.debt.id == id }
     var linking by rememberSaveable { mutableStateOf(false) }
     var changingCredit by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -468,6 +475,11 @@ private fun CandidateRow(t: Transaction, hidden: Boolean, link: () -> Unit) {
  */
 @Composable
 fun DebtEditorScreen(model: DebtEditorModel) {
+    ReadContent(model, Modifier.fillMaxSize()) { DebtEditorScreenContent(model) }
+}
+
+@Composable
+private fun DebtEditorScreenContent(model: DebtEditorModel) {
     val s by model.state.collectAsState()
     var showDate by rememberSaveable { mutableStateOf(false) }
     val focus = remember { List(7) { FocusRequester() } }

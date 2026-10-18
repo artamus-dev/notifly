@@ -7,7 +7,8 @@ Notifications are parsed on-device only from explicitly allowed apps.
 
 - Raw notification bodies and shared images stay on-device and out of logs/network
   payloads. Only confirmed transactions may sync; OCR images are not persisted.
-- Parsed transactions start `NEEDS_REVIEW`; pending rows never change the headline
+- Parsed transactions start `NEEDS_REVIEW`, except transfers between own accounts
+  (user-triggered), which are `CONFIRMED` on capture; pending rows never change the headline
   balance. Missing amounts remain unrecognized; never invent financial values.
 - Money uses `Long` minor units. Animate presentation while retaining exact values.
   `python tools/check_money.py` enforces direct lossy conversions and animations.
@@ -24,6 +25,8 @@ Notifications are parsed on-device only from explicitly allowed apps.
 ## Before work
 
 - Read `KNOWN_ISSUES.md` before investigating unexpected behaviour.
+- Before taking a known issue, `git fetch` and run `python tools/claims.py KI-NNN` to see
+  whether another session's handoff already claims it; name the KI IDs you take in your handoff.
 - Run `python tools/setup_agent.py` before the first commit in a worktree; it sets
   repository-local verified GitHub noreply identity. Run with `--check` before committing.
 - Follow session handoff rules supplied by the environment. Keep one authoritative
@@ -32,6 +35,7 @@ Notifications are parsed on-device only from explicitly allowed apps.
 
 ## Navigation
 
+- MCP/Serena setup or failures: read `docs/agents/serena.md`.
 - UI changes: read `DESIGN.md`; then `docs/agents/project.md` for palette generation,
   scoped XML exceptions and platform boundaries. Project rules override generic skills.
 - Lists: read `docs/MD3_LIST.md` before any list change; reuse `TransactionRow` patterns.
@@ -40,6 +44,8 @@ Notifications are parsed on-device only from explicitly allowed apps.
   read `docs/agents/workflow.md`. Use pinned dependencies and the committed wrapper.
 - Unfixed bugs or accepted visible limitations: use `KNOWN_ISSUES.md` format and
   next unused ID. Move fixed entries to Resolved with release version; preserve history.
+- Security reviews or changes to lock, backup, capture, export or telemetry code: read
+  `docs/agents/security.md` first; it lists the deliberate controls and where they live.
 - Release work: read `docs/PLAY_STORE.md`. Genuine cloud authentication and sync
   remain unconfigured; local queue activity is not evidence of delivered sync.
 - Issues: `docs/agents/issue-tracker.md`; labels: `docs/agents/triage-labels.md`;

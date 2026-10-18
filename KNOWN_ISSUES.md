@@ -44,77 +44,28 @@ IDs are `KI-NNN`, assigned in order and never reused.
 
 ## Open
 
-### KI-027: Home review labels clip at large fonts on narrow phones
+### KI-028: Opted-in performance traces are sent without scrubbing
 
 - **Status:** Open
 - **Severity:** Low
-- **Area:** ui
-- **Affects:** v0.8.2, narrow Android windows with large font settings
-- **Found:** 2026-10-17
+- **Area:** security
+- **Affects:** Builds with a Sentry DSN, users who turned on crash reporting
+- **Found:** 2026-10-18
 - **Tracking:** none
 
-**Symptoms:** At 360 dp width and 1.5 font scale, the Transactions label in
-Home's three review shortcuts clips. The shortcut remains accessible by its
-full accessibility label and opens the review list.
+**Symptoms:** With crash reporting on, every performance transaction is sent.
+Nothing is sent with reporting off. No real data has been seen in a trace, but
+the transaction path has no scrubbing, so nothing guarantees that.
 
-**Cause:** The review shortcuts retain three columns while the text grows.
-Reproduced by `HomeEvidenceTest.lightLarge` and `darkLarge` using synthetic data.
+**Cause:** `tracingInstrumentation` is on in `app/build.gradle.kts` and
+`tracesSampleRate = 1.0`. `setBeforeSendTransaction` in
+`shared/src/androidMain/kotlin/ph/notifly/data/diagnostics/CrashReporting.kt`
+only checks `transmitting`. Events go through `scrub`, but auto-instrumented
+spans such as database and screen spans pass through unchanged.
 
-**Workaround:** Open the Transactions tab directly or use the shortcut's icon.
-
-### KI-025: Bill and debt editor drafts do not survive process death
-
-- **Status:** Open
-- **Severity:** Medium
-- **Area:** ui
-- **Affects:** Unsaved bill and debt forms; transaction and budget forms now restore saved drafts
-- **Found:** 2026-10-16
-- **Tracking:** none
-
-**Symptoms:** If Android evicts the app process while a bill or debt form is
-unfinished, reopening the form reloads the stored record and loses unsaved edits.
-Activity rotation alone retains these fields. Identified by source review;
-process-death device verification is pending.
-
-**Cause:** `BillEditorModel` and `DebtEditorModel` keep draft fields in ViewModel
-memory without a saved-state bridge (`ui/ScreenModels.kt`, `ui/DebtModels.kt`).
-
-**Workaround:** Save the form before leaving the app for a long period.
-
-### KI-026: Some screens cannot retry a failed local data read
-
-- **Status:** Open
-- **Severity:** Medium
-- **Area:** ui
-- **Affects:** Bills, Debts, Year in review, category breakdowns and transaction-editor lookup lists
-- **Found:** 2026-10-16
-- **Tracking:** none
-
-**Symptoms:** A local database read or row-conversion error on these paths can
-stop observation or close the app instead of showing a retry action. Home,
-Insights, Transactions and Budgets now expose recoverable read errors. Identified
-by source review; no storage fault was injected on a device.
-
-**Cause:** The remaining model flows and editor lookup collectors do not use the
-guarded observation path in `ui/ScreenModels.kt` and `ui/DebtModels.kt`.
-
-**Workaround:** Reopen the screen or restart the app after the storage problem
-has recovered.
-
-### KI-019: Demo navigation returns Home after Android display changes
-
-- **Status:** Open
-- **Severity:** Low
-- **Area:** ui
-- **Affects:** Demo mode, changing Android font size, display size or night mode while viewing Year in review
-- **Found:** 2026-10-10
-- **Tracking:** none
-
-**Symptoms:** The demo recap returns to Home after a display configuration change. Reproduced with phone and tablet emulator layouts. Real-ledger navigation has not been verified.
-
-**Cause:** Not proven, but narrowed by code analysis. The back stack is a positional `rememberSaveable` (navigation-compose 2.9.x `rememberNavController` is `rememberSaveable`-backed, not a retained ViewModel), remembered inside `key(demo) { rememberNavController() }` (`shared/.../ui/NotiflyApp.kt:171`). The saveable key therefore embeds the `demo` value. `demo` is `rememberSaveable { mutableStateOf(demo) }` (`:151`) whose initial value is the `MainActivity` parameter, always `false` (no `demo` arg is passed). In real mode `demo == false` equals that initial value, so the `key(false)` matches the saved key even if restoration is flaky and the nav always restores. In demo mode `demo == true` differs from the initial `false`; if the first composition pass after recreation reads `demo` before its saved `true` is applied (or the saved value is not consumed), the nav is looked up under `key(false)`, finds nothing, and a fresh controller is created on the start destination (Home). The early returns at `:244-245` (while appearance/onboarded/pinSet load) are ruled out as the direct cause: `SaveableStateRegistry.performSave` retains restored state for composables not composed that cycle, and both `demo` and the nav are remembered before the return. Still needs a real-device check of `demo` and the current route across a config change.
-
-**Workaround:** Reopen Insights and select the review year after changing display settings.
+**Workaround:** Turn off crash reporting. The fix is either to scrub span
+descriptions and data in `setBeforeSendTransaction`, or to drop auto
+instrumentation and keep the manual `CrashReporting.trace` spans.
 
 ### KI-020: A debug reinstall can leave the app on a blank screen
 
@@ -130,21 +81,6 @@ has recovered.
 **Cause:** Not diagnosed. No AndroidRuntime crash was reported in the inspected logs.
 
 **Workaround:** Stop and reopen the debug app after installation.
-
-### KI-011: Large category sets can reuse chart hues
-
-- **Status:** Open
-- **Severity:** Low
-- **Area:** ui
-- **Affects:** v0.4.1+, Insights with more than eight categories of one transaction type within a single time window
-- **Found:** 2026-10-07
-- **Tracking:** none
-
-**Symptoms:** In one window with more than eight categories, some categories share a hue in the donut and legend. Categories shown together in a window get distinct hues up to eight.
-
-**Cause:** The generated categorical palette has eight hues (`tools/generate_colors.py`). `categoryColorSlots` in `shared/src/commonMain/kotlin/ph/notifly/ui/InsightsScreen.kt` keeps categories that share a window on different hues; a window with more than eight categories must reuse them. Expand the generator palette to lift the limit.
-
-**Workaround:** Use category labels and amounts to identify shares.
 
 ## Limitations
 
@@ -219,25 +155,6 @@ card's row, so the card can appear twice.
 
 **Workaround:** None. The pay period starts on the scheduled date.
 
-### KI-012: Pending line on Home still includes review items from locked accounts
-
-- **Status:** Accepted
-- **Severity:** Low
-- **Area:** ledger
-- **Affects:** Accounts with "Lock funds" on that have transactions needing review
-- **Found:** 2026-10-07
-- **Tracking:** none
-
-**Symptoms:** The headline balance leaves out locked accounts, but the
-"pending · not counted" line below it totals every transaction needing review,
-including ones on a locked account.
-
-**Cause:** `pendingTotal` in `ui/Screens.kt` sums all review rows; the same rows
-drive the review count and prompts, which must stay complete.
-
-**Workaround:** Confirm or dismiss the review items; the line then disappears.
-
-
 ### KI-001: iOS cannot capture notifications
 
 - **Status:** Accepted
@@ -255,39 +172,6 @@ Service Extension only sees this app's own pushes.
 
 **Workaround:** None. The iOS capture story (bank aggregator, file import, or
 manual only) is undecided.
-
-### KI-002: Biometric unlock needs Android 11+
-
-- **Status:** Accepted
-- **Severity:** Low
-- **Area:** security
-- **Affects:** Android 8.0–10 (API 26–29)
-- **Found:** 2026-09-26
-- **Tracking:** none
-
-**Symptoms:** On API 26–29 the app lock offers PIN only; no biometric prompt.
-
-**Cause:** Framework `BiometricPrompt` needs API 30 for `BIOMETRIC_STRONG`
-(`app/src/main/kotlin/ph/notifly/android/MainActivity.kt`).
-
-**Workaround:** Use the PIN. Switch to `androidx.biometric` if older devices matter.
-
-### KI-003: Bill reminders do not fire at a fixed time of day
-
-- **Status:** Accepted
-- **Severity:** Low
-- **Area:** platform
-- **Affects:** All Android versions
-- **Found:** 2026-10-04
-- **Tracking:** none
-
-**Symptoms:** Bill reminders arrive at varying times of day.
-
-**Cause:** `BillReminderService` runs as a 12-hour periodic `JobScheduler` job,
-which cannot target a clock time
-(`app/src/main/kotlin/ph/notifly/android/NotiflyApplication.kt`).
-
-**Workaround:** None. Switch to inexact `AlarmManager` if users want a fixed time.
 
 ### KI-004: Crash reporting misses very early startup crashes
 
@@ -413,6 +297,167 @@ from the sleeping and deep sleeping lists and add it to "Never sleeping apps".
 
 ## Resolved
 
+### KI-019: Demo navigation returns Home after Android display changes
+
+- **Status:** Fixed in the next release (unreleased)
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Demo mode, changing Android font size, display size or night mode while viewing Year in review
+- **Found:** 2026-10-10
+- **Tracking:** none
+
+**Symptoms:** The demo recap returns to Home after a display configuration change. Reproduced with phone and tablet emulator layouts. Real-ledger navigation has not been verified.
+
+**Cause:** Not proven, but narrowed by code analysis. The back stack is a positional `rememberSaveable` (navigation-compose 2.9.x `rememberNavController` is `rememberSaveable`-backed, not a retained ViewModel), remembered inside `key(demo) { rememberNavController() }` (`shared/.../ui/NotiflyApp.kt:171`). The saveable key therefore embeds the `demo` value. `demo` is `rememberSaveable { mutableStateOf(demo) }` (`:151`) whose initial value is the `MainActivity` parameter, always `false` (no `demo` arg is passed). In real mode `demo == false` equals that initial value, so the `key(false)` matches the saved key even if restoration is flaky and the nav always restores. In demo mode `demo == true` differs from the initial `false`; if the first composition pass after recreation reads `demo` before its saved `true` is applied (or the saved value is not consumed), the nav is looked up under `key(false)`, finds nothing, and a fresh controller is created on the start destination (Home). The early returns at `:244-245` (while appearance/onboarded/pinSet load) are ruled out as the direct cause: `SaveableStateRegistry.performSave` retains restored state for composables not composed that cycle, and both `demo` and the nav are remembered before the return. Still needs a real-device check of `demo` and the current route across a config change.
+
+**Workaround:** Reopen Insights and select the review year after changing display settings.
+
+**Fix:** The keyed-controller hypothesis above was wrong: real mode lost its route the same way. Several display changes in quick succession recreated the Activity while `NotiflyApp` was still waiting for appearance, onboarding and PIN state, before `NavHost` had set its graph, so the next save stored an empty back stack. The retained `AppSessionModel` now caches those values and seeds the first frame after recreation, so the graph is set immediately (`ui/NotiflyApp.kt`). `NavigationRestorationTest` fails without the fix. On an emulator, Year in review held through 16 rapid font, density and night-mode changes in both demo and real mode. A recreation right after process death, before preferences first load, is not covered.
+
+### KI-003: Bill reminders do not fire at a fixed time of day
+
+- **Status:** Fixed in the next release (unreleased)
+- **Severity:** Low
+- **Area:** platform
+- **Affects:** All Android versions
+- **Found:** 2026-10-04
+- **Tracking:** none
+
+**Symptoms:** Bill reminders arrive at varying times of day.
+
+**Cause:** `BillReminderService` runs as a 12-hour periodic `JobScheduler` job,
+which cannot target a clock time
+(`app/src/main/kotlin/ph/notifly/android/NotiflyApplication.kt`).
+
+**Workaround:** None. Switch to inexact `AlarmManager` if users want a fixed time.
+
+**Fix:** Bill reminders run from a daily inexact `AlarmManager` alarm at 9:00 local time that starts a one-off reminder check (`app/.../service/BillReminderSchedule.kt`). The alarm is re-armed on app start, reboot and clock or time-zone changes; when 9:00 has already passed at reboot, the missed check runs then. Android may still deliver an inexact alarm somewhat after 9:00, especially in Doze.
+
+### KI-002: Biometric unlock needs Android 11+
+
+- **Status:** Fixed in the next release (unreleased)
+- **Severity:** Low
+- **Area:** security
+- **Affects:** Android 8.0–10 (API 26–29)
+- **Found:** 2026-09-26
+- **Tracking:** none
+
+**Symptoms:** On API 26–29 the app lock offers PIN only; no biometric prompt.
+
+**Cause:** Framework `BiometricPrompt` needs API 30 for `BIOMETRIC_STRONG`
+(`app/src/main/kotlin/ph/notifly/android/MainActivity.kt`).
+
+**Workaround:** Use the PIN. Switch to `androidx.biometric` if older devices matter.
+
+**Fix:** The app lock uses `androidx.biometric` with `BIOMETRIC_STRONG`, so Android 8–10 get the biometric prompt too (`MainActivity` is now a `FragmentActivity`). On Android 8–8.1 the library's own fingerprint dialog uses an AppCompat dialog theme from `Theme.Notifly`. The PIN fallback is unchanged.
+
+### KI-027: Home review labels clip at large fonts on narrow phones
+
+- **Status:** Fixed in the next release (unreleased)
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** v0.8.2, narrow Android windows with large font settings
+- **Found:** 2026-10-17
+- **Tracking:** none
+
+**Symptoms:** At 360 dp width and 1.5 font scale, the Transactions label in
+Home's three review shortcuts clips. The shortcut remains accessible by its
+full accessibility label and opens the review list.
+
+**Cause:** The review shortcuts retain three columns while the text grows.
+Reproduced by `HomeEvidenceTest.lightLarge` and `darkLarge` using synthetic data.
+
+**Workaround:** Open the Transactions tab directly or use the shortcut's icon.
+
+**Fix:** Below a width derived from the font scale, Home's three review shortcuts stack as full-width rows (icon, count, label), so the label is never clipped (`HomeReviews` in `ui/Screens.kt`). Wide layouts and accessibility labels are unchanged.
+
+### KI-026: Some screens cannot retry a failed local data read
+
+- **Status:** Fixed in the next release (unreleased)
+- **Severity:** Medium
+- **Area:** ui
+- **Affects:** Bills, Debts, Year in review, category breakdowns and transaction-editor lookup lists
+- **Found:** 2026-10-16
+- **Tracking:** none
+
+**Symptoms:** A local database read or row-conversion error on these paths can
+stop observation or close the app instead of showing a retry action. Home,
+Insights, Transactions and Budgets now expose recoverable read errors. Identified
+by source review; no storage fault was injected on a device.
+
+**Cause:** The remaining model flows and editor lookup collectors do not use the
+guarded observation path in `ui/ScreenModels.kt` and `ui/DebtModels.kt`.
+
+**Workaround:** Reopen the screen or restart the app after the storage problem
+has recovered.
+
+**Fix:** Bills, Debts (including details), Year review, category breakdowns and
+transaction/bill/debt editors use guarded reads with retry presentation. Editor
+initial loads can also retry; lookup retries retain typed fields. Tests cover
+model recovery and initial/refresh retry controls using synthetic storage faults.
+
+### KI-025: Bill and debt editor drafts do not survive process death
+
+- **Status:** Fixed in the next release (unreleased)
+- **Severity:** Medium
+- **Area:** ui
+- **Affects:** Unsaved bill and debt forms; transaction and budget forms now restore saved drafts
+- **Found:** 2026-10-16
+- **Tracking:** none
+
+**Symptoms:** If Android evicts the app process while a bill or debt form is
+unfinished, reopening the form reloads the stored record and loses unsaved edits.
+Activity rotation alone retains these fields. Identified by source review;
+process-death device verification is pending.
+
+**Cause:** `BillEditorModel` and `DebtEditorModel` keep draft fields in ViewModel
+memory without a saved-state bridge (`ui/ScreenModels.kt`, `ui/DebtModels.kt`).
+
+**Workaround:** Save the form before leaving the app for a long period.
+
+**Fix:** Bill and debt editors restore editable fields and validation messages
+through the existing saved-state draft mechanism, including bill detail panes.
+Successful saves and deletions clear the saved draft. Parcel round-trip tests
+cover new and existing forms without writing unsaved edits to the ledger.
+
+
+### KI-012: Pending line on Home still includes review items from locked accounts
+
+- **Status:** Fixed in the next release (unreleased)
+- **Severity:** Low
+- **Area:** ledger
+- **Affects:** Accounts with "Lock funds" on that have transactions needing review
+- **Found:** 2026-10-07
+- **Tracking:** none
+
+**Symptoms:** The headline balance leaves out locked accounts, but the
+"pending · not counted" line below it totals every transaction needing review,
+including ones on a locked account.
+
+**Cause:** `pendingTotal` in `ui/Screens.kt` sums all review rows; the same rows
+drive the review count and prompts, which must stay complete.
+
+**Workaround:** Confirm or dismiss the review items; the line then disappears.
+
+**Fix:** Transfers between the user's own accounts are user-triggered, so they are stored `CONFIRMED` on capture, import and save; migration 20→21 confirms transfers that were awaiting review. The pending line now leaves out review rows on locked accounts (`pendingNet` in `ui/Accounts.kt`), while the review count still includes them.
+
+### KI-011: Large category sets can reuse chart hues
+
+- **Status:** Fixed in the next release (unreleased)
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** v0.4.1+, Insights with more than eight categories of one transaction type within a single time window
+- **Found:** 2026-10-07
+- **Tracking:** none
+
+**Symptoms:** In one window with more than eight categories, some categories share a hue in the donut and legend. Categories shown together in a window get distinct hues up to eight.
+
+**Cause:** The generated categorical palette has eight hues (`tools/generate_colors.py`). `categoryColorSlots` in `shared/src/commonMain/kotlin/ph/notifly/ui/InsightsScreen.kt` keeps categories that share a window on different hues; a window with more than eight categories must reuse them. Expand the generator palette to lift the limit.
+
+**Workaround:** Use category labels and amounts to identify shares.
+
+**Fix:** Each palette has 16 categorical colours per mode in two lightness bands, ordered so the first eight stay the most distinct and neighbours differ in hue and lightness (`tools/generate_colors.py`). The wallpaper theme derives the same 16 at runtime from its primary hue (`ui/theme/CategoryPalette.kt`). Light-mode colours now meet 3:1 against chart surfaces. Categories beyond 16 in one window still reuse colours.
+
 ### KI-017: A partial debt credit can't be changed after linking
 
 - **Status:** Fixed in the next release (unreleased)
@@ -497,8 +542,6 @@ semantics-clearing modifier in `shared/src/commonMain/kotlin/ph/notifly/ui/Scree
 **Resolution:** Clear the decorative amount child before its hidden-money semantics.
 The existing row readout keeps the hidden state once and the confirm action separate.
 Home review cards also clear their decorative child content.
-
-
 
 ### KI-005: Transactions docked search exposes a filter chip edge on medium+ widths
 

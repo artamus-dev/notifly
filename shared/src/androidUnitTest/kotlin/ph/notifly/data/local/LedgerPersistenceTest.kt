@@ -271,9 +271,9 @@ class LedgerPersistenceTest {
             val transfer = db.transactionDao().observeAll().first().single()
             assertEquals(1L, transfer.accountId)
             assertEquals(2L, transfer.toAccountId)
-            assertEquals("NEEDS_REVIEW", transfer.status)
+            assertEquals("CONFIRMED", transfer.status)
             assertTrue(db.ledgerDao().drafts().isEmpty())
-            assertEquals(0, db.transactionDao().pendingChanges().size)
+            assertEquals(transfer.id, db.transactionDao().pendingChanges().single().transactionId)
         } finally { db.close() }
     }
 }

@@ -10,6 +10,7 @@ coroutines = "1.11.0"
 androidxLifecycle = "2.11.0"
 androidxNavigation = "2.9.2"
 androidxActivity = "1.13.0"
+androidxBiometric = "1.1.0"
 room = "2.8.5"
 sqlite = "2.6.1"
 datastore = "1.1.7"
@@ -22,10 +23,11 @@ compileSdkMinor = "1"
 minSdk = "26"
 targetSdk = "36"
 sentry = "8.61.0"
-mlkitTextRecognition = "16.0.1"
+tesseract4android = "4.9.0"
 sentryPlugin = "6.23.0"
 aboutLibraries = "15.3.0"
 koalaplot = "0.12.1"
+drafter = "0.2.0"
 glance = "1.2.0"
 
 [libraries]
@@ -42,6 +44,7 @@ androidx-lifecycle-viewmodel = { module = "org.jetbrains.androidx.lifecycle:life
 androidx-lifecycle-runtime-compose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose", version.ref = "androidxLifecycle" }
 androidx-navigation-compose = { module = "org.jetbrains.androidx.navigation:navigation-compose", version.ref = "androidxNavigation" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidxActivity" }
+androidx-biometric = { module = "androidx.biometric:biometric", version.ref = "androidxBiometric" }
 
 room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
 room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
@@ -56,9 +59,10 @@ koin-android = { module = "io.insert-koin:koin-android", version.ref = "koin" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 androidx-test-core = { module = "androidx.test:core", version.ref = "androidxTestCore" }
 sentry-android = { module = "io.sentry:sentry-android", version.ref = "sentry" }
-mlkit-text-recognition = { module = "com.google.mlkit:text-recognition", version.ref = "mlkitTextRecognition" }
+tesseract4android = { module = "cz.adaptech.tesseract4android:tesseract4android", version.ref = "tesseract4android" }
 aboutlibraries-compose-m3 = { module = "com.mikepenz:aboutlibraries-compose-m3", version.ref = "aboutLibraries" }
 koalaplot-core = { module = "io.github.koalaplot:koalaplot-core", version.ref = "koalaplot" }
+drafter = { module = "io.github.androidpoet:drafter", version.ref = "drafter" }
 glance-appwidget = { module = "androidx.glance:glance-appwidget", version.ref = "glance" }
 glance-material3 = { module = "androidx.glance:glance-material3", version.ref = "glance" }
 

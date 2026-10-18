@@ -90,10 +90,10 @@ class ModelNotificationParserTest {
         assertEquals("income", original.direction)
         assertEquals(null, original.label) // Direction alone never proves account ownership.
         assertEquals("unknown_ownership", original.reason)
-        // Reference values from classifier.py using the 2026-10-17 asset pinned in tools/fetch_model.sh.
-        assertEquals(0.9196627624562578, original.confidence, 1e-9)
-        assertEquals(0.04676544624387908, original.probabilities.getValue("expense"), 1e-9)
-        assertEquals(0.03357179129986321, original.probabilities.getValue("other"), 1e-9)
+        // Reference values from classifier.py using the 2026-10-18 asset pinned in tools/fetch_model.sh.
+        assertEquals(0.9242449097976692, original.confidence, 1e-9)
+        assertEquals(0.04498353860088975, original.probabilities.getValue("expense"), 1e-9)
+        assertEquals(0.030771551601441183, original.probabilities.getValue("other"), 1e-9)
         assertTrue(classifier.demoOnly)
     }
 
@@ -176,10 +176,19 @@ class ModelNotificationParserTest {
             assertTrue(metricRecords.all { it.second.first == "GCash" && it.second.second == TransactionType.INCOME })
             assertNull(db.rawCaptureDao().observeLog(null).first().single().body)
             source.capture(NotificationEvent("otp", "GCash", 0) {
-                NotificationContent("", "Your OTP is 123456. Do not share it.")
+                NotificationContent("", "Your OTP is 123456. Do not share it. Reference: SECRET001.")
             })
             assertEquals(1, db.transactionDao().observeAll().first().size)
             assertTrue(db.rawCaptureDao().observeLog(null).first().any { it.result == "UNRECOGNIZED" })
+            assertTrue(db.rawCaptureDao().observeLog(null).first().all { it.identifiers == null })
+            source.capture(NotificationEvent("order-only", "GCash", 0) {
+                NotificationContent("", "Your order #000123 has shipped.")
+            })
+            val order = db.rawCaptureDao().observeLog(null).first().single { it.identifiers != null }
+            assertEquals("UNRECOGNIZED", order.result)
+            assertNull(order.body)
+            assertTrue(order.identifiers!!.contains("000123"))
+            assertEquals(1, db.transactionDao().observeAll().first().size)
         } finally { db.close() }
     }
 }

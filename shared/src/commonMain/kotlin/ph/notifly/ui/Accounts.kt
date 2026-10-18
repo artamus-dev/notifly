@@ -44,6 +44,14 @@ fun List<AccountBalance>.countedNet() = filter { !it.account.excludedFromBalance
 /** Net total of the locked accounts, shown beside the headline instead of inside it. */
 fun List<AccountBalance>.lockedNet() = filter { it.account.excludedFromBalance }.sumOf { it.netValue }
 
+/** Signed total of review rows ([TransactionStatus.NEEDS_REVIEW]) shown under the headline; rows on locked accounts are left out like their balances. */
+fun pendingNet(rows: List<Transaction>, accounts: List<AccountBalance>): Long {
+    val locked = accounts.filter { it.account.excludedFromBalance }.map { it.account.id }.toSet()
+    return rows.filter { it.status == TransactionStatus.NEEDS_REVIEW && it.accountId !in locked }.sumOf {
+        when (it.type) { TransactionType.INCOME -> it.amountMinor; TransactionType.EXPENSE -> -it.amountMinor; TransactionType.TRANSFER -> -it.feeMinor }
+    }
+}
+
 /** Default Home order: cards first, then other accounts, locked accounts last; by name within each group. */
 internal val autoAccountOrder: Comparator<AccountBalance> = compareBy<AccountBalance>(
     { it.account.excludedFromBalance }, { it.account.type != AccountType.CARD }, { it.account.name.lowercase() }, { it.account.id })

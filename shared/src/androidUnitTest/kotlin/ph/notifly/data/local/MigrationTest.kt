@@ -15,6 +15,39 @@ import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 class MigrationTest {
+    @Test fun upgradeFromVersion21PreservesRecordsWithNullIdentifiers() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-21-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/21.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO accounts(id,name,nameKey,type,freeTransfer,balanceMinor,balanceAsOfMillis,archived,preferencesImported,excludedFromBalance) VALUES (1,'Wallet','wallet','WALLET',0,0,0,0,1,0)")
+            sqlite.execSQL("INSERT INTO transactions(id,title,amountMinor,currency,type,status,category,occurredAtMillis,createdAtMillis,note,accountId) VALUES (1,'[TEST] Existing',12345,'PHP','INCOME','CONFIRMED','Other',1000,1000,'',1)")
+            sqlite.execSQL("INSERT INTO raw_captures(id,sourceApp,capturedAtMillis,result,reason) VALUES (1,'[TEST] Shop',1000,'UNRECOGNIZED','No amount')")
+            sqlite.execSQL("INSERT INTO captured_drafts(id,title,amountMinor,type,occurredAtMillis,sourceApp) VALUES (1,'[TEST] Draft',12345,'INCOME',1000,'[TEST] Shop')")
+            sqlite.version = 21
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val transaction = db.transactionDao().byId(1)!!
+            assertEquals(12345L, transaction.amountMinor)
+            assertEquals("CONFIRMED", transaction.status)
+            assertEquals(null, transaction.identifiers)
+            assertEquals(null, db.rawCaptureDao().observeLog(null).first().single().identifiers)
+            assertEquals(null, db.ledgerDao().drafts().single().identifiers)
+            val ids = listOf(ph.notifly.domain.model.NotificationIdentifier(ph.notifly.domain.model.IdentifierType.REFERENCE, "001/AbC"))
+            db.transactionDao().upsert(transaction.copy(identifiers = encodeIdentifiers(ids)))
+            assertEquals(ids, db.transactionDao().byId(1)!!.toDomain().identifiers)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
     @Test fun upgradeFromVersion13PreservesBudgetsAndCreatesFinancialTables() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-13-${System.nanoTime()}.db"
@@ -172,7 +205,8 @@ class MigrationTest {
             db.ledgerDao().importPreferences(mapOf("bank" to balance), mapOf("Coffee" to 1000L))
             assertEquals(9000L, db.ledgerDao().accountById(bank.id)!!.balanceMinor)
             assertEquals(200L, db.ledgerDao().accountById(bank.id)!!.balanceAsOfMillis)
-            assertEquals(10L, db.transactionDao().pendingChanges().single().transactionId)
+            assertEquals(setOf(10L, 12L), db.transactionDao().pendingChanges().map { it.transactionId }.toSet())
+            assertEquals("CONFIRMED", rows.single { it.id == 12L }.status)
             db.ledgerDao().importPreferences(mapOf("bank" to balance), mapOf("Coffee" to 1000L))
             assertEquals(accounts.size, db.ledgerDao().accounts().size)
         } finally { db.close(); context.deleteDatabase(name) }
@@ -212,6 +246,31 @@ class MigrationTest {
             db.transactionDao().deleteLocally(1)
             assertEquals(emptyList(), debts.observePayments().first())
             assertEquals(null, debts.byId(id)!!.disbursementTransactionId)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
+    @Test fun upgradeFromVersion20ConfirmsReviewTransfersAndQueuesThemForSync() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-20-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/20.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO transactions(id,title,amountMinor,currency,type,status,category,occurredAtMillis,createdAtMillis,note,accountId,toAccountId) VALUES (1,'[TEST] Move',500,'PHP','TRANSFER','NEEDS_REVIEW','Transfer',1000,1000,'',1,2), (2,'[TEST] Coffee',200,'PHP','EXPENSE','NEEDS_REVIEW','Food',2000,2000,'',1,NULL)")
+            sqlite.version = 20
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val rows = db.transactionDao().observeAll().first().associateBy { it.id }
+            assertEquals("CONFIRMED", rows.getValue(1).status)
+            assertEquals("NEEDS_REVIEW", rows.getValue(2).status)
+            assertEquals(listOf(1L), db.transactionDao().pendingChanges().map { it.transactionId })
         } finally { db.close(); context.deleteDatabase(name) }
     }
 

@@ -22,6 +22,12 @@ author and committer identities, including environment overrides. Offline use
 accepts previously verified `--github-id ID --github-login LOGIN`. Keep global Git
 settings unchanged. Run `--check` before committing.
 
+## Optional Serena code intelligence
+
+For client configuration, pinned versions, runtime diagnostics, and the advisory
+hook, read [Serena setup and diagnosis](serena.md). Reference searches on KMP code
+require a text-search cross-check; successful connection alone is insufficient.
+
 ## Device verification and evidence
 
 Call T3 `device_list`, then `device_open` and retain its exact launcher/config/session
@@ -44,6 +50,16 @@ the runner rejects missing requested classes, failures, zero tests, all-skipped 
 unmatched starts/completions and inconsistent counts. `temp/android-checks/results.json`
 records the requested selectors, actual tests and outcome.
 
+`SankeyLegendUiTest` requires a viewport at least 840 dp wide; it asserts the
+measured width so a narrow host cannot silently stand in for an expanded window.
+On an unused owned emulator, record its current `wm size` and `wm density`, use
+`adb -s SERIAL shell wm size 1000x2200` and `adb -s SERIAL shell wm density 160`,
+then run `python tools/run_android_checks.py --serial SERIAL --class ph.notifly.ui.SankeyLegendUiTest`.
+Restore the recorded overrides afterwards (`wm size reset` / `wm density reset`
+when there were none). Its four light/dark, 360/840 dp cases use 1.5 font scale.
+Synthetic captures remain in the test package's external files under
+`sankey-evidence/RUN_ID/`; use the run ID from the runner's results to pull them.
+
 The default suite includes `HomeEvidenceTest`: fixed fake accounts/transactions,
 explicit light/dark theme and font scales, settled animations, no wall-clock rows or
 bills. It writes four captures plus fixture metadata to test-app storage; the runner
@@ -52,9 +68,41 @@ resolution/density, theme/font scale, fixture version and image hashes. Keep the
 fixture and device geometry for before/after comparisons. The screenshots exclude
 system chrome. PR CI uploads results/screenshots even on failure.
 
-Capture files and videos belong under `temp/`, never tracked source. Restore any
-manual device configuration changes and report settings that could not be restored.
+Capture files and videos belong under `temp/`, never tracked source. Before changing
+device configuration, record `adb shell wm density`, `wm size`, `settings get system
+font_scale` and `cmd uimode night`, then restore those exact values: `wm density reset`
+also drops an override the device already had. Report settings that could not be restored.
+
+Known failures, so a red run is not misread as a regression:
+
+- `ExpressiveControlsTest#timePickerCancelPreservesValueAndConfirmUpdatesIt` fails with
+  "Failed to inject touch input" on the Android 17 emulator images, on `master` too.
+- `BulkActionsAtomicTest` can miss its UI event under heavy parallel Gradle load; rerun
+  the class alone before treating it as a failure.
 A passing test does not prove manual expanded-window, iOS, Figma or sync verification.
+
+### Verifying a release (R8) build on a device
+
+Release shares the application ID `ph.notifly.android` with whatever release the AVD already
+carries, and signing keys differ, so `adb install -r` fails with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`.
+Never uninstall an install you did not make: pick an AVD nobody is running, check
+`adb -s SERIAL shell pm list packages`, and get the owner's approval before an uninstall (it erases
+that app's data). `avdmanager create avd` can fail on a broken system-image directory; prefer an
+existing AVD. Start only emulators you will stop, and always pass `-s SERIAL`.
+
+Share a synthetic `[TEST]` image with `python tools/share_test_image.py share --serial SERIAL`,
+then `burst` for a screenshot montage that catches short snackbars (`am start -a SEND` cannot
+grant a readable URI). `cleanup` removes the image. Airplane mode: `adb shell cmd connectivity
+airplane-mode enable`.
+
+`OcrModelPackagingTest` (app `androidTest`) fails when `traineddata` is compressed in the packaged
+app: the library module's `noCompress` does not carry over, so keep both settings.
+
+### Windows shell
+
+Working-tree files are CRLF: match it when editing from scripts, or text replacements silently miss.
+Git Bash `/tmp` is not Windows Python's `/tmp`: pass `$(cygpath -w PATH)` to `adb push` and Python,
+and set `MSYS_NO_PATHCONV=1` for `adb shell` paths starting with `/`.
 
 ### Device service recovery
 
@@ -98,6 +146,19 @@ state or a fresh scoped task on an authorized provider. Repeating the same overs
 handoff cannot recover it. Read task summaries first; paginate only relevant history.
 For T3 review rounds create a new delegated task, not a message to its backing thread.
 
+Worktree-isolated agents may write only inside their own worktree: have each write its
+result file there (e.g. `temp/agents/<id>-result.md`) and collect it when integrating.
+Run at most three implementation agents in parallel; more trips shared rate limits and
+each runs its own Gradle daemons. A paused agent's worktree can be pruned; its branch
+survives, so recreate the worktree from that branch or relaunch with a restart note.
+
+Before an agent writes its result for a shared target branch, it fetches again and rebases
+if the target moved; other sessions push to build branches while it works.
+
+Compose resource processing regenerates `shared/src/commonMain/composeResources/files/aboutlibraries.json`
+(`shared/build.gradle.kts`); CI fails when the committed copy is stale. Commit a diff there
+only with a dependency change; otherwise restore the file before committing.
+
 Handoffs live at the exact worktree-specific Git path returned by
 `git rev-parse --path-format=absolute --git-path handoffs`. Follow environment rules
 for creation before implementation/delegation and read-back verification. Keep the
@@ -127,6 +188,7 @@ Before creation review the full diff against that base with `codex-review`: empt
 inputs, duplicates, rounding/sums, nulls, privacy and migration numbering. Use body
 files to preserve multiline text. Link every worked-on PR with T3 `link_pull_request`.
 
-Report implementation separately from verification. Record measured test counts,
+Report implementation separately from verification. `python tools/test_summary.py` sums JVM
+results per module after a Gradle test run. Record measured test counts,
 skips, warnings, missing checks and known limitations; no performance claims without
 measurements. For monitoring, use T3's watcher rather than custom polling loops.

@@ -1,0 +1,8 @@
+{
+  "uniqueId": "org.ijg:libjpeg",
+  "artifactVersion": "v9f",
+  "name": "Independent JPEG Group JPEG software",
+  "description": "Native JPEG library bundled by Tesseract4Android 4.9.0. Copyright (C) 1991-2020 Thomas G. Lane and Guido Vollbeding.",
+  "website": "https://www.ijg.org/",
+  "licenses": ["IJG"]
+}

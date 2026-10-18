@@ -35,6 +35,8 @@ fun buildStringLiteral(value: String) = "\"${value.replace("\\", "\\\\").replace
 
 android {
     namespace = "ph.notifly.android"
+    // The app's packaging decides compression, not the library's; the OCR model copy needs openFd.
+    androidResources { noCompress += "traineddata" }
     compileSdk = libs.versions.compileSdk.get().toInt()
     compileSdkMinor = libs.versions.compileSdkMinor.get().toInt()
 
@@ -105,6 +107,7 @@ dependencies {
     implementation(compose.runtime)
     implementation(libs.compose.material3)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.biometric)
     implementation(libs.kotlinx.datetime)
     implementation(libs.koin.android)
     implementation(libs.glance.appwidget)

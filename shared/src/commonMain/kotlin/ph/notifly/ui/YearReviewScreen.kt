@@ -58,6 +58,15 @@ private class YearSlide(val container: Color, val onContainer: Color, val conten
  */
 @Composable
 fun YearReviewScreen(model: YearModel, animated: Boolean, onBudgets: () -> Unit, onClose: () -> Unit) {
+    val read by model.readState.collectAsState()
+    Box(Modifier.fillMaxSize()) {
+        ReadContent(model, Modifier.fillMaxSize()) { YearReviewScreenContent(model, animated, onBudgets, onClose) }
+        if (read.failed && !read.loaded) TextButton(onClick = onClose, modifier = Modifier.align(Alignment.TopStart).statusBarsPadding()) { Text("Close") }
+    }
+}
+
+@Composable
+private fun YearReviewScreenContent(model: YearModel, animated: Boolean, onBudgets: () -> Unit, onClose: () -> Unit) {
     val s by model.state.collectAsState()
     val y = s.insights ?: return
     val hidden = s.hideAmounts

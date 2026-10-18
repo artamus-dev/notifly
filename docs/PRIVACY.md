@@ -19,11 +19,11 @@ capture or log viewing resumes; operating-system scheduling may delay maintenanc
 You can clear the notification log separately from your transactions.
 
 You can also share one screenshot or receipt image to Notifly. Its text is read on
-your device with Google ML Kit's bundled recognizer; the image is held in memory
+your device with the Tesseract recognizer; the image is held in memory
 only, is never saved by Notifly, and neither it nor the recognised text is sent
 anywhere. The recognised text follows the same raw-text rules as notifications.
-ML Kit itself sends Google usage metrics and may download updates; this cannot
-be turned off, and it is separate from the opt-in crash reporter below.
+The optional accurate model is downloaded from GitHub only when you turn it on;
+the request carries no data from the app.
 
 Non-reversible notification fingerprints are retained locally to prevent duplicate
 transactions after the log is cleared. They contain no raw text and are removed

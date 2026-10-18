@@ -2,6 +2,11 @@ package ph.notifly.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -36,6 +41,19 @@ internal fun ReadErrorBanner(visible: Boolean, onRetry: () -> Unit, modifier: Mo
             Text("Couldn't refresh. What you see may be out of date.", Modifier.weight(1f).padding(vertical = Space.md),
                 style = MaterialTheme.typography.bodyMedium)
             TextButton(onClick = onRetry) { Text("Try again", color = MaterialTheme.colorScheme.onErrorContainer) }
+        }
+    }
+}
+
+/** One read presentation for screens and forms: initial failure replaces content; later failures retain it. */
+@Composable
+internal fun ReadContent(model: ScreenModel, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val read by model.readState.collectAsState()
+    Column(modifier) {
+        if (read.failed && !read.loaded) ReadErrorState(model::retryRead, Modifier.fillMaxSize())
+        else {
+            ReadErrorBanner(read.failed, model::retryRead)
+            Box(Modifier.weight(1f)) { content() }
         }
     }
 }

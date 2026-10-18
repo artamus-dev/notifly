@@ -23,6 +23,33 @@ import kotlin.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ScreenModelsTest {
+    @Test fun identifierSearchFindsValuesAndEditingPreservesThem() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val repository = DemoTransactions()
+            val identifier = ph.notifly.domain.model.NotificationIdentifier(ph.notifly.domain.model.IdentifierType.ORDER, "AbC-000123")
+            repository.upsert(repository.byId(2)!!.copy(identifiers = listOf(identifier)))
+            val model = TransactionsModel(repository, DemoLedger(repository), computeDispatcher = StandardTestDispatcher(testScheduler))
+            val collect = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.state.collect {} }
+            model.search("abc-000123")
+            runCurrent()
+            assertEquals(listOf(2L), model.state.value.rows.map { it.id })
+            model.search("missing-reference")
+            runCurrent()
+            assertTrue(model.state.value.rows.isEmpty())
+            val editor = EditorModel(repository, 2, ledger = DemoLedger(repository), apps = DemoAllowList())
+            runCurrent()
+            editor.edit(title = "[TEST] Edited identifier", accountId = 1)
+            editor.save()
+            runCurrent()
+            assertEquals(listOf(identifier), repository.byId(2)?.identifiers)
+            collect.cancelAndJoin()
+            model.viewModelScope.cancel()
+            editor.viewModelScope.cancel()
+            runCurrent()
+        } finally { Dispatchers.resetMain() }
+    }
+
     @Test fun manualEntryFromLogDoesNotCopyRawTextIntoTransaction() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {

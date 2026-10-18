@@ -92,6 +92,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     private val homeAccountOrderKey = stringPreferencesKey("home_account_order")
     private val retentionKey =booleanPreferencesKey("keep_raw_text")
     private val crashReportingKey = booleanPreferencesKey("crash_reporting")
+    private val accurateOcrKey = booleanPreferencesKey("accurate_ocr")
     private val pinHashKey = stringPreferencesKey("pin_hash")
     private val pinSaltKey = stringPreferencesKey("pin_salt")
     private val biometricKey = booleanPreferencesKey("biometric_unlock")
@@ -129,6 +130,8 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     }
     val keepRawText = data.map { it[retentionKey] ?: false }
     val crashReporting = data.map { it[crashReportingKey] ?: false }
+    /** The user chose the downloaded accurate text recognition model. Not backed up: the file stays on this device. */
+    val accurateOcr = data.map { it[accurateOcrKey] ?: false }
     /** Reads the lock settings without the cosmetic fallback: any failure is [PinState.Unreadable], never "no PIN". */
     val pinState: Flow<PinState> = store.data.map(::pinStateOf)
         .catch { if (it is CancellationException) throw it else emit(PinState.Unreadable) }
@@ -203,6 +206,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     suspend fun setHomeAccountOrder(ids: List<Long>) { store.edit { it[homeAccountOrderKey] = ids.distinct().joinToString(",") } }
     suspend fun setKeepRawText(value: Boolean) { store.edit { it[retentionKey] = value } }
     suspend fun setCrashReporting(value: Boolean) { store.edit { it[crashReportingKey] = value } }
+    suspend fun setAccurateOcr(value: Boolean) { store.edit { it[accurateOcrKey] = value } }
     /**
      * Stores the reminder lead time in days (zero means due day); null disables reminders.
      * Values are stored without range validation. Preference-write failures propagate.

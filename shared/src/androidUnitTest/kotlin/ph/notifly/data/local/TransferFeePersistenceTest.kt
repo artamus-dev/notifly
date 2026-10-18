@@ -22,14 +22,13 @@ class TransferFeePersistenceTest {
             db.seedTestAccounts()
             val repository = TransactionRepositoryImpl(db.transactionDao())
             val row = Transaction(title = "Transfer", amountMinor = 10000, type = TransactionType.TRANSFER,
-                status = TransactionStatus.NEEDS_REVIEW, category = "Transfer",
+                status = TransactionStatus.CONFIRMED, category = "Transfer",
                 occurredAt = Instant.parse("2026-10-03T12:00:00Z"), sourceApp = null, captureId = null,
                 accountId = 1, toAccountId = 2, feeMinor = 1500)
             val id = repository.upsert(row)
             assertEquals(row.copy(id = id), repository.byId(id))
-            assertEquals(0L, repository.observeConfirmedNetMinor().first())
-            repository.upsert(row.copy(id = id, status = TransactionStatus.CONFIRMED))
             assertEquals(-1500L, repository.observeConfirmedNetMinor().first())
+            assertEquals(TransactionStatus.CONFIRMED, repository.byId(repository.upsert(row.copy(id = id, status = TransactionStatus.NEEDS_REVIEW)))!!.status)
             assertFailsWith<IllegalArgumentException> { repository.upsert(row.copy(feeMinor = -1)) }
             assertFailsWith<IllegalArgumentException> { repository.upsert(row.copy(amountMinor = Long.MAX_VALUE)) }
         } finally { db.close() }

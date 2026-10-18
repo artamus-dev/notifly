@@ -212,6 +212,7 @@ private fun CaptureDetail(capture: RawCapture, label: String, parser: Notificati
             Text("Amount: ${capture.matchedAmount ?: "Not identified"}")
             Text("Direction: ${capture.matchedDirection ?: "Not identified"}")
             Text("Merchant: ${draft?.merchant ?: "Not available"}")
+            capture.identifiers.orEmpty().forEach { Text("${it.type.label} ID: ${it.value}") }
             Text("Source: $label")
             Text("Captured: ${capture.capturedAt}")
             Text(capture.reason)

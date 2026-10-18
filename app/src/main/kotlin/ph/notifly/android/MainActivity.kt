@@ -5,19 +5,19 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
-import android.hardware.biometrics.BiometricManager
-import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.Bundle
-import android.os.CancellationSignal
 import android.os.PowerManager
 import android.animation.ValueAnimator
 import android.view.ViewTreeObserver
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.core.view.WindowCompat
@@ -42,10 +42,11 @@ class LaunchViewModel : ViewModel() {
     val shareResults = kotlinx.coroutines.channels.Channel<Pair<String?, String>>(kotlinx.coroutines.channels.Channel.BUFFERED)
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private val source: TransactionSource by inject()
     private val installedApps: ph.notifly.data.local.InstalledApps by inject()
     private val sharedImages: ph.notifly.domain.source.SharedImageSource by inject()
+    private val accurateOcr: ph.notifly.data.share.AccurateOcrModel by inject()
     private val available = mutableStateOf(false)
     private val batteryExempt = mutableStateOf(false)
     private val biometricAvailable = mutableStateOf(false)
@@ -69,21 +70,19 @@ class MainActivity : ComponentActivity() {
             (Build.VERSION.SDK_INT < 33 ||
                 checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED)
     }
-    // ponytail: framework BiometricPrompt needs API 30 for BIOMETRIC_STRONG; API 26–29 get PIN only. androidx.biometric if older devices matter.
     /**
-     * Prompts for strong biometrics on API 30+, calling [onSuccess] only after authentication succeeds.
-     * Earlier APIs do nothing; cancellation and unsuccessful authentication do not invoke the callback.
+     * Prompts for strong biometrics, calling [onSuccess] only after authentication succeeds.
+     * Cancellation and unsuccessful authentication do not invoke the callback.
      */
     private fun authenticate(onSuccess: () -> Unit) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
-        BiometricPrompt.Builder(this)
+        val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle("Unlock Notifly")
             .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-            .setNegativeButton("Use PIN", mainExecutor) { _, _ -> }
+            .setNegativeButtonText("Use PIN")
             .build()
-            .authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = onSuccess()
-            })
+        BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = onSuccess()
+        }).authenticate(info)
     }
     /** Opens Notifly's own listener toggle on API 30+, else the list of apps. */
     private fun openNotificationAccess() {
@@ -190,6 +189,7 @@ class MainActivity : ComponentActivity() {
                 buildLabel = "${BuildConfig.BUILD_TYPE}-${BuildConfig.SOURCE_REF}-${BuildConfig.SOURCE_SHA}",
                 isDebugBuild = BuildConfig.DEBUG,
                 crashReportingAvailable = BuildConfig.SENTRY_DSN.isNotBlank(),
+                accurateOcr = accurateOcr,
                 biometricAvailable = biometricAvailable.value,
                 authenticateBiometric = ::authenticate,
                 launchAnimation = launch,
@@ -224,6 +224,7 @@ class MainActivity : ComponentActivity() {
         val sender = referrer?.takeIf { it.scheme == "android-app" }?.host
         val images = sharedImages
         val results = launchModel.shareResults
+        messages.trySend("Reading image…")
         launchModel.viewModelScope.launch {
             val result = try {
                 when (val result = images.import(uri.toString(), sender)) {
@@ -262,8 +263,7 @@ class MainActivity : ComponentActivity() {
         refreshNotificationsAllowed()
         available.value = source.isAvailable()
         batteryExempt.value = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
-        biometricAvailable.value = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-            getSystemService(BiometricManager::class.java).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
+        biometricAvailable.value = BiometricManager.from(this).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
         tryRebindNotificationListener()
         lifecycleScope.launch {
             try { installedApps.refresh() }
