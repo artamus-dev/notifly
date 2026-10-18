@@ -58,8 +58,8 @@ jobs:
 
       - name: Agent tooling and exact-money guard
         run: |
-          python3 tools/check_money.py
-          python3 -m unittest discover -s tools -p 'test_*.py'
+          python tools/check_money.py
+          python -m unittest discover -s tools -p 'test_*.py'
 
       # Fork and Dependabot runs have no secret; model tests skip and the build uses rules only.
       - name: Fetch classifier model
@@ -154,7 +154,7 @@ jobs:
           timeout 180 bash -c 'until [ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
           adb -s emulator-5554 shell input keyevent 82
       - name: Verify requested tests and collect synthetic captures
-        run: python3 tools/run_android_checks.py --serial emulator-5554 --no-build
+        run: python tools/run_android_checks.py --serial emulator-5554 --no-build
       - name: Upload UI results and screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

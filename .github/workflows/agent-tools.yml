@@ -33,5 +33,5 @@ jobs:
           persist-credentials: false
       - name: Validate client configuration and offline tooling tests
         run: |
-          python3 tools/check_agent_config.py
-          python3 -m unittest discover -s tools -p 'test_*.py'
+          python tools/check_agent_config.py
+          python -m unittest discover -s tools -p 'test_*.py'
