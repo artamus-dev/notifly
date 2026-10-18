@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Download the classifier asset from the private kryoware/notifly-model release.
-# Needs `gh` authenticated (or GH_TOKEN) with read access to that repo.
+# Needs `gh` authenticated (or GH_TOKEN) with read access to that repo. Keep LF endings.
 set -euo pipefail
 
 VERSION=2026-10-17
