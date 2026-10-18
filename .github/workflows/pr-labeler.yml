@@ -8,6 +8,11 @@ on:
 permissions:
   pull-requests: write
 
+# The self-hosted Windows runner defaults to pwsh; this step is bash.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   label:
     name: Label from title

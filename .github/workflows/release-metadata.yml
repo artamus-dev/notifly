@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# The self-hosted Windows runner defaults to pwsh; these steps are bash.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   update-metadata:
     name: Update changelog and source version
