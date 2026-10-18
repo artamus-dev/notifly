@@ -13,7 +13,7 @@ jobs:
     name: Update changelog and source version
     permissions:
       contents: write
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 10
     concurrency:
       group: release-metadata

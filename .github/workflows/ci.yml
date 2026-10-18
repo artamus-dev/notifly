@@ -41,7 +41,7 @@ jobs:
   # setup-gradle keys its cache by job id; reusing `test` keeps master's warm build cache.
   test:
     name: Test, Build & Lint
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 30
     env:
       HAS_MODEL: ${{ secrets.NOTIFLY_MODEL_TOKEN != '' }}
@@ -121,7 +121,7 @@ jobs:
   ui:
     name: Exact money and UI evidence
     needs: test
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 30
     env:
       GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx2560M -Dkotlin.daemon.jvmargs=-Xmx2048M
@@ -147,8 +147,6 @@ jobs:
         run: |
           mkdir -p temp/android-checks
           sudo chmod 666 /dev/kvm
-          # Emulator needs 1.8x -partition-size free; only ~5 GB is left after SDK and build, so drop unused toolchains.
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           df -h / | tee temp/android-checks/disk.txt
           echo no | avdmanager create avd --name notifly_ci --package "$SYSTEM_IMAGE" --device pixel_6
           "$ANDROID_HOME/emulator/emulator" -avd notifly_ci -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -partition-size 4096 > temp/android-checks/emulator.log 2>&1 &
