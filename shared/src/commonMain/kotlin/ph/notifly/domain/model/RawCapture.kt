@@ -23,6 +23,7 @@ data class RawCapture(
     val reason: String,             // plain language, shown to the user
     val fingerprint: String? = null,
     val extras: Map<String, String> = emptyMap(), // debug builds only
+    val identifiers: List<NotificationIdentifier>? = null,
 ) {
     companion object {
         const val RETENTION_HOURS = 24 * 7

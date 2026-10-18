@@ -927,7 +927,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
 @Composable
 private fun TransactionSearchResults(s: TransactionsState, appLabels: Map<String, String>, open: (Transaction) -> Unit) {
     when {
-        s.query.isBlank() && s.filters.searchCount == 0 -> Text("Search by description, amount, category, account or app.",
+        s.query.isBlank() && s.filters.searchCount == 0 -> Text("Search by description, amount, identifier, category, account or app.",
             Modifier.padding(Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant)
         s.rows.isEmpty() -> Text(if (s.query.isBlank()) "Nothing matches these filters." else "No matches for “${s.query.trim()}”.",
             Modifier.padding(Space.lg), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1088,6 +1088,7 @@ private fun TransactionDetails(s: EditorState, appLabels: Map<String, String>, m
             Fact("Date", "${shortDate(local.date)}, ${local.date.year}", false, false)
             Fact("Time", formatTime(s.time, is24HourClock()), false, false)
             Fact("Source", t.sourceApp?.let { appLabels[it] ?: it } ?: "Manual", false, false)
+            t.identifiers.orEmpty().forEach { Fact("${it.type.label} ID", it.value, false, false) }
             s.sourceText?.let {
                 Text("Source notification (device only): $it", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = Space.sm))
@@ -1255,6 +1256,9 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                                 (listOf<String?>(null) + s.apps.filter { it.listening }.map { it.packageName } + s.sourceApp).distinct(),
                                 searchable = true, emptyLabel = "sources", searchText = { it.orEmpty() },
                                 label = { pkg -> pkg?.let { appLabels[it] ?: it } ?: "Manual" }) { model.edit(sourceApp = it) }
+                        }
+                        s.identifiers.orEmpty().forEach {
+                            Text("${it.type.label} ID: ${it.value}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (s.sourceText != null || s.original?.captureId != null || s.captureId != null)
                             Text("Source notification (device only): ${s.sourceText ?: "Raw text not retained. Turn on \"Keep raw text on device\" in the notification log to keep it for future notifications."}",

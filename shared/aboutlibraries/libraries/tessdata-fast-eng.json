@@ -1,0 +1,8 @@
+{
+  "uniqueId": "org.tesseract-ocr:tessdata_fast-eng",
+  "artifactVersion": "4.0.0",
+  "name": "Tesseract tessdata_fast English model",
+  "description": "English trained data model bundled in the app. The tessdata_fast repository identifies its trained models as Apache-2.0 licensed.",
+  "website": "https://github.com/tesseract-ocr/tessdata_fast/tree/4.0.0",
+  "licenses": ["Apache-2.0"]
+}

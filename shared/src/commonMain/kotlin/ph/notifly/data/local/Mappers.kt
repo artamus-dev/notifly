@@ -1,6 +1,8 @@
 package ph.notifly.data.local
 
 import kotlin.time.Instant
+import ph.notifly.domain.model.IdentifierType
+import ph.notifly.domain.model.NotificationIdentifier
 import ph.notifly.domain.model.AllowedApp
 import ph.notifly.domain.model.CaptureResult
 import ph.notifly.domain.model.RawCapture
@@ -27,6 +29,7 @@ fun TransactionEntity.toDomain() = Transaction(
     fromApp = fromApp,
     toApp = toApp,
     feeMinor = feeMinor,
+    identifiers = decodeIdentifiers(identifiers),
 )
 
 fun Transaction.toEntity() = TransactionEntity(
@@ -48,6 +51,7 @@ fun Transaction.toEntity() = TransactionEntity(
     fromApp = fromApp,
     toApp = toApp,
     feeMinor = feeMinor,
+    identifiers = encodeIdentifiers(identifiers),
 )
 
 fun RawCaptureEntity.toDomain() = RawCapture(
@@ -61,6 +65,7 @@ fun RawCaptureEntity.toDomain() = RawCapture(
     matchedDirection = matchedDirection,
     reason = reason,
     extras = extras?.let(::decodeExtras).orEmpty(),
+    identifiers = decodeIdentifiers(identifiers),
 )
 
 fun RawCapture.toEntity() = RawCaptureEntity(
@@ -74,7 +79,21 @@ fun RawCapture.toEntity() = RawCaptureEntity(
     matchedDirection = matchedDirection,
     reason = reason,
     extras = extras.takeIf { it.isNotEmpty() }?.let(::encodeExtras),
+    identifiers = encodeIdentifiers(identifiers),
 )
+
+internal fun encodeIdentifiers(identifiers: List<NotificationIdentifier>?): String? =
+    identifiers?.distinct()?.takeIf { it.isNotEmpty() }?.joinToString("\n") {
+        "${it.type.name}\t${it.value.escapeField()}"
+    }
+
+internal fun decodeIdentifiers(encoded: String?): List<NotificationIdentifier>? =
+    encoded?.split("\n")?.mapNotNull { line ->
+        val fields = line.split("\t", limit = 2)
+        val type = fields.firstOrNull()?.let { name -> IdentifierType.entries.find { it.name == name } }
+        if (fields.size == 2 && type != null && fields[1].isNotBlank())
+            NotificationIdentifier(type, fields[1].unescapeField()) else null
+    }?.distinct()?.takeIf { it.isNotEmpty() }
 
 // One "key\tvalue" per line; escaping keeps raw tabs/newlines out so split is safe.
 private fun encodeExtras(extras: Map<String, String>) =

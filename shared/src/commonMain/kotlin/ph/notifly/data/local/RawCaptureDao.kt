@@ -69,7 +69,7 @@ interface RawCaptureDao : LedgerDao {
             amountMinor = transaction.amountMinor, type = transaction.type,
             inbound = transaction.toDomain().inboundLeg, occurredAtMillis = transaction.occurredAtMillis,
             sourceApp = transaction.sourceApp.orEmpty(), accountId = transaction.accountId.takeIf { it > 0 },
-            toAccountId = transaction.toAccountId, accountHint = null))
+            toAccountId = transaction.toAccountId, accountHint = null, identifiers = transaction.identifiers))
     }
 
     @androidx.room.Transaction
@@ -79,6 +79,7 @@ interface RawCaptureDao : LedgerDao {
         val captureId = recordOnce(capture)
         if (captureId == -1L) return -1L
         val incoming = draft.copy(captureId = captureId,
+            identifiers = draft.identifiers ?: capture.identifiers,
             accountId = draft.accountId?.takeIf { accountById(it)?.archived == false },
             toAccountId = draft.toAccountId?.takeIf { accountById(it)?.archived == false })
         val accountId = incoming.accountId
@@ -109,14 +110,16 @@ interface RawCaptureDao : LedgerDao {
                 fromApp = if (inbound == false) incoming.sourceApp else other?.sourceApp ?: otherDraft?.sourceApp,
                 toApp = if (inbound == true) incoming.sourceApp else other?.sourceApp ?: otherDraft?.sourceApp,
                 // The fee is charged to the sending side, so only an outbound leg can carry it.
-                feeMinor = if (inbound == false && incoming.type == "TRANSFER") incoming.feeMinor else 0))
+                feeMinor = if (inbound == false && incoming.type == "TRANSFER") incoming.feeMinor else 0,
+                identifiers = encodeIdentifiers((other?.identifiers.orEmpty() +
+                    decodeIdentifiers(otherDraft?.identifiers).orEmpty() + decodeIdentifiers(incoming.identifiers).orEmpty()).distinct())))
             otherDraft?.let { deleteDraft(it.id) }
         } else if (accountId != null && (incoming.type != "TRANSFER" || incoming.toAccountId != null) && inbound != null) {
             saveLocally(TransactionEntity(title = incoming.title, amountMinor = incoming.amountMinor, currency = "PHP",
                 type = incoming.type, status = "NEEDS_REVIEW", category = if (incoming.type == "TRANSFER") "Transfer" else "Other",
                 occurredAtMillis = incoming.occurredAtMillis, sourceApp = incoming.sourceApp,
                 captureId = captureId, note = "", accountId = accountId, toAccountId = incoming.toAccountId,
-                feeMinor = if (incoming.type == "TRANSFER") incoming.feeMinor else 0))
+                feeMinor = if (incoming.type == "TRANSFER") incoming.feeMinor else 0, identifiers = incoming.identifiers))
         } else insertDraft(incoming)
         return captureId
     }

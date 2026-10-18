@@ -26,7 +26,8 @@ class TransactionImportTest {
             val repository = TransactionRepositoryImpl(dao)
             val original = Transaction(title = "Salary", amountMinor = 10000, type = TransactionType.INCOME,
                 status = TransactionStatus.CONFIRMED, category = "Income",
-                occurredAt = Instant.parse("2026-10-01T12:00:00Z"), sourceApp = "wallet", captureId = 7, accountId = 1)
+                occurredAt = Instant.parse("2026-10-01T12:00:00Z"), sourceApp = "wallet", captureId = 7, accountId = 1,
+                identifiers = listOf(NotificationIdentifier(IdentifierType.REFERENCE, "001-IMPORT")))
             val id = repository.upsert(original)
             val new = original.copy(id = id, title = "Another transaction")
             val csv = TransactionCsv.encode(listOf(original, new, new))
@@ -38,6 +39,7 @@ class TransactionImportTest {
             val imported = repository.observeAll().first().single { it.id != id }
             assertEquals(TransactionStatus.NEEDS_REVIEW, imported.status)
             assertNull(imported.captureId)
+            assertNull(imported.identifiers)
             assertEquals(10000L, repository.observeConfirmedNetMinor().first())
             assertEquals(1, dao.pendingChanges().size)
             assertEquals(0, repository.importTransactions(TransactionCsv.decode(csv).map { it.copy(accountId = 1) }))

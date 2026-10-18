@@ -64,6 +64,34 @@ using exact `Long` minor units.
   app can be classified, including apps not marked as financial. Notification
   bodies stay local and follow the existing optional retention policy.
 
+## Notification identifiers
+
+After the allow-list check, capture extracts explicitly labeled reference, transaction, and order
+IDs/numbers/codes from the original notification title/body, before bill detection or model early
+returns. This is a deterministic Kotlin parser extension and needs no model retraining.
+
+`RawCapture`, `CapturedDraft`, and `Transaction` expose nullable typed `identifiers`. Room migration
+20 → 21 adds nullable text columns; existing records remain null. Original case, leading zeros,
+and internal `.`, `_`, `/`, and `-` punctuation are preserved. Values are bounded to 1–128 ASCII
+letters/digits with optional internal punctuation. Missing, masked, malformed, and ambiguous
+values are skipped. Repeated identical type/value pairs collapse in original notification order.
+Account/card, tracking, and invoice numbers are excluded when carrying only their own labels.
+
+Standalone, case-insensitive `OTP` or `PIN` cues, including `one time pin` and `one-time PIN`,
+reject the entire identifier collection. Spelled-out one-time passwords and verification-code
+notices also reject extraction. Substrings such as `shopping` do not trigger rejection.
+
+Identifiers survive raw-body redaction. Amountless/order-only notifications remain captures with
+no invented transaction and follow the existing seven-day capture retention. Identifiers on
+transactions and pending drafts persist independently of the capture log. Transfer merging unions
+both legs' identifiers; draft confirmation and transaction edits retain them.
+
+Transaction details and expanded source/capture details show typed values. Transaction search
+matches identifier values case-insensitively. Identifiers remain device-local: existing sync and
+CSV exports omit them. They are metadata for display/search, not uniqueness keys for deduplication
+or order/payment matching. Existing transaction creation and amount/classification rules remain
+unchanged. Existing records are not backfilled automatically.
+
 ## Accuracy and updates
 
 This is a prototype (`demo_only: true`), trained with synthetic examples and a

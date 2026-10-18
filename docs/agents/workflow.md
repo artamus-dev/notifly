@@ -50,6 +50,16 @@ the runner rejects missing requested classes, failures, zero tests, all-skipped 
 unmatched starts/completions and inconsistent counts. `temp/android-checks/results.json`
 records the requested selectors, actual tests and outcome.
 
+`SankeyLegendUiTest` requires a viewport at least 840 dp wide; it asserts the
+measured width so a narrow host cannot silently stand in for an expanded window.
+On an unused owned emulator, record its current `wm size` and `wm density`, use
+`adb -s SERIAL shell wm size 1000x2200` and `adb -s SERIAL shell wm density 160`,
+then run `python tools/run_android_checks.py --serial SERIAL --class ph.notifly.ui.SankeyLegendUiTest`.
+Restore the recorded overrides afterwards (`wm size reset` / `wm density reset`
+when there were none). Its four light/dark, 360/840 dp cases use 1.5 font scale.
+Synthetic captures remain in the test package's external files under
+`sankey-evidence/RUN_ID/`; use the run ID from the runner's results to pull them.
+
 The default suite includes `HomeEvidenceTest`: fixed fake accounts/transactions,
 explicit light/dark theme and font scales, settled animations, no wall-clock rows or
 bills. It writes four captures plus fixture metadata to test-app storage; the runner

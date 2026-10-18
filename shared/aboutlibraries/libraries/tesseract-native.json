@@ -1,0 +1,8 @@
+{
+  "uniqueId": "org.tesseract-ocr:tesseract",
+  "artifactVersion": "5.5.1",
+  "name": "Tesseract OCR Engine",
+  "description": "Native OCR engine bundled by Tesseract4Android 4.9.0. Copyright 2006 Google Inc. and the Tesseract contributors.",
+  "website": "https://github.com/tesseract-ocr/tesseract/tree/5.5.1",
+  "licenses": ["Apache-2.0"]
+}

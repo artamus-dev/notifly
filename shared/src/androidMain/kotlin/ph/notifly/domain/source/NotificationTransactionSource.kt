@@ -64,6 +64,7 @@ class NotificationTransactionSource(
         val content = event.readContent()
         val body = listOf(content.title, content.text).filter { it.isNotBlank() }.joinToString(" — ")
         if (body.isBlank()) return
+        val identifiers = ph.notifly.data.parser.NotificationIdentifiers.extract(body)
         val now = Clock.System.now()
         // A replay on reconnect re-delivers old notifications; they happened when they were posted, and are captured now.
         val occurredAt = event.occurredAt(now)
@@ -73,7 +74,7 @@ class NotificationTransactionSource(
         billParser.parse(sourceAppLabel, body, today)?.let { found ->
             val due = found.dueOn.month.name.lowercase().replaceFirstChar { it.uppercase() } + " " + found.dueOn.day
             // The capture and its bill commit together, so a crash between them can't leave a receipt that hides the bill forever.
-            val captured = captures.recordBill(RawCapture(sourceApp = sourceAppLabel, capturedAt = now, body = body, extras = content.extras,
+            val captured = captures.recordBill(RawCapture(sourceApp = sourceAppLabel, capturedAt = now, body = body, extras = content.extras, identifiers = identifiers,
                 result = CaptureResult.BILL, reason = "Bill reminder: due $due. Review it in Bills.", fingerprint = fingerprint),
                 ph.notifly.domain.model.Bill(name = found.name, amountMinor = found.amountMinor, startsOn = found.dueOn,
                     repeat = ph.notifly.domain.model.BillRepeat.ONCE, status = TransactionStatus.NEEDS_REVIEW, detected = true,
@@ -83,7 +84,7 @@ class NotificationTransactionSource(
         }
         val otherFinanceApps = allowList.observeAll().first().filter { it.finance && it.packageName != event.sourceApp }.map { it.label }
         val id = when (val result = parser.parse(sourceAppLabel, body, otherFinanceApps)) {
-            is ParseOutcome.Unrecognized -> captures.record(RawCapture(sourceApp = sourceAppLabel, capturedAt = now, body = body, extras = content.extras,
+            is ParseOutcome.Unrecognized -> captures.record(RawCapture(sourceApp = sourceAppLabel, capturedAt = now, body = body, extras = content.extras, identifiers = identifiers,
                 result = CaptureResult.UNRECOGNIZED, reason = result.reason, fingerprint = fingerprint))
             is ParseOutcome.Parsed -> {
                 val draft = result.draft
@@ -91,12 +92,12 @@ class NotificationTransactionSource(
                 val (from, to) = ph.notifly.domain.model.resolveTransactionAccounts(accounts, event.sourceApp, body, draft.type, draft.inbound)
                 val account = if (draft.type == TransactionType.TRANSFER && draft.inbound == true) to else from
                 val reason = if (account == null) "Choose an account before creating this transaction. ${result.reason}" else result.reason
-                val captured = captures.recordDraft(RawCapture(sourceApp = sourceAppLabel, capturedAt = now, body = body, extras = content.extras,
+                val captured = captures.recordDraft(RawCapture(sourceApp = sourceAppLabel, capturedAt = now, body = body, extras = content.extras, identifiers = identifiers,
                     result = CaptureResult.NEEDS_REVIEW, matchedAmount = draft.matchedAmount,
                     matchedDirection = draft.matchedDirection, reason = reason, fingerprint = fingerprint),
                     ph.notifly.domain.model.CapturedDraft(title = draft.merchant ?: "Payment from $sourceAppLabel",
                         amountMinor = draft.amountMinor, type = draft.type, inbound = draft.inbound,
-                        occurredAt = occurredAt, sourceApp = event.sourceApp,
+                        occurredAt = occurredAt, sourceApp = event.sourceApp, identifiers = identifiers,
                         accountId = if (draft.type == TransactionType.TRANSFER && from != null && to != null) from.id else account?.id,
                         toAccountId = to?.id.takeIf { draft.type == TransactionType.TRANSFER && from != null && to != null },
                         accountHint = Regex("(?i)(?:ending(?: in)?|card|account)\\s*[:#*xX. -]*([0-9]{4,})")

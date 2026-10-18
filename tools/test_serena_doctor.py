@@ -10,16 +10,19 @@ from serena_doctor import CALLER, ROOT, StdioClient, arguments, contains_symbol,
 
 
 class FakeClient:
-    def __init__(self, refs=None, session_required=True, tools=None):
+    def __init__(self, refs=None, session_required=True, tools=None, instructions=True, instructions_text=None):
         self.calls = []
         self.refs = {} if refs is None else refs
         self.session_required = session_required
+        self.instructions_text = instructions_text
         self.schemas = tools or {
             'initial_instructions': {'properties': {}},
             'get_symbols_overview': {'properties': {'relative_path': {}, 'session_id': {}},
                                      'required': ['relative_path', 'session_id'] if session_required else ['relative_path']},
             'find_referencing_symbols': {'properties': {'relative_path': {}, 'name_path': {}, 'session_id': {}}},
         }
+        if not instructions:
+            self.schemas.pop('initial_instructions', None)
 
     def send(self, message):
         pass
@@ -32,7 +35,7 @@ class FakeClient:
         self.calls.append(params)
         name = params['name']
         if name == 'initial_instructions':
-            result = 'Your Serena session id is `demo-session`.'
+            result = self.instructions_text or 'Your Serena session id is `demo-session`.'
         elif name == 'get_symbols_overview':
             if self.session_required:
                 assert params['arguments']['session_id'] == 'demo-session'
@@ -60,6 +63,27 @@ class SerenaDoctorTest(unittest.TestCase):
         self.assertEqual(self.report['references']['status'], 'pass')
         self.assertNotIn('get_current_config', [call['name'] for call in client.calls])
         self.assertNotIn('depth', client.calls[1]['arguments'])
+
+    def test_absent_optional_initial_instructions_continues_without_session(self):
+        refs = {'caller.kt': {'Method': [{'name_path': 'Example/caller'}]}}
+        client = FakeClient(refs=refs, session_required=False, instructions=False)
+
+        probe(client, self.root, self.report)
+
+        self.assertEqual(self.report['references']['status'], 'pass')
+        self.assertNotIn('initial_instructions', [call['name'] for call in client.calls])
+
+    def test_required_session_without_instructions_has_a_clear_error(self):
+        client = FakeClient(instructions=False, session_required=True)
+
+        with self.assertRaisesRegex(RuntimeError, 'requires session_id.*did not provide one'):
+            probe(client, self.root, self.report)
+
+    def test_required_session_without_returned_id_has_a_clear_error(self):
+        client = FakeClient(session_required=True, instructions_text='Instructions without a session identifier.')
+
+        with self.assertRaisesRegex(RuntimeError, 'requires session_id.*did not provide one'):
+            probe(client, self.root, self.report)
 
     def test_empty_references_are_not_success(self):
         with self.assertRaisesRegex(RuntimeError, 'known caller'):

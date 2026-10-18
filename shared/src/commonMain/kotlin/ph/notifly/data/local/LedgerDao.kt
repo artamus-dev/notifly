@@ -42,13 +42,13 @@ data class FinancialConfigEntity(@PrimaryKey val id: Int = 1, val monthlyCapMino
 @Entity(tableName = "record_identity_aliases", primaryKeys = ["entityType", "recordId", "originId"])
 data class RecordIdentityAliasEntity(val entityType: String, val recordId: Long, val originId: String)
 
-// Structured drafts deliberately outlive the optional 24-hour raw capture log.
+// Structured drafts deliberately outlive the optional raw capture log.
 @Entity(tableName = "captured_drafts")
 data class CapturedDraftEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0,
     val captureId: Long?, val title: String, val amountMinor: Long, val type: String,
     val inbound: Boolean?, val occurredAtMillis: Long, val sourceApp: String,
     val accountId: Long?, val toAccountId: Long?, val accountHint: String?,
-    @androidx.room.ColumnInfo(defaultValue = "0") val feeMinor: Long = 0)
+    @androidx.room.ColumnInfo(defaultValue = "0") val feeMinor: Long = 0, val identifiers: String? = null)
 
 /**
  * Restores an account using only [links] with its ID, collapsing duplicate package names.
@@ -63,9 +63,9 @@ fun BudgetGroupEntity.toDomain(members: List<BudgetGroupCategoryEntity>) = Budge
     incomeBasisPoints, members.map { it.categoryId }.toSet())
 fun CapturedDraftEntity.toDomain() = CapturedDraft(id, captureId, title, amountMinor,
     TransactionType.valueOf(type), inbound, Instant.fromEpochMilliseconds(occurredAtMillis), sourceApp,
-    accountId, toAccountId, accountHint, feeMinor)
+    accountId, toAccountId, accountHint, feeMinor, decodeIdentifiers(identifiers))
 fun CapturedDraft.toEntity() = CapturedDraftEntity(id, captureId, title, amountMinor, type.name,
-    inbound, occurredAt.toEpochMilliseconds(), sourceApp, accountId, toAccountId, accountHint, feeMinor)
+    inbound, occurredAt.toEpochMilliseconds(), sourceApp, accountId, toAccountId, accountHint, feeMinor, encodeIdentifiers(identifiers))
 
 @Dao
 interface LedgerDao : TransactionDao {
@@ -289,7 +289,7 @@ interface LedgerDao : TransactionDao {
     suspend fun confirmDraft(id: Long, entity: TransactionEntity): Long {
         val draft = draft(id) ?: error("Draft no longer exists.")
         require(entity.id == 0L && entity.status == "CONFIRMED")
-        val saved = saveLocally(entity.copy(captureId = draft.captureId))
+        val saved = saveLocally(entity.copy(captureId = draft.captureId, identifiers = entity.identifiers ?: draft.identifiers))
         deleteDraft(id)
         return saved
     }

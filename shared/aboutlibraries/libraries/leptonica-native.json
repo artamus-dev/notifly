@@ -1,0 +1,8 @@
+{
+  "uniqueId": "org.leptonica:leptonica",
+  "artifactVersion": "1.85.0",
+  "name": "Leptonica",
+  "description": "Native image processing library bundled by Tesseract4Android 4.9.0. Copyright (C) 2001-2020 Leptonica.",
+  "website": "https://github.com/DanBloomberg/leptonica/tree/1.85.0",
+  "licenses": ["Leptonica-BSD"]
+}
