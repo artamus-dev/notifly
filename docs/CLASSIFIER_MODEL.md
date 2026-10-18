@@ -14,7 +14,7 @@ with push access are trusted with it; fork PRs never receive it. Builds without 
 and skip only the three model-dependent tests in `ModelNotificationParserTest`.
 Release builds fail without it.
 
-The asset is a 124,593-byte, format-version-2 export (release `2026-10-17`) from
+The asset is a 123,000-byte, format-version-2 export (release `2026-10-18`) from
 the `notifly-model` training project: character 3–5 gram TF-IDF and logistic regression with int8
 weights. Kotlin performs inference using Android's built-in JSON support and
 standard math. No network, downloaded model, GPU or extra ML runtime is needed.

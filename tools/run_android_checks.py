@@ -97,19 +97,18 @@ def main():
                       resolution=command(adb + ["shell", "wm", "size"]).strip(),
                       density=command(adb + ["shell", "wm", "density"]).strip(),
                       capturedAt=datetime.datetime.now(datetime.timezone.utc).isoformat())
-        for index, selector in enumerate(selectors):
-            # One selector per invocation avoids Windows/Gradle comma argument truncation.
-            instrument = adb + ["shell", "am", "instrument", "-w", "-r", "-e", "class", selector,
-                                "-e", "evidenceRunId", run_id,
-                                PACKAGE + "/androidx.test.runner.AndroidJUnitRunner"]
-            raw = command(instrument, timeout=600)
+        # One process for all selectors; adb is invoked directly, so cmd.exe never splits the commas.
+        instrument = adb + ["shell", "am", "instrument", "-w", "-r", "-e", "class", ",".join(selectors),
+                            "-e", "evidenceRunId", run_id,
+                            PACKAGE + "/androidx.test.runner.AndroidJUnitRunner"]
+        raw = command(instrument, timeout=900)
+        if "shortMsg=Process crashed" in raw and "INSTRUMENTATION_STATUS_CODE: 1" not in raw:
+            # A cold emulator can kill the first instrumentation process before any test starts.
+            (output / "instrumentation-crashed.txt").write_text(raw, encoding="utf-8")
+            raw = command(instrument, timeout=900)
+        (output / "instrumentation.txt").write_text(raw, encoding="utf-8")
+        for selector in selectors:
             result = parse_result(raw, selector)
-            if not result["tests"] and "shortMsg=Process crashed" in raw:
-                # A cold emulator can kill the first instrumentation process before any test starts.
-                (output / f"instrumentation-{index}-crashed.txt").write_text(raw, encoding="utf-8")
-                raw = command(instrument, timeout=600)
-                result = parse_result(raw, selector)
-            (output / f"instrumentation-{index}.txt").write_text(raw, encoding="utf-8")
             report["results"].append(result)
             print(f"{selector}: {'PASS' if result['passed'] else 'FAIL'} ({len(result['tests'])} tests)")
         if any(s.split("#")[0] == "ph.notifly.ui.HomeEvidenceTest" for s in selectors):
