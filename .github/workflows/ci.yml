@@ -156,7 +156,8 @@ jobs:
         run: |
           ./gradlew :shared:assembleDebugAndroidTest
           ./gradlew --stop
-      - name: Boot isolated emulator
+      # The Windows runner kills a step's child processes when the step ends, so boot and checks share one step.
+      - name: Boot isolated emulator, verify requested tests and collect synthetic captures
         run: |
           New-Item -ItemType Directory -Force temp/android-checks | Out-Null
           Get-PSDrive C | Format-Table | Out-File temp/android-checks/disk.txt
@@ -207,8 +208,6 @@ jobs:
             $emulatorArgs += '-no-snapshot-load'
           }
           $started = Get-Date
-          # The runner kills processes tagged with RUNNER_TRACKING_ID when a step ends; untag so the emulator outlives it.
-          $env:RUNNER_TRACKING_ID = ''
           Start-Process -FilePath "$sdk/emulator/emulator.exe" -WindowStyle Hidden `
             -RedirectStandardOutput temp/android-checks/emulator.log -RedirectStandardError temp/android-checks/emulator.err `
             -ArgumentList $emulatorArgs
@@ -229,11 +228,6 @@ jobs:
             Remove-Item $stamp
           }
           adb -s emulator-5554 shell input keyevent 82
-      - name: Verify requested tests and collect synthetic captures
-        run: |
-          $env:RUNNER_TRACKING_ID = ''
-          adb reconnect offline
-          adb -s emulator-5554 wait-for-device
           python tools/run_android_checks.py --serial emulator-5554 --no-build
       - name: Upload UI results and screenshots
         if: always()
