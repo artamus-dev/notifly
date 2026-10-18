@@ -44,6 +44,8 @@ Notifications are parsed on-device only from explicitly allowed apps.
   read `docs/agents/workflow.md`. Use pinned dependencies and the committed wrapper.
 - Unfixed bugs or accepted visible limitations: use `KNOWN_ISSUES.md` format and
   next unused ID. Move fixed entries to Resolved with release version; preserve history.
+- Security reviews or changes to lock, backup, capture, export or telemetry code: read
+  `docs/agents/security.md` first; it lists the deliberate controls and where they live.
 - Release work: read `docs/PLAY_STORE.md`. Genuine cloud authentication and sync
   remain unconfigured; local queue activity is not evidence of delivered sync.
 - Issues: `docs/agents/issue-tracker.md`; labels: `docs/agents/triage-labels.md`;

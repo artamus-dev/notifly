@@ -44,6 +44,29 @@ IDs are `KI-NNN`, assigned in order and never reused.
 
 ## Open
 
+### KI-028: Opted-in performance traces are sent without scrubbing
+
+- **Status:** Open
+- **Severity:** Low
+- **Area:** security
+- **Affects:** Builds with a Sentry DSN, users who turned on crash reporting
+- **Found:** 2026-10-18
+- **Tracking:** none
+
+**Symptoms:** With crash reporting on, every performance transaction is sent.
+Nothing is sent with reporting off. No real data has been seen in a trace, but
+the transaction path has no scrubbing, so nothing guarantees that.
+
+**Cause:** `tracingInstrumentation` is on in `app/build.gradle.kts` and
+`tracesSampleRate = 1.0`. `setBeforeSendTransaction` in
+`shared/src/androidMain/kotlin/ph/notifly/data/diagnostics/CrashReporting.kt`
+only checks `transmitting`. Events go through `scrub`, but auto-instrumented
+spans such as database and screen spans pass through unchanged.
+
+**Workaround:** Turn off crash reporting. The fix is either to scrub span
+descriptions and data in `setBeforeSendTransaction`, or to drop auto
+instrumentation and keep the manual `CrashReporting.trace` spans.
+
 ### KI-020: A debug reinstall can leave the app on a blank screen
 
 - **Status:** Open

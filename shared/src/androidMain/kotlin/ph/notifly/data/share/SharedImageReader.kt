@@ -24,7 +24,9 @@ class SharedImageReader(private val context: Context) {
         if (uri.scheme != "content") throw SharedImageRejected("Only images shared from another app can be imported.")
         val authority = uri.authority ?: throw SharedImageRejected("Couldn't open that image.")
         val provider = runCatching { context.packageManager.resolveContentProvider(authority, 0) }.getOrNull()
-        if (provider?.packageName == context.packageName) throw SharedImageRejected("Couldn't open that image.")
+        // QUERY_ALL_PACKAGES makes every real provider resolvable; null means a forged authority such
+        // as "0@<ours>", which ContentResolver still routes to our own provider.
+        if (provider == null || provider.packageName == context.packageName) throw SharedImageRejected("Couldn't open that image.")
         // The sender's claimed type is ignored; the provider's own answer decides.
         if (context.contentResolver.getType(uri)?.startsWith("image/") != true) {
             throw SharedImageRejected("That file isn't an image.")
