@@ -17,7 +17,8 @@ The money guard follows naming conventions and direct local aliases; it is not a
 Kotlin type checker. Review indirect/interprocedural money flows for exactness too.
 
 `setup_agent.py` obtains the authenticated GitHub numeric ID/login and sets only
-repository-local `user.email` to its noreply address. `--check` verifies effective
+repository-local `user.email` to its noreply address and `core.hooksPath` to
+`.githooks`, whose `pre-push` rejects non-SemVer tags. `--check` verifies effective
 author and committer identities, including environment overrides. Offline use
 accepts previously verified `--github-id ID --github-login LOGIN`. Keep global Git
 settings unchanged. Run `--check` before committing.

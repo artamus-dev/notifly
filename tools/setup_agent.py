@@ -31,6 +31,7 @@ def setup(check=False, user=None):
         git('config', '--local', 'user.email', email)
         if not git('config', 'user.name', allow_missing=True):
             git('config', '--local', 'user.name', user.get('name') or user['login'])
+        git('config', '--local', 'core.hooksPath', '.githooks')
     for role in ('AUTHOR', 'COMMITTER'):
         actual = git('var', 'GIT_' + role + '_IDENT')
         if not re.search(r'<' + re.escape(email) + r'> \d+ [+-]\d{4}$', actual):
