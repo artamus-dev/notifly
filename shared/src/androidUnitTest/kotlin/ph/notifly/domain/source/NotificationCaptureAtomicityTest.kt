@@ -22,6 +22,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import ph.notifly.data.local.AllowedAppEntity
 import ph.notifly.data.local.AppDatabase
+import ph.notifly.data.local.toDomain
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.data.parser.BillReminderParser
 import ph.notifly.data.parser.ModelNotificationParser
@@ -53,6 +54,29 @@ class NotificationCaptureAtomicityTest {
 
     private fun event(key: String, app: String, body: String, postedAt: Long) =
         NotificationEvent(key, app, postedAt) { NotificationContent("", body) }
+
+    @Test fun identifiersSurviveRedactedBodiesAndAmountlessEarlyReturns() = runTest {
+        val db = database()
+        try {
+            db.allowedAppDao().upsert(AllowedAppEntity("GCash", "GCash", "Wallet", listening = true, finance = true))
+            db.ledgerDao().saveAccount(Account(1, "GCash", AccountType.WALLET, linkedApps = setOf("GCash")))
+            val source = source(db)
+            val now = Clock.System.now().toEpochMilliseconds()
+            source.capture(event("order", "GCash", "Order number: 000123 has shipped.", now))
+            source.capture(event("paid", "GCash", "You paid PHP 100.00 to SHOP. Ref: AbC/001.", now))
+            source.capture(event("otp", "GCash", "OTP: 123456. Reference: SECRET001.", now))
+            val captures = CaptureRepositoryImpl(db.rawCaptureDao()).observeLog().first()
+            assertTrue(captures.all { it.body == null })
+            assertEquals(listOf("000123"), captures.single { it.fingerprint != null && it.identifiers?.singleOrNull()?.type == ph.notifly.domain.model.IdentifierType.ORDER }.identifiers?.map { it.value })
+            assertEquals(1, captures.count { it.identifiers == null })
+            val transaction = db.transactionDao().all().single().toDomain()
+            assertEquals(listOf("AbC/001"), transaction.identifiers?.map { it.value })
+            assertEquals(ph.notifly.domain.model.TransactionStatus.NEEDS_REVIEW, transaction.status)
+            assertEquals(0L, db.transactionDao().observeConfirmedNetMinor().first())
+            db.rawCaptureDao().clearLog()
+            assertEquals(transaction.identifiers, db.transactionDao().byId(transaction.id)!!.toDomain().identifiers)
+        } finally { db.close() }
+    }
 
     @Test fun billCaptureAndItsReceiptCommitTogether() = runTest {
         val db = database()

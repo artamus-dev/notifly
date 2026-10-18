@@ -162,7 +162,7 @@ class DebtEditorModel(private val debts: DebtRepository, private val transaction
             flow {
                 if (!initialized) {
                     val debt = if (id == 0L) null else debts.byId(id)
-                    if (id != 0L && debt == null) { mutableState.value = DebtEditorState(error = "Debt no longer exists."); return@flow }
+                    if (id != 0L && debt == null) { mutableState.value = DebtEditorState(error = "Debt no longer exists."); emit(Unit); return@flow }
                     mutableState.value = if (debt == null) DebtEditorState(ready = true) else DebtEditorState(debt, debt.direction, debt.kind,
                         debt.name, debt.counterparty, amountText(debt.principalMinor),
                         if (debt.kind == DebtKind.OPEN && debt.totalPayableMinor != debt.principalMinor) amountText(debt.totalPayableMinor) else "",

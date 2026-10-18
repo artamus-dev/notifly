@@ -15,6 +15,39 @@ import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 class MigrationTest {
+    @Test fun upgradeFromVersion21PreservesRecordsWithNullIdentifiers() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-21-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/21.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO accounts(id,name,nameKey,type,freeTransfer,balanceMinor,balanceAsOfMillis,archived,preferencesImported,excludedFromBalance) VALUES (1,'Wallet','wallet','WALLET',0,0,0,0,1,0)")
+            sqlite.execSQL("INSERT INTO transactions(id,title,amountMinor,currency,type,status,category,occurredAtMillis,createdAtMillis,note,accountId) VALUES (1,'[TEST] Existing',12345,'PHP','INCOME','CONFIRMED','Other',1000,1000,'',1)")
+            sqlite.execSQL("INSERT INTO raw_captures(id,sourceApp,capturedAtMillis,result,reason) VALUES (1,'[TEST] Shop',1000,'UNRECOGNIZED','No amount')")
+            sqlite.execSQL("INSERT INTO captured_drafts(id,title,amountMinor,type,occurredAtMillis,sourceApp) VALUES (1,'[TEST] Draft',12345,'INCOME',1000,'[TEST] Shop')")
+            sqlite.version = 21
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val transaction = db.transactionDao().byId(1)!!
+            assertEquals(12345L, transaction.amountMinor)
+            assertEquals("CONFIRMED", transaction.status)
+            assertEquals(null, transaction.identifiers)
+            assertEquals(null, db.rawCaptureDao().observeLog(null).first().single().identifiers)
+            assertEquals(null, db.ledgerDao().drafts().single().identifiers)
+            val ids = listOf(ph.notifly.domain.model.NotificationIdentifier(ph.notifly.domain.model.IdentifierType.REFERENCE, "001/AbC"))
+            db.transactionDao().upsert(transaction.copy(identifiers = encodeIdentifiers(ids)))
+            assertEquals(ids, db.transactionDao().byId(1)!!.toDomain().identifiers)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
     @Test fun upgradeFromVersion13PreservesBudgetsAndCreatesFinancialTables() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-13-${System.nanoTime()}.db"

@@ -46,6 +46,8 @@ def arguments(schema, supplied, session):
     if session and 'session_id' in properties:
         args['session_id'] = session
     missing = set(schema.get('required', [])) - args.keys()
+    if 'session_id' in missing:
+        raise RuntimeError('Advertised tool requires session_id, but initial_instructions did not provide one')
     if missing:
         raise RuntimeError('Advertised tool requires unsupported fields: ' + ', '.join(sorted(missing)))
     return args
@@ -149,7 +151,7 @@ class StdioClient:
 
 
 def selected_server(root, client):
-    """Inspect the actual host entry before launching anything from the project."""
+    """Inspect the effective entry; client health checks may start its configured server."""
     codex = tomllib.loads((root / '.codex/config.toml').read_text(encoding='utf-8-sig'))['mcp_servers']['serena']
     server = codex if client == 'codex' else json.loads((root / '.mcp.json').read_text(encoding='utf-8-sig'))['mcpServers']['serena']
     executable = shutil.which('codex.cmd' if os.name == 'nt' and client == 'codex' else client)
@@ -192,10 +194,11 @@ def probe(client, root, report, symbols_only=False):
         args = arguments(tools[name], supplied, session)
         return value(client.request('tools/call', dict(name=name, arguments=args)))
 
-    manual = call('initial_instructions', {})
-    match = re.search(r'session id is `([^`]+)`', str(manual))
-    if match:
-        session = match.group(1)
+    if 'initial_instructions' in tools:
+        manual = call('initial_instructions', {})
+        match = re.search(r'session id is `([^`]+)`', str(manual))
+        if match:
+            session = match.group(1)
     overview = call('get_symbols_overview', dict(relative_path=MODEL, depth=1))
     if not contains_symbol(overview, 'Transaction'):
         raise RuntimeError('Expected Transaction symbol was not returned')

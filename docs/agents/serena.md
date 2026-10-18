@@ -12,10 +12,13 @@ tested Serena Git commit and Python version, use their respective client context
 and activate the current worktree. `.claude/settings.json` supplies Claude's startup
 timeout; timeout units differ between the clients. Keep those values in config.
 
-After changing settings, restart the client. Use `codex mcp get serena` or
-`claude mcp get serena` to inspect the effective entry. Claude requires project
-server approval and a local-scope entry can shadow the project entry. The doctor
-reports this as blocked; it does not save approvals or launch a shadowed command.
+After changing settings, restart the client. Inspect the effective entry with
+`codex mcp get serena` or `claude mcp get serena`; these client health checks can
+start the configured server. Claude requires project server approval, and a
+local-scope entry can shadow the project entry. The doctor reports this as
+blocked; it does not save approvals. The client's health check may already have
+started a shadowing entry before the doctor rejects it. Confirm the selected
+scope, approval, and exact project command before runtime diagnosis.
 
 `.serena/project.yml` pins Kotlin LSP to override stale user settings. Preview
 builds expire. For an expiry error, choose a compatible version from the

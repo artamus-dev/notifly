@@ -128,4 +128,34 @@ class RemainingReadErrorsTest {
             assertEquals(ReadState(loaded = true), model.readState.value)
         } finally { model.viewModelScope.cancel(); runCurrent(); Dispatchers.resetMain() }
     }
+
+    @Test fun missingEditorRecordsFinishLoadingWithTheSpecificError() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val transactions = DemoTransactions(emptyList())
+        val ledger = DemoLedger(transactions)
+        val bills = DemoBills()
+        val debts = DemoDebts()
+        try {
+            val cases = listOf(
+                EditorModel(transactions, 0, ledger = ledger, apps = DemoAllowList(), draftId = Long.MAX_VALUE) to "Draft no longer exists.",
+                EditorModel(transactions, 0, ledger = ledger, apps = DemoAllowList(), bills = bills, billId = Long.MAX_VALUE) to "Bill no longer exists.",
+                EditorModel(transactions, 0, ledger = ledger, apps = DemoAllowList(), debts = debts, payingDebtId = Long.MAX_VALUE) to "Debt no longer exists.",
+                BillEditorModel(bills, ledger, Long.MAX_VALUE) to "Bill no longer exists.",
+                DebtEditorModel(debts, transactions, Long.MAX_VALUE) to "Debt no longer exists.",
+            )
+            try {
+                runCurrent()
+                for ((model, expected) in cases) {
+                    assertEquals(ReadState(loaded = true), model.readState.value, expected)
+                    val error = when (model) {
+                        is EditorModel -> model.state.value.error
+                        is BillEditorModel -> model.state.value.error
+                        is DebtEditorModel -> model.state.value.error
+                        else -> error("unexpected model")
+                    }
+                    assertEquals(expected, error)
+                }
+            } finally { cases.forEach { it.first.viewModelScope.cancel() }; runCurrent() }
+        } finally { Dispatchers.resetMain() }
+    }
 }

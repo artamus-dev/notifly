@@ -33,4 +33,5 @@ data class Transaction(
     val toApp: String? = null,
     // Charged to accountId on top of amountMinor; only transfers carry one.
     val feeMinor: Long = 0,
+    val identifiers: List<NotificationIdentifier>? = null,
 )

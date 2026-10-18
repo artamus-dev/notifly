@@ -35,7 +35,7 @@ interface TransactionDao {
         onProgress(0)
         fun TransactionEntity.draft() = copy(id = 0, captureId = null, status = "NEEDS_REVIEW")
         // ponytail: dedupe loads the ledger into memory; persist import fingerprints if large ledgers make this costly.
-        val known = all().map { it.draft() }.toMutableSet()
+        val known = all().map { it.draft().copy(identifiers = null) }.toMutableSet()
         var inserted = 0
         entities.forEachIndexed { index, entity ->
             val draft = try {
@@ -47,7 +47,7 @@ interface TransactionDao {
                 val reason = e.message?.takeIf { it != "Failed requirement." } ?: "Check its fields."
                 throw IllegalArgumentException("Transaction ${index + 1} of ${entities.size} can't be imported. $reason", e)
             }
-            if (known.add(draft.draft())) {
+            if (known.add(draft.draft().copy(identifiers = null))) {
                 val id = upsert(draft)
                 if (draft.status == "CONFIRMED") enqueue(PendingChangeEntity(transactionId = id, operation = "UPSERT"))
                 inserted++

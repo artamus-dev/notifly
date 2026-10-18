@@ -1,0 +1,8 @@
+{
+  "uniqueId": "org.libpng:libpng",
+  "artifactVersion": "1.6.48",
+  "name": "libpng",
+  "description": "Native PNG library bundled by Tesseract4Android 4.9.0. Copyright (c) 1995-2025 The PNG Reference Library Authors; 2018-2025 Cosmin Truta; 2000-2002, 2004, 2006-2018 Glenn Randers-Pehrson; 1996-1997 Andreas Dilger; and 1995-1996 Guy Eric Schalnat, Group 42, Inc.",
+  "website": "https://github.com/pnggroup/libpng/tree/v1.6.48",
+  "licenses": ["libpng-2.0"]
+}

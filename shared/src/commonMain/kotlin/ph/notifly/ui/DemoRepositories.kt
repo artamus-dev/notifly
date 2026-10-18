@@ -128,8 +128,8 @@ class DemoTransactions(initial: List<Transaction> = listOf(
     override suspend fun byId(id: Long) = rows.value.find { it.id == id }
     override suspend fun importTransactions(transactions: List<Transaction>, onProgress: suspend (Int) -> Unit): Int {
         onProgress(0)
-        val known = rows.value.map { it.copy(id = 0, captureId = null, status = TransactionStatus.NEEDS_REVIEW) }.toMutableSet()
-        val added = transactions.map { it.copy(id = 0, captureId = null, status = TransactionStatus.NEEDS_REVIEW) }.filter { known.add(it) }
+        val known = rows.value.map { it.copy(id = 0, captureId = null, status = TransactionStatus.NEEDS_REVIEW, identifiers = null) }.toMutableSet()
+        val added = transactions.map { it.copy(id = 0, captureId = null, status = TransactionStatus.NEEDS_REVIEW) }.filter { known.add(it.copy(identifiers = null)) }
         added.forEach { upsert(it) }
         transactions.indices.forEach { onProgress(it + 1) }
         return added.size
@@ -315,8 +315,9 @@ class DemoLedger(private val transactions: TransactionRepository, private val bi
     }
     override suspend fun deleteDraft(id: Long) { drafts.value = drafts.value.filterNot { it.id == id } }
     override suspend fun confirmDraft(id: Long, transaction: Transaction): Long {
-        require(drafts.value.any { it.id == id })
-        val saved = transactions.upsert(transaction); deleteDraft(id); return saved
+        val draft = requireNotNull(drafts.value.find { it.id == id })
+        val saved = transactions.upsert(transaction.copy(identifiers = transaction.identifiers ?: draft.identifiers))
+        deleteDraft(id); return saved
     }
 }
 

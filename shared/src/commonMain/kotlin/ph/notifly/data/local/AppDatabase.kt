@@ -8,7 +8,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 
-const val DATABASE_VERSION = 21
+const val DATABASE_VERSION = 22
 
 @Database(
     entities = [TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class, BudgetGroupEntity::class, BudgetGroupCategoryEntity::class, FinancialConfigEntity::class, RecordIdentityAliasEntity::class, DebtEntity::class, DebtPaymentEntity::class],
@@ -36,6 +36,13 @@ val databaseMigrations = arrayOf(
         override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
             connection.prepare("INSERT OR REPLACE INTO pending_changes(transactionId, operation) SELECT id, 'UPSERT' FROM transactions WHERE type = 'TRANSFER' AND status = 'NEEDS_REVIEW' AND currency = 'PHP'").use { it.step() }
             connection.prepare("UPDATE transactions SET status = 'CONFIRMED' WHERE type = 'TRANSFER' AND status = 'NEEDS_REVIEW'").use { it.step() }
+        }
+    },
+    object : androidx.room.migration.Migration(21, 22) {
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            for (table in listOf("transactions", "raw_captures", "captured_drafts")) {
+                connection.prepare("ALTER TABLE $table ADD COLUMN identifiers TEXT").use { it.step() }
+            }
         }
     },
     object : androidx.room.migration.Migration(19, 20) {

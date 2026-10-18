@@ -20,6 +20,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.data.local.PinResult
 import ph.notifly.domain.diagnostics.ErrorReporter
@@ -510,7 +512,7 @@ class TransactionsModel(private val repository: TransactionRepository, ledger: L
         val amount = parseAmountMinor(amountNeedle) ?: 0L.takeIf { amountNeedle.isNotEmpty() && amountNeedle.all { it == '0' } }
         val exactCents = '.' in amountNeedle
         all.copy(rows = all.rows.filter { f.matches(it, zone) && (needle.isEmpty() || amount != null && (if (exactCents) it.amountMinor == amount else it.amountMinor / 100 == amount / 100) || listOfNotNull(it.title, it.category, names[it.accountId], it.toAccountId?.let(names::get),
-            it.sourceApp, it.sourceApp?.let(labels::get)).any { field -> field.contains(needle, ignoreCase = true) }) }, filters = f, query = q)
+            it.sourceApp, it.sourceApp?.let(labels::get)).plus(it.identifiers.orEmpty().map { id -> id.value }).any { field -> field.contains(needle, ignoreCase = true) }) }, filters = f, query = q)
     }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TransactionsState())
     fun search(value: String) { query.value = value }
     /** Lets search match a source app by the name the user sees. */
@@ -578,6 +580,7 @@ data class EditorState(
     val titleError: String? = null, val amountError: String? = null,
     val dateError: String? = null, val timeError: String? = null,
     val sourceText: String? = null, val sourceApp: String? = null, val captureId: Long? = null,
+    val identifiers: List<NotificationIdentifier>? = null,
     val date: String = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date.toString(),
     val time: String = "00:00",
     /** When a new entry's editor opened; null when editing or reviewing an existing one. */
@@ -661,7 +664,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                             time = local.hour.toString().padStart(2, '0') + ":" + local.minute.toString().padStart(2, '0'))
                     }
                     val draft = draftId?.let { value -> ledger.observeDrafts().first().find { it.id == value } }
-                    if (draftId != null && draft == null) { mutableState.value = state.value.copy(ready = false, error = "Draft no longer exists."); return@flow }
+                    if (draftId != null && draft == null) { mutableState.value = state.value.copy(ready = false, error = "Draft no longer exists."); emit(Unit); return@flow }
                     if (draft != null) {
                         val local = draft.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault())
                         mutableState.value = state.value.copy(fromDraft = true, opened = null, title = draft.title, amount = amountText(draft.amountMinor),
@@ -675,7 +678,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     if (billId != null) {
                         val bill = bills?.byId(billId)
                         val due = billDueOn ?: bill?.nextDue
-                        if (bill == null || due == null) { mutableState.value = state.value.copy(ready = false, error = "Bill no longer exists."); return@flow }
+                        if (bill == null || due == null) { mutableState.value = state.value.copy(ready = false, error = "Bill no longer exists."); emit(Unit); return@flow }
                         billDue = due
                         billName = bill.name
                         val categoryId = ledger.observeCategories().first().find { it.type == TransactionType.EXPENSE && it.name == bill.category }?.id
@@ -691,7 +694,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     }
                     if (payingDebtId != null) {
                         val debt = debts?.byId(payingDebtId)
-                        if (debt == null) { mutableState.value = state.value.copy(ready = false, error = "Debt no longer exists."); return@flow }
+                        if (debt == null) { mutableState.value = state.value.copy(ready = false, error = "Debt no longer exists."); emit(Unit); return@flow }
                         val status = debtStatuses(listOf(debt), debts.observePayments().first(), repository.observeAll().first()).single()
                         val amount = status.nextDue?.amountMinor ?: debt.installmentMinor?.coerceAtMost(status.remainingMinor) ?: status.remainingMinor
                         val type = debt.direction.paymentType
@@ -699,10 +702,11 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                         mutableState.value = state.value.copy(type = type, title = debt.name, amount = amount?.takeIf { it > 0 }?.let(::amountText).orEmpty(),
                             category = DEBT_PAYMENTS_CATEGORY, categoryId = categoryId, debtId = debt.id)
                     }
+                    mutableState.value = state.value.copy(identifiers = t?.identifiers ?: draft?.identifiers)
                     val linkedCaptureId = captureId ?: draft?.captureId ?: t?.captureId
                     if (linkedCaptureId != null) {
                         val capture = captures?.observeLog()?.first()?.find { it.id == linkedCaptureId }
-                        mutableState.value = state.value.copy(sourceText = capture?.body, sourceApp = state.value.sourceApp ?: apps.observeAll().first().find { it.packageName == capture?.sourceApp || it.label == capture?.sourceApp }?.packageName, captureId = capture?.id ?: state.value.captureId)
+                        mutableState.value = state.value.copy(sourceText = capture?.body, identifiers = state.value.identifiers ?: capture?.identifiers, sourceApp = state.value.sourceApp ?: apps.observeAll().first().find { it.packageName == capture?.sourceApp || it.label == capture?.sourceApp }?.packageName, captureId = capture?.id ?: state.value.captureId)
                     }
                     mutableState.value = state.value.withBaseline()
                     found = id == 0L || t != null
@@ -807,7 +811,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     ?: Transaction(title = title, amountMinor = amount, type = s.type,
                         status = TransactionStatus.CONFIRMED, category = s.category, categoryId = s.categoryId,
                         occurredAt = occurredAt, createdAt = Clock.System.now(), sourceApp = s.sourceApp,
-                        captureId = s.captureId, accountId = account.id, toAccountId = s.toAccountId, feeMinor = fee)
+                        captureId = s.captureId, accountId = account.id, toAccountId = s.toAccountId, feeMinor = fee, identifiers = s.identifiers)
                 val due = billDue
                 // One commit: the row, its consumed draft, the debt link and the bill settlement stand or fall together.
                 val (savedId, paymentId) = repository.atomically {
@@ -862,7 +866,9 @@ class SettingsModel(private val preferences: AppPreferences, private val accurat
     val accurateOcrAvailable = accurateModel != null
     private val ocrProgress = MutableStateFlow<Int?>(null)
     private val ocrFailed = MutableStateFlow(false)
+    private val ocrOperations = Mutex()
     private var ocrJob: Job? = null
+    private var ocrRequestId = 0L
     val state = combine(preferences.palette, preferences.themeMode, preferences.crashReporting) { palette, mode, crash ->
         SettingsState(palette, mode, crashReporting = crash)
     }
@@ -882,19 +888,29 @@ class SettingsModel(private val preferences: AppPreferences, private val accurat
     /** Turning on downloads the model and stores the choice only once it is verified; off removes it. Never retries by itself. */
     fun accurateOcr(value: Boolean) {
         val model = accurateModel ?: return
+        val requestId = ++ocrRequestId
         ocrJob?.cancel()
+        ocrProgress.value = null
         ocrFailed.value = false
         ocrJob = work {
-            if (value) {
-                ocrProgress.value = 0
-                try {
-                    if (model.download { ocrProgress.value = it }) preferences.setAccurateOcr(true) else ocrFailed.value = true
-                } finally {
-                    ocrProgress.value = null
+            ocrOperations.withLock {
+                if (requestId != ocrRequestId) return@withLock
+                if (value) {
+                    ocrProgress.value = 0
+                    try {
+                        val downloaded = model.download { progress ->
+                            if (requestId == ocrRequestId) ocrProgress.value = progress
+                        }
+                        if (requestId == ocrRequestId) {
+                            if (downloaded) preferences.setAccurateOcr(true) else ocrFailed.value = true
+                        }
+                    } finally {
+                        if (requestId == ocrRequestId) ocrProgress.value = null
+                    }
+                } else {
+                    model.delete()
+                    if (requestId == ocrRequestId) preferences.setAccurateOcr(false)
                 }
-            } else {
-                model.delete()
-                preferences.setAccurateOcr(false)
             }
         }
     }
@@ -1021,7 +1037,7 @@ class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepositor
                 if (!initialized) {
                     ledger.initialize()
                     val bill = if (id == 0L) null else bills.byId(id)
-                    if (id != 0L && bill == null) { mutableState.value = BillEditorState(error = "Bill no longer exists."); return@flow }
+                    if (id != 0L && bill == null) { mutableState.value = BillEditorState(error = "Bill no longer exists."); emit(Unit); return@flow }
                     mutableState.value = BillEditorState(bill, bill?.name.orEmpty(), bill?.let { amountText(it.amountMinor) }.orEmpty(),
                         due = bill?.let { it.nextDue ?: it.startsOn } ?: prefillDue ?: today(), repeat = bill?.repeat ?: BillRepeat.MONTHLY,
                         category = bill?.category ?: "Bills", accountId = bill?.accountId, ready = true)

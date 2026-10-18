@@ -1,0 +1,16 @@
+{
+  "name": "notifly-sync-prototype",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test prototype.test.mjs hosted-cleanup.test.mjs",
+    "test:hosted": "node --test hosted.test.mjs"
+  },
+  "dependencies": {
+    "jose": "6.2.12"
+  },
+  "devDependencies": {
+    "wrangler": "4.151.1"
+  },
+  "engines": { "node": ">=22" }
+}

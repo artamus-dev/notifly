@@ -9,9 +9,12 @@ import java.net.URL
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import ph.notifly.domain.source.OcrLine
 
@@ -57,11 +60,27 @@ class TesseractTextRecognizer(private val models: OcrModels) : TextRecognizer {
  * from a file path; the accurate one is downloaded only when the user asks. Nothing here is logged,
  * and the download request carries no data from the app.
  */
-class OcrModels(private val context: Context) : AccurateOcrModel {
-    private val root = File(context.noBackupFilesDir, "ocr")
-    private val bestFile = File(root, "best/tessdata/eng.traineddata")
+class OcrModels private constructor(private val context: Context, private val config: Config) : AccurateOcrModel {
+    constructor(context: Context) : this(context, Config(
+        File(context.noBackupFilesDir, "ocr"),
+        { URL(BEST_URL).openConnection() as HttpURLConnection },
+        BEST_SIZE,
+        BEST_SHA256,
+    ))
 
-    fun hasBest() = bestFile.length() == BEST_SIZE
+    internal constructor(
+        context: Context,
+        root: File,
+        connectionFactory: () -> HttpURLConnection,
+        expectedSize: Long,
+        expectedSha256: String,
+    ) : this(context, Config(root, connectionFactory, expectedSize, expectedSha256))
+
+    private val root = config.root
+    private val bestFile = File(root, "best/tessdata/eng.traineddata")
+    private val operations = Mutex()
+
+    fun hasBest() = bestFile.length() == config.expectedSize
 
     /** The directory that contains `tessdata/`: the accurate model when it is downloaded, else the bundled one. */
     fun dataPath(): String = if (hasBest()) File(root, "best").path else bundledPath()
@@ -81,11 +100,12 @@ class OcrModels(private val context: Context) : AccurateOcrModel {
         return File(root, "fast").path
     }
 
-    override suspend fun download(onProgress: (Int) -> Unit): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun download(onProgress: (Int) -> Unit): Boolean = operations.withLock {
+        withContext(Dispatchers.IO) {
         bestFile.parentFile!!.mkdirs()
-        val temp = File(bestFile.parentFile, "eng.traineddata.part")
+        val temp = File(bestFile.parentFile, "eng.traineddata.${UUID.randomUUID()}.part")
         try {
-            val connection = URL(BEST_URL).openConnection() as HttpURLConnection
+            val connection = config.connectionFactory()
             connection.connectTimeout = 15_000
             connection.readTimeout = 30_000
             try {
@@ -101,16 +121,17 @@ class OcrModels(private val context: Context) : AccurateOcrModel {
                             val read = input.read(buffer)
                             if (read < 0) break
                             total += read
-                            if (total > BEST_SIZE) return@withContext false
+                            if (total > config.expectedSize) return@withContext false
                             output.write(buffer, 0, read)
                             digest.update(buffer, 0, read)
-                            val percent = (total * 100 / BEST_SIZE).toInt()
+                            val percent = (total * 100 / config.expectedSize).toInt()
                             if (percent != shown) { shown = percent; onProgress(percent) }
                         }
                     }
                 }
                 val hash = digest.digest().joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
-                if (total != BEST_SIZE || hash != BEST_SHA256) return@withContext false
+                if (total != config.expectedSize || hash != config.expectedSha256) return@withContext false
+                coroutineContext.ensureActive()
                 Files.move(temp.toPath(), bestFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
                 true
             } finally {
@@ -123,11 +144,21 @@ class OcrModels(private val context: Context) : AccurateOcrModel {
         } finally {
             temp.delete()
         }
+        }
     }
 
     override suspend fun delete() {
-        withContext(Dispatchers.IO) { File(root, "best").deleteRecursively() }
+        operations.withLock {
+            withContext(Dispatchers.IO) { File(root, "best").deleteRecursively() }
+        }
     }
+
+    private data class Config(
+        val root: File,
+        val connectionFactory: () -> HttpURLConnection,
+        val expectedSize: Long,
+        val expectedSha256: String,
+    )
 
     private companion object {
         const val ASSET = "tessdata/eng.traineddata"

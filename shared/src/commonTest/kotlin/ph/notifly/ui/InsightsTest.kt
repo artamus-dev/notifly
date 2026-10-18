@@ -40,6 +40,23 @@ class InsightsTest {
         assertEquals(shares, chartSlices(shares, 5))
     }
 
+    @Test fun sankeyWeightsPreserveSmallSharesAndAvoidLongOverflow() {
+        assertEquals(0.0005f, sankeyWeight(1L, 2_000L))
+        assertEquals(0f, sankeyWeight(1L, 0L))
+        assertEquals(0f, sankeyWeight(0L, 1L))
+        assertEquals(1f, sankeyWeight(Long.MAX_VALUE - 1L, Long.MAX_VALUE))
+    }
+
+    @Test fun sankeyBalanceMappingHandlesEmptyAndOneSidedPeriodsExactly() {
+        assertEquals(SankeyBalanceAmounts(0L, 0L, 0L), sankeyBalanceAmounts(0L, 0L))
+        assertEquals(SankeyBalanceAmounts(500L, 0L, 500L), sankeyBalanceAmounts(500L, 0L))
+        assertEquals(SankeyBalanceAmounts(500L, 500L, 0L), sankeyBalanceAmounts(0L, 500L))
+        assertEquals(SankeyBalanceAmounts(Long.MAX_VALUE, 0L, 1L),
+            sankeyBalanceAmounts(Long.MAX_VALUE, Long.MAX_VALUE - 1L))
+        assertEquals(SankeyBalanceAmounts(Long.MAX_VALUE, Long.MAX_VALUE, 0L),
+            sankeyBalanceAmounts(0L, Long.MAX_VALUE))
+    }
+
     @Test fun transferFeesGetTheirOwnShareSoCategoriesSumToSpent() {
         val fee = row("2026-09-24", 50_000, TransactionType.TRANSFER, "Transfer").copy(feeMinor = 1_500)
         val w = windowInsights(rows + fee, today, 7, zone)
