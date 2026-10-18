@@ -61,9 +61,18 @@ jobs:
           python tools/check_money.py
           python -m unittest discover -s tools -p 'test_*.py'
 
+      # Key on the script so a VERSION/SHA256 bump refetches; saved copies passed its checksum.
+      - name: Cache classifier model
+        id: model-cache
+        if: env.HAS_MODEL == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: shared/src/main/assets/notification_model.json
+          key: notifly-model-${{ runner.os }}-${{ hashFiles('tools/fetch_model.sh') }}
+
       # Fork and Dependabot runs have no secret; model tests skip and the build uses rules only.
       - name: Fetch classifier model
-        if: env.HAS_MODEL == 'true'
+        if: env.HAS_MODEL == 'true' && steps.model-cache.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ secrets.NOTIFLY_MODEL_TOKEN }}
         run: '& "C:/Program Files/Git/bin/bash.exe" tools/fetch_model.sh'
@@ -145,13 +154,18 @@ jobs:
           ./gradlew --stop
       - name: Boot isolated emulator
         run: |
-          mkdir -p temp/android-checks
-          sudo chmod 666 /dev/kvm
-          df -h / | tee temp/android-checks/disk.txt
-          echo no | avdmanager create avd --name notifly_ci --package "$SYSTEM_IMAGE" --device pixel_6
-          "$ANDROID_HOME/emulator/emulator" -avd notifly_ci -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -partition-size 4096 > temp/android-checks/emulator.log 2>&1 &
-          timeout 180 adb -s emulator-5554 wait-for-device
-          timeout 180 bash -c 'until [ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+          New-Item -ItemType Directory -Force temp/android-checks | Out-Null
+          Get-PSDrive C | Format-Table | Out-File temp/android-checks/disk.txt
+          'no' | avdmanager create avd --force --name notifly_ci --package $env:SYSTEM_IMAGE --device pixel_6
+          Start-Process -FilePath "$env:ANDROID_HOME/emulator/emulator.exe" -WindowStyle Hidden `
+            -RedirectStandardOutput temp/android-checks/emulator.log -RedirectStandardError temp/android-checks/emulator.err `
+            -ArgumentList '-avd','notifly_ci','-port','5554','-no-window','-no-audio','-no-boot-anim','-no-snapshot','-gpu','swiftshader_indirect','-partition-size','4096'
+          $deadline = (Get-Date).AddSeconds(360)
+          do {
+            Start-Sleep -Seconds 3
+            $booted = (adb -s emulator-5554 shell getprop sys.boot_completed 2>$null) -join ''
+          } until ($booted.Trim() -eq '1' -or (Get-Date) -gt $deadline)
+          if ($booted.Trim() -ne '1') { throw 'emulator did not boot' }
           adb -s emulator-5554 shell input keyevent 82
       - name: Verify requested tests and collect synthetic captures
         run: python tools/run_android_checks.py --serial emulator-5554 --no-build
@@ -165,4 +179,6 @@ jobs:
           if-no-files-found: error
       - name: Stop owned emulator
         if: always()
-        run: adb -s emulator-5554 emu kill || true
+        run: |
+          adb -s emulator-5554 emu kill
+          exit 0
