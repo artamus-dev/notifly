@@ -548,13 +548,11 @@ class TransactionsModel(private val repository: TransactionRepository, ledger: L
         val pending = rows.filter { it.status == TransactionStatus.NEEDS_REVIEW }
         if (pending.isEmpty() || !mutableBatchBusy.compareAndSet(false, true)) return work {}
         return work {
-            try {
-                repository.atomically { pending.forEach { repository.upsert(it.copy(status = TransactionStatus.CONFIRMED)) } }
-                pending.forEach { recordConfirmation(it.sourceApp, it.type) }
-                onDone()
-                mutableEvents.emit(UiEvent.Message("${pending.size} transactions confirmed"))
-            } finally { mutableBatchBusy.value = false }
-        }
+            repository.atomically { pending.forEach { repository.upsert(it.copy(status = TransactionStatus.CONFIRMED)) } }
+            pending.forEach { recordConfirmation(it.sourceApp, it.type) }
+            onDone()
+            mutableEvents.emit(UiEvent.Message("${pending.size} transactions confirmed"))
+        }.releasingBatch()
     }
     /**
      * Deletes [rows] in one unit, without an undo payload: either every row goes (with its bill settlements and
@@ -563,14 +561,14 @@ class TransactionsModel(private val repository: TransactionRepository, ledger: L
     fun deleteAll(rows: List<Transaction>, onDone: () -> Unit = {}): kotlinx.coroutines.Job {
         if (rows.isEmpty() || !mutableBatchBusy.compareAndSet(false, true)) return work {}
         return work {
-            try {
-                repository.atomically { rows.forEach { repository.delete(it.id) } }
-                rows.filter { it.status == TransactionStatus.NEEDS_REVIEW }.forEach { recordDiscard(it.sourceApp, it.type) }
-                onDone()
-                mutableEvents.emit(UiEvent.Message("${rows.size} transactions deleted"))
-            } finally { mutableBatchBusy.value = false }
-        }
+            repository.atomically { rows.forEach { repository.delete(it.id) } }
+            rows.filter { it.status == TransactionStatus.NEEDS_REVIEW }.forEach { recordDiscard(it.sourceApp, it.type) }
+            onDone()
+            mutableEvents.emit(UiEvent.Message("${rows.size} transactions deleted"))
+        }.releasingBatch()
     }
+    /** Clears [batchBusy] only once the job completes, so [work]'s failure message is emitted before the batch reads as idle. */
+    private fun kotlinx.coroutines.Job.releasingBatch() = apply { invokeOnCompletion { mutableBatchBusy.value = false } }
 }
 
 data class EditorState(
