@@ -86,6 +86,10 @@ jobs:
       - name: Unit tests and debug APK
         run: ./gradlew :shared:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug
 
+      # The build regenerates this file from resolved dependencies; a diff means it was committed stale.
+      - name: Library definitions current
+        run: git diff --exit-code -- shared/src/commonMain/composeResources/files/aboutlibraries.json
+
       # Separate invocation so lint still reports when tests fail. Running lint and Robolectric
       # workers in one build risks OOM on the 7 GB runner.
       - name: Lint

@@ -25,6 +25,8 @@ Notifications are parsed on-device only from explicitly allowed apps.
 ## Before work
 
 - Read `KNOWN_ISSUES.md` before investigating unexpected behaviour.
+- Before taking a known issue, `git fetch` and run `python tools/claims.py KI-NNN` to see
+  whether another session's handoff already claims it; name the KI IDs you take in your handoff.
 - Run `python tools/setup_agent.py` before the first commit in a worktree; it sets
   repository-local verified GitHub noreply identity. Run with `--check` before committing.
 - Follow session handoff rules supplied by the environment. Keep one authoritative

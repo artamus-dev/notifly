@@ -142,9 +142,12 @@ Run at most three implementation agents in parallel; more trips shared rate limi
 each runs its own Gradle daemons. A paused agent's worktree can be pruned; its branch
 survives, so recreate the worktree from that branch or relaunch with a restart note.
 
+Before an agent writes its result for a shared target branch, it fetches again and rebases
+if the target moved; other sessions push to build branches while it works.
+
 Compose resource processing regenerates `shared/src/commonMain/composeResources/files/aboutlibraries.json`
-(`shared/build.gradle.kts`). Commit a diff there only with a `:shared` dependency change;
-otherwise restore the file before committing.
+(`shared/build.gradle.kts`); CI fails when the committed copy is stale. Commit a diff there
+only with a dependency change; otherwise restore the file before committing.
 
 Handoffs live at the exact worktree-specific Git path returned by
 `git rev-parse --path-format=absolute --git-path handoffs`. Follow environment rules
@@ -175,6 +178,7 @@ Before creation review the full diff against that base with `codex-review`: empt
 inputs, duplicates, rounding/sums, nulls, privacy and migration numbering. Use body
 files to preserve multiline text. Link every worked-on PR with T3 `link_pull_request`.
 
-Report implementation separately from verification. Record measured test counts,
+Report implementation separately from verification. `python tools/test_summary.py` sums JVM
+results per module after a Gradle test run. Record measured test counts,
 skips, warnings, missing checks and known limitations; no performance claims without
 measurements. For monitoring, use T3's watcher rather than custom polling loops.
