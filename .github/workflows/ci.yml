@@ -163,33 +163,33 @@ jobs:
           New-Item -ItemType Directory -Force $avdDir | Out-Null
           Set-Content "$avdHome/notifly_ci.ini" "avd.ini.encoding=UTF-8`npath=$avdDir`ntarget=android-37.0"
           Set-Content "$avdDir/config.ini" @"
-avd.ini.encoding=UTF-8
-AvdId=notifly_ci
-avd.ini.displayname=notifly_ci
-abi.type=x86_64
-hw.cpu.arch=x86_64
-hw.cpu.ncore=2
-hw.ramSize=2048
-hw.gpu.enabled=yes
-hw.gpu.mode=software
-hw.lcd.width=720
-hw.lcd.height=1600
-hw.lcd.density=320
-hw.keyboard=yes
-hw.mainKeys=no
-hw.audioInput=no
-hw.audioOutput=no
-hw.camera.back=none
-hw.camera.front=none
-hw.sdCard=no
-disk.dataPartition.size=4G
-image.sysdir.1=system-images/android-37.0/google_apis/x86_64/
-tag.id=google_apis
-target=android-37.0
-skin.name=720x1600
-showDeviceFrame=no
-fastboot.forceColdBoot=yes
-"@
+          avd.ini.encoding=UTF-8
+          AvdId=notifly_ci
+          avd.ini.displayname=notifly_ci
+          abi.type=x86_64
+          hw.cpu.arch=x86_64
+          hw.cpu.ncore=2
+          hw.ramSize=2048
+          hw.gpu.enabled=yes
+          hw.gpu.mode=software
+          hw.lcd.width=720
+          hw.lcd.height=1600
+          hw.lcd.density=320
+          hw.keyboard=yes
+          hw.mainKeys=no
+          hw.audioInput=no
+          hw.audioOutput=no
+          hw.camera.back=none
+          hw.camera.front=none
+          hw.sdCard=no
+          disk.dataPartition.size=4G
+          image.sysdir.1=system-images/android-37.0/google_apis/x86_64/
+          tag.id=google_apis
+          target=android-37.0
+          skin.name=720x1600
+          showDeviceFrame=no
+          fastboot.forceColdBoot=yes
+          "@
           Start-Process -FilePath "$env:ANDROID_HOME/emulator/emulator.exe" -WindowStyle Hidden `
             -RedirectStandardOutput temp/android-checks/emulator.log -RedirectStandardError temp/android-checks/emulator.err `
             -ArgumentList '-avd','notifly_ci','-port','5554','-no-window','-no-audio','-no-boot-anim','-no-snapshot','-gpu','swiftshader_indirect','-partition-size','4096'
