@@ -13,6 +13,7 @@ uiautomator. Debug and release builds both show as "Notifly" and the sheet reord
 run `burst` right after `share` to see which one opened and what the snackbar said.
 """
 import argparse
+import hashlib
 import os
 import re
 import subprocess
@@ -23,6 +24,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 IMAGE = "BPI_Saved_17102026.png"
+REMOTE = f"/sdcard/Pictures/{IMAGE}"
+STAMP = ROOT / "temp" / "share_test_image.sha256"
 LINES = ("[TEST] Transfer successful", "Amount PHP 150.00", "From account ending 1234", "Ref No. TEST000901")
 
 
@@ -70,6 +73,8 @@ def share(serial, target):
     with tempfile.TemporaryDirectory() as tmp:
         local = Path(tmp) / IMAGE
         draw(local)
+        STAMP.parent.mkdir(parents=True, exist_ok=True)
+        STAMP.write_text(hashlib.sha256(local.read_bytes()).hexdigest())
         adb(serial, "shell", "mkdir", "-p", "/sdcard/Pictures")
         adb(serial, "push", str(local), "/sdcard/Pictures/")
     adb(serial, "shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
@@ -104,9 +109,16 @@ def burst(serial, count, interval, out):
 
 
 def cleanup(serial):
-    adb(serial, "shell", "rm", "-f", f"/sdcard/Pictures/{IMAGE}")
+    """Delete the device copy only when it is byte-identical to the image `share` pushed; the filename alone is not ownership."""
+    if not STAMP.exists():
+        sys.exit(f"{STAMP} missing; no pushed image to match, leaving {REMOTE} alone")
+    remote = hashlib.sha256(adb(serial, "exec-out", "cat", REMOTE, binary=True)).hexdigest()
+    if remote != STAMP.read_text().strip():
+        sys.exit(f"{REMOTE} is not the image this tool pushed; leaving it alone")
+    adb(serial, "shell", "rm", "-f", REMOTE)
     adb(serial, "shell", "content", "delete", "--uri", "content://media/external/images/media",
-        "--where", f"_display_name='{IMAGE}'")
+        "--where", f"_data='{REMOTE}'")
+    STAMP.unlink()
 
 
 def main(argv):

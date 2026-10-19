@@ -4,8 +4,10 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
@@ -13,6 +15,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
@@ -52,11 +55,12 @@ class HomeAccountsTest {
     private val prefs = AppPreferences(store)
     private val model = HomeModel(transactions, DemoAllowList(), prefs, ledger)
 
-    private fun start() {
+    // A fixed height keeps the grid overflowing on tall screens, which edge auto-scroll needs.
+    private fun start(height: androidx.compose.ui.unit.Dp? = null) {
         compose.setContent {
             val snackbar = remember { SnackbarHostState() }
             LaunchedEffect(model) { model.events.collect { if (it is UiEvent.Message) snackbar.showSnackbar(it.text) } }
-            NotiflyTheme { HomeScreen(model, snackbar = snackbar) }
+            NotiflyTheme { androidx.compose.foundation.layout.Box(if (height == null) Modifier else Modifier.height(height)) { HomeScreen(model, snackbar = snackbar) } }
         }
         compose.waitUntil { model.state.value.loaded }
         compose.onNodeWithText("Reorder").performScrollTo().performClick()
@@ -215,7 +219,7 @@ class HomeAccountsTest {
     }
 
     @Test fun holdingAtBottomAndTopEdgesScrollsAndSaves() {
-        start()
+        start(height = 600.dp)
         grid().performScrollToIndex(2)
         val bounds = grid().fetchSemanticsNode().boundsInRoot
         val start = handle("Account 1") - bounds.topLeft

@@ -58,7 +58,9 @@ jobs:
       - name: Agent tooling and exact-money guard
         run: |
           python tools/check_money.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m unittest discover -s tools -p 'test_*.py'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # Key on the script so a VERSION/SHA256 bump refetches; saved copies passed its checksum.
       - name: Cache classifier model
@@ -155,6 +157,7 @@ jobs:
       - name: Build test APK
         run: |
           ./gradlew :shared:assembleDebugAndroidTest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./gradlew --stop
       # The Windows runner kills a step's child processes when the step ends, so boot and checks share one step.
       - name: Boot isolated emulator, verify requested tests and collect synthetic captures
@@ -199,7 +202,13 @@ jobs:
           $reuse = (Test-Path "$avdDir/snapshots/default_boot") -and (Test-Path $stamp) -and
             ((Get-Content $stamp -Raw) -eq $fingerprint)
           # -no-snapshot-save on every run discards test state, so each run starts from the same clean device.
-          $emulatorArgs = '-avd','notifly_ci','-port','5554','-no-window','-no-audio','-no-boot-anim','-no-snapshot-save','-gpu','swiftshader_indirect'
+          # Another session may own emulator-5554; take the first even console port nobody is using.
+          $busy = (adb devices) -join ' '
+          $port = (5554..5584 | Where-Object { $_ % 2 -eq 0 -and $busy -notmatch "emulator-$_" } | Select-Object -First 1)
+          if (-not $port) { throw 'no free emulator port' }
+          $serial = "emulator-$port"
+          "NOTIFLY_EMULATOR=$serial" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          $emulatorArgs = '-avd','notifly_ci','-port',"$port",'-no-window','-no-audio','-no-boot-anim','-no-snapshot-save','-gpu','swiftshader_indirect'
           if (-not $reuse) {
             Remove-Item -Recurse -Force $avdDir, "$avdHome/notifly_ci.ini" -ErrorAction SilentlyContinue
             New-Item -ItemType Directory -Force $avdDir | Out-Null
@@ -214,21 +223,21 @@ jobs:
           $deadline = (Get-Date).AddSeconds(360)
           do {
             Start-Sleep -Seconds 3
-            $booted = (adb -s emulator-5554 shell getprop sys.boot_completed 2>$null) -join ''
+            $booted = (adb -s $serial shell getprop sys.boot_completed 2>$null) -join ''
           } until ($booted.Trim() -eq '1' -or (Get-Date) -gt $deadline)
           if ($booted.Trim() -ne '1') { throw 'emulator did not boot' }
           $bootSeconds = [int]((Get-Date) - $started).TotalSeconds
           "reuse=$reuse bootSeconds=$bootSeconds" | Tee-Object temp/android-checks/boot.txt
           if (-not $reuse) {
             # Saved before any APK install, so the snapshot holds only a freshly booted device.
-            adb -s emulator-5554 emu avd snapshot save default_boot
+            adb -s $serial emu avd snapshot save default_boot
             Set-Content $stamp $fingerprint -NoNewline
           } elseif ($bootSeconds -gt 90) {
             # A rejected snapshot falls back to a cold boot; drop the stamp so the next run saves a fresh one.
             Remove-Item $stamp
           }
-          adb -s emulator-5554 shell input keyevent 82
-          python tools/run_android_checks.py --serial emulator-5554 --no-build
+          adb -s $serial shell input keyevent 82
+          python tools/run_android_checks.py --serial $serial --no-build
       - name: Upload UI results and screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -238,7 +247,7 @@ jobs:
           retention-days: 7
           if-no-files-found: error
       - name: Stop owned emulator
-        if: always()
+        if: always() && env.NOTIFLY_EMULATOR != ''
         run: |
-          adb -s emulator-5554 emu kill
+          adb -s $env:NOTIFLY_EMULATOR emu kill
           exit 0
