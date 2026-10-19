@@ -36,25 +36,29 @@ fields, never notification bodies, source capture identifiers, or device-only
 notes. This policy must be updated with the chosen service, storage region,
 retention, and account-deletion procedure before cloud sync is enabled.
 
-Notifly includes an opt-in crash reporter (Sentry), off by default. It does not
-initialize until you turn on "Send crash reports" in Settings, and stops
-transmitting immediately if you turn it back off. Builds without a Sentry
-project configured show the setting as "Not available in this build" and never
-send reports. When enabled, a crash or
-error report sent to Sentry contains: the exception type, a stack trace, device
-model, and OS/app version. It never contains: notification bodies, exception
-messages (stripped before sending, since a message can quote parsed
-notification text), screenshots, view hierarchies, or transaction data.
-Performance tracing, structured logs, and transaction metrics are enabled only
-while the setting is on. Logs accept only the fixed message "Error reported".
-Metrics count parsed, reviewed, kept, discarded, confirmed, and capture-to-manual conversions. They include only a fixed reason category,
-transaction direction,
-and source app package; automatic user, device, amount, merchant, account, and
-notification attributes are removed before sending. Session replay remains
-disabled. Two accepted limitations of this model: a crash in the first moments of
-app startup, before your
-preference loads, is not captured; and a report already queued on the device
-before you turn reporting off may still be delivered once you turn it back on.
+Notifly offers two independent Sentry settings, both off by default:
+
+- "Send crash reports" sends exception types, stack traces, device model and
+  OS/app versions. Exception messages and breadcrumbs are stripped before sending
+  because they can contain private text.
+- "Send usage statistics" sends performance traces, fixed diagnostic logs (only
+  "Error reported"), error counts and counts of captures parsed, reviewed, kept,
+  discarded, confirmed or converted to manual entries. Count attributes include
+  only a fixed reason category, transaction direction and source app package
+  identifier. Automatic user, device, amount, merchant, account and notification
+  attributes are removed from metrics before sending.
+
+Neither setting sends notification bodies, shared images, screenshots, view
+hierarchies or transaction details such as amounts, merchants or accounts.
+Session replay is disabled. Sentry initializes only after at least one setting
+is enabled. Each type of transmission requires its corresponding setting;
+turning both off closes Sentry. Builds without a Sentry project configured show
+both settings as "Not available in this build" and never send reports or metrics.
+Usage consent stays on the device and is not included in exported backups.
+
+Two accepted limitations: crashes before the preference loads are not captured;
+data already queued before disabling a setting may be delivered if that setting
+is enabled again. The public policy is at https://notifly.bsumatra.dev/privacy.
 
 There are no advertising SDKs. Android backup is disabled. You can save a
 backup file yourself from Settings > Your data; it holds your accounts,
