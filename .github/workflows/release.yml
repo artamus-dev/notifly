@@ -116,6 +116,10 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Remove signing key
+        if: always()
+        run: rm -f release.keystore
+
       - name: Register Sentry release
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}

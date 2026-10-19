@@ -130,7 +130,7 @@ class TransactionDataControlsTest {
             screenshot(context, "import-complete.png")
             val imported = runBlocking { destination.observeAll().first() }.filter { it.id !in initial.map { row -> row.id } }
             assertEquals(4, imported.size)
-            assertTrue(imported.all { it.status == TransactionStatus.NEEDS_REVIEW })
+            assertTrue(imported.all { it.status == if (it.type == ph.notifly.domain.model.TransactionType.TRANSFER) TransactionStatus.CONFIRMED else TransactionStatus.NEEDS_REVIEW })
             assertEquals(initial.filter { it.status == TransactionStatus.CONFIRMED }.sumOf {
                 when (it.type) { ph.notifly.domain.model.TransactionType.INCOME -> it.amountMinor
                     ph.notifly.domain.model.TransactionType.EXPENSE -> -it.amountMinor

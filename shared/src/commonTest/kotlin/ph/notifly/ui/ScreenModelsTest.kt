@@ -312,6 +312,21 @@ class ScreenModelsTest {
         } finally { Dispatchers.resetMain() }
     }
 
+    @Test fun hideRewardsFilterHidesOnlyInterestAndCashbackIncome() {
+        val zone = kotlinx.datetime.TimeZone.of("Asia/Manila")
+        fun row(type: TransactionType, category: String) = ph.notifly.domain.model.Transaction(title = "[TEST] reward", amountMinor = 100, type = type,
+            status = TransactionStatus.CONFIRMED, category = category, occurredAt = kotlin.time.Instant.parse("2026-10-01T00:00:00Z"),
+            sourceApp = null, captureId = null, accountId = 1)
+        val hide = TransactionFilters(hideRewards = true)
+        assertFalse(hide.matches(row(TransactionType.INCOME, "Interest"), zone))
+        assertFalse(hide.matches(row(TransactionType.INCOME, "cashback"), zone))
+        assertTrue(hide.matches(row(TransactionType.INCOME, "Salary"), zone))
+        assertTrue(hide.matches(row(TransactionType.EXPENSE, "Interest"), zone), "only income is hidden")
+        assertTrue(TransactionFilters().matches(row(TransactionType.INCOME, "Interest"), zone))
+        val pending = row(TransactionType.INCOME, "Interest").copy(status = TransactionStatus.NEEDS_REVIEW)
+        assertTrue(hide.copy(needsReview = true).matches(pending, zone), "review list keeps pending rewards")
+    }
+
     @Test fun transactionFiltersCombineDimensions() {
         val zone = kotlinx.datetime.TimeZone.of("Asia/Manila")
         // 23:30 UTC on Oct 31 is already Nov 1 in Manila.

@@ -49,7 +49,7 @@ def parse_result(output, selector):
     finished = {(r.get("class"), r.get("test")) for r in completed}
     if started - finished:
         errors.append("A started test has no completion record")
-    return {"selector": selector, "tests": completed, "errors": errors, "passed": not errors}
+    return {"selector": selector, "tests": matching, "errors": errors, "passed": not errors}
 
 
 def command(args, timeout=60):

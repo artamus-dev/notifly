@@ -70,7 +70,9 @@ data class FinancialConfiguration(val monthlyCapMinor: Long? = null, val planned
 }
 
 val DEFAULT_EXPENSE_CATEGORIES = listOf("Food", "Transport", "Bills", "Shopping", DEBT_PAYMENTS_CATEGORY, "Other")
-val DEFAULT_INCOME_CATEGORIES = listOf("Salary", "Business", "Interest", "Refunds", "Gifts", "Other")
+const val INTEREST_CATEGORY = "Interest"
+const val CASHBACK_CATEGORY = "Cashback"
+val DEFAULT_INCOME_CATEGORIES = listOf("Salary", "Business", INTEREST_CATEGORY, CASHBACK_CATEGORY, "Refunds", "Gifts", "Other")
 
 data class CapturedDraft(
     val id: Long = 0, val captureId: Long? = null, val title: String, val amountMinor: Long,

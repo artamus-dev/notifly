@@ -51,7 +51,7 @@ class NotiflyApplication : Application(), KoinComponent {
             .setPeriodic(java.util.concurrent.TimeUnit.HOURS.toMillis(6))
             .setPersisted(true)
             .build())
-        ph.notifly.android.service.scheduleBillReminders(this)
+        ph.notifly.android.service.checkAndRescheduleBillReminders(this)
 
         scope.launch {
             preferences.crashReporting.collect { enabled ->

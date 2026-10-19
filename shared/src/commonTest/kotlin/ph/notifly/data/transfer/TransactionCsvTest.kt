@@ -138,6 +138,7 @@ class TransactionCsvTest {
         val rows = TransactionCsv.decodeEntries(csv).map { it.transaction }
         assertEquals(listOf(TransactionType.TRANSFER, TransactionType.EXPENSE, TransactionType.INCOME), rows.map { it.type })
         assertEquals("Unpaid", rows[0].note)
+        assertEquals(TransactionStatus.NEEDS_REVIEW, rows[0].status)
     }
 
     @Test fun budgeDuplicateTransfersStayDistinct() {

@@ -42,6 +42,12 @@ class DeviceResultTest(unittest.TestCase):
         self.assertFalse(parse_result(raw, CLASS)['passed'])
         self.assertFalse(parse_result(raw, 'ph.notifly.ui.OtherTest')['passed'])
 
+    def test_combined_run_counts_only_the_selected_classes_tests(self):
+        other = 'ph.notifly.ui.OtherTest'
+        raw = output(cls=f'{CLASS},{other}')
+        self.assertEqual([CLASS], [t['class'] for t in parse_result(raw, CLASS)['tests']])
+        self.assertEqual([other], [t['class'] for t in parse_result(raw, other)['tests']])
+
 class DeviceRunnerTest(unittest.TestCase):
     def test_runs_all_selectors_in_one_instrumentation_and_persists_report(self):
         with tempfile.TemporaryDirectory() as directory:

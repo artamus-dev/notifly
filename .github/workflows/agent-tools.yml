@@ -34,4 +34,5 @@ jobs:
       - name: Validate client configuration and offline tooling tests
         run: |
           python tools/check_agent_config.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m unittest discover -s tools -p 'test_*.py'

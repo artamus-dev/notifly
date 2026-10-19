@@ -180,7 +180,8 @@ object TransactionCsv {
                 else -> {
                     val t = row.entry.transaction
                     val note = listOf(t.note, other.entry.transaction.note).flatMap { it.split(" · ") }.filter { it.isNotEmpty() }.distinct().joinToString(" · ")
-                    Entry(t.copy(title = "Transfer to ${other.entry.accountName}", amountMinor = other.amount(), type = TransactionType.TRANSFER, status = TransactionStatus.CONFIRMED,
+                    Entry(t.copy(title = "Transfer to ${other.entry.accountName}", amountMinor = other.amount(), type = TransactionType.TRANSFER,
+                        status = if (row.paid) TransactionStatus.CONFIRMED else TransactionStatus.NEEDS_REVIEW,
                         feeMinor = row.amount() - other.amount(), note = note),
                         accountName = row.entry.accountName, toAccountName = other.entry.accountName)
                 }
