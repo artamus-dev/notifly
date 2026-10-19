@@ -30,6 +30,34 @@ import okio.FileSystem
 import okio.Path.Companion.toOkioPath
 
 class AppPreferencesTest {
+    @Test fun notificationSettingsPersistAndBackupExcludesDeliveryHistory() = runBlocking {
+        val store = memoryStore()
+        val prefs = AppPreferences(store)
+        assertEquals(ph.notifly.domain.model.NotificationSettings(), prefs.notificationSettings.first())
+        prefs.setReviewReminders(true)
+        prefs.setCaptureAlerts(true)
+        prefs.setBudgetAlerts(true)
+        prefs.setWeeklySummary(true)
+        prefs.setNotificationTime(20 * 60 + 15)
+        prefs.setBudgetAlertPercent(90)
+        prefs.setSummaryDay(5)
+        prefs.markRoutineNotificationSent("2026-10-19", "2026-10-12", setOf("2026-10-01:monthly:90"))
+        prefs.setCaptureAlertSent(true)
+        val expected = ph.notifly.domain.model.NotificationSettings(true, true, true, true, 1215, 90, 5)
+        assertEquals(expected, AppPreferences(store).notificationSettings.first())
+        val restored = AppPreferences(memoryStore())
+        restored.restore(prefs.backup())
+        assertEquals(expected, restored.notificationSettings.first())
+        assertEquals(null, restored.routineNotificationSent.first())
+        assertEquals(null, restored.weeklySummarySent.first())
+        assertEquals(emptySet(), restored.budgetAlertsSent.first())
+        assertEquals(false, restored.captureAlertSent.first())
+        assertFailsWith<IllegalArgumentException> { prefs.setNotificationTime(1440) }
+        assertFailsWith<IllegalArgumentException> { prefs.setBudgetAlertPercent(0) }
+        assertFailsWith<IllegalArgumentException> { prefs.setSummaryDay(8) }
+        Unit
+    }
+
     @Test fun recentSearchesAreLocalOrderedBoundedAndClearable() = runBlocking {
         val store = memoryStore()
         val preferences = AppPreferences(store)
