@@ -115,9 +115,13 @@ def cleanup(serial):
     remote = hashlib.sha256(adb(serial, "exec-out", "cat", REMOTE, binary=True)).hexdigest()
     if remote != STAMP.read_text().strip():
         sys.exit(f"{REMOTE} is not the image this tool pushed; leaving it alone")
+    # MediaStore records the canonical volume path, not the /sdcard symlink.
+    canonical = adb(serial, "shell", "readlink", "-f", REMOTE).strip()
+    if not canonical.startswith("/storage/") or "'" in canonical or "\n" in canonical:
+        sys.exit(f"Unexpected canonical image path: {canonical!r}; leaving {REMOTE} alone")
     adb(serial, "shell", "rm", "-f", REMOTE)
     adb(serial, "shell", "content", "delete", "--uri", "content://media/external/images/media",
-        "--where", f"_data='{REMOTE}'")
+        "--where", f"_data='{canonical}'")
     STAMP.unlink()
 
 
