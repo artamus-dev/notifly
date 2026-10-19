@@ -853,6 +853,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                         model.filter(f.copy(types = if (type in f.types) f.types - type else f.types + type))
                     }
                 }
+                Chip("Hide interest & cashback", Res.drawable.symbol_visibility_off, f.hideRewards) { model.filter(f.copy(hideRewards = !f.hideRewards)) }
             }
         }
         ReadErrorBanner(read.failed && read.loaded, model::retryRead, Modifier.padding(horizontal = Space.lg))
@@ -1187,7 +1188,7 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                 TransactionType.entries.indexOf(s.type)) { model.edit(type = TransactionType.entries[it]) }
         }
         item {
-            OutlinedTextField(s.title, { model.edit(title = it) }, label = { Text(if (s.type == TransactionType.TRANSFER) "Description (optional)" else "Description") },
+            OutlinedTextField(s.title, { model.edit(title = it) }, label = { Text(if (s.type == TransactionType.EXPENSE) "Description" else "Description (optional)") },
                 isError = s.titleError != null, supportingText = s.titleError?.let { { Text(it) } },
                 modifier = Modifier.fillMaxWidth().focusRequester(titleFocus), singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),

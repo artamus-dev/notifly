@@ -85,6 +85,24 @@ class TransferFeeTest {
         }
     }
 
+    @Test fun blankIncomeDescriptionDefaultsToCategory() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repository = DemoTransactions()
+        val ledger = DemoLedger(repository)
+        val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList())
+        try {
+            runCurrent()
+            editor.edit(title = " ", amount = "100", type = TransactionType.INCOME, category = "Interest", accountId = 1)
+            editor.save()
+            runCurrent()
+            assertNull(editor.state.value.titleError)
+            assertTrue(repository.observeAll().first().any { it.type == TransactionType.INCOME && it.title == "Interest" })
+        } finally {
+            editor.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test fun blankDescriptionDefaultsForTransfersOnly() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val repository = DemoTransactions()

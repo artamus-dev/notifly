@@ -461,16 +461,21 @@ data class TransactionFilters(
     val needsReview: Boolean = false, val types: Set<TransactionType> = emptySet(),
     val accountIds: Set<Long> = emptySet(), val categories: Set<String> = emptySet(),
     val sourceApps: Set<String?> = emptySet(), val dates: ClosedRange<LocalDate>? = null,
+    /** Hides income categorised as interest or cashback. */
+    val hideRewards: Boolean = false,
 ) {
     /** Dimensions set from the search view; status and type live on the list's own chip row. */
     val searchCount get() = listOf(accountIds.isNotEmpty(), categories.isNotEmpty(), sourceApps.isNotEmpty(), dates != null).count { it }
     fun clearSearch() = copy(accountIds = emptySet(), categories = emptySet(), sourceApps = emptySet(), dates = null)
     fun matches(t: Transaction, zone: TimeZone) =
         (!needsReview || t.status == TransactionStatus.NEEDS_REVIEW) && (types.isEmpty() || t.type in types) &&
+            !(hideRewards && t.isReward()) &&
             (accountIds.isEmpty() || t.accountId in accountIds || t.toAccountId in accountIds) &&
             (categories.isEmpty() || t.category in categories) && (sourceApps.isEmpty() || t.sourceApp in sourceApps) &&
             (dates == null || t.occurredAt.toLocalDateTime(zone).date in dates)
 }
+private val REWARD_CATEGORIES = setOf("interest", "cashback")
+private fun Transaction.isReward() = type == TransactionType.INCOME && category.trim().lowercase() in REWARD_CATEGORIES
 /** Filter options come from every row, so narrowing one dimension never hides another's choices. */
 data class TransactionsState(val rows: List<Transaction> = emptyList(), val filters: TransactionFilters = TransactionFilters(),
     val accountNames: Map<Long, String> = emptyMap(), val query: String = "", val accountIcons: Map<Long, String> = emptyMap(),
@@ -770,7 +775,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         val amount = parseAmountMinor(s.amount)
         val date = runCatching { LocalDate.parse(s.date) }.getOrNull()
         val time = runCatching { LocalTime.parse(s.time) }.getOrNull()
-        val titleMissing = s.title.isBlank() && s.type != TransactionType.TRANSFER
+        val titleMissing = s.title.isBlank() && s.type == TransactionType.EXPENSE
         if (date == null || time == null || titleMissing || amount == null) {
             mutableState.value = s.copy(
                 error = "Correct the highlighted fields.",
@@ -797,7 +802,9 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         }
         mutableState.value = s.copy(saving = true)
         val occurredAt = s.occurredAt()!!
-        val title = s.title.trim().ifBlank { "${account.name} → ${destination?.name}" }
+        val title = s.title.trim().ifBlank {
+            if (s.type == TransactionType.INCOME) s.category else "${account.name} → ${destination?.name}"
+        }
         work {
             try {
                 val previousDebt = linkedDebtId
