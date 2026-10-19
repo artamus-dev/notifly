@@ -903,6 +903,7 @@ class SettingsModel(private val preferences: AppPreferences, private val accurat
         SettingsState(palette, mode, crashReporting = crash)
     }
         .combine(preferences.usageStatistics) { s, usage -> s.copy(usageStatistics = usage) }
+        .combine(preferences.usageStatistics) { s, usage -> s.copy(usageStatistics = usage) }
         .combine(preferences.pinSet) { s, pin -> s.copy(pinSet = pin) }
         .combine(preferences.biometricUnlock) { s, bio -> s.copy(biometric = bio) }
         .combine(preferences.billReminderDays) { s, days -> s.copy(billReminderDays = days) }
