@@ -25,10 +25,10 @@ internal fun scrub(event: SentryEvent): SentryEvent {
 internal fun beforeSend(event: SentryEvent): SentryEvent? = if (CrashReporting.transmitting) scrub(event) else null
 
 internal fun beforeSendLog(log: SentryLogEvent): SentryLogEvent? =
-    if (CrashReporting.transmitting && log.body == "Error reported") log else null
+    if (CrashReporting.usageTransmitting && log.body == "Error reported") log else null
 
 internal fun beforeSendMetric(metric: SentryMetricsEvent): SentryMetricsEvent? =
-    if (!CrashReporting.transmitting) null else {
+    if (!CrashReporting.usageTransmitting) null else {
         metric.attributes = metric.attributes?.filterKeys { it in SAFE_METRIC_ATTRIBUTES }
         metric
     }
@@ -42,17 +42,20 @@ object CrashReporting {
     @Volatile
     private var initialized = false
 
+    @Volatile
+    var usageTransmitting = false
+
     @Synchronized
-    fun setEnabled(enabled: Boolean, app: Application, dsn: String) {
-        if (!enabled || dsn.isBlank()) {
-            transmitting = false
+    fun setEnabled(enabled: Boolean, app: Application, dsn: String, usageEnabled: Boolean = false) {
+        transmitting = enabled && dsn.isNotBlank()
+        usageTransmitting = usageEnabled && dsn.isNotBlank()
+        if (!transmitting && !usageTransmitting) {
             if (initialized) {
                 Sentry.close()
                 initialized = false
             }
             return
         }
-        transmitting = true
         if (!initialized) {
             SentryAndroid.init(app) { o ->
                 o.dsn = dsn
@@ -66,7 +69,7 @@ object CrashReporting {
                 o.metrics.isEnabled = true
                 o.setBeforeSend { event, _ -> beforeSend(event) }
                 o.setBeforeSendTransaction { transaction, _ ->
-                    if (transmitting) transaction else null
+                    if (usageTransmitting) transaction else null
                 }
                 o.logs.beforeSend = { log -> beforeSendLog(log) }
                 o.metrics.beforeSend = { metric, _ -> beforeSendMetric(metric) }
@@ -76,7 +79,7 @@ object CrashReporting {
     }
 
     fun <T> trace(name: String, block: () -> T): T {
-        if (!transmitting) return block()
+        if (!usageTransmitting) return block()
         val transaction: ITransaction = Sentry.startTransaction(name, "app.operation")
         return try {
             block()
@@ -86,20 +89,23 @@ object CrashReporting {
     }
 
     fun log(message: String) {
-        if (transmitting) Sentry.logger().info(message)
+        if (usageTransmitting) Sentry.logger().info(message)
     }
 
     fun count(metric: String) {
-        if (transmitting) Sentry.metrics().count(metric, 1.0)
+        if (usageTransmitting) Sentry.metrics().count(metric, 1.0)
     }
 }
 
 class SentryErrorReporter : ErrorReporter {
     override fun report(throwable: Throwable, site: ErrorSite) {
+        if (!CrashReporting.transmitting && !CrashReporting.usageTransmitting) return
         CrashReporting.trace("error.report") {
             CrashReporting.log("Error reported")
             CrashReporting.count("errors.reported")
-            Sentry.captureException(throwable) { it.setTag("site", site.name) }
+            if (CrashReporting.transmitting) {
+                Sentry.captureException(throwable) { it.setTag("site", site.name) }
+            }
         }
     }
 }
@@ -111,7 +117,7 @@ class SentryTransactionMetrics : TransactionMetrics {
         direction: TransactionType?,
         reason: TransactionMetricReason,
     ) {
-        if (!CrashReporting.transmitting) return
+        if (!CrashReporting.usageTransmitting) return
         val attributes = buildMap<String, Any> {
             put("reason", reason.name.lowercase())
             put("source_app", sourceApp?.takeIf(::isPackageName) ?: "manual")
