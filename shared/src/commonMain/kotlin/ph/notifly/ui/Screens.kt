@@ -844,9 +844,8 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                     selected = selected, onClick = onClick, label = { Text(label) },
                     leadingIcon = { Icon(painterResource(icon), contentDescription = null, Modifier.size(FilterChipDefaults.IconSize)) },
                 )
-                Chip("All", Res.drawable.symbol_list, !f.needsReview && f.types.isEmpty() && !f.hideRewards) {
-                    model.filter(f.copy(needsReview = false, types = emptySet(), hideRewards = false))
-                }
+                val all = f.copy(needsReview = false, types = emptySet(), hideRewards = false)
+                Chip("All", Res.drawable.symbol_list, f == all) { model.filter(all) }
                 Chip("Needs review", Res.drawable.symbol_pending_actions, f.needsReview) { model.filter(f.copy(needsReview = !f.needsReview)) }
                 TransactionType.entries.forEach { type ->
                     Chip(type.filterLabel(), type.filterIcon(), type in f.types) {
@@ -1188,7 +1187,7 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                 TransactionType.entries.indexOf(s.type)) { model.edit(type = TransactionType.entries[it]) }
         }
         item {
-            OutlinedTextField(s.title, { model.edit(title = it) }, label = { Text(if (s.type == TransactionType.EXPENSE) "Description" else "Description (optional)") },
+            OutlinedTextField(s.title, { model.edit(title = it) }, label = { Text(if (s.titleRequired) "Description" else "Description (optional)") },
                 isError = s.titleError != null, supportingText = s.titleError?.let { { Text(it) } },
                 modifier = Modifier.fillMaxWidth().focusRequester(titleFocus), singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
