@@ -461,7 +461,7 @@ data class TransactionFilters(
     val needsReview: Boolean = false, val types: Set<TransactionType> = emptySet(),
     val accountIds: Set<Long> = emptySet(), val categories: Set<String> = emptySet(),
     val sourceApps: Set<String?> = emptySet(), val dates: ClosedRange<LocalDate>? = null,
-    /** Hides income categorised as interest or cashback. */
+    /** Hides income categorised as interest or cashback; pending rows stay visible while [needsReview] is on. */
     val hideRewards: Boolean = false,
 ) {
     /** Dimensions set from the search view; status and type live on the list's own chip row. */
@@ -469,13 +469,13 @@ data class TransactionFilters(
     fun clearSearch() = copy(accountIds = emptySet(), categories = emptySet(), sourceApps = emptySet(), dates = null)
     fun matches(t: Transaction, zone: TimeZone) =
         (!needsReview || t.status == TransactionStatus.NEEDS_REVIEW) && (types.isEmpty() || t.type in types) &&
-            !(hideRewards && t.isReward()) &&
+            !(hideRewards && !needsReview && t.isReward()) &&
             (accountIds.isEmpty() || t.accountId in accountIds || t.toAccountId in accountIds) &&
             (categories.isEmpty() || t.category in categories) && (sourceApps.isEmpty() || t.sourceApp in sourceApps) &&
             (dates == null || t.occurredAt.toLocalDateTime(zone).date in dates)
 }
-private val REWARD_CATEGORIES = setOf("interest", "cashback")
-private fun Transaction.isReward() = type == TransactionType.INCOME && category.trim().lowercase() in REWARD_CATEGORIES
+private val REWARD_CATEGORIES = listOf("Interest", "Cashback")
+private fun Transaction.isReward() = type == TransactionType.INCOME && category.trim().let { c -> REWARD_CATEGORIES.any { it.equals(c, ignoreCase = true) } }
 /** Filter options come from every row, so narrowing one dimension never hides another's choices. */
 data class TransactionsState(val rows: List<Transaction> = emptyList(), val filters: TransactionFilters = TransactionFilters(),
     val accountNames: Map<Long, String> = emptyMap(), val query: String = "", val accountIcons: Map<Long, String> = emptyMap(),
@@ -803,7 +803,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         mutableState.value = s.copy(saving = true)
         val occurredAt = s.occurredAt()!!
         val title = s.title.trim().ifBlank {
-            if (s.type == TransactionType.INCOME) s.category else "${account.name} → ${destination?.name}"
+            if (s.type == TransactionType.INCOME) s.category.trim().ifBlank { "Income" } else "${account.name} → ${destination?.name}"
         }
         work {
             try {

@@ -844,8 +844,8 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                     selected = selected, onClick = onClick, label = { Text(label) },
                     leadingIcon = { Icon(painterResource(icon), contentDescription = null, Modifier.size(FilterChipDefaults.IconSize)) },
                 )
-                Chip("All", Res.drawable.symbol_list, !f.needsReview && f.types.isEmpty()) {
-                    model.filter(f.copy(needsReview = false, types = emptySet()))
+                Chip("All", Res.drawable.symbol_list, !f.needsReview && f.types.isEmpty() && !f.hideRewards) {
+                    model.filter(f.copy(needsReview = false, types = emptySet(), hideRewards = false))
                 }
                 Chip("Needs review", Res.drawable.symbol_pending_actions, f.needsReview) { model.filter(f.copy(needsReview = !f.needsReview)) }
                 TransactionType.entries.forEach { type ->

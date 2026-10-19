@@ -323,6 +323,8 @@ class ScreenModelsTest {
         assertTrue(hide.matches(row(TransactionType.INCOME, "Salary"), zone))
         assertTrue(hide.matches(row(TransactionType.EXPENSE, "Interest"), zone), "only income is hidden")
         assertTrue(TransactionFilters().matches(row(TransactionType.INCOME, "Interest"), zone))
+        val pending = row(TransactionType.INCOME, "Interest").copy(status = TransactionStatus.NEEDS_REVIEW)
+        assertTrue(hide.copy(needsReview = true).matches(pending, zone), "review list keeps pending rewards")
     }
 
     @Test fun transactionFiltersCombineDimensions() {
