@@ -9,6 +9,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.dismiss
@@ -58,9 +59,12 @@ internal fun StickyActionSurface(content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
-/** A measured destination under 400dp tall can't fit a sticky bar, so its action moves to the top bar. */
+/**
+ * A measured destination under 400dp tall can't fit a sticky bar, so its action moves to the top bar.
+ * Unmeasured is [Dp.Unspecified]; a measured 0dp (a keyboard filling a short window) still moves it.
+ */
 internal fun stickyActionToTopBar(hasTopBarAction: Boolean, availableHeight: Dp): Boolean =
-    hasTopBarAction && availableHeight > 0.dp && availableHeight < 400.dp
+    hasTopBarAction && availableHeight.isSpecified && availableHeight < 400.dp
 
 /** The owning destination already consumes system bars; this scaffold consumes the remaining IME inset. */
 @Composable
@@ -75,12 +79,11 @@ internal fun StickyActionScaffold(
     // This destination's own height (not the window's): a pane, a folded half or a short landscape
     // window can all be far shorter than the container. Measured inside imePadding, so it already
     // excludes the keyboard; the bottom bar's own height is not part of it, which is what we test.
-    var availableHeightPx by remember { mutableIntStateOf(0) }
-    val availableHeight = with(density) { availableHeightPx.toDp() }
+    var availableHeight by remember { mutableStateOf(Dp.Unspecified) }
     val moveActionToTopBar = stickyActionToTopBar(slot != null && topBarAction != null, availableHeight)
     SideEffect { slot?.action = if (moveActionToTopBar) topBarAction else null }
     DisposableEffect(slot) { onDispose { slot?.action = null } }
-    Scaffold(Modifier.fillMaxSize().imePadding().onSizeChanged { availableHeightPx = it.height }, contentWindowInsets = WindowInsets(0),
+    Scaffold(Modifier.fillMaxSize().imePadding().onSizeChanged { availableHeight = with(density) { it.height.toDp() } }, contentWindowInsets = WindowInsets(0),
         bottomBar = { if (!moveActionToTopBar) StickyActionSurface(actions) },
         snackbarHost = { AppSnackbarHost(snackbar, Modifier.padding(bottom = 8.dp)) }) { padding ->
         content(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding))
