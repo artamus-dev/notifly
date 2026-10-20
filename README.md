@@ -205,6 +205,7 @@ The code is layered **Data → Domain → Presentation**. The domain layer is pu
 | [`DESIGN.md`](DESIGN.md) | Design system: colour, type, components |
 | [`docs/CLASSIFIER_MODEL.md`](docs/CLASSIFIER_MODEL.md) | The bundled on-device notification classifier |
 | [`docs/PRIVACY.md`](docs/PRIVACY.md) | Privacy policy (draft) |
+| [`docs/RECORDING_GUIDE.md`](docs/RECORDING_GUIDE.md) | Expense vs transfer, credit cards, installments, bills and debts |
 | [`docs/TRANSACTION_CSV.md`](docs/TRANSACTION_CSV.md) | CSV import/export format |
 | [`docs/MD_ICONS.md`](docs/MD_ICONS.md) · [`docs/MD3_LIST.md`](docs/MD3_LIST.md) | Icon and list UI guides |
 
