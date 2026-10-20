@@ -86,6 +86,38 @@ Known failures, so a red run is not misread as a regression:
   the class alone before treating it as a failure.
 A passing test does not prove manual expanded-window, iOS, Figma or sync verification.
 
+### Recording video evidence
+
+Screenshots are the default. Record a video only for motion- or timing-dependent
+behaviour (animations, transitions, gestures, snackbars, loading states, multi-step
+flows) or when asked. The whole screen is captured, status bar included: use synthetic
+data only, turn on Do Not Disturb, and watch the video before attaching it anywhere.
+
+Android emulator. `screenrecord` stops itself at `--time-limit` (default and maximum
+180 s) and only finalises the mp4 on SIGINT; a hard kill leaves an unplayable file.
+Agents cannot press Ctrl+C, so run the first command in the background:
+
+```sh
+# Start recording (runs on device)
+adb -s SERIAL shell screenrecord --time-limit 60 /sdcard/recording.mp4
+
+# Stop recording: Ctrl+C interactively, otherwise send SIGINT, then wait ~1 s
+adb -s SERIAL shell pkill -INT screenrecord
+
+# Pull the video, then delete the device copy
+mkdir -p temp/recordings
+adb -s SERIAL pull /sdcard/recording.mp4 temp/recordings/DESCRIPTIVE_NAME.mp4
+adb -s SERIAL shell rm /sdcard/recording.mp4
+```
+
+iOS simulator (macOS host only, once an iOS app exists):
+
+```sh
+# Start recording; stop with Ctrl+C / SIGINT
+mkdir -p temp/recordings
+xcrun simctl io UDID recordVideo temp/recordings/DESCRIPTIVE_NAME.mp4
+```
+
 ### Verifying a release (R8) build on a device
 
 Release shares the application ID `ph.notifly.android` with whatever release the AVD already
