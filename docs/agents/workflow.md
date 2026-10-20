@@ -140,6 +140,27 @@ apps. Add a package only after checking its Play Store page (`play.google.com/st
 never guess an ID. `AndroidAppCatalogTest` validates the file. Installed apps read the bundled copy, and
 other users get a change within a day of it merging to `master`, via the raw GitHub URL.
 
+## Known issues digest
+
+Open bugs are fixable; Accepted behaviour is by design, so expect it. `KNOWN_ISSUES.md` is the
+source of truth: read the full entry before changing the area, and edit this table in the same
+commit as any Open or Accepted entry.
+
+| KI | Status | Expect |
+|---|---|---|
+| 028 | Open | Opted-in usage traces, including auto-instrumented spans, bypass `scrub`; scrub them before adding spans. |
+| 029 | Open | A multi-account app's alert naming no account goes to its primary (`defaultFor`) and stays `NEEDS_REVIEW`. |
+| 020 | Open | `installDebug` can leave a blank screen on the Android 17 emulator; force-stop and reopen. |
+| 018 | Accepted | Year review compares recorded history against today's budget limit. |
+| 021 | Accepted | Widgets use system fonts, and square corners before Android 12. |
+| 022 | Accepted | A card's widget due is its current balance until it reaches zero. |
+| 014 | Accepted | Pay schedule shifts weekend paydays only. |
+| 004 | Accepted | A crash before the consent preferences load goes unreported; read `adb logcat`. |
+| 013 | Accepted | Generic-provider images give no source app or account; label-less receipts can log as unrecognized. |
+| 015 | Accepted | Bills-tab debt payments are absent from Calendar, the 30-day total and Paid history. |
+| 010 | Accepted | A hand-made loan bill duplicates the debt's own payment. |
+| 023 | Accepted | Restore drops kept raw text, keeps the device PIN, rejects newer-version backups. |
+
 ## Delegation and recovery
 
 Read the live provider/model catalog rather than guessing availability. Use the
