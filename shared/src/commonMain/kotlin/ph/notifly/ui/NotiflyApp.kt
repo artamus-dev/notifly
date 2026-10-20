@@ -357,7 +357,7 @@ fun NotiflyApp(
                         }
                     }
                 }
-                composable("home") { val m = viewModel { HomeModel(transactions, apps, preferences, ledger, bills) }; Events(m, handle); HomeScreen(m, appLabels, snackbar, demo,
+                composable("home") { val m = viewModel { HomeModel(transactions, apps, preferences, ledger, bills, debts = debts) }; Events(m, handle); HomeScreen(m, appLabels, snackbar, demo,
                     allowed.filter { it.listening }.map { it.label }, permissionAvailable, requestPermission,
                     settled = transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible, goals = goalStatuses, animated = animationsEnabled) }
                 composable("insights?start={start}&end={end}", arguments = listOf(

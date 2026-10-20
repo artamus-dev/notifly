@@ -38,6 +38,20 @@ data class AccountBalance(val account: Account, val estimate: Long) {
     }
 }
 
+/**
+ * A card's debt split by whether a statement has asked for it: [unbilledMinor] is installments billed to the
+ * card that haven't billed yet, [billedMinor] the rest, including purchases since the last statement. Utilization
+ * uses the whole debt, which is what the bank holds against the limit.
+ */
+data class CardDebtSplit(val unbilledMinor: Long, val billedMinor: Long)
+
+/** Null unless a card has unbilled installments; [unbilledMinor] is capped at the debt so the billed part is never negative. */
+fun AccountBalance.debtSplit(unbilledMinor: Long?): CardDebtSplit? {
+    if (account.type != AccountType.CARD || unbilledMinor == null || unbilledMinor <= 0) return null
+    val unbilled = minOf(unbilledMinor, estimate.coerceAtLeast(0L)).takeIf { it > 0 } ?: return null
+    return CardDebtSplit(unbilled, estimate - unbilled)
+}
+
 /** Net total of the accounts that count toward the headline balance; locked accounts are left out. */
 fun List<AccountBalance>.countedNet() = filter { !it.account.excludedFromBalance }.sumOf { it.netValue }
 

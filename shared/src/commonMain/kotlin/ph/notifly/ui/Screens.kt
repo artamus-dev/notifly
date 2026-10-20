@@ -315,6 +315,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
     if (settled) openAccount?.let { account ->
         val id = account.account.id
         AccountSheet(account, s.rows, s.accounts.associate { it.account.id to it.account.name }, s.hideAmounts, s.loaded,
+            split = account.debtSplit(s.unbilled[id]),
             dismiss = { openAccountId = null }, open = { model.navigate("edit/${it.id}") }, confirm = model::confirmInPlace,
             details = { openAccountId = null; model.navigate("account/$id") },
             adjust = { target, record -> model.adjustBalance(id, target, record) }, reset = { model.setBalance(id, null) })
