@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="docs/brand/marks.png" alt="notifly" width="480">
-</p>
-
 <h1 align="center">notifly</h1>
 
 <p align="center">
@@ -26,6 +22,7 @@
   <a href="#privacy">Privacy</a> ·
   <a href="#installation">Installation</a> ·
   <a href="#building-from-source">Building</a> ·
+  <a href="#documentation">Docs</a> ·
   <a href="#contributing">Contributing</a>
 </p>
 
@@ -38,26 +35,33 @@
 
 You already get a notification for every GCash send, Maya top-up and bank transfer. notifly reads those pings **on your phone** and turns each one into a draft transaction. You glance, confirm, and your balance is up to date. You don't have to type anything.
 
-- **No typing.** The ledger builds itself from notifications you already get.
-- **You confirm everything.** Parsed transactions start as *Needs review*. They never change your headline balance until you confirm them.
-- **Private by design.** Notification text is parsed on-device and never leaves the phone.
-- **Works offline.** No account, no sign-up, no server needed.
+- **No typing.** The ledger builds itself from notifications you already get, or from a screenshot you share.
+- **You confirm everything.** Captured income and expenses start as *Needs review*. They never change your headline balance until you confirm them.
+- **Private by design.** Notification text and shared images are read on-device and never leave the phone.
+- **Works offline.** No account, no sign-up, no server needed. Manual entry works even without notification access.
 
 ## Features
 
-| | |
+| Name | How it works |
 |---|---|
-| **Automatic capture** | Reads notifications only from apps you allow-list. Built-in support for GCash, Maya and BPI, plus a bundled on-device classifier for other apps. |
+| **Automatic capture** | Reads notifications only from apps you allow-list. On-device rules find the amount and direction; release builds add a bundled [on-device classifier](docs/CLASSIFIER_MODEL.md). |
+| **Guided app setup** | A curated catalog spots finance apps you have installed (GCash, Maya, BPI, BDO, UnionBank, Shopee, Lazada, Grab) and offers matching accounts. Nothing is created until you confirm. |
+| **Screenshot import** | Share a screenshot or receipt to notifly. Its text is read on-device and becomes a draft. Loan statements open *Review loan* to save as a debt instead. See [share import](docs/SHARE_IMAGE_IMPORT.md) and [loan import](docs/LOAN_IMAGE_IMPORT.md). |
 | **Review queue** | Drafts wait in *Needs review*, shown as a separate pending line that never mixes with the confirmed balance. |
-| **Full ledger** | Add, edit, search and filter transactions. Bulk actions with long-press selection and swipe actions. |
-| **Accounts & transfers** | Per-account balances, transfer detection that excludes transfers from spending, and transfer fees. |
-| **Budgets & bills** | Inline budgets per category and bill reminders parsed from notifications. |
-| **Insights** | Spending breakdowns and trends over time. |
+| **Full ledger** | Add, edit, search (with history) and combine filters. Bulk actions with long-press selection and swipe actions. |
+| **Accounts & transfers** | Per-account balances, favorite accounts pinned to the top of pickers, transfer detection that keeps transfers out of spending, and transfer fees. |
+| **Budgets & bills** | Monthly, category and group budgets, sub-categories, and a Bills tab with reminders parsed from notifications. |
+| **Debts** | Loans, installments and IOUs, both what you owe and what you're owed. Only linked, confirmed transactions pay them down. |
+| **Insights** | Income-to-spending flow, category breakdowns and spending trends. View a pay period or custom range, or look back with a year in review. |
+| **Notifications** | Opt-in review reminders, capture alerts, budget alerts and weekly summaries, alongside bill and debt reminders. See [`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md). |
+| **Home screen widgets** | Today's captures, bills due soon and remaining budget. |
 | **Notification log** | See every captured notification, how it was parsed and why it was ignored. Clear it whenever you want. |
-| **CSV import / export** | Move your ledger in and out as plain CSV. Imported rows also go to review first. See [`docs/TRANSACTION_CSV.md`](docs/TRANSACTION_CSV.md). |
-| **App lock** | Protect the app with a PIN or biometrics. |
-| **Theming** | Four palettes in light and dark, plus Material You themed launcher icons. |
-| **Adaptive layouts** | Phone and tablet layouts. |
+| **CSV import / export** | Move your ledger in and out as plain CSV; Budge exports import too. Imported income and expenses go to review first. See [`docs/TRANSACTION_CSV.md`](docs/TRANSACTION_CSV.md). |
+| **Backup & restore** | Save a backup file from Settings > Your data and restore it later. |
+| **App lock** | Protect the app with a PIN or biometrics. It locks again whenever you leave it. |
+| **Look & feel** | Four palettes plus your wallpaper colours, in light, dark or system mode, with live previews and themed launcher icons. |
+| **Demo mode** | Explore the app with sample data, kept apart from your ledger. |
+| **Adaptive layouts** | Phone, tablet and foldable layouts. |
 | **Accessible** | State is never shown by colour alone, swipe actions have accessibility alternatives, and the app follows system font scale and reduced motion settings. |
 
 ## How it works
@@ -67,37 +71,38 @@ flowchart LR
     A[Bank / e-wallet<br>notification] --> B{Allow-listed<br>app?}
     B -- no --> X[Ignored<br>package + reason only]
     B -- yes --> C[On-device parser<br>+ classifier]
+    S[Shared screenshot<br>or receipt] --> O[On-device OCR] --> C
     C -- no amount --> U[Unrecognized<br>no transaction]
     C -- amount found --> D[Draft<br>NEEDS_REVIEW]
     D -- you confirm --> E[Confirmed<br>moves balance]
 ```
 
 1. **Grant notification access.** Android treats this as *special access*, so you turn it on in system settings instead of answering a permission dialog. notifly takes you there and shows whether the listener is actually connected.
-2. **Pick your apps.** notifly only reads notification text from apps you allow-list.
+2. **Pick your apps.** notifly suggests the finance apps it recognises and only reads notification text from apps you allow-list.
 3. **Review and confirm.** Each captured payment shows up as a draft. Confirm it, edit it, or delete it.
 
-Apps often update one notification in place, so capture dedupes on notification key and content hash. If notifly can't find an amount, it doesn't create a transaction. It never guesses one.
+Apps often update one notification in place, so capture dedupes on notification key and content hash. If notifly can't find an amount, it doesn't create a transaction. It never guesses one. Transfers between your own accounts are the one exception to review: they move money between your accounts, so they're confirmed when saved.
 
 ## Privacy
 
 Privacy is part of the architecture. You can't switch it off in settings.
 
-- Notification text is parsed **on-device** and is **never** sent over the network.
-- Notification content is **never** written to logs.
-- Text from apps that aren't allow-listed is never read.
+- Notification text is parsed **on-device** and is **never** sent over the network or written to logs.
+- Text from apps that aren't allow-listed is never read. notifly records only the app, time, reason it was ignored and a non-reversible fingerprint.
+- Shared images are read on-device, held in memory only and never saved.
 - Keeping raw notification text is **off** by default. If you turn it on, the text stays on the device for troubleshooting only.
-- Crash reporting (Sentry) is **opt-in**, off by default, and strips exception messages, screenshots and transaction data.
-- Android backup and device transfer exclude the ledger and notification data.
-- A manual backup file (Settings > Your data) restores the ledger and settings; it never contains notification text or the app PIN.
+- Outside opt-in Sentry, notifly makes two network requests, and neither carries app data: a daily fetch of the app catalog from GitHub, and a one-time download of the accurate text recognition model, only if you turn it on.
+- Sentry has two separate settings, both **off** by default. *Send crash reports* sends stack traces without exception messages or breadcrumbs. *Send usage statistics* sends performance traces and counts. *Report a bug* sends only what you type, and needs crash reports on. Performance traces are not yet scrubbed ([KI-028](KNOWN_ISSUES.md)); in v0.9.0 they're sent whenever crash reports are on.
+- Android backup and device transfer are disabled. A manual backup file (Settings > Your data) holds your accounts, transactions, bills, debts and settings, but no notification text and no app PIN. It is **not encrypted**, so store it somewhere you trust.
 
-The full draft policy is in [`docs/PRIVACY.md`](docs/PRIVACY.md).
+Read the [privacy policy](https://notifly.bsumatra.dev/privacy) (source: [`docs/PRIVACY.md`](docs/PRIVACY.md)) and the [security controls](docs/agents/security.md).
 
 ## Installation
 
 notifly is not on the Play Store yet.
 
-- **Releases:** signed builds are attached to [GitHub Releases](https://github.com/kryoware/notifly/releases).
-- **Nightly / PR builds:** every pull request uploads a debug APK as a CI artifact.
+- **Releases:** each [GitHub Release](https://github.com/kryoware/notifly/releases) attaches a signed APK (`notifly-vX.Y.Z.apk`) and an AAB.
+- **From source:** build and install a debug APK yourself (see below).
 
 **Requirements:** Android 8.0 (API 26) or newer.
 
@@ -110,27 +115,35 @@ notifly is not on the Play Store yet.
 
 - JDK 17
 - Android SDK (compile SDK 37)
+- Python 3 for the repository checks
 - Android Studio (latest stable or newer), or just the command line
 
 ```bash
 git clone https://github.com/kryoware/notifly.git
 cd notifly
 
-# Run Android unit tests (includes the parser regression suite)
-./gradlew :shared:testDebugUnitTest :app:testDebugUnitTest
+# Unit tests (includes the parser regression suite) and a debug APK
+./gradlew :shared:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug
 
-# Build and install a debug APK on a connected device
+# Install the debug build (ph.notifly.android.debug) on a connected device
 ./gradlew :app:installDebug
 ```
+
+On Windows PowerShell, use `.\gradlew.bat`. `allTests` also runs the iOS targets and needs macOS.
+
+> [!NOTE]
+> The classifier model isn't in this repository. Source builds parse with on-device rules alone and skip the three model-dependent tests. Release builds fail without the model, which [`tools/fetch_model.sh`](tools/fetch_model.sh) downloads from a private repository. See [`docs/CLASSIFIER_MODEL.md`](docs/CLASSIFIER_MODEL.md).
 
 Useful tasks:
 
 | Task | What it does |
 |---|---|
-| `./gradlew lint` | Android lint |
-| `./gradlew test` | All unit tests |
+| `./gradlew :app:lintDebug :shared:lintDebug` | Android lint, as CI runs it |
+| `python tools/check_money.py` | Money guard: rejects lossy money conversions and animations |
+| `python -m unittest discover -s tools -p 'test_*.py'` | Tests for the repository tools |
+| `python tools/run_android_checks.py --serial emulator-5554` | Instrumented UI suite on an emulator |
 | `./gradlew :app:assembleDebug` | Debug APK at `app/build/outputs/apk/debug/` |
-| `./gradlew :app:bundleRelease` | Release AAB (needs signing variables, see below) |
+| `./gradlew :app:bundleRelease` | Release AAB; needs the classifier model, and is unsigned without signing variables (see below) |
 
 <details>
 <summary><b>Release signing</b></summary>
@@ -146,7 +159,7 @@ Release builds read each value from a Gradle property (for example in `~/.gradle
 | `sentryDsn` | `SENTRY_DSN` | Optional crash reporting |
 | | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | Optional mapping upload and CI release registration |
 
-If the signing variables aren't set, the local release build is unsigned. Pushing a `v*.*.*` tag runs [`release.yml`](.github/workflows/release.yml), which builds a signed AAB and creates a draft GitHub Release.
+If the signing variables aren't set, the local release build is unsigned. Pushing a `v*.*.*` tag runs [`release.yml`](.github/workflows/release.yml), which fetches the classifier model with the `NOTIFLY_MODEL_TOKEN` secret, builds a signed AAB and APK, and creates a draft GitHub Release. Only repository admins can create tags, and the `.githooks` pre-push hook rejects tags that aren't SemVer.
 
 With `SENTRY_AUTH_TOKEN` configured, the workflow also registers and finalizes a
 Sentry release with commits from the checkout. The token needs release write
@@ -154,8 +167,8 @@ permission (`project:releases`); `SENTRY_ORG` and `SENTRY_PROJECT` default to
 `kryoware` and `fundflow-android`, matching the Gradle mapping upload. The release
 ID comes from the APK metadata (`applicationId@versionName+versionCode`), matching
 the Android SDK's default. Events and automatic sessions use `production` for
-release builds and `debug` for debug builds, and are sent only when crash
-reporting is enabled by the user. Release health therefore covers opted-in users.
+release builds and `debug` for debug builds, and are sent only when the user turns
+on the matching setting. Release health therefore covers opted-in users.
 Creating a draft does not record a production deployment. See
 [Sentry Releases](https://docs.sentry.io/product/releases/) for dashboard usage.
 
@@ -177,57 +190,75 @@ Commits made with `GITHUB_TOKEN` do not trigger another CI run.
 |---|---|
 | Language | Kotlin Multiplatform |
 | UI | Compose Multiplatform, Material 3 (adaptive navigation) |
+| Widgets | Jetpack Glance |
 | Storage | Room, DataStore |
 | DI | Koin |
 | Async | Coroutines, kotlinx-datetime |
-| Charts | Koala Plot |
+| OCR | Tesseract4Android |
+| Charts | Koala Plot, Drafter (flow chart) |
 | Crash reporting | Sentry (opt-in) |
-| Testing | kotlin.test, Robolectric |
+| Licences screen | AboutLibraries |
+| Testing | kotlin.test, Robolectric, Compose UI tests on an emulator |
 
 ### Project layout
 
 ```
-app/      Android entry point + NotificationCaptureService
-shared/   commonMain   domain, data, ui (Compose), di
-          androidMain  notification source, classifier, DB builder
-          iosMain      unavailable source, DB builder
-          commonTest   parser regression suite
-docs/     design, privacy, brand and implementation notes
-tools/    palette and icon generators
+app/      Android entry point, NotificationCaptureService, home screen widgets
+shared/   commonMain     domain, data (parsers, CSV), ui (Compose), di
+          androidMain    notification and shared-image sources, OCR, classifier, app catalog, backup, DB builder
+          iosMain        unavailable capture source, DB builder
+          commonTest     parser regression suite and domain tests
+          androidUnitTest, androidInstrumentedTest   Robolectric and emulator UI tests
+docs/     design, privacy, feature notes, adr/ (sync decisions), agents/ (contributor workflow)
+tools/    money guard, Android check runner, palette and icon generators, release metadata, sync prototype
 ```
 
-The code is layered **Data → Domain → Presentation**. The domain layer is pure Kotlin with no platform imports, and all capture goes through the `TransactionSource` interface.
+The code is layered **Data → Domain → Presentation**. The domain layer is pure Kotlin with no platform imports; repository interfaces live there and their implementations live in data. Notification capture goes through the `TransactionSource` interface, and shared images go through `SharedImageSource`.
 
 ## Documentation
 
 | Doc | Contents |
 |---|---|
+| [`PRODUCT.md`](PRODUCT.md) · [`GLOSSARY.md`](GLOSSARY.md) | Product purpose, principles and domain terms |
 | [`DESIGN.md`](DESIGN.md) | Design system: colour, type, components |
+| [`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md) | Reminder and alert types |
+| [`docs/SHARE_IMAGE_IMPORT.md`](docs/SHARE_IMAGE_IMPORT.md) · [`docs/LOAN_IMAGE_IMPORT.md`](docs/LOAN_IMAGE_IMPORT.md) | Screenshot and loan statement import |
 | [`docs/CLASSIFIER_MODEL.md`](docs/CLASSIFIER_MODEL.md) | The bundled on-device notification classifier |
-| [`docs/PRIVACY.md`](docs/PRIVACY.md) | Privacy policy (draft) |
 | [`docs/TRANSACTION_CSV.md`](docs/TRANSACTION_CSV.md) | CSV import/export format |
+| [`docs/ACCOUNT_LOGOS.md`](docs/ACCOUNT_LOGOS.md) | Bank and card artwork decisions |
+| [`docs/PRIVACY.md`](docs/PRIVACY.md) · [`docs/PLAY_STORE.md`](docs/PLAY_STORE.md) | Privacy policy source and Play Store submission notes |
+| [`docs/adr/`](docs/adr/) | Architecture decisions, mostly for encrypted sync |
 | [`docs/MD_ICONS.md`](docs/MD_ICONS.md) · [`docs/MD3_LIST.md`](docs/MD3_LIST.md) | Icon and list UI guides |
+| [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md) · [`CHANGELOG.md`](CHANGELOG.md) | Open and accepted issues; release history |
+| [`AGENTS.md`](AGENTS.md) · [`docs/agents/`](docs/agents/) | Project rules and contributor workflow |
 
 ## Roadmap
 
-- [ ] Opt-in cloud sync of confirmed transactions only
+- [ ] Opt-in, end-to-end encrypted sync of confirmed transactions across your own devices ([ADRs](docs/adr/), [prototype](tools/sync-prototype/))
 - [ ] Play Store release
-- [ ] More bank and e-wallet parsers, tuned on real samples
+- [ ] More bank and e-wallet coverage, tuned on real samples
 - [ ] iOS story: bank aggregator, file import, or manual only (undecided)
 
 ## Contributing
 
-Contributions are welcome, especially **parser samples** for banks and e-wallets that aren't supported yet.
+Contributions are welcome, especially **parser samples** for banks and e-wallets that notifly doesn't read well yet.
 
 Before you open a PR:
 
-1. Run `./gradlew lint test` and make sure it passes.
-2. Follow the project rules in [`CLAUDE.md`](CLAUDE.md). The ones that matter most:
+1. Run the checks CI runs and make sure they pass:
+   ```bash
+   python tools/check_money.py
+   python -m unittest discover -s tools -p 'test_*.py'
+   ./gradlew :shared:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug
+   ./gradlew :app:lintDebug :shared:lintDebug
+   ```
+2. Follow the project rules in [`AGENTS.md`](AGENTS.md). The ones that matter most:
    - Money is `Long` minor units (centavos). Never `Double` or `Float`.
-   - Never log notification content, not even at debug level.
-   - Parsed transactions always start as `NEEDS_REVIEW`.
-   - All colour comes from `MaterialTheme`. No hardcoded hex.
-3. **Never paste real notification text into issues or PRs.** Redact names, account numbers and reference numbers first.
+   - Never log notification content or shared images, not even at debug level.
+   - Parsed income and expenses start as `NEEDS_REVIEW`; only transfers between the user's own accounts are confirmed on capture. A missing amount stays unrecognized.
+   - Colour comes from `MaterialTheme.colorScheme` or `MaterialTheme.accents`. Literal colour values belong only in `ui/theme/Color.kt`.
+3. Check [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md) before reporting a bug, and fill in the [pull request template](.github/pull_request_template.md) with a conventional commit title.
+4. **Never paste real notification text or screenshots into issues or PRs.** Redact names, account numbers and reference numbers first.
 
 ## License
 
