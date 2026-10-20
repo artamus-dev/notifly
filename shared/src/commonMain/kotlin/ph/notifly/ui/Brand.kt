@@ -96,7 +96,7 @@ internal fun BrandFooter(modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(vertical = Space.xxl), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         NotiflyMark(size = 28.dp)
-        Text("READ ON-DEVICE · COUNTED BY YOU", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("PRIVATE · LOCAL · OFFLINE-FIRST", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

@@ -8,6 +8,9 @@ import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.*
 import com.mikepenz.aboutlibraries.ui.compose.m3.LibrariesContainer
 import com.mikepenz.aboutlibraries.ui.compose.produceLibraries
+import com.mikepenz.aboutlibraries.ui.compose.LibraryDefaults
+import com.mikepenz.aboutlibraries.ui.compose.m3.style.m3VariantColors
+import com.mikepenz.aboutlibraries.ui.compose.style.LicenseHueResolver
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -829,7 +832,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
     val searching = searchBar.currentValue == SearchBarValue.Expanded
     Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
         if (!searching) {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Space.lg, vertical = Space.sm),
+            FlowRow(Modifier.padding(horizontal = Space.lg, vertical = Space.sm),
                 horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 val f = s.filters
                 val count = f.searchCount
@@ -1521,13 +1524,13 @@ fun SettingsScreen(
                 SettingsRow("Help", "Guides for setting up capture", onClick = { uriHandler.openUri(HELP_URL) }, external = true)
                 SettingsRow("Report a bug", "Tell us what went wrong", onClick = { model.navigate("bug-report") })
                 if (crashReportingAvailable) {
-                    SettingsRow(
+                    TelemetryRow(
                         "Send crash reports",
                         "Sends error types, stack traces, device model and OS/app versions to Sentry. No error messages, notification text, images or transaction details. Disabling may not cancel reports already queued for delivery.",
                         checked = s.crashReporting,
                         onCheckedChange = model::crashReporting,
                     )
-                    SettingsRow(
+                    TelemetryRow(
                         "Send usage statistics",
                         "Sends capture and review counts, reason categories, income/expense/transfer direction, source app identifiers, performance timings and fixed diagnostic logs to Sentry. No amounts, merchants, accounts, notification text or images. Disabling may not cancel data already queued for delivery.",
                         checked = s.usageStatistics,
@@ -1563,6 +1566,25 @@ fun SettingsScreen(
 }
 
 private const val AMOUNT_ERROR = "Enter an amount above zero, with at most two decimal places."
+
+/**
+ * Split row: the text side opens [details] in a dialog; only the switch toggles.
+ */
+@Composable
+private fun TelemetryRow(title: String, details: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    SettingsRow(title, "Tap to learn more", onClick = { open = true }, trailingContent = {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+            Icon(painterResource(Res.drawable.symbol_info), contentDescription = null)
+            VerticalDivider(Modifier.height(32.dp))
+            Switch(checked = checked, onCheckedChange = onCheckedChange, modifier = Modifier.semantics { contentDescription = title })
+        }
+    })
+    if (open) AlertDialog(onDismissRequest = { open = false },
+        icon = { Icon(painterResource(Res.drawable.symbol_info), contentDescription = null) },
+        title = { Text(title) }, text = { Text(details) },
+        confirmButton = { TextButton(onClick = { open = false }) { Text("Done") } })
+}
 
 /**
  * Offers reminders off, on the due day, or one or three days before.
@@ -1805,7 +1827,13 @@ fun LicensesScreen() {
             libs.copy(libraries = libs.libraries.mergeSameProject({ it.uniqueId }, { it.name to it.licenses.map { l -> l.hash }.toSet() }))
         }
     }
-    LibrariesContainer(merged, Modifier.fillMaxSize())
+    // Per-licence hues ignore the theme; one secondary pair keeps badges legible in every palette.
+    LibrariesContainer(merged, Modifier.fillMaxSize(),
+        variantColors = LibraryDefaults.m3VariantColors(
+            licenseHueResolver = LicenseHueResolver.None,
+            licenseBadgeContainer = MaterialTheme.colorScheme.secondaryContainer,
+            licenseBadgeContent = MaterialTheme.colorScheme.onSecondaryContainer,
+        ))
 }
 
 /**
