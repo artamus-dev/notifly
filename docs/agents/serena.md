@@ -14,16 +14,26 @@ timeout; timeout units differ between the clients. Keep those values in config.
 
 After changing settings, restart the client. Inspect the effective entry with
 `codex mcp get serena` or `claude mcp get serena`; these client health checks can
-start the configured server. Claude requires project server approval, and a
-local-scope entry can shadow the project entry. The doctor reports this as
-blocked; it does not save approvals. The client's health check may already have
+start the configured server. Codex loads the project entry in any worktree under a
+trusted parent folder. Claude approves `.mcp.json` servers per folder path, so
+new worktrees use a user-scope entry instead; keep it identical to `.mcp.json`:
+
+```sh
+claude mcp remove serena -s user
+claude mcp add-json serena "$(python -c "import json;print(json.dumps(json.load(open('.mcp.json'))['mcpServers']['serena']))")" -s user
+```
+
+The doctor accepts a project or user entry only when its command and args
+match exactly; a local-scope entry, or a different command, is reported as
+blocked. It does not save approvals. The client's health check may already have
 started a shadowing entry before the doctor rejects it. Confirm the selected
 scope, approval, and exact project command before runtime diagnosis.
 
 `.serena/project.yml` pins Kotlin LSP to override stale user settings. Preview
 builds expire. For an expiry error, choose a compatible version from the
 [upstream releases](https://github.com/Kotlin/kotlin-lsp/releases) and verify it
-before updating the pin. Update the Serena commit in both client entries together.
+before updating the pin. Update the Serena commit in both client entries together,
+then rerun the user-scope commands above.
 Python stays explicit because the tested Serena dependencies require it on Windows.
 
 ## Checks

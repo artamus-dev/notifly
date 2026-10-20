@@ -148,22 +148,29 @@ class SerenaDoctorTest(unittest.TestCase):
     @patch('serena_doctor.subprocess.run')
     def test_native_claude_scope_and_status_are_checked(self, run, _):
         args = self.selection_fixture()
-        for scope, status in [('User config', '√ Connected'), ('Project config', 'Pending approval'),
-                              ('Project config', 'Not Connected')]:
+        for scope, status in [('Local config', '√ Connected'), ('Project config', 'Pending approval'),
+                              ('Project config', 'Not Connected'), ('User config', 'Failed to connect')]:
             with self.subTest(scope=scope, status=status):
-                run.return_value = Mock(returncode=0, stdout=f'Scope: {scope}\nStatus: {status}\nArgs: ' + ' '.join(args))
-                with self.assertRaisesRegex(RuntimeError, 'project entry is not connected'):
+                run.return_value = Mock(returncode=0, stdout=f'Scope: {scope}\nStatus: {status}\nCommand: uvx\nArgs: ' + ' '.join(args))
+                with self.assertRaisesRegex(RuntimeError, 'entry is not connected'):
                     selected_server(self.root, 'claude')
 
     @patch('serena_doctor.shutil.which', return_value='claude')
     @patch('serena_doctor.subprocess.run')
     def test_selected_claude_command_must_match_project(self, run, _):
         args = self.selection_fixture()
-        run.return_value = Mock(returncode=0, stdout='Scope: Project config\nStatus: √ Connected\nArgs: other-command')
-        with self.assertRaisesRegex(RuntimeError, 'different Serena'):
-            selected_server(self.root, 'claude')
-        run.return_value.stdout = 'Scope: Project config\nStatus: √ Connected\nArgs: ' + ' '.join(args)
-        self.assertEqual(selected_server(self.root, 'claude')['args'], args)
+        for scope in ('Project config', 'User config (available in all your projects)'):
+            with self.subTest(scope=scope):
+                for stdout in (f'Scope: {scope}\nStatus: √ Connected\nCommand: uvx\nArgs: other-command',
+                               f'Scope: {scope}\nStatus: √ Connected\nCommand: serena\nArgs: ' + ' '.join(args),
+                               f'Scope: {scope}\nStatus: √ Connected\nCommand: uvx\nArgs: ' + ' '.join(args) + ' --extra'):
+                    run.return_value = Mock(returncode=0, stdout=stdout)
+                    with self.assertRaisesRegex(RuntimeError, 'different Serena'):
+                        selected_server(self.root, 'claude')
+                run.return_value.stdout = f'Scope: {scope}\nStatus: √ Connected\nCommand: uvx\nArgs: ' + ' '.join(args)
+                selected = selected_server(self.root, 'claude')
+                self.assertEqual(selected['args'], args)
+                self.assertEqual(selected['source'], scope.split()[0].lower())
 
 
 if __name__ == '__main__':

@@ -162,6 +162,7 @@ def selected_server(root, client):
                             encoding='utf-8', errors='replace', timeout=codex['startup_timeout_sec'])
     if result.returncode:
         raise RuntimeError(client + ' could not read its Serena entry')
+    source = 'project'
     if client == 'codex':
         actual = json.loads(result.stdout)
         if not actual.get('enabled') or any(actual.get('transport', {}).get(key) != server[key]
@@ -170,12 +171,14 @@ def selected_server(root, client):
     else:
         lines = [line.strip() for line in result.stdout.splitlines()]
         status = next((line for line in lines if line.startswith('Status:')), '')
-        if ('Project config' not in result.stdout or
-                not re.match(r'^Status:\s*[√✓✔]?\s*Connected\b', status)):
-            raise RuntimeError('Claude project entry is not connected; approve it in Claude Code and check local overrides')
-        if ' '.join(server['args']) not in result.stdout:
+        scope = next((line for line in lines if line.startswith('Scope:')), '')
+        # Project approval is per path, so new worktrees fall back to a user entry pinned to the same command.
+        source = next((name for name in ('project', 'user') if scope.startswith(f'Scope: {name.title()} config')), None)
+        if source is None or not re.match(r'^Status:\s*[√✓✔]?\s*Connected\b', status):
+            raise RuntimeError('Claude project or pinned user entry is not connected; approve it in Claude Code and check local overrides')
+        if 'Command: ' + server['command'] not in lines or 'Args: ' + ' '.join(server['args']) not in lines:
             raise RuntimeError('Claude is selecting a different Serena launch command')
-    return dict(server, startup_timeout_sec=codex['startup_timeout_sec'],
+    return dict(server, source=source, startup_timeout_sec=codex['startup_timeout_sec'],
                 tool_timeout_sec=codex['tool_timeout_sec'])
 
 
@@ -228,7 +231,7 @@ def diagnose(root=ROOT, client='codex', symbols_only=False, factory=StdioClient)
     process = None
     try:
         server = selected_server(root, client)
-        report['selection'] = dict(status='pass', source='project')
+        report['selection'] = dict(status='pass', source=server['source'])
         stage = 'connection'
         process = factory(server, root)
         probe(process, root, report, symbols_only)
