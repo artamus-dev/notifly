@@ -1,5 +1,6 @@
 package ph.notifly.ui
 
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -14,13 +15,18 @@ class StickyActionsTest {
 
     @Test
     fun anUnmeasuredDestinationKeepsTheBar() {
-        assertFalse(stickyActionToTopBar(true, 0.dp))
+        assertFalse(stickyActionToTopBar(true, Dp.Unspecified))
     }
 
     @Test
     fun aShortDestinationMovesTheActionToTheTopBar() {
         assertTrue(stickyActionToTopBar(true, 399.dp))
         assertTrue(stickyActionToTopBar(true, 100.dp))
+    }
+
+    @Test
+    fun aKeyboardFillingTheWindowStillMovesTheAction() {
+        assertTrue(stickyActionToTopBar(true, 0.dp))
     }
 
     @Test
