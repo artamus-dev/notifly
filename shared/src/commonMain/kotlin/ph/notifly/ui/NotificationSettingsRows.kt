@@ -1,0 +1,69 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
+package ph.notifly.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import ph.notifly.domain.model.NotificationSettings
+
+@Composable
+internal fun NotificationSettingsRows(
+    settings: NotificationSettings, allowed: Boolean, requestPermission: () -> Unit,
+    review: (Boolean) -> Unit, capture: (Boolean) -> Unit, budget: (Boolean) -> Unit, summary: (Boolean) -> Unit,
+    time: (Int) -> Unit, threshold: (Int) -> Unit, day: (Int) -> Unit,
+) {
+    fun enable(action: (Boolean) -> Unit): (Boolean) -> Unit = { on ->
+        if (on && !allowed) requestPermission()
+        action(on)
+    }
+    SettingsRow("Review reminders", "A daily reminder when transactions need review or an account",
+        checked = settings.reviewReminders, onCheckedChange = enable(review))
+    SettingsRow("Capture alerts", "Alert once when notification access is off for allowed apps; checked periodically",
+        checked = settings.captureAlerts, onCheckedChange = enable(capture))
+    SettingsRow("Budget alerts", "Monthly, category and group budgets · confirmed spending only",
+        checked = settings.budgetAlerts, onCheckedChange = enable(budget))
+    if (settings.budgetAlerts) NotificationChoiceRow("Budget threshold", settings.budgetPercent,
+        listOf(80, 90, 100).let { if (settings.budgetPercent in it) it else it + settings.budgetPercent }, { "$it%" }, threshold)
+    SettingsRow("Weekly summary", "Last completed week's recorded spending and outstanding reviews",
+        checked = settings.weeklySummary, onCheckedChange = enable(summary))
+    if (settings.weeklySummary) NotificationChoiceRow("Summary day", settings.summaryDay, (1..7).toList(),
+        { listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")[it - 1] }, day)
+    var showTime by remember { mutableStateOf(false) }
+    val timeText = "${(settings.minuteOfDay / 60).toString().padStart(2, '0')}:${(settings.minuteOfDay % 60).toString().padStart(2, '0')}"
+    SettingsRow("Daily notification time", "$timeText · Up to one review, budget or summary notification per day. Android may deliver later.",
+        onClick = { showTime = true })
+    if (showTime) {
+        val picker = rememberTimePickerState(settings.minuteOfDay / 60, settings.minuteOfDay % 60, is24Hour = true)
+        TimePickerDialog(onDismissRequest = { showTime = false }, title = { Text("Daily notification time") },
+            confirmButton = { TextButton(onClick = { time(picker.hour * 60 + picker.minute); showTime = false }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { showTime = false }) { Text("Cancel") } },
+        ) { TimeInput(picker) }
+    }
+}
+
+@Composable
+private fun NotificationChoiceRow(title: String, value: Int, options: List<Int>, label: (Int) -> String, choose: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    SettingsRow(title, label(value), onClick = { open = true })
+    if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text(title) },
+        text = { Column(Modifier.selectableGroup()) {
+            options.forEach { option ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(value == option, role = Role.RadioButton,
+                    onClick = { choose(option); open = false }), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(value == option, onClick = null)
+                    Text(label(option), Modifier.padding(start = 16.dp))
+                }
+            }
+        } }, confirmButton = {}, dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } })
+}

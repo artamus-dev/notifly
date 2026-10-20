@@ -51,7 +51,21 @@ class NotiflyApplication : Application(), KoinComponent {
             .setPeriodic(java.util.concurrent.TimeUnit.HOURS.toMillis(6))
             .setPersisted(true)
             .build())
-        ph.notifly.android.service.checkAndRescheduleBillReminders(this)
+        ph.notifly.android.service.createNotificationChannels(this)
+        scope.launch {
+            preferences.notificationSettings.combine(preferences.billReminderDays, ::Pair).collect { (settings, lead) ->
+                val enabled = setOfNotNull(
+                    ph.notifly.android.service.NotificationChannelType.DUE.takeIf { lead != null },
+                    ph.notifly.android.service.NotificationChannelType.REVIEW.takeIf { settings.reviewReminders },
+                    ph.notifly.android.service.NotificationChannelType.CAPTURE.takeIf { settings.captureAlerts },
+                    ph.notifly.android.service.NotificationChannelType.BUDGET.takeIf { settings.budgetAlerts },
+                    ph.notifly.android.service.NotificationChannelType.SUMMARY.takeIf { settings.weeklySummary },
+                ).map { it.id }.toSet()
+                val manager = getSystemService(android.app.NotificationManager::class.java)
+                manager.activeNotifications.filter { it.notification.channelId !in enabled }.forEach { manager.cancel(it.tag, it.id) }
+                ph.notifly.android.service.checkAndRescheduleBillReminders(this@NotiflyApplication, settings.minuteOfDay)
+            }
+        }
 
         scope.launch {
             preferences.crashReporting.collect { enabled ->
@@ -65,8 +79,8 @@ class NotiflyApplication : Application(), KoinComponent {
                     if (quiet) {
                         val manager = getSystemService(android.app.NotificationManager::class.java)
                         manager.activeNotifications
-                            .filter { it.notification.channelId == ph.notifly.android.service.BillReminderService.CHANNEL }
-                            .forEach { manager.cancel(it.id) }
+                            .filter { active -> ph.notifly.android.service.NotificationChannelType.entries.any { it.id == active.notification.channelId } }
+                            .forEach { manager.cancel(it.tag, it.id) }
                     }
                 }
         }

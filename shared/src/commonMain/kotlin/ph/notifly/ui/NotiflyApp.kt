@@ -303,7 +303,13 @@ fun NotiflyApp(
                 composable("home") { val m = viewModel { HomeModel(transactions, apps, preferences, ledger, bills) }; Events(m, handle); HomeScreen(m, appLabels, snackbar, demo,
                     allowed.filter { it.listening }.map { it.label }, permissionAvailable, requestPermission,
                     settled = transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible) }
-                composable("insights") { val m = viewModel { InsightsModel(transactions, preferences, ledger, debts) }; Events(m, handle)
+                composable("insights?start={start}&end={end}", arguments = listOf(
+                    navArgument("start") { type = NavType.StringType; nullable = true; defaultValue = null },
+                    navArgument("end") { type = NavType.StringType; nullable = true; defaultValue = null })) { entry ->
+                    val start = entry.arguments?.read { getStringOrNull("start") }?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                    val end = entry.arguments?.read { getStringOrNull("end") }?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                    val m = viewModel { InsightsModel(transactions, preferences, ledger, debts) }; Events(m, handle)
+                    LaunchedEffect(start, end) { if (start != null && end != null && start <= end) m.select(InsightRange.Custom(start, end)) }
                     AppDestination("Insights", snackbar, actions = { SettingsAction() }, flexible = true, subtitle = if (demo) "Demo" else null) { InsightsScreen(m, appLabels) } }
                 composable("insights/category/{id}?start={start}&end={end}", arguments = listOf(
                     navArgument("id") { type = NavType.LongType },

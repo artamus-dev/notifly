@@ -1426,11 +1426,22 @@ fun SettingsScreen(
                 SettingsRow("Assign accounts", "Review captured transactions without an account", onClick = { model.navigate("account-review") })
                 SettingsRow("Budgets", "Set a monthly limit and split it across categories", onClick = { model.navigate("budgets") })
                 SettingsRow("Pay schedule", paySummary(s.paySchedule), onClick = { model.navigate("pay-schedule") })
-                BillReminderRow(s.billReminderDays, notificationsAllowed, requestNotifications, model::billReminders)
-                SettingsRow("Send test reminder", "Posts a sample notification. Do Not Disturb or a silent ringer can still mute it.",
-                    onClick = sendTestReminder)
                 SettingsRow("Demo mode", "Explore with random sample transactions. Your own data is left untouched.",
                     checked = demo, onCheckedChange = onDemo)
+            }
+        }
+
+        item { SettingsSection("Notifications") }
+        item {
+            SettingsGroup {
+                if (!notificationsAllowed) SettingsRow("Notifications blocked", "Allow notifications in Android settings", onClick = requestNotifications)
+                BillReminderRow(s.billReminderDays, notificationsAllowed, requestNotifications, model::billReminders)
+                NotificationSettingsRows(s.notifications, notificationsAllowed, requestNotifications,
+                    model::reviewReminders, model::captureAlerts, model::budgetAlerts, model::weeklySummary,
+                    model::notificationTime, model::budgetAlertPercent, model::summaryDay)
+                SettingsRow("Android notification settings", "Control sound, vibration and each notification channel", onClick = requestNotifications)
+                SettingsRow("Send test reminder", "Posts a sample bill reminder. Do Not Disturb or a silent ringer can still mute it.",
+                    onClick = sendTestReminder)
             }
         }
 

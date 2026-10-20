@@ -31,4 +31,12 @@ class BillReminderScheduleTest {
         assertTrue(reminderSlotPassed(Instant.parse("2026-10-17T01:00:00Z"), manila))
         assertTrue(reminderSlotPassed(Instant.parse("2026-10-17T15:00:00Z"), manila))
     }
+
+    @Test fun customTimeUsesMinutesAndRollsToNextDay() {
+        val now = Instant.parse("2026-10-17T10:24:00Z")
+        assertFalse(reminderSlotPassed(now, manila, 18, 25))
+        assertTrue(reminderSlotPassed(now + kotlin.time.Duration.parse("1m"), manila, 18, 25))
+        assertEquals(Instant.parse("2026-10-17T10:25:00Z"), nextReminderAt(now, manila, 18, 25))
+        assertEquals(Instant.parse("2026-10-18T10:25:00Z"), nextReminderAt(Instant.parse("2026-10-17T10:25:00Z"), manila, 18, 25))
+    }
 }

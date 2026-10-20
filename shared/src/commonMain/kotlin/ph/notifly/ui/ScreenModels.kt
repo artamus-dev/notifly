@@ -872,7 +872,8 @@ data class SettingsState(val palette: NotiflyPalette = NotiflyPalette.Ube, val t
     val crashReporting: Boolean = false,
     /** Download percent while the accurate model is being fetched, else null. */
     val ocrProgress: Int? = null, val ocrFailed: Boolean = false, val accurateOcr: Boolean = false,
-    val pinSet: Boolean = false, val biometric: Boolean = false, val billReminderDays: Int? = null, val paySchedule: PaySchedule? = null)
+    val pinSet: Boolean = false, val biometric: Boolean = false, val billReminderDays: Int? = null, val paySchedule: PaySchedule? = null,
+    val notifications: ph.notifly.domain.model.NotificationSettings = ph.notifly.domain.model.NotificationSettings())
 class SettingsModel(private val preferences: AppPreferences, private val accurateModel: AccurateOcrModel? = null) : ScreenModel() {
     val accurateOcrAvailable = accurateModel != null
     private val ocrProgress = MutableStateFlow<Int?>(null)
@@ -886,6 +887,7 @@ class SettingsModel(private val preferences: AppPreferences, private val accurat
         .combine(preferences.pinSet) { s, pin -> s.copy(pinSet = pin) }
         .combine(preferences.biometricUnlock) { s, bio -> s.copy(biometric = bio) }
         .combine(preferences.billReminderDays) { s, days -> s.copy(billReminderDays = days) }
+        .combine(preferences.notificationSettings) { s, settings -> s.copy(notifications = settings) }
         .combine(preferences.paySchedule) { s, schedule -> s.copy(paySchedule = schedule) }
         .combine(preferences.accurateOcr) { s, on -> s.copy(accurateOcr = on) }
         .combine(ocrProgress) { s, progress -> s.copy(ocrProgress = progress) }
@@ -893,6 +895,13 @@ class SettingsModel(private val preferences: AppPreferences, private val accurat
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SettingsState())
     /** Asynchronously stores the reminder lead time in days, or disables reminders for null; non-cancellation failures become UI messages. */
     fun billReminders(days: Int?) = work { preferences.setBillReminderDays(days) }
+    fun reviewReminders(value: Boolean) = work { preferences.setReviewReminders(value) }
+    fun captureAlerts(value: Boolean) = work { preferences.setCaptureAlerts(value) }
+    fun budgetAlerts(value: Boolean) = work { preferences.setBudgetAlerts(value) }
+    fun weeklySummary(value: Boolean) = work { preferences.setWeeklySummary(value) }
+    fun notificationTime(value: Int) = work { preferences.setNotificationTime(value) }
+    fun budgetAlertPercent(value: Int) = work { preferences.setBudgetAlertPercent(value) }
+    fun summaryDay(value: Int) = work { preferences.setSummaryDay(value) }
     fun palette(value: NotiflyPalette) = work { preferences.setPalette(value) }
     fun themeMode(value: ThemeMode) = work { preferences.setThemeMode(value) }
     fun crashReporting(value: Boolean) = work { preferences.setCrashReporting(value) }

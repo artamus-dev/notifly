@@ -23,6 +23,7 @@ class CaptureMaintenanceService : JobService() {
                 withContext(Dispatchers.IO) {
                     if (!preferences.keepRawText.first()) captures.redactBodies()
                     captures.purgeExpired()
+                    runBillReminderCheck(this@CaptureMaintenanceService)
                 }
                 false
             } catch (e: CancellationException) { throw e }

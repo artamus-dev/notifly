@@ -262,6 +262,7 @@ class MainActivity : FragmentActivity() {
         animationsEnabled.value = ValueAnimator.areAnimatorsEnabled()
         refreshNotificationsAllowed()
         available.value = source.isAvailable()
+        ph.notifly.android.service.runBillReminderCheck(this)
         batteryExempt.value = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         biometricAvailable.value = BiometricManager.from(this).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
         tryRebindNotificationListener()

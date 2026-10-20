@@ -19,6 +19,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import okio.IOException
 import ph.notifly.domain.model.PaySchedule
+import ph.notifly.domain.model.NotificationSettings
 import ph.notifly.domain.model.WeekendRule
 import ph.notifly.ui.theme.NotiflyPalette
 import ph.notifly.ui.theme.ThemeMode
@@ -101,6 +102,17 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     private val monthlyBudgetKey = longPreferencesKey("monthly_budget_minor")
     private val billReminderDaysKey = intPreferencesKey("bill_reminder_days")
     private val billPromptDismissedKey = booleanPreferencesKey("bill_reminder_prompt_dismissed")
+    private val reviewRemindersKey = booleanPreferencesKey("review_reminders")
+    private val captureAlertsKey = booleanPreferencesKey("capture_alerts")
+    private val budgetAlertsKey = booleanPreferencesKey("budget_alerts")
+    private val weeklySummaryKey = booleanPreferencesKey("weekly_summary")
+    private val notificationTimeKey = intPreferencesKey("notification_minute_of_day")
+    private val budgetAlertPercentKey = intPreferencesKey("budget_alert_percent")
+    private val summaryDayKey = intPreferencesKey("summary_day")
+    private val routineSentKey = stringPreferencesKey("notification_routine_sent")
+    private val summarySentKey = stringPreferencesKey("notification_summary_sent")
+    private val budgetSentKey = stringPreferencesKey("notification_budgets_sent")
+    private val captureAlertSentKey = booleanPreferencesKey("notification_capture_alert_sent")
     private val payScheduleKey = stringPreferencesKey("pay_schedule")
     private fun pinStateOf(prefs: Preferences): PinState {
         val hash = prefs[pinHashKey]
@@ -143,6 +155,20 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     /** Days before a bill's due date to remind (0 = the day itself), or null when reminders are off. */
     val billReminderDays = data.map { it[billReminderDaysKey] }
     val billPromptDismissed = data.map { it[billPromptDismissedKey] ?: false }
+    val notificationSettings = data.map { prefs -> NotificationSettings(
+        reviewReminders = prefs[reviewRemindersKey] ?: false,
+        captureAlerts = prefs[captureAlertsKey] ?: false,
+        budgetAlerts = prefs[budgetAlertsKey] ?: false,
+        weeklySummary = prefs[weeklySummaryKey] ?: false,
+        minuteOfDay = prefs[notificationTimeKey]?.takeIf { it in 0..1439 } ?: 18 * 60,
+        budgetPercent = prefs[budgetAlertPercentKey]?.takeIf { it in 1..100 } ?: 80,
+        summaryDay = prefs[summaryDayKey]?.takeIf { it in 1..7 } ?: 1,
+    ) }.distinctUntilChanged()
+    // Delivery history stays on this device and is deliberately excluded from backups.
+    val routineNotificationSent = data.map { it[routineSentKey] }
+    val weeklySummarySent = data.map { it[summarySentKey] }
+    val budgetAlertsSent = data.map { it[budgetSentKey]?.split('|')?.filter(String::isNotEmpty)?.toSet().orEmpty() }
+    val captureAlertSent = data.map { it[captureAlertSentKey] ?: false }
     /** Null until the user sets a pay schedule, or when the stored value cannot be read. */
     val paySchedule = data.map { prefs -> prefs[payScheduleKey]?.let(::decodePaySchedule) }
     /** Monthly limit per spending category, keyed by category name. */
@@ -170,9 +196,10 @@ class AppPreferences(private val store: DataStore<Preferences>) {
 
     // App lock state stays on this device: a backup must never set or clear the PIN.
     private val backupStrings = listOf(recentSearchesKey, paletteKey, themeModeKey, homeAccountOrderKey, payScheduleKey)
-    private val backupBooleans = listOf(onboardingKey, hideAmountsKey, retentionKey, crashReportingKey, billPromptDismissedKey)
+    private val backupBooleans = listOf(onboardingKey, hideAmountsKey, retentionKey, crashReportingKey, billPromptDismissedKey,
+        reviewRemindersKey, captureAlertsKey, budgetAlertsKey, weeklySummaryKey)
     private val backupLongs = listOf(monthlyBudgetKey)
-    private val backupInts = listOf(billReminderDaysKey)
+    private val backupInts = listOf(billReminderDaysKey, notificationTimeKey, budgetAlertPercentKey, summaryDayKey)
 
     /** One `name=base64(value)` line per set backup key. */
     suspend fun backup(): String {
@@ -214,6 +241,30 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     suspend fun setBillReminderDays(days: Int?) { store.edit { if (days == null) it.remove(billReminderDaysKey) else it[billReminderDaysKey] = days } }
     /** Persists whether the Bills reminder prompt is dismissed; preference-write failures propagate. */
     suspend fun setBillPromptDismissed(value: Boolean) { store.edit { it[billPromptDismissedKey] = value } }
+    suspend fun setReviewReminders(value: Boolean) { store.edit { it[reviewRemindersKey] = value } }
+    suspend fun setCaptureAlerts(value: Boolean) { store.edit { it[captureAlertsKey] = value } }
+    suspend fun setBudgetAlerts(value: Boolean) { store.edit { it[budgetAlertsKey] = value } }
+    suspend fun setWeeklySummary(value: Boolean) { store.edit { it[weeklySummaryKey] = value } }
+    suspend fun setNotificationTime(minuteOfDay: Int) {
+        require(minuteOfDay in 0..1439)
+        store.edit { it[notificationTimeKey] = minuteOfDay }
+    }
+    suspend fun setBudgetAlertPercent(percent: Int) {
+        require(percent in 1..100)
+        store.edit { it[budgetAlertPercentKey] = percent }
+    }
+    suspend fun setSummaryDay(day: Int) {
+        require(day in 1..7)
+        store.edit { it[summaryDayKey] = day }
+    }
+    suspend fun markRoutineNotificationSent(today: String, summaryWeek: String? = null, budgetKeys: Set<String>? = null) {
+        store.edit {
+            it[routineSentKey] = today
+            if (summaryWeek != null) it[summarySentKey] = summaryWeek
+            if (budgetKeys != null) it[budgetSentKey] = budgetKeys.joinToString("|")
+        }
+    }
+    suspend fun setCaptureAlertSent(value: Boolean) { store.edit { it[captureAlertSentKey] = value } }
     suspend fun setPaySchedule(value: PaySchedule?) { store.edit { if (value == null) it.remove(payScheduleKey) else it[payScheduleKey] = value.encode() } }
     /** Stores the monthly limit in minor units, or removes it when [minor] is null. */
     suspend fun setMonthlyBudget(minor: Long?) { store.edit { if (minor == null) it.remove(monthlyBudgetKey) else it[monthlyBudgetKey] = minor } }

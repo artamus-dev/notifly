@@ -2,7 +2,6 @@ package ph.notifly.android.service
 
 import android.Manifest
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.job.JobParameters
@@ -25,17 +24,25 @@ import ph.notifly.domain.model.debtStatuses
 import ph.notifly.domain.repository.BillRepository
 import ph.notifly.domain.repository.DebtRepository
 import ph.notifly.domain.repository.TransactionRepository
+import ph.notifly.domain.repository.LedgerRepository
+import ph.notifly.domain.repository.AllowListRepository
+import ph.notifly.domain.source.TransactionSource
+import ph.notifly.ui.RoutineNotificationKind
+import ph.notifly.ui.routineNotification
 import ph.notifly.ui.money
 import kotlin.time.Clock
 
 /**
- * Posts due-date reminders for confirmed bills and installment debts, once per occurrence.
- * Notification text carries the name only, plus the amount unless amounts are hidden or a PIN is set.
+ * Posts due reminders, one daily routine notification, and detected capture-access alerts.
+ * All channels use private lock-screen text; hidden amounts and app lock also suppress summary amounts.
  */
 class BillReminderService : JobService() {
     private val bills: BillRepository by inject()
     private val debts: DebtRepository by inject()
     private val transactions: TransactionRepository by inject()
+    private val ledger: LedgerRepository by inject()
+    private val apps: AllowListRepository by inject()
+    private val source: TransactionSource by inject()
     private val preferences: AppPreferences by inject()
     private val reporter: ErrorReporter by inject()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -62,19 +69,40 @@ class BillReminderService : JobService() {
      * Amounts are omitted when hidden or a PIN is set; preference, notification, and storage failures propagate.
      */
     private suspend fun remind() {
-        val lead = preferences.billReminderDays.first() ?: return
+        val settings = preferences.notificationSettings.first()
+        scheduleBillReminders(this, settings.minuteOfDay)
+        createNotificationChannels(this)
+        checkCaptureAlert()
         if (!canPostReminders(this)) return
         val quiet = preferences.hideAmounts.first() || preferences.pinSet.first()
-        val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+        val now = Clock.System.now()
+        val zone = TimeZone.currentSystemDefault()
+        val today = now.toLocalDateTime(zone).date
+        if ((settings.reviewReminders || settings.budgetAlerts || settings.weeklySummary) &&
+            reminderSlotPassed(now, zone, settings.minuteOfDay / 60, settings.minuteOfDay % 60) &&
+            preferences.routineNotificationSent.first() != today.toString()) {
+            val rows = transactions.observeAll().first()
+            val disbursements = debts.observeDebts().first().mapNotNull { it.disbursementTransactionId }.toSet()
+            val notice = routineNotification(settings, today, zone, rows.filter { it.status == TransactionStatus.NEEDS_REVIEW || it.id !in disbursements },
+                ledger.observeDrafts().first(), ledger.observeCategories().first(), ledger.observeBudgetGroups().first(),
+                ledger.observeFinancialConfiguration().first(), preferences.routineNotificationSent.first(),
+                preferences.weeklySummarySent.first(), preferences.budgetAlertsSent.first(), quiet,
+                RoutineNotificationKind.entries.filter { notificationChannelEnabled(this, channelFor(it)) }.toSet())
+            if (notice != null && postReminder(this, ROUTINE_NOTIFICATION_ID, notice.title, notice.text,
+                    "Notifly has an update", notice.route, channelFor(notice.kind))) {
+                preferences.markRoutineNotificationSent(today.toString(), notice.summaryWeek, notice.budgetKeys)
+            }
+        }
+        val lead = preferences.billReminderDays.first() ?: return
+        if (!reminderSlotPassed(now, zone) || !notificationChannelEnabled(this, NotificationChannelType.DUE)) return
         bills.observeBills().first().filter { it.status == TransactionStatus.CONFIRMED }.forEach { bill ->
             val due = bill.nextDue ?: return@forEach
             val days = due.toEpochDays() - today.toEpochDays()
             if (days > lead || days < 0 || bill.remindedFor == due) return@forEach
             val whenText = when (days) { 0L -> "today"; 1L -> "tomorrow"; else -> "in $days days" }
-            postReminder(this, bill.id.toInt(), "${bill.name} due $whenText",
+            if (postReminder(this, bill.id.toInt(), "${bill.name} due $whenText",
                 if (quiet) "Tap to mark it paid" else "${money(bill.amountMinor)} · Tap to mark it paid",
-                "A bill is due $whenText", "bills")
-            bills.markReminded(bill.id, due)
+                "A bill is due $whenText", "bills")) bills.markReminded(bill.id, due)
         }
         val statuses = debtStatuses(debts.observeDebts().first(), debts.observePayments().first(), transactions.observeAll().first())
         statuses.forEach { status ->
@@ -84,10 +112,22 @@ class BillReminderService : JobService() {
             if (days > lead || days < 0 || debt.remindedFor == due.dueOn) return@forEach
             val whenText = when (days) { 0L -> "today"; 1L -> "tomorrow"; else -> "in $days days" }
             val id = DEBT_NOTIFICATION_OFFSET + debt.id.toInt()
-            postReminder(this, id, "${debt.name} payment due $whenText",
+            if (postReminder(this, id, "${debt.name} payment due $whenText",
                 if (quiet) "Tap to record it" else "${money(due.amountMinor)} · Tap to record it",
-                "A payment is due $whenText", "debt/${debt.id}")
-            debts.markReminded(debt.id, due.dueOn)
+                "A payment is due $whenText", "debt/${debt.id}")) debts.markReminded(debt.id, due.dueOn)
+        }
+    }
+
+    internal suspend fun checkCaptureAlert() {
+        val hasProblem = !source.isAvailable() && apps.observeAll().first().any { it.listening }
+        if (!hasProblem) {
+            preferences.setCaptureAlertSent(false)
+            getSystemService(NotificationManager::class.java).cancel(NotificationChannelType.CAPTURE.id, CAPTURE_NOTIFICATION_ID)
+        } else if (preferences.notificationSettings.first().captureAlerts && preferences.onboardingComplete.first() &&
+            !preferences.captureAlertSent.first() && postReminder(this, CAPTURE_NOTIFICATION_ID,
+                "Notification access is off", "Open Settings to restore capture from your allowed apps.",
+                "Notifly needs attention", "settings", NotificationChannelType.CAPTURE)) {
+            preferences.setCaptureAlertSent(true)
         }
     }
 
@@ -99,10 +139,17 @@ class BillReminderService : JobService() {
     internal companion object {
         /** High importance so reminders sound and vibrate; the silent "bill_reminders" channel is deleted on first use. */
         const val CHANNEL = "reminders_v2"
-        private const val LEGACY_CHANNEL = "bill_reminders"
         /** Keeps debt notification IDs clear of bill IDs, which share this channel. */
         const val DEBT_NOTIFICATION_OFFSET = 1 shl 30
         const val TEST_NOTIFICATION_ID = Int.MAX_VALUE
+        private const val ROUTINE_NOTIFICATION_ID = -10
+        private const val CAPTURE_NOTIFICATION_ID = -11
+
+        private fun channelFor(kind: RoutineNotificationKind) = when (kind) {
+            RoutineNotificationKind.REVIEW -> NotificationChannelType.REVIEW
+            RoutineNotificationKind.BUDGET -> NotificationChannelType.BUDGET
+            RoutineNotificationKind.SUMMARY -> NotificationChannelType.SUMMARY
+        }
 
         /** True when the app may post at all: the Android 13 permission and the app-level switch both allow it. */
         fun canPostReminders(context: Context): Boolean =
@@ -113,31 +160,30 @@ class BillReminderService : JobService() {
          * Posts one private reminder: [title] and [text] show unlocked, only [publicTitle] on the lock screen.
          * Tapping opens [route] in the app, or just the app when null.
          */
-        fun postReminder(context: Context, id: Int, title: String, text: String, publicTitle: String, route: String?) {
+        fun postReminder(context: Context, id: Int, title: String, text: String, publicTitle: String, route: String?,
+            channel: NotificationChannelType = NotificationChannelType.DUE): Boolean {
+            createNotificationChannels(context)
+            if (!notificationChannelEnabled(context, channel)) return false
             val manager = context.getSystemService(NotificationManager::class.java)
-            manager.deleteNotificationChannel(LEGACY_CHANNEL)
-            manager.createNotificationChannel(NotificationChannel(CHANNEL, "Reminders", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Bill and debt due dates"
-                enableVibration(true)
-            })
             val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .setAction("ph.notifly.NOTIFICATION.${channel.id}.$id")
             if (route != null) intent.putExtra(MainActivity.EXTRA_ROUTE, route)
             val open = PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            val public = Notification.Builder(context, CHANNEL).setSmallIcon(android.R.drawable.ic_popup_reminder)
+            val public = Notification.Builder(context, channel.id).setSmallIcon(android.R.drawable.ic_popup_reminder)
                 .setContentTitle(publicTitle).build()
-            manager.notify(id, Notification.Builder(context, CHANNEL)
+            manager.notify(if (channel == NotificationChannelType.DUE) null else channel.id, id, Notification.Builder(context, channel.id)
                 .setSmallIcon(android.R.drawable.ic_popup_reminder)
                 .setContentTitle(title).setContentText(text)
                 .setCategory(Notification.CATEGORY_REMINDER)
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public)
                 .setContentIntent(open).setAutoCancel(true).build())
+            return true
         }
 
         /** Posts a ledger-free test reminder; returns false, posting nothing, when notifications are not allowed. */
         fun sendTestReminder(context: Context): Boolean {
             if (!canPostReminders(context)) return false
-            postReminder(context, TEST_NOTIFICATION_ID, "Test reminder", "Reminders are working.", "Test reminder", null)
-            return true
+            return postReminder(context, TEST_NOTIFICATION_ID, "Test reminder", "Reminders are working.", "Test reminder", null)
         }
     }
 }

@@ -1,0 +1,107 @@
+package ph.notifly.ui
+
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import ph.notifly.domain.model.*
+import kotlin.test.*
+import kotlin.time.Instant
+
+class RoutineNotificationsTest {
+    private val monday = LocalDate(2026, 10, 19)
+    private val settings = NotificationSettings(reviewReminders = true, budgetAlerts = true, weeklySummary = true)
+    private fun row(minor: Long = 8000, status: TransactionStatus = TransactionStatus.CONFIRMED,
+                    at: String = "2026-10-15T04:00:00Z", type: TransactionType = TransactionType.EXPENSE,
+                    category: String = "Food", fee: Long = 0) = Transaction(title = "[TEST]", amountMinor = minor,
+        type = type, status = status, category = category, occurredAt = Instant.parse(at), sourceApp = null,
+        captureId = null, accountId = 1, feeMinor = fee)
+    private fun notice(rows: List<Transaction> = emptyList(), config: NotificationSettings = settings,
+                       today: LocalDate = monday, lastDay: String? = null, lastWeek: String? = null,
+                       sent: Set<String> = emptySet(), categories: List<Category> = emptyList(),
+                       groups: List<BudgetGroup> = emptyList(), finance: FinancialConfiguration = FinancialConfiguration(10000),
+                       drafts: List<CapturedDraft> = emptyList(), quiet: Boolean = false,
+                       available: Set<RoutineNotificationKind> = RoutineNotificationKind.entries.toSet()) =
+        routineNotification(config, today, TimeZone.UTC, rows, drafts, categories, groups, finance, lastDay, lastWeek, sent, quiet, available)
+
+    @Test fun offAndEmptyLedgerStayQuiet() {
+        assertNull(notice(listOf(row()), config = NotificationSettings()))
+        assertNull(notice())
+    }
+
+    @Test fun weeklyUsesPreviousCompletedWeekAndMasksAmounts() {
+        val rows = listOf(row(), row(2000, at = "2026-10-18T23:59:00Z"), row(9000, at = "2026-10-19T00:00:00Z"),
+            row(5000, status = TransactionStatus.NEEDS_REVIEW), row(5000, at = "2026-10-11T23:59:00Z"))
+        val result = assertNotNull(notice(rows))
+        assertEquals(RoutineNotificationKind.SUMMARY, result.kind)
+        assertEquals("2026-10-12", result.summaryWeek)
+        assertEquals("insights?start=2026-10-12&end=2026-10-18", result.route)
+        assertTrue(result.text.contains(money(10000)))
+        assertTrue(result.text.contains("1 transaction needs review"))
+        assertFalse(assertNotNull(notice(rows, quiet = true)).text.contains(money(10000)))
+    }
+
+    @Test fun summaryDayCatchesUpAndDoesNotRepeatSameWeek() {
+        val config = settings.copy(summaryDay = 3, budgetAlerts = false, reviewReminders = false)
+        assertNull(notice(listOf(row()), config))
+        assertNotNull(notice(listOf(row()), config, today = LocalDate(2026, 10, 22)))
+        assertNull(notice(listOf(row()), config, today = LocalDate(2026, 10, 23), lastWeek = "2026-10-12"))
+    }
+
+    @Test fun allRoutineTypesShareTheDailyCapEvenAfterClockMovesBack() {
+        assertNull(notice(listOf(row()), lastDay = "2026-10-19"))
+        assertNull(notice(listOf(row()), lastDay = "2026-10-20"))
+        assertNotNull(notice(listOf(row()), lastDay = "2026-10-18"))
+    }
+
+    @Test fun thresholdCeilsMinorUnitsWithoutOverflow() {
+        assertEquals(81, budgetThresholdMinor(101, 80))
+        assertEquals(1, budgetThresholdMinor(1, 80))
+        assertEquals(Long.MAX_VALUE, budgetThresholdMinor(Long.MAX_VALUE, 100))
+        assertEquals(7_378_697_629_483_820_646L, budgetThresholdMinor(Long.MAX_VALUE, 80))
+    }
+
+    @Test fun budgetCountsConfirmedOnlyAndNotFutureSpending() {
+        val config = settings.copy(weeklySummary = false, reviewReminders = false)
+        assertNull(notice(listOf(row(7999), row(90000, TransactionStatus.NEEDS_REVIEW), row(90000, at = "2026-10-20T00:00:00Z")), config))
+        assertEquals(RoutineNotificationKind.BUDGET, assertNotNull(notice(listOf(row()), config)).kind)
+        assertNull(notice(listOf(row()), config, finance = FinancialConfiguration(0)))
+        assertNull(notice(listOf(row()), config, finance = FinancialConfiguration()))
+    }
+
+    @Test fun categoryChildrenAndBudgetGroupsReuseRolledUpSpending() {
+        val categories = listOf(Category(1, "Food", TransactionType.EXPENSE, budgetMinor = 10000),
+            Category(2, "Coffee", TransactionType.EXPENSE, parentId = 1))
+        val result = assertNotNull(notice(listOf(row(category = "Coffee")), settings.copy(weeklySummary = false),
+            categories = categories, groups = listOf(BudgetGroup(3, "Essentials", fixedLimitMinor = 10000, categoryIds = setOf(1)))))
+        assertEquals(setOf("2026-10-01:monthly:80", "2026-10-01:category:1:80", "2026-10-01:group:3:80"), result.budgetKeys)
+    }
+
+    @Test fun budgetOnlyAlertsOncePerThresholdAndMonthAndAllowsReviewsAfterward() {
+        val config = settings.copy(weeklySummary = false)
+        val keys = assertNotNull(notice(listOf(row()), config)).budgetKeys!!
+        assertNull(notice(listOf(row()), config, sent = keys))
+        assertEquals(RoutineNotificationKind.BUDGET, assertNotNull(notice(listOf(row(10000)), config.copy(budgetPercent = 100), sent = keys)).kind)
+        assertEquals(RoutineNotificationKind.BUDGET, assertNotNull(notice(listOf(row(at = "2026-11-01T00:00:00Z")), config,
+            today = LocalDate(2026, 11, 1), sent = keys)).kind)
+        assertEquals(RoutineNotificationKind.REVIEW, assertNotNull(notice(listOf(row(), row(status = TransactionStatus.NEEDS_REVIEW)), config, sent = keys)).kind)
+    }
+
+    @Test fun feesCountButTransferPrincipalDoesNot() {
+        val config = settings.copy(weeklySummary = false, reviewReminders = false)
+        assertNull(notice(listOf(row(100000, type = TransactionType.TRANSFER)), config))
+        assertNotNull(notice(listOf(row(100000, type = TransactionType.TRANSFER, fee = 8000)), config))
+    }
+
+    @Test fun blockedKindsDoNotConsumeBudgetOrPreventOtherKinds() {
+        val review = row(status = TransactionStatus.NEEDS_REVIEW)
+        assertNull(notice(listOf(row(), review), available = emptySet()))
+        assertEquals(RoutineNotificationKind.REVIEW, assertNotNull(notice(listOf(row(), review), available = setOf(RoutineNotificationKind.REVIEW))).kind)
+    }
+
+    @Test fun unassignedDraftsAreReviewableButNeverBudgetSpending() {
+        val draft = CapturedDraft(title = "[TEST]", amountMinor = 90000, type = TransactionType.EXPENSE,
+            inbound = false, occurredAt = Instant.parse("2026-10-15T04:00:00Z"), sourceApp = "test.app")
+        val result = assertNotNull(notice(config = settings.copy(weeklySummary = false), drafts = listOf(draft)))
+        assertEquals(RoutineNotificationKind.REVIEW, result.kind)
+        assertEquals("account-review", result.route)
+    }
+}
