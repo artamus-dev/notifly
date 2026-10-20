@@ -13,7 +13,7 @@ import uuid
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "ph.notifly.shared.test"
 DEFAULT_CLASSES = ["ph.notifly.ui." + name for name in
-                   ("ExactMoneyTest", "DynamicColorTest", "HomeAccountsTest", "HomeEvidenceTest")]
+                   ("ExactMoneyTest", "DynamicColorTest", "HomeAccountsTest", "HomeEvidenceTest", "BugReportUiTest")]
 
 
 def parse_result(output, selector):

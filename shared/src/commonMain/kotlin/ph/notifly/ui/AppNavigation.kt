@@ -11,7 +11,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 
 internal val topLevelRoutes = setOf("home", "transactions", "bills", "insights", "debts")
-internal val settingsPaneRoutes = setOf("appearance", "accounts", "categories", "budgets", "pay-schedule", "account-review", "allow-list", "finance-apps", "log", "licenses")
+internal val settingsPaneRoutes = setOf("appearance", "accounts", "categories", "budgets", "pay-schedule", "account-review", "allow-list", "finance-apps", "log", "licenses", "bug-report")
 
 /** Owns route-return rules and adaptive pane selection; destination construction stays with the app. */
 internal class AppNavigation(

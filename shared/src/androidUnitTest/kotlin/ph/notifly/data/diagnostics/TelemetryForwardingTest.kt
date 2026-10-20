@@ -78,4 +78,25 @@ class TelemetryForwardingTest {
         record()
         assertTrue(envelopes.isEmpty())
     }
+
+    @Test fun bugReportRequiresCrashConsentAndLinksFeedbackToScrubbedEvent() {
+        CrashReporting.setEnabled(false, app, dsn, true)
+        assertFalse(CrashReporting.captureBugReport("[TEST] Not consented"))
+        Sentry.flush(5_000)
+        assertFalse(envelopes.any { it.contains("Not consented") })
+
+        CrashReporting.setEnabled(true, app, dsn, false)
+        assertFalse(CrashReporting.captureBugReport("   "))
+        assertFalse(CrashReporting.captureBugReport("x".repeat(4097)))
+        Sentry.addBreadcrumb("[TEST] private notification")
+        assertTrue(CrashReporting.captureBugReport("[TEST] Settings does not open"))
+        Sentry.flush(5_000)
+        val feedback = envelopes.first { it.contains("[TEST] Settings does not open") }
+        val associatedId = Regex("\"associated_event_id\":\"([^\"]+)\"").find(feedback)!!.groupValues[1]
+        assertTrue(envelopes.any { it.contains("\"event_id\":\"$associatedId\"") && it.contains("user-bug-report") })
+        assertFalse(envelopes.any { it.contains("[TEST] private notification") })
+
+        CrashReporting.setEnabled(false, app, dsn, true)
+        assertFalse(CrashReporting.captureBugReport("[TEST] Disabled again"))
+    }
 }
