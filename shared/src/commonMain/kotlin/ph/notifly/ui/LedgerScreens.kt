@@ -40,6 +40,10 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.SavedStateHandle
+import androidx.savedstate.SavedState
+import androidx.savedstate.read
+import androidx.savedstate.savedState
 import kotlinx.coroutines.flow.*
 import ph.notifly.domain.model.*
 import ph.notifly.domain.diagnostics.TransactionMetricEvent
@@ -103,14 +107,18 @@ class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListR
  * created account starts at zero. [packages] limits the targets; null means every listening finance app the catalog knows.
  */
 class AccountSetupModel(private val catalog: AppCatalogRepository, private val ledger: LedgerRepository,
-    apps: AllowListRepository, private val packages: Set<String>?) : ScreenModel() {
+    apps: AllowListRepository, private val packages: Set<String>?, private val savedStateHandle: SavedStateHandle? = null) : ScreenModel() {
     data class Row(val account: CatalogAccount, val added: Boolean, val checked: Boolean)
     data class Group(val app: CatalogApp, val rows: List<Row>)
     data class State(val groups: List<Group> = emptyList(), val loaded: Boolean = false) {
         val pending get() = groups.any { g -> g.rows.any { !it.added } }
         val selected get() = groups.sumOf { g -> g.rows.count { it.checked } }
     }
-    private val unchecked = MutableStateFlow(emptySet<Pair<String, AccountType>>())
+    private val unchecked = MutableStateFlow(savedStateHandle?.get<SavedState>("account-setup-exclusions")?.read {
+        val packages = getStringList("packages")
+        val types = getStringList("types")
+        packages.zip(types).mapNotNull { (pkg, type) -> AccountType.entries.firstOrNull { it.name == type }?.let { pkg to it } }.toSet()
+    } ?: emptySet())
     private val mutableBusy = MutableStateFlow(false)
     val busy = mutableBusy.asStateFlow()
     val state = combine(catalog.observe(), ledger.observeAccounts(), apps.observeAll(), unchecked) { known, accounts, allowed, off ->
@@ -122,7 +130,13 @@ class AccountSetupModel(private val catalog: AppCatalogRepository, private val l
     }.guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), State())
     fun toggle(app: CatalogApp, account: CatalogAccount) {
         val key = app.packageName to account.type
-        unchecked.update { if (key in it) it - key else it + key }
+        val exclusions = if (key in unchecked.value) unchecked.value - key else unchecked.value + key
+        unchecked.value = exclusions
+        if (exclusions.isEmpty()) savedStateHandle?.remove<SavedState>("account-setup-exclusions")
+        else savedStateHandle?.set("account-setup-exclusions", savedState {
+            putStringList("packages", exclusions.map { it.first })
+            putStringList("types", exclusions.map { it.second.name })
+        })
     }
     /** Creates the checked accounts, then calls [onDone]. The package keeps one primary, so an existing catch-all never moves silently. */
     fun create(onDone: () -> Unit) {

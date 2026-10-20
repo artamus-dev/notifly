@@ -467,7 +467,7 @@ fun NotiflyApp(
                     navArgument("onboarding") { type = NavType.BoolType; defaultValue = false })) { entry ->
                     val targets = entry.arguments?.read { if (contains("apps")) getStringOrNull("apps") else null }?.split(',')?.toSet()
                     val onboarding = entry.arguments?.read { getBoolean("onboarding") } ?: false
-                    val m = viewModel { AccountSetupModel(catalog, ledger, apps, targets) }; Events(m, handle)
+                    val m = viewModel { AccountSetupModel(catalog, ledger, apps, targets, createSavedStateHandle()) }; Events(m, handle)
                     val finish = viewModel { OnboardingModel(preferences) }; Events(finish, handle)
                     val done: () -> Unit = { if (onboarding) finish.finish() else if (!nav.popBackStack()) navigation.navigate("home") }
                     if (onboarding) FoldableRegion(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {

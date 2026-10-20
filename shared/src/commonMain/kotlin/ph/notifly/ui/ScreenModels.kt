@@ -1199,7 +1199,10 @@ class AllowListModel(private val repository: AllowListRepository, private val ca
             if (!app.finance && known != null) mutableEvents.emit(UiEvent.Navigate("setup-accounts?apps=${app.packageName}"))
         } else {
             repository.setListening(app.packageName, !app.listening)
-            if (!app.listening && known != null) repository.setFinance(app.packageName, true)
+            if (!app.listening && known != null) {
+                repository.setFinance(app.packageName, true)
+                mutableEvents.emit(UiEvent.Navigate("setup-accounts?apps=${app.packageName}"))
+            }
         }
     }
     fun search(value: String) { search.value = AppSearch(value) }

@@ -159,11 +159,16 @@ class CatalogAllowListTest {
     })
 
     @Test fun enablingACatalogFinanceAppMarksItFinanceButRecommendedAppsStayPlain() = check({ model, repository ->
+        val events = mutableListOf<UiEvent>()
+        val job = kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch { model.events.collect { events.add(it) } }
+        runCurrent()
         model.toggle(model.state.value.apps.first { it.packageName == PKG }); runCurrent()
         model.toggle(model.state.value.apps.first { it.packageName == "ph.test.shop" }); runCurrent()
         val rows = repository.observeAll().first().associateBy { it.packageName }
         assertTrue(rows.getValue(PKG).listening && rows.getValue(PKG).finance)
         assertTrue(rows.getValue("ph.test.shop").listening && !rows.getValue("ph.test.shop").finance)
+        assertEquals(listOf<UiEvent>(UiEvent.Navigate("setup-accounts?apps=$PKG")), events)
+        job.cancel()
     })
 
     @Test fun financeModeOpensSetupForACatalogFinanceApp() = check({ model, repository ->
