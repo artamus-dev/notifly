@@ -32,8 +32,13 @@ class TesseractTextRecognizer(private val models: OcrModels) : TextRecognizer {
         if (text.length > 4096 || !ph.notifly.data.parser.LoanParser().isLoan(text)) return@withContext initial
         // Loan statements need sparse segmentation and larger glyphs; best misreads their peso signs.
         val scale = minOf(3.0, kotlin.math.sqrt(18_000_000.0 / (bitmap.width.toLong() * bitmap.height)))
-        val enlarged = if (scale > 1.0) Bitmap.createScaledBitmap(bitmap,
-            (bitmap.width * scale).toInt(), (bitmap.height * scale).toInt(), true) else bitmap
+        // Up to ~72 MB; low-RAM devices keep the first pass rather than crash the import.
+        val enlarged = try {
+            if (scale > 1.0) Bitmap.createScaledBitmap(bitmap,
+                (bitmap.width * scale).toInt(), (bitmap.height * scale).toInt(), true) else bitmap
+        } catch (_: OutOfMemoryError) {
+            return@withContext initial
+        }
         try {
             readLines(enlarged, models.bundledPath(), TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT).map { line ->
                 if (enlarged === bitmap) line else line.copy(left = (line.left / scale).toInt(), top = (line.top / scale).toInt(),
