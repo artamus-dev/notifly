@@ -63,7 +63,7 @@ private fun weekday(date: LocalDate) = date.dayOfWeek.name.take(3).lowercase().r
 private fun BillRepeat.label() = when (this) {
     BillRepeat.ONCE -> "One-time"; BillRepeat.WEEKLY -> "Weekly"; BillRepeat.MONTHLY -> "Monthly"; BillRepeat.YEARLY -> "Yearly"
 }
-private fun daysBetween(from: LocalDate, to: LocalDate) = (to.toEpochDays() - from.toEpochDays()).toInt()
+internal fun daysBetween(from: LocalDate, to: LocalDate) = (to.toEpochDays() - from.toEpochDays()).toInt()
 
 /** Describes the due date relative to [today] in calendar days, including overdue dates. */
 internal fun dueWords(due: LocalDate, today: LocalDate): String = when (val d = daysBetween(today, due)) {

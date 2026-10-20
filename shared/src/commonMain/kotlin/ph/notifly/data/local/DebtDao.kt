@@ -17,6 +17,8 @@ interface DebtDao {
     @Query("SELECT * FROM transactions WHERE id = :id") suspend fun transaction(id: Long): TransactionEntity?
     @Query("SELECT COUNT(*) FROM debt_payments WHERE transactionId = :id") suspend fun paymentLinks(id: Long): Int
     @Query("SELECT COUNT(*) FROM debts WHERE disbursementTransactionId = :id AND id != :excluding") suspend fun disbursementLinks(id: Long, excluding: Long): Int
+    @Query("SELECT COUNT(*) FROM debt_payments WHERE debtId = :id") suspend fun linkedPayments(id: Long): Int
+    @Query("SELECT type FROM accounts WHERE id = :id") suspend fun accountType(id: Long): String?
     @Upsert suspend fun upsert(debt: DebtEntity): Long
     @Insert suspend fun insertPayment(payment: DebtPaymentEntity): Long
     @Query("DELETE FROM debts WHERE id = :id") suspend fun delete(id: Long)
@@ -25,12 +27,17 @@ interface DebtDao {
 
     /**
      * Upserts the debt after checking its disbursement transaction exists, matches the direction, and is
-     * not tied to another debt. Returns the row ID. Storage failures propagate.
+     * not tied to another debt, and that a card plan names a card and has no linked payments. Returns the
+     * row ID. Storage failures propagate.
      *
-     * @throws IllegalArgumentException when the disbursement link is not allowed.
+     * @throws IllegalArgumentException when the disbursement or card is not allowed.
      */
     @androidx.room.Transaction
     suspend fun save(debt: DebtEntity): Long {
+        debt.cardAccountId?.let { id ->
+            require(accountType(id) == "CARD") { "Choose a card account." }
+            require(debt.id == 0L || linkedPayments(debt.id) == 0) { "Unlink this debt's payments before billing it to a card." }
+        }
         debt.disbursementTransactionId?.let { id ->
             val row = requireNotNull(transaction(id)) { "That transaction no longer exists." }
             require(row.type == DebtDirection.valueOf(debt.direction).disbursementType.name) { "Choose a ${DebtDirection.valueOf(debt.direction).disbursementType.name.lowercase()} transaction." }
@@ -50,6 +57,7 @@ interface DebtDao {
     suspend fun link(debtId: Long, transactionId: Long, linkedAtMillis: Long, creditedMinor: Long? = null): Long {
         val debt = requireNotNull(byId(debtId)) { "That debt no longer exists." }
         val row = requireNotNull(transaction(transactionId)) { "That transaction no longer exists." }
+        require(debt.cardAccountId == null) { "This plan is billed to a card. Pay the card instead of linking payments." }
         val type = DebtDirection.valueOf(debt.direction).paymentType
         require(row.type == type.name) { "Choose ${if (type.name == "EXPENSE") "an expense" else "an income"} transaction." }
         require(paymentLinks(transactionId) == 0 && disbursementLinks(transactionId, 0) == 0) { "That transaction is already tied to a debt." }

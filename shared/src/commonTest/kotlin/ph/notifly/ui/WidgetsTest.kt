@@ -85,6 +85,22 @@ class WidgetsTest {
     }
 
     @Test
+    fun cardDuesLeaveOutInstallmentsNotBilledYet() {
+        // ₱12,000 owed on the card, ₱9,000 of it a plan's three installments still to bill.
+        val plan = Debt(id = 4, name = "[TEST] Phone", direction = DebtDirection.I_OWE, kind = DebtKind.INSTALLMENT,
+            principalMinor = 1_200_000, totalPayableMinor = 1_200_000, installmentMinor = 300_000, installmentCount = 4,
+            repeat = BillRepeat.MONTHLY, firstDueOn = LocalDate(2026, 10, 5), createdAt = created, cardAccountId = 8)
+        val card = AccountBalance(Account(id = 8, name = "[TEST] Card", type = AccountType.CARD, dueDate = 17), 1_200_000)
+        // Built without a date: the dues list bills it as of today itself.
+        val dues = duesWithin(emptyList(), listOf(DebtStatus(plan, emptyList())), listOf(card), today)
+        assertEquals(listOf("[TEST] Card"), dues.map { it.name })
+        assertEquals(300_000, dues.single().amountMinor)
+        // Once every billed installment is paid, the card drops off even though it still holds the plan.
+        val paid = card.copy(estimate = 900_000)
+        assertEquals(emptyList(), duesWithin(emptyList(), listOf(DebtStatus(plan, emptyList())), listOf(paid), today))
+    }
+
+    @Test
     fun fortnightBudgetCountsConfirmedSpendAndKeepsPendingApart() {
         // Paid every other Monday from Oct 5: this period runs Oct 5 to Oct 18.
         val schedule = budgetSchedule(BudgetCadence.FORTNIGHTLY, LocalDate(2026, 10, 5), null)

@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
@@ -60,16 +61,16 @@ data class DebtsState(
     val owePendingMinor = owe.sumOf { it.pendingMinor }
     val owedMinor = owed.sumOf { it.remainingMinor }
     val owedPendingMinor = owed.sumOf { it.pendingMinor }
-    val nextDue = active.mapNotNull { s -> s.nextDue?.let { s to it } }.minByOrNull { it.second.dueOn }
+    /** The next payment to make; card plans are paid with the card, so they never lead here. */
+    val nextDue = active.filter { !it.debt.billedToCard }.mapNotNull { s -> s.nextDue?.let { s to it } }.minByOrNull { it.second.dueOn }
     val linked = linkedToDebts(statuses.map { it.debt }, links)
 }
 
 class DebtsModel(private val debts: DebtRepository, private val transactions: TransactionRepository,
                  ledger: LedgerRepository, preferences: AppPreferences) : ScreenModel() {
-    val state = combine(debts.observeDebts(), debts.observePayments(), transactions.observeAll(), ledger.observeAccounts()) { d, p, t, a ->
-        DebtsState(statuses = debtStatuses(d, p, t), links = p, transactions = t, accountNames = a.associate { it.id to it.name }, loaded = true)
+    val state = combine(debts.observeDebts(), debts.observePayments(), transactions.observeAll(), ledger.observeAccounts(), localToday()) { d, p, t, a, day ->
+        DebtsState(today = day, statuses = debtStatuses(d, p, t, day), links = p, transactions = t, accountNames = a.associate { it.id to it.name }, loaded = true)
     }.combine(preferences.hideAmounts) { s, hide -> s.copy(hideAmounts = hide) }
-        .combine(localToday()) { s, day -> s.copy(today = day) }
         .guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DebtsState())
 
     /**
@@ -122,13 +123,21 @@ data class DebtEditorState(
     val paidBefore: String = "", val note: String = "",
     val fee: String = "", val feeUpfront: Boolean = false,
     val disbursementId: Long? = null,
+    /** The card an installment plan you owe is billed to; see [Debt.cardAccountId]. */
+    val cardAccountId: Long? = null,
     val reviewingLoan: Boolean = false, val firstDueConfirmed: Boolean = true,
     val paidPaymentDrafts: Int = 0,
     val nameError: String? = null, val principalError: String? = null, val totalError: String? = null,
     val installmentError: String? = null, val countError: String? = null, val paidBeforeError: String? = null, val feeError: String? = null,
     val error: String? = null, val ready: Boolean = false, val saving: Boolean = false,
     val transactions: List<Transaction> = emptyList(), val linked: Set<Long> = emptySet(),
+    /** Card accounts a plan can be billed to: live ones, plus the current card even if archived. */
+    val cards: List<Account> = emptyList(),
 ) {
+    /** Only installments you owe can be billed to a card. */
+    val canBillToCard get() = direction == DebtDirection.I_OWE && kind == DebtKind.INSTALLMENT
+    val billedToCard get() = canBillToCard && cardAccountId != null
+
     /** Exact totals preserve final-payment adjustments; otherwise installments use payment × count. */
     val totalMinor: Long? get() = when (kind) {
         DebtKind.INSTALLMENT -> {
@@ -154,7 +163,8 @@ data class DebtEditorState(
 }
 
 class DebtEditorModel(private val debts: DebtRepository, private val transactions: TransactionRepository, id: Long,
-                      private val savedState: SavedStateHandle? = null, private val savedKey: String = "debt-draft:$id", initialDraft: SavedState? = null) : ScreenModel() {
+                      private val savedState: SavedStateHandle? = null, private val savedKey: String = "debt-draft:$id", initialDraft: SavedState? = null,
+                      private val ledger: LedgerRepository? = null) : ScreenModel() {
     private val mutableState = MutableStateFlow(DebtEditorState())
     val state = mutableState.asStateFlow()
     private var keepDraft = true
@@ -173,7 +183,7 @@ class DebtEditorModel(private val debts: DebtRepository, private val transaction
                         debt.installmentMinor?.let(::amountText).orEmpty(), debt.installmentCount?.toString().orEmpty(),
                         debt.repeat ?: BillRepeat.MONTHLY, debt.firstDueOn ?: today(),
                         if (debt.paidBeforeMinor > 0) amountText(debt.paidBeforeMinor) else "", debt.note, fee = if (debt.feeMinor > 0) amountText(debt.feeMinor) else "", feeUpfront = debt.feeUpfront,
-                        disbursementId = debt.disbursementTransactionId, ready = true)
+                        disbursementId = debt.disbursementTransactionId, cardAccountId = debt.cardAccountId, ready = true)
                     if (debt == null) initialDraft?.let { mutableState.value = state.value.withSavedDraft(it) }
                     savedState?.get<SavedState>(savedKey)?.let { mutableState.value = state.value.withSavedDraft(it) }
                     if (savedState != null) viewModelScope.launch {
@@ -181,9 +191,11 @@ class DebtEditorModel(private val debts: DebtRepository, private val transaction
                     }
                     initialized = true
                 }
-                combine(transactions.observeAll(), debts.observeDebts(), debts.observePayments()) { t, d, p -> t to linkedToDebts(d, p) }
-                    .collect { (t, linked) ->
-                        mutableState.value = state.value.copy(transactions = t, linked = linked)
+                combine(transactions.observeAll(), debts.observeDebts(), debts.observePayments(), ledger?.observeAccounts() ?: flowOf(emptyList())) { t, d, p, a ->
+                    Triple(t, linkedToDebts(d, p), a.filter { it.type == AccountType.CARD && (!it.archived || it.id == state.value.cardAccountId) })
+                }
+                    .collect { (t, linked, cards) ->
+                        mutableState.value = state.value.copy(transactions = t, linked = linked, cards = cards)
                         emit(Unit)
                     }
             }.guarded().collect()
@@ -194,11 +206,11 @@ class DebtEditorModel(private val debts: DebtRepository, private val transaction
              installment: String = state.value.installment, count: String = state.value.count, repeat: BillRepeat = state.value.repeat,
              firstDue: LocalDate = state.value.firstDue, paidBefore: String = state.value.paidBefore, note: String = state.value.note,
              fee: String = state.value.fee, feeUpfront: Boolean = state.value.feeUpfront,
-             disbursementId: Long? = state.value.disbursementId) {
+             disbursementId: Long? = state.value.disbursementId, cardAccountId: Long? = state.value.cardAccountId) {
         // The disbursement must move the opposite way to payments, so switching direction drops it.
         mutableState.value = state.value.copy(direction = direction, kind = kind, name = name, counterparty = counterparty,
             principal = principal, total = total, installment = installment, count = count, repeat = repeat, firstDue = firstDue,
-            paidBefore = paidBefore, note = note, fee = fee, feeUpfront = feeUpfront, disbursementId = disbursementId.takeIf { direction == state.value.direction },
+            paidBefore = paidBefore, note = note, fee = fee, feeUpfront = feeUpfront, disbursementId = disbursementId.takeIf { direction == state.value.direction }, cardAccountId = cardAccountId,
             nameError = null, principalError = null, totalError = null, installmentError = null, countError = null,
             paidBeforeError = null, feeError = null, firstDueConfirmed = state.value.firstDueConfirmed || firstDue != state.value.firstDue, error = null)
     }
@@ -210,7 +222,8 @@ class DebtEditorModel(private val debts: DebtRepository, private val transaction
         val installment = parseAmountMinor(s.installment)
         val count = s.count.trim().toIntOrNull()
         val total = s.totalMinor
-        val paidBefore = if (s.paidBefore.isBlank()) 0L else parseFeeMinor(s.paidBefore)
+        // A card plan counts what's billed by date and receives no money, so those fields don't apply.
+        val paidBefore = if (s.paidBefore.isBlank() || s.billedToCard) 0L else parseFeeMinor(s.paidBefore)
         val fee = if (s.fee.isBlank()) 0L else parseFeeMinor(s.fee)
         val installments = s.kind == DebtKind.INSTALLMENT
         val errors = s.copy(
@@ -254,7 +267,8 @@ class DebtEditorModel(private val debts: DebtRepository, private val transaction
             principalMinor = principal!!, totalPayableMinor = total!!, paidBeforeMinor = paidBefore!!,
             installmentMinor = installment.takeIf { schedule }, installmentCount = count.takeIf { schedule },
             repeat = s.repeat.takeIf { schedule }, firstDueOn = s.firstDue.takeIf { schedule },
-            feeMinor = fee!!, feeUpfront = s.feeUpfront && fee > 0, disbursementTransactionId = s.disbursementId, note = s.note.trim(),
+            feeMinor = fee!!, feeUpfront = s.feeUpfront && fee > 0, disbursementTransactionId = s.disbursementId.takeIf { !s.billedToCard },
+            cardAccountId = s.cardAccountId.takeIf { s.billedToCard }, note = s.note.trim(),
             remindedFor = if (moved) null else base.remindedFor)
     }
 

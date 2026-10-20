@@ -460,6 +460,9 @@ through another bank. It drops off once the card's balance is zero.
 **Cause:** Cards store a due day but no statement amount or paid flag
 (`duesWithin` in `shared/src/commonMain/kotlin/ph/notifly/ui/Widgets.kt`), so
 the widget labels the figure "owed" rather than inventing a due amount.
+Installments billed to the card (debts with **Billed to card**) that haven't
+billed yet are subtracted, since no statement asks for them; everything else on
+the card still counts.
 
 **Workaround:** None. A monthly bill for the statement amount shows beside the
 card's row, so the card can appear twice.

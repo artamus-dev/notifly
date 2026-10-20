@@ -49,6 +49,13 @@ private fun Transaction.day() = occurredAt.toLocalDateTime(TimeZone.currentSyste
 internal fun DebtStatus.coveredCount(): Int =
     (0 until (debt.installmentCount ?: 0)).count { installmentCovered(it) }
 
+/** When a card plan's next installment reaches the card's bill. Card plans are never overdue. */
+private fun billWords(due: kotlinx.datetime.LocalDate, today: kotlinx.datetime.LocalDate): String = when (val d = daysBetween(today, due)) {
+    0 -> "Bills today"
+    1 -> "Bills tomorrow"
+    else -> "Bills in $d days"
+}
+
 /**
  * Lists debts you owe and money owed to you, with what is left on each. Remaining amounts move only
  * with confirmed payments; payments still in review show on their own pending line.
@@ -147,6 +154,8 @@ private fun DebtSummary(s: DebtsState) {
 /** What the row says under the name: schedule progress or open balance, plus any pending payment. */
 private fun DebtStatus.summaryLine(today: kotlinx.datetime.LocalDate, hidden: Boolean): String {
     val base = when {
+        debt.billedToCard -> if (paidOff) "Fully billed to card" else
+            "${coveredCount()} of ${debt.installmentCount} billed" + (nextDue?.let { " · " + billWords(it.dueOn, today) }.orEmpty())
         paidOff -> if (overpaidMinor > 0 && !hidden) "Paid off · overpaid ${money(overpaidMinor)}" else "Paid off"
         debt.kind == DebtKind.INSTALLMENT -> "${coveredCount()} of ${debt.installmentCount} paid" + (nextDue?.let { " · " + dueWords(it.dueOn, today) }.orEmpty())
         else -> "Open balance"
@@ -224,16 +233,22 @@ private fun DebtDetailContent(model: DebtsModel, s: DebtsState, id: Long) {
         contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp + LocalBottomNavigationClearance.current)) {
         item { DebtHero(status, hidden) }
         item { DebtFacts(model, s, status) }
-        item {
-            Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { model.navigate("pay-debt/${debt.id}") }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Record payment") }
-                OutlinedButton(onClick = { linking = true }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Link existing") }
+        if (debt.billedToCard) item {
+            Text("Each installment counts as billed on its date. Paying the card pays it, so there are no payments to record here.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 16.dp).padding(horizontal = 4.dp))
+        } else {
+            item {
+                Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { model.navigate("pay-debt/${debt.id}") }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Record payment") }
+                    OutlinedButton(onClick = { linking = true }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Link existing") }
+                }
             }
-        }
-        item { SectionHeader("Payments") }
-        if (status.payments.isEmpty()) item {
-            Text("No payments linked yet. Record one, or link a transaction you already have.",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
+            item { SectionHeader("Payments") }
+            if (status.payments.isEmpty()) item {
+                Text("No payments linked yet. Record one, or link a transaction you already have.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
+            }
         }
         items(status.payments, key = { "payment:" + it.id }) { t ->
             PaymentRow(t, status.counted(t), debt.direction, hidden, open = { model.navigate("edit/${t.id}") },
@@ -260,17 +275,17 @@ private fun DebtHero(status: DebtStatus, hidden: Boolean) {
     Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
         Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(if (debt.direction == DebtDirection.I_OWE) "Left to pay" else "Left to collect", style = MaterialTheme.typography.labelLarge)
+            Text(if (debt.billedToCard) "Left to bill" else if (debt.direction == DebtDirection.I_OWE) "Left to pay" else "Left to collect", style = MaterialTheme.typography.labelLarge)
             Text(splitMoney(status.remainingMinor.coerceAtLeast(0), LocalContentColor.current.copy(alpha = 0.55f)),
                 style = MaterialTheme.typography.balance, maxLines = 1, modifier = hiddenMoneyModifier(hidden))
             if (status.pendingMinor > 0 && !status.paidOff) PendingLine(status.pendingMinor, hidden, LocalContentColor.current)
             LinearProgressIndicator(progress = { status.percentPaid / 100f }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                 color = MaterialTheme.accents.confirmed, trackColor = LocalContentColor.current.copy(alpha = 0.16f), drawStopIndicator = {})
-            Text("Paid ${money(status.paidMinor)} of ${money(debt.totalPayableMinor)} · ${status.percentPaid}%",
+            Text("${if (debt.billedToCard) "Billed" else "Paid"} ${money(status.paidMinor)} of ${money(debt.totalPayableMinor)} · ${status.percentPaid}%",
                 style = MaterialTheme.typography.bodySmall.tabular(), modifier = hiddenMoneyModifier(hidden))
             if (status.paidOff) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatusMark(confirmed = true, size = 16.dp)
-                Text(if (status.overpaidMinor > 0 && !hidden) "Paid off · overpaid ${money(status.overpaidMinor)}" else "Paid off",
+                Text(if (debt.billedToCard) "Fully billed to card" else if (status.overpaidMinor > 0 && !hidden) "Paid off · overpaid ${money(status.overpaidMinor)}" else "Paid off",
                     style = MaterialTheme.typography.bodyMedium)
             }
         }
@@ -298,6 +313,10 @@ private fun DebtFacts(model: DebtsModel, s: DebtsState, status: DebtStatus) {
     val owe = debt.direction == DebtDirection.I_OWE
     Column(Modifier.padding(top = 16.dp)) {
         if (debt.counterparty.isNotBlank() && debt.counterparty != debt.name) Fact(if (owe) "Lender" else "Borrower", debt.counterparty, false, hidden)
+        debt.cardAccountId?.let { card ->
+            Fact("Billed to", s.accountNames[card] ?: "A removed card", false, hidden,
+                onClick = if (card in s.accountNames) { { model.navigate("account/$card") } } else null)
+        }
         Fact(if (owe) "Borrowed" else "Lent", money(debt.principalMinor), true, hidden)
         Fact("Total to repay", money(debt.totalPayableMinor), true, hidden)
         if (debt.interestMinor > 0) Fact(if (debt.feeMinor > 0) "Interest" else "Interest and fees", money(debt.interestMinor), true, hidden)
@@ -307,7 +326,7 @@ private fun DebtFacts(model: DebtsModel, s: DebtsState, status: DebtStatus) {
         if (debt.kind == DebtKind.INSTALLMENT && count != null && each != null) {
             val every = if (debt.repeat == BillRepeat.WEEKLY) "weekly" else "monthly"
             Fact("Schedule", if (hidden) "$count payments, $every" else "$count × ${money(each)} $every", false, hidden)
-            status.nextDue?.let { Fact("Next due", "${shortDate(it.dueOn)} · ${it.index + 1} of $count", false, hidden) }
+            status.nextDue?.let { Fact(if (debt.billedToCard) "Next billed" else "Next due", "${shortDate(it.dueOn)} · ${it.index + 1} of $count", false, hidden) }
             debt.extraCostPerPaymentMinor?.takeIf { it > 0 }?.let { Fact("Extra cost per payment", money(it), true, hidden) }
         }
         if (debt.paidBeforeMinor > 0) Fact("Paid before tracking", money(debt.paidBeforeMinor), true, hidden)
@@ -367,7 +386,7 @@ private fun ScheduleRow(status: DebtStatus, n: Int, today: kotlinx.datetime.Loca
         leadingContent = { Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { StatusMark(confirmed = covered) } },
         content = { Text(shortDate(due) + if (due.year != today.year) " ${due.year}" else "", style = MaterialTheme.typography.bodyLarge) },
         supportingContent = if (next || covered) { {
-            Text(if (covered) "Paid" else dueWords(due, today), style = MaterialTheme.typography.bodySmall,
+            Text(if (debt.billedToCard) (if (covered) "Billed" else billWords(due, today)) else if (covered) "Paid" else dueWords(due, today), style = MaterialTheme.typography.bodySmall,
                 color = if (!covered && due < today) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
         } } else null,
         trailingContent = { Text(money(amount), style = MaterialTheme.typography.bodyLarge.tabular(), modifier = hiddenMoneyModifier(hidden)) },
@@ -530,10 +549,18 @@ private fun DebtEditorScreenContent(model: DebtEditorModel) {
                 Segments(listOf("Weekly", "Monthly"), if (s.repeat == BillRepeat.WEEKLY) 0 else 1) {
                     model.edit(repeat = if (it == 0) BillRepeat.WEEKLY else BillRepeat.MONTHLY)
                 }
+                if (s.canBillToCard && (s.cards.isNotEmpty() || s.cardAccountId != null)) {
+                    ChoiceField("Billed to card (optional)", s.cards.find { it.id == s.cardAccountId }?.name ?: "None",
+                        listOf<Account?>(null) + s.cards.sortedByDescending { it.pinned },
+                        supporting = if (s.billedToCard) "Record the full purchase on this card. Each installment counts as billed on its date; paying the card pays it."
+                            else "For a purchase paid in installments on a credit card.",
+                        label = { it?.name ?: "None" }) { model.edit(cardAccountId = it?.id) }
+                }
                 AmountField(s.total, { model.edit(total = it) }, if (s.reviewingLoan) "Total to repay" else "Total to repay (optional)", s.totalError, totalFocus,
                     supporting = if (s.reviewingLoan) "Use the printed total or the complete schedule's exact sum."
                         else "Leave blank to use each payment × count. An exact total preserves the final payment adjustment.")
-                OutlinedTextField(if (s.firstDueConfirmed) shortDate(s.firstDue) + " ${s.firstDue.year}" else "Choose first installment date", {}, readOnly = true, label = { Text("First due date") }, modifier = Modifier.fillMaxWidth(),
+                OutlinedTextField(if (s.firstDueConfirmed) shortDate(s.firstDue) + " ${s.firstDue.year}" else "Choose first installment date", {}, readOnly = true,
+                    label = { Text(if (s.billedToCard) "First billed on" else "First due date") }, modifier = Modifier.fillMaxWidth(),
                     trailingIcon = { IconTooltip("Choose date") { IconButton(onClick = { showDate = true }) {
                         Icon(painterResource(Res.drawable.symbol_calendar_today), "Choose date") } } })
             } else {
@@ -547,14 +574,16 @@ private fun DebtEditorScreenContent(model: DebtEditorModel) {
                     onCheckedChange = { model.edit(feeUpfront = it) })
             }
             s.preview?.let { CostEstimate(it, s.repeat) }
-            AmountField(s.paidBefore, { model.edit(paidBefore = it) }, "Already paid before tracking (optional)", s.paidBeforeError, paidBeforeFocus,
+            if (!s.billedToCard) AmountField(s.paidBefore, { model.edit(paidBefore = it) }, "Already paid before tracking (optional)", s.paidBeforeError, paidBeforeFocus,
                 supporting = "Counts toward what's paid without adding old transactions.")
-            val options = listOf<Transaction?>(null) + (listOfNotNull(s.transactions.find { it.id == s.disbursementId }) + s.disbursementCandidates).distinctBy { it.id }
-            ChoiceField(if (owe) "Money received (optional)" else "Money sent (optional)",
-                s.transactions.find { it.id == s.disbursementId }?.let { "${it.title} · ${shortDate(it.day())}" } ?: "None", options,
-                searchable = true, emptyLabel = "transactions", searchText = { it?.title.orEmpty() },
-                supporting = if (owe) "Link the loan's cash-in so Insights doesn't count it as income." else "Link the money you sent so Insights doesn't count it as spending.",
-                label = { t -> t?.let { "${it.title} · ${shortDate(it.day())} · ${money(it.amountMinor)}" } ?: "None" }) { model.edit(disbursementId = it?.id) }
+            if (!s.billedToCard) {
+                val options = listOf<Transaction?>(null) + (listOfNotNull(s.transactions.find { it.id == s.disbursementId }) + s.disbursementCandidates).distinctBy { it.id }
+                ChoiceField(if (owe) "Money received (optional)" else "Money sent (optional)",
+                    s.transactions.find { it.id == s.disbursementId }?.let { "${it.title} · ${shortDate(it.day())}" } ?: "None", options,
+                    searchable = true, emptyLabel = "transactions", searchText = { it?.title.orEmpty() },
+                    supporting = if (owe) "Link the loan's cash-in so Insights doesn't count it as income." else "Link the money you sent so Insights doesn't count it as spending.",
+                    label = { t -> t?.let { "${it.title} · ${shortDate(it.day())} · ${money(it.amountMinor)}" } ?: "None" }) { model.edit(disbursementId = it?.id) }
+            }
             MoneylessField(s.note, { model.edit(note = it) }, "Note (optional)", null, null, singleLine = false)
         }
     }

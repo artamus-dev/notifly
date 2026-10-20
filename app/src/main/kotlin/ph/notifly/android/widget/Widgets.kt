@@ -349,7 +349,7 @@ class BillsWidget : GlanceAppWidget(), KoinComponent {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val ledgerState = combine(debts.observeDebts(), debts.observePayments(), transactions.observeAll(), ledger.observeAccounts()) {
-            debtList, payments, rows, accounts: List<Account> -> debtStatuses(debtList, payments, rows) to accountBalances(accounts, rows)
+            debtList, payments, rows, accounts: List<Account> -> debtStatuses(debtList, payments, rows, today()) to accountBalances(accounts, rows)
         }
         val data = combine(bills.observeBills(), ledgerState, looks(preferences)) { billList, (statuses, balances), look ->
             BillsData(billList, statuses, balances, look)

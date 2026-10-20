@@ -25,7 +25,7 @@ class DebtLinkTest {
         val transactions = DemoTransactions(rows)
         val debts = DemoDebts(rows)
         val ledger = DemoLedger(transactions)
-        suspend fun remaining() = debtStatuses(debts.observeDebts().first(), debts.observePayments().first(), transactions.observeAll().first())
+        suspend fun remaining() = debtStatuses(debts.observeDebts().first(), debts.observePayments().first(), transactions.observeAll().first(), localToday().first())
             .single { it.debt.id == 1L }.remainingMinor
         val before = remaining()
         val editor = EditorModel(transactions, 0L, ledger = ledger, apps = DemoAllowList(), debts = debts, payingDebtId = 1)
@@ -55,13 +55,42 @@ class DebtLinkTest {
             runCurrent()
             assertEquals(TransactionStatus.NEEDS_REVIEW, transactions.byId(reviewId)!!.status)
             assertEquals(before - 185_000, remaining())
-            val status = debtStatuses(debts.observeDebts().first(), debts.observePayments().first(), transactions.observeAll().first()).single { it.debt.id == 1L }
+            val status = debtStatuses(debts.observeDebts().first(), debts.observePayments().first(), transactions.observeAll().first(), localToday().first()).single { it.debt.id == 1L }
             assertTrue(status.pendingMinor >= 185_000)
             transactions.delete(reviewId)
             transactions.delete(saved.id)
         } finally {
             editor.viewModelScope.cancel()
             list.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun aPlanBilledToACardSavesTheCardAndLeavesOutPaidBefore() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val rows = demoRows(Random(7))
+        val transactions = DemoTransactions(rows)
+        val debts = DemoDebts(rows)
+        val editor = DebtEditorModel(debts, transactions, 0, ledger = DemoLedger(transactions))
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { editor.events.collect() }
+        try {
+            runCurrent()
+            val card = editor.state.value.cards.single()
+            assertEquals(AccountType.CARD, card.type)
+            editor.edit(name = "[TEST] Phone", principal = "36000", installment = "3000", count = "12", paidBefore = "3000", cardAccountId = card.id)
+            assertTrue(editor.state.value.billedToCard)
+            // Money owed to you can't be billed to your card.
+            editor.edit(direction = DebtDirection.OWED_TO_ME)
+            assertFalse(editor.state.value.billedToCard)
+            editor.edit(direction = DebtDirection.I_OWE)
+            editor.save()
+            runCurrent()
+            val saved = debts.observeDebts().first().single { it.name == "[TEST] Phone" }
+            assertEquals(card.id, saved.cardAccountId)
+            assertEquals(0L, saved.paidBeforeMinor)
+            assertFailsWith<IllegalArgumentException> { debts.link(saved.id, rows.first { it.type == TransactionType.EXPENSE }.id) }
+        } finally {
+            editor.viewModelScope.cancel()
             Dispatchers.resetMain()
         }
     }
@@ -77,7 +106,7 @@ class DebtLinkTest {
         val debts = DemoDebts(rows)
         val ledger = DemoLedger(transactions)
         // Debt 3 is an open ₱5,000 IOU with ₱500 already paid and no installment to suggest.
-        suspend fun remaining() = debtStatuses(debts.observeDebts().first(), debts.observePayments().first(), transactions.observeAll().first())
+        suspend fun remaining() = debtStatuses(debts.observeDebts().first(), debts.observePayments().first(), transactions.observeAll().first(), localToday().first())
             .single { it.debt.id == 3L }.remainingMinor
         val editor = EditorModel(transactions, 0L, ledger = ledger, apps = DemoAllowList(), debts = debts, payingDebtId = 3)
         val list = DebtsModel(debts, transactions, ledger, AppPreferences(store))

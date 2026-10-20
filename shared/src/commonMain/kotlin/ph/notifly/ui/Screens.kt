@@ -1259,7 +1259,7 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                 val names = choices.associate { it.id to it.name }
                 CategoryField(s.category, choices.map { it.name },
                     choices.mapNotNull { c -> c.parentId?.let { names[it] }?.let { c.name to it } }.toMap()) { model.edit(category = it) }
-                val payable = s.debts.filter { it.direction.paymentType == s.type && (it.paidOffAt == null || it.id == s.debtId) }
+                val payable = s.debts.filter { it.direction.paymentType == s.type && !it.billedToCard && (it.paidOffAt == null || it.id == s.debtId) }
                 if (payable.isNotEmpty() || s.debtId != null) {
                     val options = listOf<Debt?>(null) + payable
                     ChoiceField("Debt", s.debts.find { it.id == s.debtId }?.name ?: "None", options,

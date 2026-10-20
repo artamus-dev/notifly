@@ -186,6 +186,7 @@ interface LedgerDao : TransactionDao {
     @Query("SELECT EXISTS(SELECT 1 FROM allowed_apps WHERE packageName = :pkg AND finance = 1)") suspend fun financeApp(pkg: String): Boolean
     @Query("SELECT COUNT(*) FROM transactions WHERE accountId = :id OR toAccountId = :id") suspend fun references(id: Long): Int
     @Query("DELETE FROM accounts WHERE id = :id") suspend fun removeAccount(id: Long)
+    @Query("SELECT COUNT(*) FROM debts WHERE cardAccountId = :id") suspend fun cardPlans(id: Long): Int
     @Query("DELETE FROM captured_drafts WHERE id = :id") suspend fun deleteDraft(id: Long)
     @Insert suspend fun insertDraft(draft: CapturedDraftEntity): Long
     @Query("UPDATE transactions SET category = :name WHERE categoryId = :id") suspend fun renameTransactions(id: Long, name: String)
@@ -206,6 +207,8 @@ interface LedgerDao : TransactionDao {
         val previous = accountById(account.id)
         require(previous == null || references(account.id) == 0 ||
             (previous.type == "CARD") == (account.type == AccountType.CARD)) { "An account with transactions cannot change between assets and card debt." }
+        require(previous?.type != "CARD" || account.type == AccountType.CARD || cardPlans(account.id) == 0) {
+            "Installment plans are billed to this card. Move or delete them before changing its type." }
         account.linkedApps.forEach { pkg ->
             require(financeApp(pkg) || links().any { it.accountId == account.id && it.packageName == pkg }) { "Choose a finance app to link." }
         }
@@ -224,6 +227,7 @@ interface LedgerDao : TransactionDao {
     @androidx.room.Transaction
     suspend fun deleteAccount(id: Long) {
         require(references(id) == 0 && drafts().none { it.accountId == id || it.toAccountId == id }) { "Archive accounts that have transactions or drafts." }
+        require(cardPlans(id) == 0) { "Archive cards that have installment plans billed to them." }
         clearLinks(id)
         removeAccount(id)
     }

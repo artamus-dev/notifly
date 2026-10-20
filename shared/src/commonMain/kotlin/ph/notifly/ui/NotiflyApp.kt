@@ -374,7 +374,7 @@ fun NotiflyApp(
                 composable("debt-review/{token}", arguments = listOf(navArgument("token") { type = NavType.StringType })) {
                     val token = it.arguments?.read { getString("token") }.orEmpty()
                     val draft = sharedLoanDraft?.takeIf { value -> value.read { getStringOrNull("loanToken") } == token }
-                    val m = viewModel(key = "loan-review-$token") { DebtEditorModel(debts, transactions, 0, savedState = createSavedStateHandle(), initialDraft = draft) }; Events(m, handle)
+                    val m = viewModel(key = "loan-review-$token") { DebtEditorModel(debts, transactions, 0, savedState = createSavedStateHandle(), initialDraft = draft, ledger = ledger) }; Events(m, handle)
                     val state by m.state.collectAsState()
                     LaunchedEffect(state.ready) { if (state.ready) onSharedLoanConsumed(token) }
                     AppDestination("Review loan", snackbar, maxWidth = FormWidth, sticky = true,
@@ -382,7 +382,7 @@ fun NotiflyApp(
                 }
                 composable("debt-edit/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
-                    val m = viewModel { DebtEditorModel(debts, transactions, id, savedState = createSavedStateHandle()) }; Events(m, handle)
+                    val m = viewModel { DebtEditorModel(debts, transactions, id, savedState = createSavedStateHandle(), ledger = ledger) }; Events(m, handle)
                     AppDestination(if (id == 0L) "New debt" else "Edit debt", snackbar, maxWidth = FormWidth, sticky = true,
                         onBack = { if (!nav.popBackStack()) navigation.navigate("debts") }) { DebtEditorScreen(m) } }
                 composable("pay-debt/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
@@ -552,7 +552,7 @@ fun NotiflyApp(
         val billCount by remember(bills) { bills.observeBills().combine(localToday(), ::billsNeedingAttention) }.collectAsState(0)
         val debtCount by remember(debts, transactions) {
             combine(debts.observeDebts(), debts.observePayments(), transactions.observeAll(), localToday()) { d, p, t, today ->
-                debtsNeedingAttention(debtStatuses(d, p, t), today)
+                debtsNeedingAttention(debtStatuses(d, p, t, today), today)
             }
         }.collectAsState(0)
         // Each tab flags only its own work, so one pending item never badges two tabs.

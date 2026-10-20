@@ -446,6 +446,7 @@ class DemoDebts(private val rows: List<Transaction> = emptyList()) : DebtReposit
         debt.validate()
         val id = debt.id.takeIf { it > 0 } ?: nextDebtId++
         debt.disbursementTransactionId?.let { require(!tied(it, id)) { "That transaction is already tied to a debt." } }
+        require(debt.cardAccountId == null || payments.value.none { it.debtId == id }) { "Unlink this debt's payments before billing it to a card." }
         debts.value = debts.value.filterNot { it.id == id } + debt.copy(id = id)
         return id
     }
@@ -454,7 +455,8 @@ class DemoDebts(private val rows: List<Transaction> = emptyList()) : DebtReposit
         payments.value = payments.value.filterNot { it.debtId == id }
     }
     override suspend fun link(debtId: Long, transactionId: Long, creditedMinor: Long?): Long {
-        requireNotNull(byId(debtId)) { "That debt no longer exists." }
+        val debt = requireNotNull(byId(debtId)) { "That debt no longer exists." }
+        require(debt.cardAccountId == null) { "This plan is billed to a card. Pay the card instead of linking payments." }
         require(!tied(transactionId)) { "That transaction is already tied to a debt." }
         val amount = rows.find { it.id == transactionId }?.amountMinor
         require(creditedMinor == null || (creditedMinor > 0 && (amount == null || creditedMinor <= amount))) {
