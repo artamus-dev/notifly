@@ -73,7 +73,7 @@ class ShareTest(unittest.TestCase):
     def test_existing_destination_aborts_before_stamp_or_push(self):
         with tempfile.TemporaryDirectory() as directory:
             stamp = Path(directory) / "stamp"
-            with patch.object(image, "STAMP", stamp), patch.object(image, "adb", return_value="exists\n") as adb:
+            with patch.object(image, "STAMP", stamp), patch.object(image, "remote_exists", return_value=True), patch.object(image, "adb") as adb:
                 with self.assertRaises(SystemExit):
                     image.share("emulator-5556", 0)
                 self.assertFalse(stamp.exists())
