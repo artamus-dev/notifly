@@ -1,0 +1,13 @@
+package ph.notifly.android
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+class SafeLaunchRouteTest {
+    @Test fun acceptsOnlyPublishedRoutesAndBoundedIds() {
+        for (route in listOf("home", "transactions?filter=review", "bill/12", "debt/42", "edit/42", "draft/81", "account/9223372036854775807")) assertEquals(route, safeLaunchRoute(route))
+        for (route in listOf("edit/0", "bill/-1", "bill/9223372036854775808", "unknown", "https://attacker.invalid", "")) assertNull(safeLaunchRoute(route))
+        assertNull(safeLaunchRoute(null))
+    }
+}

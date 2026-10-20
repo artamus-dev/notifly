@@ -100,17 +100,14 @@ reliability. Two independent settings are off by default:
 - **Send crash reports:** sends exception types, stack traces, an error-location
   category, device and operating-system information, and app version information.
   Exception messages, event messages and breadcrumbs are removed before sending.
-- **Send usage statistics:** sends performance traces, a fixed diagnostic log
+- **Send usage statistics:** sends a fixed diagnostic log
   message ("Error reported"), error counts and counts of capture/review actions.
   Custom count attributes are limited to a reason category, transaction direction
   and source app package identifier. These custom counts exclude amounts,
   merchants, account details and notification text.
 
-**Current performance-trace limitation:** automatic performance traces do not
-receive the same filtering as crash reports. They can contain operation
-descriptions and context, such as database operations, file paths and screen
-names, and incidental sensitive information cannot currently be ruled out.
-Leave usage statistics off if you do not want this information transmitted.
+Performance tracing is disabled, and performance trace payloads are dropped
+before sending.
 
 Sentry's diagnostic records include technical event or trace identifiers and
 SDK context. Receiving servers also see connection information such as your IP
@@ -143,8 +140,12 @@ capture metadata, including app identifiers and duplicate-detection fingerprints
 They exclude raw notification bodies and the app PIN. Usage-statistics consent
 is not backed up; the crash-report preference is included.
 
-**Exported files are not encrypted by Notifly.** They are saved to the location
-you choose. If you select cloud storage or share a file with another app or
+New backup files use authenticated AES-256-GCM encryption with a separate
+password of at least 12 characters. Keep this password separately; it cannot be
+recovered. Older unencrypted backups require an explicit legacy-restore choice.
+**CSV exports are not encrypted** and are labelled as readable files. Exports and
+restores require a fresh app PIN check when a PIN is set. Files are saved to the
+location you choose. If you select cloud storage or share a file with another app or
 person, that recipient receives it under its own privacy practices. Android's
 automatic app backup and device-transfer backup are disabled.
 
@@ -230,8 +231,18 @@ for verification. Requests will be handled within applicable legal deadlines.
 Notifly uses app-private storage and offers an optional PIN and platform
 biometric unlock. The PIN is stored as a salted hash, not readable text.
 Biometric checks are handled by Android; Notifly does not receive or store your
-fingerprint or facial template. An app lock is not a promise that the database
-or exported files are separately encrypted. Protect your device and exports.
+fingerprint or facial template. On Android, SQLCipher encrypts the local database, and Keystore-backed AES-GCM
+encrypts app preferences and saved budget-widget settings. Storage encryption
+does not require app unlock, so notification capture continues in the
+background. It protects stored files, not data already available to a
+compromised running app. Uninstalling or clearing app data removes access to
+the device-bound keys; use an encrypted backup and its password to recover on
+another installation.
+
+Screenshots and non-secure screen sharing are blocked for app windows. Private
+widgets show only a generic prompt when the PIN or hidden amounts are enabled.
+These protections cannot prevent someone photographing the screen or every
+action by a privileged accessibility service. Protect your device and CSV exports.
 No storage or transmission method can guarantee absolute security.
 
 Catalog/model downloads and configured Sentry transmissions use HTTPS.

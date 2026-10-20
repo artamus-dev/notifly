@@ -1555,7 +1555,7 @@ fun SettingsScreen(
                     )
                     TelemetryRow(
                         "Send usage statistics",
-                        "Sends capture and review counts, reason categories, income/expense/transfer direction, source app identifiers, performance timings and fixed diagnostic logs to Sentry. No amounts, merchants, accounts, notification text or images. Disabling may not cancel data already queued for delivery.",
+                        "Sends capture and review counts, reason categories, income/expense/transfer direction, source app identifiers and fixed diagnostic logs to Sentry. No amounts, merchants, accounts, notification text or images. Disabling may not cancel data already queued for delivery.",
                         checked = s.usageStatistics,
                         onCheckedChange = model::usageStatistics,
                     )
@@ -1915,9 +1915,9 @@ fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
     // As a first-run step it keeps the other steps' 24dp gutter and has no top bar.
     Column(contentModifier.padding(horizontal = if (onFinish != null) 24.dp else 16.dp)) {
         if (onFinish != null) Box(Modifier.padding(top = 16.dp, bottom = 4.dp)) { StepTrail(3) }
-        Text(if (onFinish != null) "Only apps you select are read. Pick the bank and e-wallet apps that send you payment alerts."
+        Text(if (onFinish != null) "Only apps you select are read. Pick the bank and e-wallet apps that send you payment alerts. Avoid chat apps: anyone who can message you could add fake entries."
             else if (s.finance) "Pick the bank and wallet apps you move money between. Matching in and out alerts become one transfer."
-            else "Only apps you explicitly enable can create captures.", Modifier.padding(vertical = Space.sm))
+            else "Only apps you explicitly enable can create captures. Enable bank and e-wallet apps; anyone who can message you through SMS or chat could add fake entries.", Modifier.padding(vertical = Space.sm))
         // The docked popup defaults to 360dp; match it to the bar so the bar doesn't show through.
         var barWidth by remember { mutableIntStateOf(0) }
         SearchBar(searchBar, searchInput, Modifier.fillMaxWidth().padding(bottom = 16.dp).onSizeChanged { barWidth = it.width })

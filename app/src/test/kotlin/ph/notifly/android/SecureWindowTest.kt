@@ -1,0 +1,48 @@
+package ph.notifly.android
+
+import android.app.Activity
+import android.view.MotionEvent
+import android.view.Window
+import android.view.WindowManager
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import kotlin.test.*
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = android.app.Application::class)
+class SecureWindowTest {
+    @Test fun secureWindowsRejectBothKindsOfObscuredTouches() {
+        val controller = Robolectric.buildActivity(Activity::class.java).create()
+        org.robolectric.Shadows.shadowOf(controller.get().application).grantPermissions(android.Manifest.permission.HIDE_OVERLAY_WINDOWS)
+        val window = controller.get().window
+        val original = window.callback
+        var delivered = 0
+        window.callback = object : Window.Callback by original {
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean { delivered++; return true }
+        }
+        window.protectFinancialData()
+        assertTrue(window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+        // AUTO also counts filterTouchesWhenObscured as sensitive; clear it so only the explicit flag is checked.
+        window.decorView.filterTouchesWhenObscured = false
+        assertTrue(window.decorView.isAccessibilityDataSensitive)
+        window.decorView.filterTouchesWhenObscured = true
+        fun event(flags: Int) = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_DOWN, 1,
+            arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER }),
+            arrayOf(MotionEvent.PointerCoords().apply { x = 1f; y = 1f; pressure = 1f; size = 1f }),
+            0, 0, 1f, 1f, 0, 0, 0, flags)
+        for (flags in listOf(MotionEvent.FLAG_WINDOW_IS_OBSCURED, MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED)) {
+            val obscured = event(flags)
+            assertFalse(window.callback.dispatchTouchEvent(obscured))
+            obscured.recycle()
+        }
+        assertEquals(0, delivered)
+        val normal = event(0)
+        assertTrue(window.callback.dispatchTouchEvent(normal))
+        assertEquals(1, delivered)
+        normal.recycle()
+        controller.destroy()
+    }
+}

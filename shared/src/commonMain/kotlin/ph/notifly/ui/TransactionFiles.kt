@@ -37,7 +37,7 @@ internal fun TransactionDataControls(repository: TransactionRepository, demo: Bo
     }
     SettingsRow("Import transactions", unavailable ?: "Choose a CSV and assign each account once. Rows wait for review.",
         onClick = if (enabled) onImport else null)
-    SettingsRow("Export transactions", unavailable ?: "Save all transactions as CSV, without notification text",
+    SettingsRow("Export transactions", unavailable ?: "Save a readable CSV containing financial records. Anyone with the file can read it. To move data, use an encrypted backup.",
         onClick = if (enabled) files.export else null)
 }
 

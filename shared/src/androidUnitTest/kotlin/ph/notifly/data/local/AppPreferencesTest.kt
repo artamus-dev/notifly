@@ -232,6 +232,22 @@ class AppPreferencesTest {
         assertEquals(30L, prefs.lockoutSeconds(now))
         assertEquals(0L, prefs.lockoutSeconds(now + kotlin.time.Duration.parse("31s")))
         assertEquals(PinResult.Ok, prefs.verifyPin("123456", now + kotlin.time.Duration.parse("31s")))
+        fun lockOut(at: kotlin.time.Instant): PinResult = runBlocking {
+            repeat(4) { assertEquals(PinResult.Wrong, prefs.verifyPin("000000", at)) }
+            prefs.verifyPin("000000", at)
+        }
+        var at = now + kotlin.time.Duration.parse("1m")
+        assertEquals(PinResult.LockedFor(30), lockOut(at))
+        at += kotlin.time.Duration.parse("31s")
+        assertEquals(PinResult.LockedFor(60), lockOut(at))
+        at += kotlin.time.Duration.parse("61s")
+        assertEquals(PinResult.LockedFor(120), lockOut(at))
+        repeat(5) { at += kotlin.time.Duration.parse("2h"); lockOut(at) }
+        at += kotlin.time.Duration.parse("2h")
+        assertEquals(PinResult.LockedFor(3840), lockOut(at))
+        at += kotlin.time.Duration.parse("2h")
+        assertEquals(PinResult.Ok, prefs.verifyPin("123456", at))
+        assertEquals(PinResult.LockedFor(30), lockOut(at))
         prefs.clearPin()
         assertEquals(false, prefs.pinSet.first())
         assertEquals(false, prefs.biometricUnlock.first())

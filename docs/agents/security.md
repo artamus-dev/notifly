@@ -7,20 +7,47 @@ that enforces it. Each line gives the control, where it lives, and why it exists
 
 - PINs are stored as PBKDF2-HMAC-SHA256 with 120,000 rounds and a random salt. The PIN itself is
   never stored. See `PinHash.kt` (`PIN_ITERATIONS`, `pbkdf2`) and `AppPreferences.setPin`.
-- PIN checks use `constantTimeEquals`. Five misses in a row lock entry for 30 s
-  (`AppPreferences.verifyPin`, `MAX_PIN_FAILURES`, `PIN_LOCKOUT`). This limits brute force on a
-  4–6 digit space.
+- PIN checks use `constantTimeEquals`. Five misses in a row lock entry for 30 s, doubling with
+  each lockout since the last correct PIN up to 64 min (`AppPreferences.verifyPin`,
+  `MAX_PIN_FAILURES`, `PIN_LOCKOUT`, `MAX_LOCKOUT_DOUBLINGS`). At the cap, five guesses an hour
+  make the six-digit space take years. The lockout uses wall-clock time, so someone holding the
+  unlocked phone can shorten it by changing the system clock.
 - A successful biometric check still asks `lockoutSeconds()` first
   (`LockScreen.kt`, `biometricUnlock`), so biometrics can't skip an active PIN lockout.
 - The app re-locks on `ON_STOP` (`NotiflyApp.kt`, `LifecycleEventEffect`). Background the app
   and it locks again.
 
+## Storage and windows
+
+- `EncryptedDatabase` uses SQLCipher 4.19.1 via `SQLiteDriver`; the shared Room schema and iOS
+  targets stay unchanged. Android migrates SQLite with a verified encrypted copy before atomic
+  replacement; it checkpoints the old WAL before replacement. Never silently recreate a missing
+  database key or use the default SQLCipher corruption handler, which may delete data.
+- `StorageEncryption` wraps a random database passphrase with a device-bound Android Keystore
+  AES-256-GCM key. Preferences and Glance budget configuration use the same authenticated
+  serializer with distinct file-purpose AAD. Legacy preferences are deleted only after an
+  encrypted DataStore commit; interrupted cleanup must not replay stale plaintext settings.
+- Storage keys deliberately do not require user authentication: notification capture continues
+  while the UI is locked. This is file protection, not a vault against compromise of a running app.
+- `SecureWindow`, `MainActivity` and `BudgetWidgetSetupActivity` set `FLAG_SECURE`, hide overlays
+  on API 31+, and reject obscured touches. On API 34+ the decor view is
+  `ACCESSIBILITY_DATA_SENSITIVE_YES`, so only services declared as accessibility tools (TalkBack,
+  Switch Access) can read it; `FLAG_SECURE` does not stop accessibility malware. Popup windows
+  (menus, docked search suggestions) are separate windows and do not get this flag. Dialogs inherit window security. Widgets show no
+  financial names, counts, dates or progress while private; setup requires fresh authentication.
+
 ## Backup and restore (`AppBackup.kt`)
 
-- Export blanks `raw_captures.body` and `extras`, then runs `VACUUM INTO` so deleted pages can't
-  hold raw notification text.
+- Export copies the database into a separately encrypted SQLCipher snapshot, blanks
+  `raw_captures.body` and `extras`, and vacuums it. The portable file has a versioned, ordered,
+  chunk-authenticated AES-256-GCM envelope with a required final tag and a PBKDF2-SHA256
+  password key (600,000 rounds). Passwords are separate from the app PIN and never saved.
+- New backups contain no plaintext database temporary file. Explicit legacy ZIP restore must
+  temporarily stage the supplied plaintext SQLite file in app-private cache; it deletes that
+  file on success or failure and reencrypts the restored database with the destination device key.
 - `stage` accepts exactly two zip entries, `DATABASE_ENTRY` and `PREFERENCES_ENTRY`, each with a
-  size cap. It rejects newer schema versions, triggers and views, and drops
+  size cap; unknown, directory and duplicate entries are rejected. Authentication is completed
+  before SQLite opens a new-format backup. It rejects newer schema versions, triggers and views, and drops
   `room_master_table` so Room validates the full schema rather than trusting a matching
   identity hash. A backup file is untrusted input.
 - `AppPreferences.restore` writes only the keys in the `backup*` lists. PIN, salt and lock keys
@@ -39,7 +66,11 @@ that enforces it. Each line gives the control, where it lives, and why it exists
   rejects authorities that point at our own provider or resolve to no provider at all.
   `QUERY_ALL_PACKAGES` lets every real provider resolve, so a null result means a forged
   `0@<ours>` authority. The provider's `getType` decides the type, and the reader caps bytes,
-  sides and decoded pixels. It never writes the image anywhere.
+  sides and decoded pixels. The byte cap applies to one actual in-memory snapshot, not just
+  provider metadata; bounds and image decoding use those same bytes. It never writes the image.
+- `MainActivity` queues one incoming share until unlock and explicit confirmation. A shared
+  intent is not proof of user consent. OCR work cannot queue behind an outstanding import.
+  External route extras are restricted to published widget/reminder routes.
 - Goal cover photos are the one stored image: the person picks one with the system photo picker
   (no camera or storage permission). `encodeGoalPhoto` downscales it to 720 px on the long side,
   applies EXIF rotation and re-encodes JPEG q85, which strips EXIF and location. The JPEG is stored
@@ -55,6 +86,9 @@ that enforces it. Each line gives the control, where it lives, and why it exists
 - A package's primary account (`Account.primaryApps`, `defaultFor`) catches alerts that name no account
   when several accounts are linked. A contradictory last-four still blocks the fallback
   (`matchAccount`), and a name match wins over the primary. Transfers never use the primary: only a single linked account or an explicit match resolves them.
+- Capture trusts the sending package, not the message author. An allowed SMS or chat app lets
+  anyone who can message the user create review rows (KI-030); the allow-list copy steers users
+  to bank and e-wallet apps.
 
 ## Export and telemetry
 
@@ -64,10 +98,21 @@ that enforces it. Each line gives the control, where it lives, and why it exists
 - Sentry (`CrashReporting.kt`) sends no PII, screenshots, view hierarchy or replays. `scrub`
   removes messages and breadcrumbs. Only the fixed "Error reported" log line is sent, and
   metrics keep only `SAFE_METRIC_ATTRIBUTES`. Turning reporting off drops everything, because
-  `transmitting` gates each callback. Transactions are not scrubbed; see KI-028.
+  `transmitting` gates each callback. Bytecode tracing is disabled, sampling is zero, and the
+  transaction callback drops every performance payload (KI-028).
   The explicit bug-report form sends only the user-entered description as Sentry feedback linked
   to a scrubbed event, requires crash-report consent, and attaches no ledger data or images.
+- Backup/CSV disclosure and restore use `rememberSensitiveAction` for a fresh PIN verification
+  after the file picker, honoring the same persistent lockout. Cancellation or unreadable PIN
+  state must not disclose or replace data. CSV remains plaintext by explicit user choice.
 - Every PendingIntent uses `FLAG_IMMUTABLE`.
+- The Sentry DSN is in the APK by design; it only permits submitting events. Abuse is limited
+  to junk crash reports, handled with Sentry rate limits and inbound filters.
+
+## Release signing
+
+- Use Play App Signing. Keep the upload key offline and out of the repository; CI receives it
+  only through secrets. A leaked upload key can be reset through Play; an app signing key cannot.
 
 ## CI and supply chain
 
