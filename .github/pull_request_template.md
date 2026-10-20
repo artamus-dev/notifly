@@ -1,6 +1,6 @@
 <!--
 Title: conventional commit, e.g. `feat: …`, `fix(parser): …`, `docs: …`.
-pr-labeler.yml labels from the prefix; add `!` (e.g. `feat!:`) for breaking changes.
+pr-labeler.yml labels from the prefix and adds a `size/*` label from lines changed (XS <10, S <50, M <250, L <1000, else XL); add `!` (e.g. `feat!:`) for breaking changes.
 Delete any section or checklist line that does not apply.
 -->
 

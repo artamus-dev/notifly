@@ -3,7 +3,7 @@ name: PR Labeler
 # pull_request_target so Dependabot and fork PRs get a write token. Never check out PR code here.
 on:
   pull_request_target:
-    types: [opened, edited, reopened]
+    types: [opened, edited, reopened, synchronize]
 
 permissions:
   pull-requests: write
@@ -16,12 +16,12 @@ defaults:
 
 jobs:
   label:
-    name: Label from title
-    if: github.event.action != 'edited' || github.event.changes.title
+    name: Label from title and size
     runs-on: self-hosted
     timeout-minutes: 5
     steps:
       - name: Add release-notes label
+        if: github.event.action != 'synchronize' && (github.event.action != 'edited' || github.event.changes.title)
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -38,3 +38,28 @@ jobs:
           if grep -qE '^[a-z]+(\([^)]*\))?!:' <<< "$PR_TITLE"; then
             gh pr edit "$PR_NUMBER" --add-label breaking-change
           fi
+      # Size comes from the event payload's line counts, so no PR code is checked out.
+      - name: Estimate PR size
+        if: github.event.action != 'edited'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_ADDITIONS: ${{ github.event.pull_request.additions }}
+          PR_DELETIONS: ${{ github.event.pull_request.deletions }}
+        run: |
+          changed=$((PR_ADDITIONS + PR_DELETIONS))
+          if   [ "$changed" -lt 10 ];   then size=XS
+          elif [ "$changed" -lt 50 ];   then size=S
+          elif [ "$changed" -lt 250 ];  then size=M
+          elif [ "$changed" -lt 1000 ]; then size=L
+          else size=XL
+          fi
+          for s in XS S M L XL; do
+            gh label create "size/$s" --color 5319e7 --description "Pull request size $s" --force
+          done
+          remove=()
+          for s in XS S M L XL; do
+            [ "$s" = "$size" ] || remove+=(--remove-label "size/$s")
+          done
+          gh pr edit "$PR_NUMBER" --add-label "size/$size" "${remove[@]}"
