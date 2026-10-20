@@ -600,6 +600,7 @@ data class EditorState(
     val accountGuess: AccountGuess? = null, val guessedAccountId: Long? = null,
     /** Field values as loaded; null until loading finishes. */
     private val baseline: List<Any?>? = null,
+    val sourceReason: String? = null,
 ) {
     private fun fields() = listOf(title, amount, category, type, date, time, accountId, toAccountId, sourceApp, fee, debtId)
     val loaded get() = baseline != null
@@ -728,7 +729,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     val linkedCaptureId = captureId ?: draft?.captureId ?: t?.captureId
                     if (linkedCaptureId != null) {
                         val capture = captures?.observeLog()?.first()?.find { it.id == linkedCaptureId }
-                        mutableState.value = state.value.copy(sourceText = capture?.body, identifiers = state.value.identifiers ?: capture?.identifiers, sourceApp = state.value.sourceApp ?: apps.observeAll().first().find { it.packageName == capture?.sourceApp || it.label == capture?.sourceApp }?.packageName, captureId = capture?.id ?: state.value.captureId)
+                        mutableState.value = state.value.copy(sourceReason = capture?.reason, sourceText = capture?.body, identifiers = state.value.identifiers ?: capture?.identifiers, sourceApp = state.value.sourceApp ?: apps.observeAll().first().find { it.packageName == capture?.sourceApp || it.label == capture?.sourceApp }?.packageName, captureId = capture?.id ?: state.value.captureId)
                     }
                     mutableState.value = state.value.withBaseline()
                     found = id == 0L || t != null

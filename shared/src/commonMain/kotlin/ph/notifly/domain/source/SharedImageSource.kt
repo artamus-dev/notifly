@@ -10,6 +10,8 @@ interface SharedImageSource {
 }
 
 sealed interface SharedImageResult {
+    /** Loan terms stay unsaved; explicitly paid amounts may also create unconfirmed payment drafts. */
+    data class Loan(val draft: ph.notifly.domain.model.LoanDraft, val paidPaymentDrafts: Int = 0) : SharedImageResult
     /** A draft now awaits review; [needsAccount] when it waits for an account before it is a transaction. */
     data class Drafted(val needsAccount: Boolean) : SharedImageResult
     /** Text was read but no transaction came out; the log holds the entry. */

@@ -34,9 +34,23 @@ import ph.notifly.android.service.NotificationCaptureService
 import ph.notifly.domain.source.TransactionSource
 import ph.notifly.ui.NotiflyApp
 import ph.notifly.ui.LaunchAnimationState
+import ph.notifly.ui.toDebtReviewDraft
+import androidx.compose.runtime.collectAsState
+import androidx.savedstate.read
+import androidx.savedstate.write
 
 
-class LaunchViewModel : ViewModel() {
+class LaunchViewModel(private val savedState: androidx.lifecycle.SavedStateHandle) : ViewModel() {
+    val loanDraft = savedState.getStateFlow<androidx.savedstate.SavedState?>("shared-loan", null)
+    fun stageLoanDraft(draft: androidx.savedstate.SavedState): String {
+        val token = java.util.UUID.randomUUID().toString()
+        draft.write { putString("loanToken", token) }
+        savedState["shared-loan"] = draft
+        return token
+    }
+    fun clearLoanDraft(token: String) {
+        if (loanDraft.value?.read { getStringOrNull("loanToken") } == token) savedState["shared-loan"] = null
+    }
     val animation = LaunchAnimationState()
     /** Shared-image imports run here so rotation neither cancels nor repeats them: (route or null, message). */
     val shareResults = kotlinx.coroutines.channels.Channel<Pair<String?, String>>(kotlinx.coroutines.channels.Channel.BUFFERED)
@@ -201,6 +215,8 @@ class MainActivity : FragmentActivity() {
                 notificationsAllowed = notificationsAllowed.value,
                 requestNotifications = ::requestNotifications,
                 sendTestReminder = { if (!BillReminderService.sendTestReminder(this)) requestNotifications() },
+                sharedLoanDraft = launchModel.loanDraft.collectAsState().value,
+                onSharedLoanConsumed = launchModel::clearLoanDraft,
                 launchRoute = launchRoute.value,
                 launchRouteKey = launchRouteKey.intValue,
                 messages = messageFlow,
@@ -229,6 +245,15 @@ class MainActivity : FragmentActivity() {
         launchModel.viewModelScope.launch {
             val result = try {
                 when (val result = images.import(uri.toString(), sender)) {
+                    is ph.notifly.domain.source.SharedImageResult.Loan -> {
+                        val token = launchModel.stageLoanDraft(result.draft.toDebtReviewDraft(result.paidPaymentDrafts))
+                        val message = when (result.paidPaymentDrafts) {
+                            0 -> "Loan details read. Review them before saving a debt."
+                            1 -> "Loan details read. One payment draft needs review."
+                            else -> "Loan details read. ${result.paidPaymentDrafts} payment drafts need review."
+                        }
+                        "debt-review/$token" to message
+                    }
                     is ph.notifly.domain.source.SharedImageResult.Drafted -> if (result.needsAccount) "account-review" to "Draft added from image. Choose its account before it counts."
                         else "transactions?filter=review" to "Draft added from image. Review it before it counts."
                     is ph.notifly.domain.source.SharedImageResult.Unrecognized -> "log" to "Couldn't find a transaction in that image."

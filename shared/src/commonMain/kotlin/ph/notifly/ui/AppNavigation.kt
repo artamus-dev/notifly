@@ -60,7 +60,7 @@ internal class AppNavigation(
             controller.popBackStack("settings", inclusive = false)
             return
         }
-        if (target.startsWith("debt/") && route in listOf("debt-edit/{id}", "pay-debt/{id}")) {
+        if (target.startsWith("debt/") && route in listOf("debt-edit/{id}", "pay-debt/{id}", "debt-review/{token}")) {
             controller.popBackStack()
             controller.navigate(target) { launchSingleTop = true; popUpTo("debt/{id}") { inclusive = true } }
             return

@@ -14,6 +14,9 @@ transaction awaiting review through the same path notification captures use.
 Rules in `CLAUDE.md` apply in full. This plan only adds what is specific to
 images.
 
+Loan statements: [Loan image import](LOAN_IMAGE_IMPORT.md) describes SLoan/GLoan
+field meanings, debt review, the loan-specific OCR pass and reference verification.
+
 ## Decisions
 
 | Topic | Decision |

@@ -27,13 +27,36 @@ interface TextRecognizer {
 /** On-device Tesseract. A new engine per call because [TessBaseAPI] is not thread-safe. */
 class TesseractTextRecognizer(private val models: OcrModels) : TextRecognizer {
     override suspend fun recognize(bitmap: Bitmap): List<OcrLine> = withContext(Dispatchers.Default) {
+        val initial = readLines(bitmap, models.dataPath(), TessBaseAPI.PageSegMode.PSM_AUTO)
+        val text = OcrRows.toText(initial)
+        if (text.length > 4096 || !ph.notifly.data.parser.LoanParser().isLoan(text)) return@withContext initial
+        // Loan statements need sparse segmentation and larger glyphs; best misreads their peso signs.
+        val scale = minOf(3.0, kotlin.math.sqrt(18_000_000.0 / (bitmap.width.toLong() * bitmap.height)))
+        // Up to ~72 MB; low-RAM devices keep the first pass rather than crash the import.
+        val enlarged = try {
+            if (scale > 1.0) Bitmap.createScaledBitmap(bitmap,
+                (bitmap.width * scale).toInt(), (bitmap.height * scale).toInt(), true) else bitmap
+        } catch (_: OutOfMemoryError) {
+            return@withContext initial
+        }
+        try {
+            readLines(enlarged, models.bundledPath(), TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT).map { line ->
+                if (enlarged === bitmap) line else line.copy(left = (line.left / scale).toInt(), top = (line.top / scale).toInt(),
+                    right = (line.right / scale).toInt(), bottom = (line.bottom / scale).toInt())
+            }
+        } finally {
+            if (enlarged !== bitmap) enlarged.recycle()
+        }
+    }
+
+    private fun readLines(bitmap: Bitmap, dataPath: String, pageSegMode: Int): List<OcrLine> {
         val api = TessBaseAPI()
         try {
-            check(api.init(models.dataPath(), "eng")) { "OCR model unavailable" }
-            api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
+            check(api.init(dataPath, "eng")) { "OCR model unavailable" }
+            api.setPageSegMode(pageSegMode)
             api.setImage(bitmap)
             api.getUTF8Text()
-            val iterator = api.getResultIterator() ?: return@withContext emptyList()
+            val iterator = api.getResultIterator() ?: return emptyList()
             try {
                 val level = TessBaseAPI.PageIteratorLevel.RIL_TEXTLINE
                 val lines = ArrayList<OcrLine>()
@@ -45,7 +68,7 @@ class TesseractTextRecognizer(private val models: OcrModels) : TextRecognizer {
                         lines += OcrLine(text, box.left, box.top, box.right, box.bottom, (iterator.confidence(level) / 100f).coerceIn(0f, 1f))
                     }
                 } while (iterator.next(level))
-                lines
+                return lines
             } finally {
                 iterator.delete()
             }
@@ -86,7 +109,7 @@ class OcrModels private constructor(private val context: Context, private val co
     fun dataPath(): String = if (hasBest()) File(root, "best").path else bundledPath()
 
     @Synchronized
-    private fun bundledPath(): String {
+    internal fun bundledPath(): String {
         val target = File(root, "fast/tessdata/eng.traineddata")
         context.assets.openFd(ASSET).use { fd ->
             // ponytail: size check, not hash; switch to hash if a same-size model update ever ships

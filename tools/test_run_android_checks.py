@@ -58,8 +58,8 @@ class DeviceRunnerTest(unittest.TestCase):
                 calls.append(args)
                 if args[-1] == "get-state":
                     return "device"
-                if "sys.boot_completed" in args:
-                    return "1"
+                if "wait-for-device" in args:
+                    return ""
                 if "instrument" in args:
                     return output(cls=args[args.index("class")+1])
                 return "fixture"
@@ -73,6 +73,7 @@ class DeviceRunnerTest(unittest.TestCase):
             report = json.loads((root/'temp/results/results.json').read_text())
             self.assertTrue(report['passed'])
             instrumentation = [c for c in calls if 'instrument' in c]
+            self.assertTrue(any('wait-for-device' in c for c in calls[:2]), 'boot wait precedes install')
             self.assertEqual([','.join(selectors)], [c[c.index('class')+1] for c in instrumentation])
 
     def test_retries_selector_once_after_startup_crash(self):
@@ -85,8 +86,8 @@ class DeviceRunnerTest(unittest.TestCase):
                 def command(args, timeout=60):
                     if args[-1] == "get-state":
                         return "device"
-                    if "sys.boot_completed" in args:
-                        return "1"
+                    if "wait-for-device" in args:
+                        return ""
                     if "instrument" in args:
                         runs.append(args)
                         return pending.pop(0)

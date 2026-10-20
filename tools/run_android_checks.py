@@ -82,8 +82,9 @@ def main():
     try:
         if command(adb + ["get-state"]).strip() != "device":
             raise RuntimeError("Selected device is not ready")
-        if command(adb + ["shell", "getprop", "sys.boot_completed"], timeout=10).strip() != "1":
-            raise RuntimeError("Selected emulator has not completed boot")
+        # device_open returns before boot completes; TimeoutExpired fails the run after 5 minutes.
+        command(adb + ["wait-for-device", "shell",
+                       'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'], timeout=300)
         if not args.no_build:
             wrapper = ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")
             command([str(wrapper), ":shared:assembleDebugAndroidTest"], timeout=1800)

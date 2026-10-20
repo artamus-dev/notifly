@@ -117,7 +117,7 @@ data class DebtStatus(val debt: Debt, val payments: List<Transaction>, val credi
     /** Progress counts money, not payment count, so partial and catch-up payments both land correctly. */
     fun installmentCovered(n: Int): Boolean {
         val each = debt.installmentMinor ?: return false
-        return paidMinor >= minOf(each * (n + 1), debt.totalPayableMinor)
+        return paidMinor >= if (n == (debt.installmentCount ?: 0) - 1) debt.totalPayableMinor else minOf(each * (n + 1), debt.totalPayableMinor)
     }
 
     val nextDue: InstallmentDue? get() {
@@ -125,7 +125,7 @@ data class DebtStatus(val debt: Debt, val payments: List<Transaction>, val credi
         val count = debt.installmentCount
         if (paidOff || debt.kind != DebtKind.INSTALLMENT || each == null || count == null || debt.firstDueOn == null) return null
         val n = (paidMinor / each).toInt().coerceAtMost(count - 1)
-        val owedByThen = minOf(each * (n + 1), debt.totalPayableMinor)
+        val owedByThen = if (n == count - 1) debt.totalPayableMinor else minOf(each * (n + 1), debt.totalPayableMinor)
         return InstallmentDue(n, debt.dueOn(n), (owedByThen - paidMinor).coerceAtLeast(0))
     }
 

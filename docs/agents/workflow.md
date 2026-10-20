@@ -37,6 +37,9 @@ Install `:app:installDebug`; this project has `debug`, not `dev`. Manual activit
 `ph.notifly.android.debug/ph.notifly.android.MainActivity`; an older release may also
 be installed. Use isolated synthetic/demo data, never edit the user's ledger.
 
+When device work is done, shut down each emulator this session opened: T3 `device_close`
+with `shutdown: true`, or `adb -s SERIAL emu kill`. Leave emulators another session opened.
+
 Run the focused UI suite with:
 
 ```sh
@@ -68,7 +71,8 @@ resolution/density, theme/font scale, fixture version and image hashes. Keep the
 fixture and device geometry for before/after comparisons. The screenshots exclude
 system chrome. PR CI uploads results/screenshots even on failure.
 
-Capture files and videos belong under `temp/`, never tracked source. Before changing
+Capture files, videos and scratch files (PR bodies, JSON inputs) belong under the repo's
+ignored `temp/`, never tracked source. Git Bash's `/tmp` is invisible to native Python and Node. Before changing
 device configuration, record `adb shell wm density`, `wm size`, `settings get system
 font_scale` and `cmd uimode night`, then restore those exact values: `wm density reset`
 also drops an override the device already had. Report settings that could not be restored.
