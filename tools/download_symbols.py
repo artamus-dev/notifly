@@ -15,9 +15,9 @@ NAMES = (
     "schedule", "search", "settings", "south_west", "swap_horiz", "visibility", "visibility_off",
     "event_upcoming", "chevron_left", "chevron_right", "menu", "menu_open",
     "handshake", "link", "link_off", "more_vert",
-    "date_range", "payments", "close", "select_all", "deselect", "history",
+    "date_range", "payments", "close", "select_all", "deselect", "history", "star",
 )
-FILLED_NAMES = ("home", "pie_chart", "receipt_long", "event_upcoming", "handshake")
+FILLED_NAMES = ("home", "pie_chart", "receipt_long", "event_upcoming", "handshake", "star")
 # Home-screen widgets render through RemoteViews, which load Android resources only.
 WIDGET_NAMES = (("radio_button_unchecked", False), ("check_circle", True))
 

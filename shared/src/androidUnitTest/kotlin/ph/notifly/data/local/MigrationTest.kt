@@ -2,6 +2,7 @@ package ph.notifly.data.local
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.useReaderConnection
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.first
@@ -15,6 +16,29 @@ import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 class MigrationTest {
+    @Test fun upgradeFromVersion22DefaultsAccountsToUnpinned() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-22-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/22.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO accounts(id,name,nameKey,type,freeTransfer,balanceMinor,balanceAsOfMillis,archived,preferencesImported,excludedFromBalance) VALUES (1,'[TEST] Wallet','wallet','WALLET',0,0,0,0,1,0)")
+            sqlite.version = 22
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val pinned = db.useReaderConnection { it.usePrepared("SELECT pinned FROM accounts WHERE id = 1") { s -> s.step(); s.getLong(0) } }
+            assertEquals(0L, pinned)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
     @Test fun upgradeFromVersion21PreservesRecordsWithNullIdentifiers() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-21-${System.nanoTime()}.db"

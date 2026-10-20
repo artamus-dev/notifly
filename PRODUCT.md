@@ -59,6 +59,7 @@ Binding brand identity is "Ube" (`docs/brand/brandkit.png`):
 3. Never invent a value to make capture look successful; unrecognised stays unrecognised.
 4. Show real state (listener connected or not, pending vs confirmed) rather than assuming.
 5. Reviewing must be fast enough to do in a glance.
+6. The goal is to minimize friction when recording transactions, managing debts/accounts, etc. Prefer pre-filling a well-founded guess the user can correct over an empty field.
 
 ## Accessibility & Inclusion
 

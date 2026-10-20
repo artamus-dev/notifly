@@ -596,6 +596,8 @@ data class EditorState(
     val debtId: Long? = null, val debts: List<Debt> = emptyList(),
     /** A confirmed transaction opens read-only until the user chooses Edit. */
     val viewing: Boolean = false,
+    val frequentAccountIds: List<Long> = emptyList(), val suggestedAccountIds: Set<Long> = emptySet(),
+    val accountGuess: AccountGuess? = null, val guessedAccountId: Long? = null,
     /** Field values as loaded; null until loading finishes. */
     private val baseline: List<Any?>? = null,
 ) {
@@ -655,6 +657,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
             flow {
                 if (!initialized) {
                     ledger.initialize()
+                    val transactions = repository.observeAll().first()
                     val t = if (id == 0L) null else repository.byId(id)
                     mutableState.value = if (id != 0L && t == null) EditorState(error = "Transaction no longer exists.")
                     else {
@@ -666,6 +669,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                             fee = t?.takeIf { it.type == TransactionType.TRANSFER }?.let { amountText(it.feeMinor) }.orEmpty(),
                             date = local.date.toString(),
                             opened = now.takeIf { t == null }, viewing = t?.status == TransactionStatus.CONFIRMED,
+                            frequentAccountIds = frequentAccountIds(transactions, now),
                             time = local.hour.toString().padStart(2, '0') + ":" + local.minute.toString().padStart(2, '0'))
                     }
                     val draft = draftId?.let { value -> ledger.observeDrafts().first().find { it.id == value } }
@@ -679,6 +683,19 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                             sourceApp = draft.sourceApp, captureId = draft.captureId, date = local.date.toString(),
                             fee = if (draft.type == TransactionType.TRANSFER && draft.feeMinor > 0) amountText(draft.feeMinor) else state.value.fee,
                             time = local.hour.toString().padStart(2, '0') + ":" + local.minute.toString().padStart(2, '0'))
+                        val accounts = ledger.observeAccounts().first()
+                        val inbound = draft.type == TransactionType.TRANSFER && draft.inbound == true
+                        val assignedId = if (inbound) state.value.toAccountId else state.value.accountId
+                        val assigned = accounts.find { it.id == assignedId }
+                        val history = if (assignedId == null && draft.accountHint == null) historyGuess(accounts, transactions, draft.sourceApp, draft.title, inbound) else null
+                        val guessedId = assigned?.id ?: history?.id
+                        mutableState.value = state.value.copy(
+                            accountId = if (!inbound && history != null) history.id else state.value.accountId,
+                            toAccountId = if (inbound && history != null) history.id else state.value.toAccountId,
+                            accountGuess = assigned?.let { explainGuess(it, accounts, draft.sourceApp, draft.accountHint) } ?: history?.let { AccountGuess.HISTORY },
+                            guessedAccountId = guessedId,
+                            suggestedAccountIds = if (guessedId == null) accounts.filter { !it.archived && draft.sourceApp in it.linkedApps }.map { it.id }.toSet() else emptySet(),
+                        )
                     }
                     if (billId != null) {
                         val bill = bills?.byId(billId)
@@ -700,7 +717,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     if (payingDebtId != null) {
                         val debt = debts?.byId(payingDebtId)
                         if (debt == null) { mutableState.value = state.value.copy(ready = false, error = "Debt no longer exists."); emit(Unit); return@flow }
-                        val status = debtStatuses(listOf(debt), debts.observePayments().first(), repository.observeAll().first()).single()
+                        val status = debtStatuses(listOf(debt), debts.observePayments().first(), transactions).single()
                         val amount = status.nextDue?.amountMinor ?: debt.installmentMinor?.coerceAtMost(status.remainingMinor) ?: status.remainingMinor
                         val type = debt.direction.paymentType
                         val categoryId = ledger.observeCategories().first().find { it.type == type && it.name == DEBT_PAYMENTS_CATEGORY }?.id

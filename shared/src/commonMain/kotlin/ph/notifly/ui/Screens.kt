@@ -1121,6 +1121,17 @@ private fun TransactionDetails(s: EditorState, appLabels: Map<String, String>, m
     }
 }
 
+private fun guessNote(state: EditorState, selected: Long?): String? {
+    if (selected == null || selected != state.guessedAccountId) return null
+    return when (state.accountGuess) {
+        AccountGuess.LAST_FOUR -> state.accounts.find { it.id == selected }?.lastFour?.let { "Guessed · ending $it matched" } ?: "Guessed"
+        AccountGuess.NAME -> "Guessed · account name in notification"
+        AccountGuess.ONLY_LINKED -> "Guessed · only account linked to this app"
+        AccountGuess.HISTORY -> "Guessed · you used it for this before"
+        null -> null
+    }
+}
+
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun EditorScreen(model: EditorModel, appLabels: Map<String, String> = emptyMap()) {
@@ -1212,12 +1223,14 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 AccountPicker(if (s.type == TransactionType.TRANSFER) "From account" else "Account",
-                    s.accountId, s.accounts.filter { !it.archived || it.id == s.original?.accountId }, s.accountError) { model.edit(accountId = it) }
+                    s.accountId, s.accounts.filter { !it.archived || it.id == s.original?.accountId }, s.accountError,
+                    suggested = s.suggestedAccountIds, frequent = s.frequentAccountIds, note = guessNote(s, s.accountId)) { model.edit(accountId = it) }
                 if (s.type == TransactionType.TRANSFER) {
                     Icon(painterResource(Res.drawable.symbol_arrow_downward), null,
                         Modifier.align(Alignment.CenterHorizontally), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     AccountPicker("To account", s.toAccountId,
-                        s.accounts.filter { (!it.archived || it.id == s.original?.toAccountId) && it.id != s.accountId }, s.toAccountError) { model.edit(toAccountId = it) }
+                        s.accounts.filter { (!it.archived || it.id == s.original?.toAccountId) && it.id != s.accountId }, s.toAccountError,
+                        suggested = s.suggestedAccountIds, frequent = s.frequentAccountIds, note = guessNote(s, s.toAccountId)) { model.edit(toAccountId = it) }
                 }
                 if (s.accounts.none { !it.archived }) {
                     TextButton(onClick = { model.navigate("account/0") }) { Text("Create an account") }
