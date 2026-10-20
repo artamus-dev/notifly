@@ -47,8 +47,9 @@ already counted as spent.
 4. Link the bank app whose notifications report this card's charges.
 
 With a due day set and debt owed, the card shows in upcoming dues on its due day.
-It shows the card's **whole current debt** labelled "owed", not the statement
-amount ([KI-022](../KNOWN_ISSUES.md)).
+It shows the card's current debt labelled "owed", less any installments
+[billed to the card](#a-billed-to-card-recommended) that haven't billed yet. It isn't
+the statement amount ([KI-022](../KNOWN_ISSUES.md)).
 
 ### Paying the card: transfer, never expense
 
@@ -78,7 +79,7 @@ Only **transactions** move money. Bills and debts are plans that point at transa
 |---|---|---|---|
 | **Transaction** | Money that actually moved: expense, income or transfer | Yes, once confirmed | (n/a) |
 | **Bill** | A reminder that something is due on a date, maybe recurring | Never | Linking an **expense** to the occurrence, or **Skip this one** |
-| **Debt** | Loan terms: amount, schedule, total to repay | Never | Linked **expenses** (I owe) or **income** (owed to me); only confirmed ones count |
+| **Debt** | Loan terms: amount, schedule, total to repay | Never | Linked **expenses** (I owe) or **income** (owed to me), only confirmed ones count; a plan billed to a card moves on by billing date instead |
 | **Card account** | Revolving debt, tracked as a balance | Yes, through its transactions | **Transfers** into it |
 
 Rules that follow from the code:
@@ -131,33 +132,71 @@ See below.
 *Example: a ₱36,000 phone on the card at 0% for 12 months. The bank bills ₱3,000 on
 each statement and holds ₱36,000 of your credit limit until it's paid off.*
 
-There are two consistent ways to record this. Choose one for each plan and never mix
-them: recording the ₱36,000 purchase **and** the monthly ₱3,000 counts the phone twice.
+There are three consistent ways to record this. Choose one for each plan and never mix
+them: recording the ₱36,000 purchase **and** a monthly ₱3,000 expense counts the
+phone twice.
 
-| | **A. Monthly installment + Debt** (recommended) | **B. Full purchase up front** |
-|---|---|---|
-| Spending in Insights | ₱3,000 a month for 12 months | ₱36,000 in the purchase month |
-| Card's debt in Notifly | Matches the statement: billed installments only | Everything owed, including unbilled installments |
-| Credit utilization | Understated until fully billed | Matches what the bank holds |
-| Schedule, reminders, progress | Debts tab, plus "Debt payments" on the Bills tab | None, unless you add a [schedule-only debt](#b--schedule-only-debt-accurate-utilization-and-installment-tracking) |
-| Upcoming dues (card's "owed") | Close to the statement amount | Includes the months not billed yet |
+| | **A. Billed to card** (recommended) | **B. Monthly installment + Debt** | **C. Full purchase only** |
+|---|---|---|---|
+| Spending in Insights | ₱36,000 in the purchase month | ₱3,000 a month for 12 months | ₱36,000 in the purchase month |
+| Card's debt in Notifly | Everything owed, like the bank | Billed installments only | Everything owed, like the bank |
+| Credit utilization | Matches what the bank holds | Understated until fully billed | Matches what the bank holds |
+| Schedule and progress | Debts tab, moves on by itself each billing date | Debts tab, moves on as you record payments | None |
+| Upcoming dues (card's "owed") | Leaves out installments not billed yet | Close to the statement amount | Includes the months not billed yet |
+| Monthly work | None | Record the ₱3,000 each statement | None |
 
-### A. Monthly installment + Debt (recommended)
+### A. Billed to card (recommended)
+
+The purchase is recorded once, in full, on the card. A debt **billed to the card**
+then tracks the plan: each installment counts as billed on its date, and paying the
+card pays it (`Debt.cardAccountId`, `DebtStatus.billedMinor` in `Debt.kt`).
+
+1. **Confirm the ₱36,000 purchase** as an **expense on the card** (usually captured
+   from the notification). The card's debt, utilization and the headline balance now
+   include the whole plan.
+2. **Debts → Add debt**:
+   - **I owe**, Name `Phone 12×`, Lender `BPI`
+   - **Installments**, Amount borrowed `36,000.00`, Each payment `3,000.00`,
+     Payments `12`, **Monthly**
+   - **Billed to card**: the card.
+   - Total to repay: leave blank for 0%. Enter the bank's exact total if it adds
+     interest or rounds the last payment.
+   - Fee: any one-off installment or processing fee.
+   - **First billed on**: the first **statement date** the installment appears on.
+     A date in the past is fine: installments already billed count straight away.
+3. **Pay the card** with one **transfer** each month, as usual. Nothing else to do.
+
+What the app does with a plan billed to a card:
+
+- The debt shows **Left to bill**, how many installments are billed and when the
+  next one bills. It moves on each billing date by itself.
+- It has no **Record payment** or **Link existing**, and payments can't be linked to
+  it: the card payment already pays it.
+- It isn't listed under Bills → Debt payments, doesn't badge the Debts tab and sends
+  no reminders. The card's due date is the reminder.
+- The card's "owed" amount in upcoming dues leaves out what the plan hasn't billed
+  yet, so it is closer to what the statement asks for.
+- Once every installment is billed, the plan moves to **Paid off** as "Fully billed
+  to card". If the bank bills the rest at once (pre-termination), use **Mark paid
+  off**.
+- **Already paid before tracking** and **Money received** don't apply and are hidden.
+- Interest or add-on charges the bank bills monthly are still **expenses on the
+  card** when billed. Only the ₱36,000 itself is covered by the purchase.
+
+**Turning an existing debt into a card plan**: it can't have payments linked. Unlink
+them first; if they were monthly expenses for this plan (method B), delete them and
+confirm the full purchase instead.
+
+### B. Monthly installment + Debt
+
+Use this if you'd rather see the cost spread over the months in Insights.
 
 1. **The purchase notification** (₱36,000) arrives in review. **Delete it.** Don't
    confirm it. It's not spending yet under this method, and confirming it would
    double count.
-2. **Debts → Add debt**:
-   - **I owe**, Name `Phone 12× (BPI card)`, Lender `BPI`
-   - **Installments**, Amount borrowed `36,000.00`, Each payment `3,000.00`,
-     Payments `12`, **Monthly**
-   - Total to repay: leave blank for 0%. Enter the bank's exact total if it adds
-     interest or rounds the last payment.
-   - Fee: any one-off installment or processing fee. Turn on **Fee paid upfront** if
-     it was billed separately at the start.
-   - **First due date**: the first **statement date** the installment appears on
-     (when it's billed to the card, not when you pay the card).
-   - **Money received**: None. No cash came to you; the shop got it.
+2. **Debts → Add debt** with the same terms as method A, but leave **Billed to card**
+   as None. **First due date** is the first statement date the installment appears
+   on. **Money received**: None. No cash came to you; the shop got it.
 3. **Each statement**: open the debt (or its row under Bills → Debt payments) →
    **Record payment**. It opens an **expense** for ₱3,000 under "Debt payments",
    already linked. Set **Account = the card** and the date to the statement date. You
@@ -170,42 +209,10 @@ The debt counts down by money paid, and the card's debt matches what the bank bi
 billed balance only (leave out the unbilled installments), and enter the installments
 already billed as **Already paid before tracking** on the debt.
 
-### B. Full purchase up front
+### C. Full purchase only
 
-Confirm the ₱36,000 purchase as an **expense on the card**. Pay the card with
-transfers as usual. Don't create a debt: you'd have no expenses to link, because the
-monthly ₱3,000 isn't recorded separately. Use this for short or small plans, or when
-seeing your real credit utilization matters more than spreading the cost. To track
-the schedule too, add a schedule-only debt (below).
-
-### B + schedule-only debt: accurate utilization and installment tracking
-
-No method gives both automatically: a debt's progress comes only from linked
-expenses (`DebtStatus` in `Debt.kt`), and a card's utilization comes only from its
-transactions (`creditUtilizationPercent` in `ui/Accounts.kt`). To get both, record
-the purchase with method B and add a debt that **never has transactions linked**.
-Move its progress forward by hand with **Already paid before tracking**, a field that
-"counts toward what's paid without adding old transactions".
-
-1. Confirm the ₱36,000 purchase as an **expense on the card** (method B). Utilization
-   and the headline balance now include the whole plan.
-2. **Debts → Add debt** with the same terms as method A, step 2. Leave **Money
-   received** as None and **Already paid before tracking** at the installments
-   already billed (0 for a new plan).
-3. **Each statement**: edit the debt and raise **Already paid before tracking** by
-   ₱3,000. The debt then shows what's left to bill and the next billing date.
-4. **Pay the card** with one **transfer**, as usual.
-
-Rules for this debt, or the plan is counted twice:
-
-- **Never** tap **Record payment** or **Link existing** on it, including from its row
-  under Bills → Debt payments. Either one adds a second ₱3,000 expense, or counts an
-  existing expense toward the plan a second time.
-- Its row on the Bills tab and the Debts tab badge show the installment as due until
-  you raise Already paid. That is the reminder to update it, not a payment to make.
-- The card's "owed" in upcoming dues still includes the months not billed yet
-  ([KI-022](../KNOWN_ISSUES.md)). For the statement amount, subtract what the debt
-  shows as left.
+Confirm the ₱36,000 purchase as an **expense on the card** and pay the card with
+transfers. No debt. Fine for short or small plans where the schedule doesn't matter.
 
 ## Revolving balance with installments
 
@@ -215,7 +222,7 @@ installment ₱3,000, finance charge ₱150, late fee ₱500. You pay ₱10,000.
 | Line on the statement | Record in Notifly |
 |---|---|
 | Purchases | Expenses on the card (usually captured as they happen) |
-| Installment amortization | Expense on the card, linked to the installment debt ([method A](#a-monthly-installment--debt-recommended)) |
+| Installment amortization | Nothing, if the plan is [billed to the card](#a-billed-to-card-recommended): the purchase is already on the card. With [method B](#b-monthly-installment--debt), an expense on the card linked to the debt. |
 | Finance charge / interest, late fee, annual fee, installment add-on interest | **Expense on the card**. Create an expense category such as "Card interest and fees" so borrowing costs show up in Insights (the built-in "Interest" category is for interest **income**). |
 | Refund, cashback, fee reversal | Income on the card |
 | Your payment (full, minimum or partial) | **One transfer** bank → card for the amount paid |
@@ -229,8 +236,10 @@ revolving balance; a debt record would need expense payments, which double count
 with your transfers.
 
 **Checking the card against the statement.** After each statement, compare the
-card's debt in Notifly with the statement (method A: they should match, apart from
-anything posted after the statement date). If they differ, find the missing or
+card's debt in Notifly with the statement. With method B they should match, apart from
+anything posted after the statement date. With methods A and C, the card's debt is the
+statement balance plus the installments not billed yet; a plan billed to the card shows
+that amount as **Left to bill**. If they differ, find the missing or
 duplicate row first. Use **Adjust balance** only for a difference you can't trace. It
 creates a "Balance adjustment" expense or income for the difference, which shows up
 in Insights.
@@ -240,8 +249,8 @@ in Insights.
 | Product | Record as |
 |---|---|
 | **Cash installment / cash loan credited to your bank** (e.g. "Cash2Go"-style) | A **Debt** (I owe, Installments). The cash-in to your bank is an **income** row: pick it as **Money received** so Insights doesn't count it as income. Each monthly amount billed to the card is **Record payment** → expense on the card. Pay the card by transfer. |
-| **Balance conversion** (bank turns part of an existing revolving balance into installments) | No new debt. Those purchases were already confirmed as expenses, and the card's debt already includes them. Record any conversion fee or add-on interest as card expenses when billed, and keep paying by transfer. |
-| **Bill/insurance premium split into installments** | Same as a purchase installment: method A or B. |
+| **Balance conversion** (bank turns part of an existing revolving balance into installments) | Those purchases are already expenses on the card, so record nothing new for them. To track the schedule, add a debt **billed to the card** for the converted amount (method A, without step 1). Record any conversion fee or add-on interest as card expenses when billed, and keep paying by transfer. |
+| **Bill/insurance premium split into installments** | Same as a purchase installment: method A, B or C. |
 
 ## Loans paid from a bank or wallet
 
@@ -269,7 +278,7 @@ to the debt.
 | Card annual fee, interest, late fee | Expense | Card | (none) |
 | Card refund or cashback | Income | Card | (none) |
 | Recurring subscription charged to the card | Expense | Card | Bill (optional) |
-| Card installment billed this statement | Expense | Card | Installment debt |
+| Card installment purchase | Expense, in full | Card | Debt billed to the card |
 | Utility bill paid from a bank | Expense | Bank | Bill |
 | Loan repayment from a bank or wallet | Expense | Bank or wallet | Debt |
 | Loan cash received | Income | Bank or wallet | Debt's **Money received** |

@@ -50,6 +50,12 @@ data class Debt(
     val paidOffAt: Instant? = null,        // set when the user closes a debt early, e.g. a waived balance
     val remindedFor: LocalDate? = null,
     val createdAt: Instant,
+    /**
+     * The card an installment plan is billed to. The purchase is recorded once, in full, as an expense on
+     * that card, so its debt and utilization are right from the start. Each installment then counts as
+     * billed on its due date instead of through linked payments: paying the card pays it.
+     */
+    val cardAccountId: Long? = null,
 ) {
     val interestMinor get() = (totalPayableMinor - principalMinor - if (feeUpfront) 0 else feeMinor).coerceAtLeast(0)
 
@@ -66,6 +72,20 @@ data class Debt(
     fun dueOn(n: Int): LocalDate {
         val first = requireNotNull(firstDueOn)
         return if (repeat == BillRepeat.WEEKLY) first.plus(n, DateTimeUnit.WEEK) else first.plus(n, DateTimeUnit.MONTH)
+    }
+
+    val billedToCard get() = cardAccountId != null
+
+    /**
+     * What has reached the card's bill by [today]: every installment due on or before it, with the last one
+     * taking whatever the total holds beyond the others. Zero when there is no schedule.
+     */
+    fun billedBy(today: LocalDate): Long {
+        val each = installmentMinor ?: return 0
+        val count = installmentCount ?: return 0
+        if (firstDueOn == null || count <= 0) return 0
+        val billed = (0 until count).takeWhile { dueOn(it) <= today }.size
+        return if (billed == count) totalPayableMinor else minOf(each * billed, totalPayableMinor)
     }
 
     /**
@@ -88,6 +108,11 @@ data class Debt(
             require(repeat == BillRepeat.WEEKLY || repeat == BillRepeat.MONTHLY) { "Choose weekly or monthly." }
             require(firstDueOn != null) { "Choose the first due date." }
         }
+        if (cardAccountId != null) {
+            require(direction == DebtDirection.I_OWE && kind == DebtKind.INSTALLMENT) { "Only installments you owe can be billed to a card." }
+            require(paidBeforeMinor == 0L) { "A card plan counts what's billed by date, so leave Already paid blank." }
+            require(disbursementTransactionId == null) { "A card plan has no money received. Record the purchase on the card instead." }
+        }
     }
 }
 
@@ -102,16 +127,23 @@ data class InstallmentDue(val index: Int, val dueOn: LocalDate, val amountMinor:
 /**
  * A debt with its linked payments resolved. Confirmed payments reduce [remainingMinor]; payments
  * still in review only show as [pendingMinor], the same rule the headline balance follows.
+ * A plan billed to a card counts what [today] has billed instead (see [Debt.cardAccountId]); without
+ * [today] nothing counts as billed yet.
  */
-data class DebtStatus(val debt: Debt, val payments: List<Transaction>, val credits: Map<Long, Long> = emptyMap()) {
+data class DebtStatus(val debt: Debt, val payments: List<Transaction>, val credits: Map<Long, Long> = emptyMap(),
+                      val today: LocalDate? = null) {
     /** What [payment] counts toward the debt. Capped at its amount, since editing the transaction leaves the credit as it was. */
     fun counted(payment: Transaction) = minOf(credits[payment.id] ?: payment.amountMinor, payment.amountMinor)
     val confirmedMinor = payments.filter { it.status == TransactionStatus.CONFIRMED }.sumOf(::counted)
     val pendingMinor = payments.filter { it.status == TransactionStatus.NEEDS_REVIEW }.sumOf(::counted)
-    val paidMinor = debt.paidBeforeMinor + confirmedMinor
+    /** For a card plan: what has reached the card's bill. Zero otherwise. */
+    val billedMinor = if (debt.billedToCard && today != null) debt.billedBy(today) else 0L
+    val paidMinor = debt.paidBeforeMinor + confirmedMinor + billedMinor
     val remainingMinor = debt.totalPayableMinor - paidMinor
     val overpaidMinor = (-remainingMinor).coerceAtLeast(0)
     val paidOff = debt.paidOffAt != null || remainingMinor <= 0
+    /** Still to reach the card's bill. Already inside the card's debt, but not owed on a statement yet. */
+    val unbilledMinor get() = if (!debt.billedToCard || paidOff) 0L else remainingMinor
     val percentPaid = if (debt.totalPayableMinor <= 0) 100 else (paidMinor.coerceIn(0, debt.totalPayableMinor) * 100 / debt.totalPayableMinor).toInt()
 
     /** Progress counts money, not payment count, so partial and catch-up payments both land correctly. */
@@ -131,26 +163,27 @@ data class DebtStatus(val debt: Debt, val payments: List<Transaction>, val credi
 
     fun overdueDays(today: LocalDate): Int = nextDue?.let { (today.toEpochDays() - it.dueOn.toEpochDays()).toInt() }?.coerceAtLeast(0) ?: 0
 
-    fun needsAttention(today: LocalDate) = nextDue?.let { it.dueOn <= today } ?: false
+    /** A card plan never does: its installments are paid by paying the card. */
+    fun needsAttention(today: LocalDate) = !debt.billedToCard && nextDue?.let { it.dueOn <= today } ?: false
 }
 
-/** Joins debts to their linked transactions; links whose transaction is missing are ignored. */
-fun debtStatuses(debts: List<Debt>, links: List<DebtPayment>, transactions: List<Transaction>): List<DebtStatus> {
+/** Joins debts to their linked transactions; links whose transaction is missing are ignored. [today] bills card plans. */
+fun debtStatuses(debts: List<Debt>, links: List<DebtPayment>, transactions: List<Transaction>, today: LocalDate): List<DebtStatus> {
     val byId = transactions.associateBy { it.id }
     val byDebt = links.groupBy { it.debtId }
     return debts.map { debt ->
         val links = byDebt[debt.id].orEmpty()
         DebtStatus(debt, links.mapNotNull { byId[it.transactionId] }.sortedByDescending { it.occurredAt },
-            links.mapNotNull { link -> link.creditedMinor?.let { link.transactionId to it } }.toMap())
+            links.mapNotNull { link -> link.creditedMinor?.let { link.transactionId to it } }.toMap(), today)
     }
 }
 
 fun feeFitsTotal(feeMinor: Long, upfront: Boolean, principalMinor: Long, totalPayableMinor: Long) =
     upfront || feeMinor <= totalPayableMinor - principalMinor
 
-/** Payments still to make on debts you owe, soonest first: what the Bills tab lists beside bills. */
+/** Payments still to make on debts you owe, soonest first: what the Bills tab lists beside bills. Card plans are paid with the card. */
 fun debtPaymentsDue(statuses: List<DebtStatus>): List<Pair<DebtStatus, InstallmentDue>> =
-    statuses.filter { it.debt.direction == DebtDirection.I_OWE }
+    statuses.filter { it.debt.direction == DebtDirection.I_OWE && !it.debt.billedToCard }
         .mapNotNull { s -> s.nextDue?.let { s to it } }
         .sortedWith(compareBy({ it.second.dueOn }, { it.first.debt.name.lowercase() }))
 
@@ -183,3 +216,8 @@ fun debtLinkCandidates(type: TransactionType, amountMinor: Long?, name: String, 
 /** True when [transaction] is a strong suggestion for the debt: same amount or the name in its title. */
 fun isDebtSuggestion(transaction: Transaction, amountMinor: Long?, name: String) =
     transaction.amountMinor == amountMinor || (name.isNotBlank() && transaction.title.contains(name.trim(), ignoreCase = true))
+
+/** Unbilled installments per card account ID: the part of each card's debt no statement asks for yet. */
+fun unbilledByCard(statuses: List<DebtStatus>): Map<Long, Long> =
+    statuses.mapNotNull { s -> s.debt.cardAccountId?.let { it to s.unbilledMinor } }.filter { it.second > 0 }
+        .groupBy({ it.first }, { it.second }).mapValues { (_, amounts) -> amounts.sum() }

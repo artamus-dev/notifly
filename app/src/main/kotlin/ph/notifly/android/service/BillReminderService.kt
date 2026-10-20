@@ -117,9 +117,11 @@ class BillReminderService : JobService() {
                 if (quiet) "Tap to mark it paid" else "${money(bill.amountMinor)} · Tap to mark it paid",
                 "A bill is due $whenText", "bills")) bills.markReminded(bill.id, due)
         }
-        val statuses = debtStatuses(debts.observeDebts().first(), debts.observePayments().first(), transactions.observeAll().first())
+        val statuses = debtStatuses(debts.observeDebts().first(), debts.observePayments().first(), transactions.observeAll().first(), today)
         statuses.forEach { status ->
             val debt = status.debt
+            // Paying the card pays a card plan's installment, so the card's own due date is the reminder.
+            if (debt.billedToCard) return@forEach
             val due = status.nextDue ?: return@forEach
             val days = due.dueOn.toEpochDays() - today.toEpochDays()
             if (days > lead || days < 0 || debt.remindedFor == due.dueOn) return@forEach

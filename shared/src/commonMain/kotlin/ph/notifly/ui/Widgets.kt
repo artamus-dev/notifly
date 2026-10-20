@@ -21,6 +21,7 @@ import ph.notifly.domain.model.WeekendRule
 import ph.notifly.domain.model.billingDate
 import ph.notifly.domain.model.debtPaymentsDue
 import ph.notifly.domain.model.periodOn
+import ph.notifly.domain.model.unbilledByCard
 import ph.notifly.domain.model.upcoming
 
 /** One captured ping on the home-screen widget. Drafts still waiting for an account are pending too. */
@@ -56,7 +57,8 @@ fun nextCardDue(dueDay: Int, today: LocalDate): LocalDate {
 
 /**
  * Overdue bills and installments plus everything due through [today] + [days], soonest first.
- * Cards with a due day and an owed balance join. A bill's pay-from account says nothing about whether it pays the card.
+ * Cards with a due day and an owed balance join, less installments not billed to them yet. A bill's
+ * pay-from account says nothing about whether it pays the card.
  */
 fun duesWithin(bills: List<Bill>, debts: List<DebtStatus>, balances: List<AccountBalance>, today: LocalDate,
     days: Int = DUE_WINDOW_DAYS): List<WidgetDue> {
@@ -64,8 +66,10 @@ fun duesWithin(bills: List<Bill>, debts: List<DebtStatus>, balances: List<Accoun
     val confirmedBills = bills.filter { it.status == TransactionStatus.CONFIRMED }
     val billDues = upcoming(confirmedBills, today).all.map { WidgetDue(it.bill.name, it.dueOn, it.bill.amountMinor, "bills") }
     val debtDues = debtPaymentsDue(debts).map { (status, due) -> WidgetDue(status.debt.name, due.dueOn, due.amountMinor, "debt/${status.debt.id}") }
-    val cardDues = balances.filter { it.account.type == AccountType.CARD && !it.account.archived && it.estimate > 0 }
-        .mapNotNull { b -> b.account.dueDate?.let { WidgetDue(b.account.name, nextCardDue(it, today), b.estimate, "account/${b.account.id}", owed = true) } }
+    val unbilled = unbilledByCard(debts.map { it.copy(today = today) })
+    val cardDues = balances.filter { it.account.type == AccountType.CARD && !it.account.archived }
+        .map { it to it.estimate - (unbilled[it.account.id] ?: 0L) }.filter { it.second > 0 }
+        .mapNotNull { (b, owed) -> b.account.dueDate?.let { WidgetDue(b.account.name, nextCardDue(it, today), owed, "account/${b.account.id}", owed = true) } }
     return (billDues + debtDues + cardDues).filter { it.dueOn <= end }
         .sortedWith(compareBy({ it.dueOn }, { it.name.lowercase() }))
 }

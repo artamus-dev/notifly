@@ -144,6 +144,7 @@ internal fun DebtEditorState.toSavedDraft(): SavedState = savedState {
     putString("firstDue", firstDue.toString())
     putBoolean("feeUpfront", feeUpfront)
     disbursementId?.let { putLong("disbursementId", it) }
+    cardAccountId?.let { putLong("cardAccountId", it) }
     nameError?.let { putString("e:name", it) }
     principalError?.let { putString("e:principal", it) }
     totalError?.let { putString("e:total", it) }
@@ -170,7 +171,8 @@ internal fun DebtEditorState.withSavedDraft(draft: SavedState): DebtEditorState 
     val firstDue = getStringOrNull("firstDue")?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return@read this@withSavedDraft
     val feeUpfront = if (contains("feeUpfront")) getBoolean("feeUpfront") else return@read this@withSavedDraft
     val disbursementId = if (contains("disbursementId")) getLong("disbursementId") else null
-    copy(paidPaymentDrafts = if (contains("paidPaymentDrafts")) getInt("paidPaymentDrafts") else 0,
+    val cardAccountId = if (contains("cardAccountId")) getLong("cardAccountId") else null
+    copy(cardAccountId = cardAccountId, paidPaymentDrafts = if (contains("paidPaymentDrafts")) getInt("paidPaymentDrafts") else 0,
         reviewingLoan = if (contains("reviewingLoan")) getBoolean("reviewingLoan") else false,
         firstDueConfirmed = if (contains("firstDueConfirmed")) getBoolean("firstDueConfirmed") else true,
         name = name, counterparty = counterparty, principal = principal, total = total, installment = installment, count = count, paidBefore = paidBefore, note = note, fee = fee, direction = direction, kind = kind, repeat = repeat, firstDue = firstDue, feeUpfront = feeUpfront, disbursementId = disbursementId,
