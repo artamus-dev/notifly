@@ -5,6 +5,8 @@ import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.symbol_clear
 import notifly.shared.generated.resources.symbol_check
 import notifly.shared.generated.resources.symbol_delete
+import notifly.shared.generated.resources.symbol_star
+import notifly.shared.generated.resources.symbol_star_filled
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectableGroup
@@ -67,6 +69,7 @@ class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListR
         work { try { ledger.saveCategory(category); navigate("categories") } finally { mutableBusy.value = false } }
     }
     fun deleteAccount(id: Long) = work { ledger.deleteAccount(id); navigate("accounts") }
+    fun setPinned(account: Account, pinned: Boolean) = work { ledger.saveAccount(account.copy(pinned = pinned)) }
     fun prepareCategoryDeletion(id: Long) {
         mutableCategoryDeletion.value = CategoryDeletion()
         work {
@@ -100,6 +103,7 @@ internal fun <T> ChoiceField(title: String, value: String, options: List<T>,
     error: String? = null, searchable: Boolean = false, emptyLabel: String = "options",
     searchText: (T) -> String = { it.toString() }, supporting: String? = null,
     leading: (@Composable (T) -> Unit)? = null,
+    section: ((T) -> String)? = null,
     label: (T) -> String, choose: (T) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf(TextFieldValue(value)) }
@@ -150,21 +154,34 @@ internal fun <T> ChoiceField(title: String, value: String, options: List<T>,
             if (filtered.isEmpty()) DropdownMenuItem(
                 text = { Text(if (options.isEmpty()) "No $emptyLabel available" else "No matching $emptyLabel") },
                 enabled = false, onClick = {})
-            filtered.forEach { item -> DropdownMenuItem(
-                text = { Text(label(item)) }, modifier = Modifier.heightIn(min = 48.dp),
-                leadingIcon = leading?.let { content -> { content(item) } },
-                onClick = { choose(item); close() }) }
+            val sectionOf = section?.takeIf { !(searchable && searching && search.isNotEmpty()) && options.size > 5 && options.map(it).distinct().size > 1 }
+            filtered.forEachIndexed { index, item ->
+                if (sectionOf != null && (index == 0 || sectionOf(filtered[index - 1]) != sectionOf(item))) DropdownMenuItem(
+                    text = { Text(sectionOf(item), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) },
+                    enabled = false, onClick = {})
+                DropdownMenuItem(
+                    text = { Text(label(item)) }, modifier = Modifier.heightIn(min = 48.dp),
+                    leadingIcon = leading?.let { content -> { content(item) } },
+                    onClick = { choose(item); close() }) }
         }
     }
 }
 
 @Composable
-internal fun AccountPicker(title: String, selected: Long?, accounts: List<Account>, error: String? = null, searchable: Boolean = true, choose: (Long) -> Unit) {
+internal fun AccountPicker(title: String, selected: Long?, accounts: List<Account>, error: String? = null, searchable: Boolean = true,
+    suggested: Set<Long> = emptySet(), frequent: List<Long> = emptyList(), note: String? = null, choose: (Long) -> Unit) {
     val account = accounts.find { it.id == selected }
-    ChoiceField(title, account?.pickerLabel() ?: "Choose an account", accounts, error, searchable = searchable, emptyLabel = "accounts",
-        supporting = account?.let { listOfNotNull(it.type.name.lowercase().replaceFirstChar { c -> c.uppercase() },
-            it.cardType, it.lastFour?.let { digits -> "Ending $digits" }).joinToString(" · ") },
-        leading = { AccountSymbol(it) }, label = { it.pickerLabel() }) { choose(it.id) }
+    val ordered = remember(accounts, suggested, frequent) { pickerSections(accounts, suggested, frequent) }
+    val sectionLabel = remember(ordered) { ordered.associate { (kind, a) -> a.id to when (kind) {
+        PickerSection.SUGGESTED -> "Suggested"
+        PickerSection.PINNED -> "Pinned"
+        PickerSection.FREQUENT -> "Frequently used"
+        PickerSection.ALL -> "All accounts"
+    } } }
+    ChoiceField(title, account?.pickerLabel() ?: "Choose an account", ordered.map { it.second }, error, searchable = searchable, emptyLabel = "accounts",
+        supporting = listOfNotNull(note, account?.let { listOfNotNull(it.type.name.lowercase().replaceFirstChar { c -> c.uppercase() },
+            it.cardType, it.lastFour?.let { digits -> "Ending $digits" }).joinToString(" · ") }).joinToString(" · ").ifEmpty { null },
+        leading = { AccountSymbol(it) }, section = { sectionLabel[it.id].orEmpty() }, label = { it.pickerLabel() }) { choose(it.id) }
 }
 
 @Composable
@@ -174,10 +191,14 @@ fun AccountsScreen(model: LedgerSettingsModel) {
         item { Button(onClick = { model.navigate("account/0") }, Modifier.fillMaxWidth()) { Text("Add account") } }
         if (s.loaded && s.accounts.isEmpty()) item { Text("Add a bank, card or wallet account before creating transactions.") }
         if (s.accounts.isNotEmpty()) item { SettingsGroup {
-            s.accounts.forEach { account ->
+            s.accounts.sortedByDescending { it.pinned }.forEach { account ->
                 SettingsRow(account.name, account.type.name.lowercase().replaceFirstChar { it.uppercase() } +
                     (account.lastFour?.let { " · Ending $it" } ?: "") + if (account.archived) " · Archived" else "",
-                    onClick = { model.navigate("account/${account.id}") })
+                    onClick = { model.navigate("account/${account.id}") },
+                    trailingContent = { IconToggleButton(checked = account.pinned, onCheckedChange = { model.setPinned(account, it) }) {
+                        Icon(painterResource(if (account.pinned) Res.drawable.symbol_star_filled else Res.drawable.symbol_star),
+                            contentDescription = if (account.pinned) "Unpin ${account.name}" else "Pin ${account.name}")
+                    } })
             }
         } }
     }
@@ -223,6 +244,7 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
     val balanceFocus = remember { FocusRequester() }
     var lastFour by rememberSaveable(id) { mutableStateOf(original?.lastFour.orEmpty()) }
     var free by rememberSaveable(id) { mutableStateOf(original?.freeTransfer ?: false) }
+    var pinned by rememberSaveable(id) { mutableStateOf(original?.pinned ?: false) }
     var amount by rememberSaveable(id) { mutableStateOf(amountText(original?.balanceMinor ?: 0)) }
     var due by rememberSaveable(id) { mutableStateOf(original?.dueDate?.toString().orEmpty()) }
     var statement by rememberSaveable(id) { mutableStateOf(original?.statementDate?.toString().orEmpty()) }
@@ -260,7 +282,7 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
                 lastFour.trim().takeIf { it.isNotEmpty() }, free, balance,
                 if (reconcile) Clock.System.now() else original?.balanceAsOf ?: Clock.System.now(),
                 dueDay.takeIf { type == AccountType.CARD }, statementDay.takeIf { type == AccountType.CARD }, archived, links, creditLimitMinor = limit,
-                excludedFromBalance = lockFunds && type != AccountType.CARD)
+                excludedFromBalance = lockFunds && type != AccountType.CARD, pinned = pinned)
             try { account.validate(); model.save(account) } catch (e: IllegalArgumentException) { error = e.message }
         }
     }
@@ -325,6 +347,7 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
                     "Keep savings out of your Home balance and hide this account's amount until you tap its lock",
                     checked = lockFunds, onCheckedChange = { lockFunds = it })
                 SettingsRow("Free transfers", "Otherwise, a transfer fee is required when recording transfers", checked = free, onCheckedChange = { free = it })
+                SettingsRow("Pin to top of account lists", "Show this account first in lists and pickers", checked = pinned, onCheckedChange = { pinned = it })
             } }
             val linkable = s.apps.filter { it.finance || it.packageName in links }
             item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

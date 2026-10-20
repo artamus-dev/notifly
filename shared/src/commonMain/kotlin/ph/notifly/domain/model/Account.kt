@@ -4,6 +4,7 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
 enum class AccountType { BANK, CARD, WALLET }
@@ -24,6 +25,7 @@ data class Account(
     val creditLimitMinor: Long? = null,
     /** "Lock funds": savings you don't plan to touch, shown on Home but left out of the headline balance and accounts total. */
     val excludedFromBalance: Boolean = false,
+    val pinned: Boolean = false,
 ) {
     /**
      * Checks account fields without changing them.
@@ -118,4 +120,49 @@ fun resolveTransactionAccounts(accounts: List<Account>, sourceApp: String, body:
         matchAccount(accounts.filter { !it.archived && it.id != own?.id }, text, false)
     }
     return if (inbound) other to own else own to other
+}
+
+enum class AccountGuess { LAST_FOUR, NAME, ONLY_LINKED, HISTORY }
+
+/** Why capture assigned [account]; mirrors the order [matchAccount] tries. */
+fun explainGuess(account: Account, accounts: List<Account>, sourceApp: String, accountHint: String?): AccountGuess = when {
+    accountHint != null && account.lastFour == accountHint -> AccountGuess.LAST_FOUR
+    sourceApp in account.linkedApps && accounts.count { !it.archived && sourceApp in it.linkedApps } == 1 -> AccountGuess.ONLY_LINKED
+    else -> AccountGuess.NAME
+}
+
+/** Most-used non-archived account for confirmed transactions with the same app and title; null on tie or no history. */
+fun historyGuess(accounts: List<Account>, transactions: List<Transaction>, sourceApp: String?, title: String): Account? {
+    if (sourceApp == null || title.isBlank()) return null
+    val live = accounts.filter { !it.archived }.associateBy { it.id }
+    val counts = transactions.filter { it.status == TransactionStatus.CONFIRMED && it.sourceApp == sourceApp &&
+        it.title.trim().equals(title.trim(), ignoreCase = true) && it.accountId in live }
+        .groupingBy { it.accountId }.eachCount()
+    val best = counts.maxByOrNull { it.value } ?: return null
+    if (counts.count { it.value == best.value } > 1) return null
+    return live[best.key]
+}
+
+/** Top account IDs by confirmed use (either side of a transfer) in the last 90 days. */
+fun frequentAccountIds(transactions: List<Transaction>, now: Instant, limit: Int = 3): List<Long> =
+    transactions.filter { it.status == TransactionStatus.CONFIRMED && it.occurredAt >= now - 90.days }
+        .flatMap { listOfNotNull(it.accountId, it.toAccountId) }
+        .groupingBy { it }.eachCount().entries
+        .sortedWith(compareByDescending<Map.Entry<Long, Int>> { it.value }.thenBy { it.key })
+        .take(limit).map { it.key }
+
+enum class PickerSection { SUGGESTED, PINNED, FREQUENT, ALL }
+
+/** Each account appears once, in its highest section: suggested, pinned, frequent (given order), then the rest A–Z. */
+fun pickerSections(accounts: List<Account>, suggested: Set<Long>, frequent: List<Long>): List<Pair<PickerSection, Account>> {
+    val byName = accounts.sortedBy { it.name.lowercase() }
+    val byId = accounts.associateBy { it.id }
+    val placed = mutableSetOf<Long>()
+    val out = mutableListOf<Pair<PickerSection, Account>>()
+    fun add(section: PickerSection, list: List<Account>) = list.forEach { if (placed.add(it.id)) out += section to it }
+    add(PickerSection.SUGGESTED, byName.filter { it.id in suggested })
+    add(PickerSection.PINNED, byName.filter { it.pinned })
+    add(PickerSection.FREQUENT, frequent.mapNotNull { byId[it] })
+    add(PickerSection.ALL, byName)
+    return out
 }

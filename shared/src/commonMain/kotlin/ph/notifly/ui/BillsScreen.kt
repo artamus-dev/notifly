@@ -472,7 +472,7 @@ private fun BillEditorScreenContent(model: BillEditorModel, appLabels: Map<Strin
             }
             item { CategoryField(s.category, s.categories) { model.edit(category = it) } }
             item {
-                ChoiceField("Pay from account", s.accounts.find { it.id == s.accountId }?.name ?: "Any account", listOf<Account?>(null) + s.accounts,
+                ChoiceField("Pay from account", s.accounts.find { it.id == s.accountId }?.name ?: "Any account", listOf<Account?>(null) + s.accounts.sortedByDescending { it.pinned },
                     label = { it?.name ?: "Any account" }) { model.edit(accountId = it?.id) }
             }
             if (reviewing) item { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = model::dismiss) { Text("Dismiss") } }
