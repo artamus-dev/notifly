@@ -176,6 +176,10 @@ What the app does with a plan billed to a card:
   no reminders. The card's due date is the reminder.
 - The card's "owed" amount in upcoming dues leaves out what the plan hasn't billed
   yet, so it is closer to what the statement asks for.
+- The card's account sheet (tap the card on Home) splits its debt into **Billed so
+  far** and **Unbilled installments**. Utilization still uses the whole debt. Billed
+  so far isn't the statement balance: it also includes charges since the last
+  statement.
 - Once every installment is billed, the plan moves to **Paid off** as "Fully billed
   to card". If the bank bills the rest at once (pre-termination), use **Mark paid
   off**.
