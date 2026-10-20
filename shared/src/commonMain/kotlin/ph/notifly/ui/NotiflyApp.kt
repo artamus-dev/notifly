@@ -673,7 +673,10 @@ fun NotiflyApp(
           } }
             // Overlay rather than replace, so the NavHost and its back stack survive a lock.
             if (locked && pinState == PinState.Unreadable) LockUnavailableScreen { lockRetry++ }
-            else if (locked) LockScreen({ preferences.verifyPin(it) }, { preferences.lockoutSeconds() }, onUnlock = { session.unlocked = true },
+            else if (locked) LockScreen({ preferences.verifyPin(it) }, { preferences.lockoutSeconds() }, onUnlock = {
+                session.unlocked = true
+                scope.launch { try { preferences.resetPinFailures() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) {} }
+            },
                 biometric = biometricAvailable && biometricUnlock, authenticateBiometric = authenticateBiometric)
             if (!locked && launchAnimation?.complete != false) contentOverlay()
             if (launchAnimation != null && !launchAnimation.complete) {
