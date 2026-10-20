@@ -7,6 +7,12 @@ import notifly.shared.generated.resources.symbol_check
 import notifly.shared.generated.resources.symbol_delete
 import notifly.shared.generated.resources.symbol_star
 import notifly.shared.generated.resources.symbol_star_filled
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectableGroup
@@ -256,7 +262,7 @@ internal fun AccountPicker(title: String, selected: Long?, accounts: List<Accoun
 }
 
 @Composable
-fun AccountsScreen(model: LedgerSettingsModel) {
+fun AccountsScreen(model: LedgerSettingsModel, animationsEnabled: Boolean = true) {
     val s by model.state.collectAsState()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         item { Button(onClick = { model.navigate("account/0") }, Modifier.fillMaxWidth()) { Text("Add account") } }
@@ -266,12 +272,28 @@ fun AccountsScreen(model: LedgerSettingsModel) {
                 SettingsRow(account.name, account.type.name.lowercase().replaceFirstChar { it.uppercase() } +
                     (account.lastFour?.let { " · Ending $it" } ?: "") + if (account.archived) " · Archived" else "",
                     onClick = { model.navigate("account/${account.id}") },
-                    trailingContent = { IconToggleButton(checked = account.pinned, onCheckedChange = { model.setPinned(account, it) }) {
-                        Icon(painterResource(if (account.pinned) Res.drawable.symbol_star_filled else Res.drawable.symbol_star),
-                            contentDescription = if (account.pinned) "Unpin ${account.name}" else "Pin ${account.name}")
-                    } })
+                    trailingContent = { PinStarToggle(account.pinned, "Unpin ${account.name}", "Pin ${account.name}", animationsEnabled) { model.setPinned(account, it) } })
             }
         } }
+    }
+}
+
+/** Star that pops filled with a spring and settles a check inside when pinned; unpinning shrinks back to the outline. */
+@Composable
+internal fun PinStarToggle(pinned: Boolean, unpinLabel: String, pinLabel: String, animationsEnabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    val pop by animateFloatAsState(if (pinned) 1f else 0f,
+        if (animationsEnabled) spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium) else snap(), label = "PinStar")
+    val check by animateFloatAsState(if (pinned) 1f else 0f,
+        if (animationsEnabled) tween(180, delayMillis = if (pinned) 90 else 0) else snap(), label = "PinCheck")
+    IconToggleButton(checked = pinned, onCheckedChange = onChange) {
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            Icon(painterResource(Res.drawable.symbol_star), null, Modifier.graphicsLayer { alpha = 1f - pop.coerceIn(0f, 1f) })
+            Icon(painterResource(Res.drawable.symbol_star_filled), if (pinned) unpinLabel else pinLabel,
+                Modifier.graphicsLayer { val k = 0.6f + 0.4f * pop; scaleX = k; scaleY = k; alpha = pop.coerceIn(0f, 1f) })
+            Icon(painterResource(Res.drawable.symbol_check), null, Modifier.size(12.dp).graphicsLayer {
+                val k = 0.4f + 0.6f * check; scaleX = k; scaleY = k; alpha = check.coerceIn(0f, 1f) },
+                tint = MaterialTheme.colorScheme.surface)
+        }
     }
 }
 

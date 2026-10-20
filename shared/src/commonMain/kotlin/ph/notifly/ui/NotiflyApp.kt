@@ -258,7 +258,7 @@ fun NotiflyApp(
             },
             "accounts" to { onBack ->
                 val m = viewModel(key = "settings-pane-accounts") { LedgerSettingsModel(ledger, apps) }; Events(m, handle)
-                AppDestination("Accounts", snackbar, onBack = onBack, maxWidth = FormWidth) { AccountsScreen(m) }
+                AppDestination("Accounts", snackbar, onBack = onBack, maxWidth = FormWidth) { AccountsScreen(m, animationsEnabled) }
             },
             "categories" to { onBack ->
                 val m = viewModel(key = "settings-pane-categories") { LedgerSettingsModel(ledger, apps) }; Events(m, handle)
