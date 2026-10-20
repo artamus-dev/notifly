@@ -132,8 +132,13 @@ Private references and expectation files belong outside tracked source. The opt-
 `LoanReferenceOcrTest` reads `SLoan.jpg` / `GLoan.jpg` and matching JSON field maps from
 the test package's external-files `loan-reference` directory. Its field mapping is
 the test's `values()` function. Assertions report mismatched field names, never values
-or raw OCR. Remove only those four supplied files after the run. Ordinary automated
-coverage uses synthetic `[TEST]` data.
+or raw OCR. Ordinary automated coverage uses synthetic `[TEST]` data.
+
+The expectation JSONs persist outside any checkout in `~/.notifly-private/loan-reference/`,
+so runs never re-derive them by hand. Push the user-supplied images plus those JSONs to
+`/sdcard/Android/data/ph.notifly.shared.test/files/loan-reference/`; after the run remove
+all four from the device and keep the local JSONs. When a layout changes, update the JSON
+only after confirming the new value against the image.
 
 Run private references on an unused, explicitly selected emulator after building
 and installing the shared debug test APK:

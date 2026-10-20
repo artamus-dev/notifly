@@ -33,6 +33,8 @@ that enforces it. Each line gives the control, where it lives, and why it exists
 - The allow-list check uses `sbn.packageName`, which the system supplies and the sending app
   can't spoof (`NotificationCaptureService.toEvent`). Notification text is read only after the
   source accepts the package.
+- Shared-image import is deliberately not allow-list gated: sharing is the user's explicit
+  action. `ShareSourceRules.decide` only labels the capture's source app.
 - `SharedImageReader.read` treats the URI as hostile. It accepts only `content:` URIs and
   rejects authorities that point at our own provider or resolve to no provider at all.
   `QUERY_ALL_PACKAGES` lets every real provider resolve, so a null result means a forged
