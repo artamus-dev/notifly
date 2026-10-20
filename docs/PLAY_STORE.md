@@ -16,6 +16,9 @@ reviewing the draft, disabling capture, and deleting the log.
 The allow-list picker needs installed application labels and package identifiers so
 the user can choose any payment-producing app, including regional banks and wallets.
 The list stays on the device and is not used for advertising or profiling.
+The same visibility lets the shared-image reader resolve the content provider of any
+sending app; an authority that resolves to no provider is rejected as forged, so
+narrower visibility would also reject legitimate shares (see `docs/agents/security.md`).
 
 `QUERY_ALL_PACKAGES` approval is not guaranteed. If Google Play rejects broad
 visibility, scope package queries to supported apps and document that limitation.
@@ -49,6 +52,8 @@ no user data, so it adds nothing to the data-safety declaration.
 
 - Publish the final privacy-policy URL and operator contact information.
 - Supply signing credentials through the existing CI secrets; never commit a keystore.
+- Enrol in Play App Signing so Google holds the app signing key. Keep the upload key
+  offline except when CI or a release needs it.
 - Install and run the minified release on a real device. Verify Room, DataStore,
   Koin initialization, CRUD, permission return, listener rebind, and app upgrades.
 - Test GCash and Maya delivery, repeated updates, disabled apps, raw-text retention,

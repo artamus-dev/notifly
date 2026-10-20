@@ -44,28 +44,6 @@ IDs are `KI-NNN`, assigned in order and never reused.
 
 ## Open
 
-### KI-028: Opted-in performance traces are sent without scrubbing
-
-- **Status:** Open
-- **Severity:** Low
-- **Area:** security
-- **Affects:** Builds with a Sentry DSN, users who turned on crash reporting
-- **Found:** 2026-10-18
-- **Tracking:** none
-
-**Symptoms:** With crash reporting on, every performance transaction is sent.
-Nothing is sent with reporting off. No real data has been seen in a trace, but
-the transaction path has no scrubbing, so nothing guarantees that.
-
-**Cause:** `tracingInstrumentation` is on in `app/build.gradle.kts` and
-`tracesSampleRate = 1.0`. `setBeforeSendTransaction` in
-`shared/src/androidMain/kotlin/ph/notifly/data/diagnostics/CrashReporting.kt`
-only checks `transmitting`. Events go through `scrub`, but auto-instrumented
-spans such as database and screen spans pass through unchanged.
-
-**Workaround:** Turn off crash reporting. The fix is either to scrub span
-descriptions and data in `setBeforeSendTransaction`, or to drop auto
-instrumentation and keep the manual `CrashReporting.trace` spans.
 
 ### KI-020: A debug reinstall can leave the app on a blank screen
 
@@ -83,6 +61,25 @@ instrumentation and keep the manual `CrashReporting.trace` spans.
 **Workaround:** Stop and reopen the debug app after installation.
 
 ## Limitations
+
+### KI-029: An allowed SMS or chat app lets other people add fake review items
+
+- **Status:** Accepted
+- **Severity:** Medium
+- **Area:** capture
+- **Affects:** v0.9.0+, any allow-listed app that delivers messages from other people
+- **Found:** 2026-10-20
+- **Tracking:** none
+
+**Symptoms:** Someone who can send you an SMS or chat message shaped like a payment
+alert creates a transaction row. It waits in review and never moves the headline
+balance, but it can look like a real payment.
+
+**Cause:** Capture trusts the sending package (`sbn.packageName`), not the message
+author. SMS and chat apps relay text written by anyone.
+
+**Workaround:** Allow only bank and e-wallet apps. If a bank sends alerts only by SMS,
+treat each SMS-sourced row as unverified until it matches the bank's own app or statement.
 
 ### KI-018: Year review comparisons reflect recorded history and today's budget
 
@@ -296,6 +293,34 @@ Notifly cannot detect or fix it.
 from the sleeping and deep sleeping lists and add it to "Never sleeping apps".
 
 ## Resolved
+
+### KI-028: Opted-in performance traces are sent without scrubbing
+
+- **Status:** Fixed in the next release (unreleased)
+- **Severity:** Low
+- **Area:** security
+- **Affects:** Builds with a Sentry DSN, users who turned on crash reporting
+- **Found:** 2026-10-18
+- **Tracking:** none
+
+**Symptoms:** With crash reporting on, every performance transaction is sent.
+Nothing is sent with reporting off. No real data has been seen in a trace, but
+the transaction path has no scrubbing, so nothing guarantees that.
+
+**Cause:** `tracingInstrumentation` is on in `app/build.gradle.kts` and
+`tracesSampleRate = 1.0`. `setBeforeSendTransaction` in
+`shared/src/androidMain/kotlin/ph/notifly/data/diagnostics/CrashReporting.kt`
+only checks `transmitting`. Events go through `scrub`, but auto-instrumented
+spans such as database and screen spans pass through unchanged.
+
+**Workaround:** Turn off crash reporting. The fix is either to scrub span
+descriptions and data in `setBeforeSendTransaction`, or to drop auto
+instrumentation and keep the manual `CrashReporting.trace` spans.
+
+**Fix:** Performance tracing is disabled in the Gradle instrumentation and SDK sampling
+configuration. The transaction callback drops every performance payload, including manual
+traces; scrubbed error reporting and allowlisted counters remain opt-in.
+
 
 ### KI-019: Demo navigation returns Home after Android display changes
 

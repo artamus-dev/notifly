@@ -159,6 +159,8 @@ fun NotiflyApp(
     onDarkChanged: (Boolean) -> Unit = {},
     messages: kotlinx.coroutines.flow.Flow<String> = kotlinx.coroutines.flow.emptyFlow(),
     onDemoChanged: (Boolean) -> Unit = {},
+    onUnlockedChanged: (Boolean) -> Unit = {},
+    contentOverlay: @Composable () -> Unit = {},
 ) {
     val preferences = koinInject<AppPreferences>()
     val realTransactions = koinInject<TransactionRepository>()
@@ -495,6 +497,7 @@ fun NotiflyApp(
         }
         LaunchedEffect(launchRoute, launchRouteKey) { if (launchRoute != null && onboarded == true) navigation.navigate(launchRoute) }
         val locked = pinState.let { it != null && it != PinState.None } && !session.unlocked
+        SideEffect { onUnlockedChanged(!locked && pinState != null) }
         val navItems = listOf(
             Triple("home", "Home", Res.drawable.symbol_home to Res.drawable.symbol_home_filled),
             Triple("insights", "Insights", Res.drawable.symbol_pie_chart to Res.drawable.symbol_pie_chart_filled),
@@ -582,6 +585,7 @@ fun NotiflyApp(
             if (locked && pinState == PinState.Unreadable) LockUnavailableScreen { lockRetry++ }
             else if (locked) LockScreen({ preferences.verifyPin(it) }, { preferences.lockoutSeconds() }, onUnlock = { session.unlocked = true },
                 biometric = biometricAvailable && biometricUnlock, authenticateBiometric = authenticateBiometric)
+            if (!locked && launchAnimation?.complete != false) contentOverlay()
             if (launchAnimation != null && !launchAnimation.complete) {
                 LaunchSplash(launchAnimation, startLaunchAnimation, animationsEnabled, onLaunchComplete)
             }

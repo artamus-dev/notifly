@@ -242,6 +242,15 @@ class WidgetClockReceiver : BroadcastReceiver() {
     }
 }
 
+@Composable
+private fun PrivateWidget() {
+    val context = LocalContext.current
+    Frame(GlanceTheme.colors.surface, GlanceModifier.padding(12.dp).clickable(open(context, "home"))) {
+        Text("Notifly", style = style(14.sp, GlanceTheme.colors.onSurface, FontWeight.Medium))
+        Text("Open app to view", style = style(12.sp, GlanceTheme.colors.onSurfaceVariant))
+    }
+}
+
 // ---------------------------------------------------------------- Today's captures
 
 private data class CapturesData(val rows: List<Transaction>, val drafts: List<CapturedDraft>, val look: Look)
@@ -272,6 +281,7 @@ class CapturesWidget : GlanceAppWidget(), KoinComponent {
 
 @Composable
 private fun Captures(all: List<WidgetCapture>, quiet: Boolean) {
+    if (quiet) { PrivateWidget(); return }
     val context = LocalContext.current
     val wide = LocalSize.current.width >= 250.dp
     val pending = all.count { !it.confirmed }
@@ -374,6 +384,7 @@ private fun dueColor(due: WidgetDue, today: LocalDate): ColorProvider = when {
 
 @Composable
 private fun Bills(dues: List<WidgetDue>, today: LocalDate, quiet: Boolean) {
+    if (quiet) { PrivateWidget(); return }
     val context = LocalContext.current
     val size = LocalSize.current
     val muted = GlanceTheme.colors.onSurfaceVariant
@@ -452,6 +463,7 @@ internal fun Preferences.budgetConfig(): BudgetWidgetConfig? {
 private data class BudgetData(val rows: List<Transaction>, val drafts: List<CapturedDraft>, val paySchedule: PaySchedule?, val look: Look)
 
 class BudgetWidget : GlanceAppWidget(), KoinComponent {
+    override val stateDefinition: androidx.glance.state.GlanceStateDefinition<Preferences> = EncryptedWidgetState
     private val transactions: TransactionRepository by inject()
     private val ledger: LedgerRepository by inject()
     private val preferences: AppPreferences by inject()
@@ -484,6 +496,7 @@ class BudgetWidget : GlanceAppWidget(), KoinComponent {
 
 @Composable
 private fun Budget(config: BudgetWidgetConfig?, data: BudgetData, today: LocalDate, schemes: Schemes, setup: Action) {
+    if (data.look.quiet) { PrivateWidget(); return }
     val context = LocalContext.current
     val text = GlanceTheme.colors.onPrimaryContainer
     val dim = schemes.of(0.72f) { onPrimaryContainer }

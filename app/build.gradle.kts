@@ -123,7 +123,7 @@ dependencies {
 
 sentry {
     autoInstallation { enabled = false }
-    tracingInstrumentation { enabled = true }
+    tracingInstrumentation { enabled = false }
     autoUploadProguardMapping = providers.environmentVariable("SENTRY_AUTH_TOKEN")
         .map { it.isNotBlank() }.getOrElse(false)
     includeProguardMapping = true

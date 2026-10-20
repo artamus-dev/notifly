@@ -35,6 +35,11 @@ internal fun beforeSendMetric(metric: SentryMetricsEvent): SentryMetricsEvent? =
 
 private val SAFE_METRIC_ATTRIBUTES = setOf("reason", "direction", "source_app")
 
+internal fun disablePerformancePayloads(options: io.sentry.SentryOptions) {
+    options.tracesSampleRate = 0.0
+    options.setBeforeSendTransaction { _, _ -> null }
+}
+
 object CrashReporting {
     @Volatile
     var transmitting = false
@@ -62,12 +67,9 @@ object CrashReporting {
                 o.sessionReplay.sessionSampleRate = 0.0
                 o.sessionReplay.onErrorSampleRate = 0.0
                 o.logs.isEnabled = true
-                o.tracesSampleRate = 1.0
+                disablePerformancePayloads(o)
                 o.metrics.isEnabled = true
                 o.setBeforeSend { event, _ -> beforeSend(event) }
-                o.setBeforeSendTransaction { transaction, _ ->
-                    if (transmitting) transaction else null
-                }
                 o.logs.beforeSend = { log -> beforeSendLog(log) }
                 o.metrics.beforeSend = { metric, _ -> beforeSendMetric(metric) }
             }

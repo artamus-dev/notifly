@@ -45,8 +45,8 @@ error report sent to Sentry contains: the exception type, a stack trace, device
 model, and OS/app version. It never contains: notification bodies, exception
 messages (stripped before sending, since a message can quote parsed
 notification text), screenshots, view hierarchies, or transaction data.
-Performance tracing, structured logs, and transaction metrics are enabled only
-while the setting is on. Logs accept only the fixed message "Error reported".
+Performance tracing is disabled, and performance transaction payloads are dropped.
+Structured logs and transaction metrics are enabled only while the setting is on. Logs accept only the fixed message "Error reported".
 Metrics count parsed, reviewed, kept, discarded, confirmed, and capture-to-manual conversions. They include only a fixed reason category,
 transaction direction,
 and source app package; automatic user, device, amount, merchant, account, and
@@ -59,6 +59,22 @@ before you turn reporting off may still be delivered once you turn it back on.
 There are no advertising SDKs. Android backup is disabled. You can save a
 backup file yourself from Settings > Your data; it holds your accounts,
 transactions, bills, debts and settings, but no notification text and no app
-PIN. The file is not encrypted and goes only where you choose to save it.
+PIN. New backups use authenticated AES-256-GCM encryption and a separate password
+of at least 12 characters; keep this password separately because it cannot be recovered.
+The file goes only where you choose to save it. Older unencrypted ZIPs require an
+explicit legacy-restore choice. CSV exports remain readable files and are labeled as such.
+Exports and restore require a fresh app PIN check when a PIN is configured.
+
+On Android, SQLCipher encrypts the local database, and Keystore-backed AES-GCM encrypts
+app preferences and saved budget-widget configuration. Existing local files are migrated;
+missing keys or authentication failures do not reset the app lock or silently erase the ledger.
+Storage encryption does not require app unlock, so notification capture continues in the
+background. It protects stored files, not data already available to a compromised running app.
+Uninstalling or clearing app data removes access to the device-bound keys; use an encrypted
+backup and its separate password to recover on another installation.
+
+Screenshots and non-secure screen sharing are blocked for app windows. Private widgets show
+only a generic prompt when the PIN or hidden amounts are enabled. These protections cannot
+prevent someone photographing the screen or every action by a privileged accessibility service.
 Uninstalling the app removes its local data. You can revoke notification access in Android
 Settings and disable individual apps in Notifly's allow-list at any time.

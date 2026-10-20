@@ -16,6 +16,17 @@ import ph.notifly.domain.diagnostics.parseMetricReason
 import ph.notifly.domain.diagnostics.TransactionMetricReason
 
 class CrashReportingTest {
+    @Test fun performancePayloadsAreDroppedEvenWhenReportingIsEnabled() {
+        val options = io.sentry.SentryOptions()
+        disablePerformancePayloads(options)
+        assertEquals(0.0, options.tracesSampleRate)
+        for (enabled in listOf(false, true)) {
+            CrashReporting.transmitting = enabled
+            assertNull(options.beforeSendTransaction!!.execute(io.sentry.protocol.SentryTransaction("[TEST] private span", 0.0, 1.0, emptyList(), emptyMap(), io.sentry.protocol.TransactionInfo("custom")), io.sentry.Hint()))
+        }
+        CrashReporting.transmitting = false
+    }
+
     private fun sentryExceptionFor(throwable: Throwable) = SentryException().apply {
         type = throwable::class.simpleName
         value = throwable.message

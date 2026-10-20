@@ -20,7 +20,7 @@ internal fun AppBackupControls(disabled: Boolean, onMessage: suspend (String) ->
         files.busy -> "Working…"
         else -> null
     }
-    SettingsRow("Back up all data", unavailable ?: "Save accounts, transactions, bills, debts and settings to one file. Notification text and your PIN are left out.",
+    SettingsRow("Back up all data", unavailable ?: "Save an encrypted, password-protected file. Notification text and your PIN are left out.",
         onClick = if (enabled) files.export else null)
     SettingsRow("Restore from backup", unavailable ?: "Replace everything in Notifly with a backup file",
         onClick = if (enabled) { { confirmRestore = true } } else null)
