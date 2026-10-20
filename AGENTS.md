@@ -24,7 +24,8 @@ Notifications are parsed on-device only from explicitly allowed apps.
 
 ## Before work
 
-- Read `KNOWN_ISSUES.md` before investigating unexpected behaviour.
+- Before investigating unexpected behaviour, read the known issues digest in `docs/agents/workflow.md`,
+  then the full `KNOWN_ISSUES.md` entry.
 - Before taking a known issue, `git fetch` and run `python tools/claims.py KI-NNN` to see
   whether another session's handoff already claims it; name the KI IDs you take in your handoff.
 - Run `python tools/setup_agent.py` before the first commit in a worktree; it sets
