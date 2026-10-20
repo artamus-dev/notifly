@@ -114,6 +114,7 @@ iOS simulator (macOS host only, once an iOS app exists):
 
 ```sh
 # Start recording; stop with Ctrl+C / SIGINT
+mkdir -p temp/recordings
 xcrun simctl io UDID recordVideo temp/recordings/DESCRIPTIVE_NAME.mp4
 ```
 
