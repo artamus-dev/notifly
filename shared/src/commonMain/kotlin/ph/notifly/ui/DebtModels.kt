@@ -122,14 +122,17 @@ data class DebtEditorState(
     val paidBefore: String = "", val note: String = "",
     val fee: String = "", val feeUpfront: Boolean = false,
     val disbursementId: Long? = null,
+    val reviewingLoan: Boolean = false, val firstDueConfirmed: Boolean = true,
+    val paidPaymentDrafts: Int = 0,
     val nameError: String? = null, val principalError: String? = null, val totalError: String? = null,
     val installmentError: String? = null, val countError: String? = null, val paidBeforeError: String? = null, val feeError: String? = null,
     val error: String? = null, val ready: Boolean = false, val saving: Boolean = false,
     val transactions: List<Transaction> = emptyList(), val linked: Set<Long> = emptySet(),
 ) {
-    /** Installments total what each payment times the count comes to; open balances may add interest by hand. */
+    /** Exact totals preserve final-payment adjustments; otherwise installments use payment × count. */
     val totalMinor: Long? get() = when (kind) {
         DebtKind.INSTALLMENT -> {
+            if (total.isNotBlank()) return parseAmountMinor(total)
             val each = parseAmountMinor(installment)
             val n = count.trim().toIntOrNull()
             if (each == null || n == null || n <= 0 || each > Long.MAX_VALUE / n) null else each * n
@@ -151,7 +154,7 @@ data class DebtEditorState(
 }
 
 class DebtEditorModel(private val debts: DebtRepository, private val transactions: TransactionRepository, id: Long,
-                      private val savedState: SavedStateHandle? = null, private val savedKey: String = "debt-draft:$id") : ScreenModel() {
+                      private val savedState: SavedStateHandle? = null, private val savedKey: String = "debt-draft:$id", initialDraft: SavedState? = null) : ScreenModel() {
     private val mutableState = MutableStateFlow(DebtEditorState())
     val state = mutableState.asStateFlow()
     private var keepDraft = true
@@ -165,11 +168,13 @@ class DebtEditorModel(private val debts: DebtRepository, private val transaction
                     if (id != 0L && debt == null) { mutableState.value = DebtEditorState(error = "Debt no longer exists."); emit(Unit); return@flow }
                     mutableState.value = if (debt == null) DebtEditorState(ready = true) else DebtEditorState(debt, debt.direction, debt.kind,
                         debt.name, debt.counterparty, amountText(debt.principalMinor),
-                        if (debt.kind == DebtKind.OPEN && debt.totalPayableMinor != debt.principalMinor) amountText(debt.totalPayableMinor) else "",
+                        if (if (debt.kind == DebtKind.OPEN) debt.totalPayableMinor != debt.principalMinor else
+                            debt.installmentMinor?.let { each -> debt.installmentCount?.let { n -> n > 0 && each <= Long.MAX_VALUE / n && each * n != debt.totalPayableMinor } } == true) amountText(debt.totalPayableMinor) else "",
                         debt.installmentMinor?.let(::amountText).orEmpty(), debt.installmentCount?.toString().orEmpty(),
                         debt.repeat ?: BillRepeat.MONTHLY, debt.firstDueOn ?: today(),
                         if (debt.paidBeforeMinor > 0) amountText(debt.paidBeforeMinor) else "", debt.note, fee = if (debt.feeMinor > 0) amountText(debt.feeMinor) else "", feeUpfront = debt.feeUpfront,
                         disbursementId = debt.disbursementTransactionId, ready = true)
+                    if (debt == null) initialDraft?.let { mutableState.value = state.value.withSavedDraft(it) }
                     savedState?.get<SavedState>(savedKey)?.let { mutableState.value = state.value.withSavedDraft(it) }
                     if (savedState != null) viewModelScope.launch {
                         state.filter { it.ready }.collect { if (keepDraft) savedState[savedKey] = it.toSavedDraft() }
@@ -195,7 +200,7 @@ class DebtEditorModel(private val debts: DebtRepository, private val transaction
             principal = principal, total = total, installment = installment, count = count, repeat = repeat, firstDue = firstDue,
             paidBefore = paidBefore, note = note, fee = fee, feeUpfront = feeUpfront, disbursementId = disbursementId.takeIf { direction == state.value.direction },
             nameError = null, principalError = null, totalError = null, installmentError = null, countError = null,
-            paidBeforeError = null, feeError = null, error = null)
+            paidBeforeError = null, feeError = null, firstDueConfirmed = state.value.firstDueConfirmed || firstDue != state.value.firstDue, error = null)
     }
 
     /** Builds the debt, or sets an inline error on each invalid field and returns null. */
@@ -214,9 +219,12 @@ class DebtEditorModel(private val debts: DebtRepository, private val transaction
             installmentError = if (installments && installment == null) "Enter each payment, above zero." else null,
             countError = if (installments && (count == null || count !in 1..600)) "Enter 1 to 600 payments." else null,
             totalError = when {
-                !installments && s.total.isNotBlank() && total == null -> "Enter an amount, with at most two decimal places."
+                s.reviewingLoan && s.total.isBlank() -> "Enter the total to repay from your loan documents."
+                s.total.isNotBlank() && total == null -> "Enter an amount, with at most two decimal places."
                 principal != null && total != null && total < principal ->
                     if (installments) "Payments add up to less than the amount borrowed." else "Total to repay can't be less than the amount."
+                installments && installment != null && count != null && count in 1..600 && total != null &&
+                    (installment > Long.MAX_VALUE / count || total <= installment * (count - 1)) -> "The total must cover the scheduled payments, including a positive final payment."
                 else -> null
             },
             feeError = when {
@@ -234,6 +242,10 @@ class DebtEditorModel(private val debts: DebtRepository, private val transaction
             mutableState.value = errors.copy(error = "Correct the highlighted fields.")
             return null
         }
+        if (installments && !s.firstDueConfirmed) {
+            mutableState.value = s.copy(error = "Choose the first installment's due date. The image only shows the current due date.")
+            return null
+        }
         val base = s.original ?: Debt(name = "", direction = s.direction, kind = s.kind, principalMinor = 0, totalPayableMinor = 0,
             createdAt = Clock.System.now())
         val schedule = installments
@@ -245,6 +257,8 @@ class DebtEditorModel(private val debts: DebtRepository, private val transaction
             feeMinor = fee!!, feeUpfront = s.feeUpfront && fee > 0, disbursementTransactionId = s.disbursementId, note = s.note.trim(),
             remindedFor = if (moved) null else base.remindedFor)
     }
+
+    fun confirmFirstDue(date: LocalDate) { edit(firstDue = date); mutableState.value = state.value.copy(firstDueConfirmed = true) }
 
     /** Saves, then files the linked disbursement under [LOAN_CATEGORY] so it reads as a loan in Transactions too. */
     fun save() {

@@ -224,7 +224,7 @@ class SavedDraftRestoreTest {
                 val editor = DebtEditorModel(debts, transactions, id, savedState = handle)
                 try {
                     runCurrent()
-                    editor.edit(name = "[TEST] unfinished", counterparty = "[TEST] person", principal = "100.01", total = "120.02",
+                    editor.edit(name = "[TEST] unfinished", counterparty = "[TEST] person", principal = "100.01", total = "90.02",
                         installment = "25.33", count = "3", paidBefore = "1.23", fee = "2.21", feeUpfront = true,
                         direction = ph.notifly.domain.model.DebtDirection.OWED_TO_ME, kind = ph.notifly.domain.model.DebtKind.INSTALLMENT,
                         repeat = ph.notifly.domain.model.BillRepeat.WEEKLY, firstDue = kotlinx.datetime.LocalDate(2027, 2, 3), note = "[TEST] draft")

@@ -46,11 +46,8 @@ private val WideButton = Modifier.fillMaxWidth().heightIn(min = 56.dp)
 private fun Transaction.day() = occurredAt.toLocalDateTime(TimeZone.currentSystemDefault()).date
 
 /** Installments fully covered by money paid so far; partial payments don't round up. */
-private fun DebtStatus.coveredCount(): Int {
-    val each = debt.installmentMinor ?: return 0
-    val count = debt.installmentCount ?: return 0
-    return (paidMinor / each).coerceIn(0, count.toLong()).toInt()
-}
+internal fun DebtStatus.coveredCount(): Int =
+    (0 until (debt.installmentCount ?: 0)).count { installmentCovered(it) }
 
 /**
  * Lists debts you owe and money owed to you, with what is left on each. Remaining amounts move only
@@ -362,7 +359,8 @@ private fun ScheduleRow(status: DebtStatus, n: Int, today: kotlinx.datetime.Loca
     val debt = status.debt
     val each = debt.installmentMinor ?: return
     val due = debt.dueOn(n)
-    val amount = minOf(each, debt.totalPayableMinor - each * n).coerceAtLeast(0)
+    val amount = if (n == (debt.installmentCount ?: 0) - 1) (debt.totalPayableMinor - each * n).coerceAtLeast(0)
+        else minOf(each, debt.totalPayableMinor - each * n).coerceAtLeast(0)
     val covered = status.installmentCovered(n)
     val next = status.nextDue?.index == n
     ListItem(
@@ -469,7 +467,7 @@ private fun CandidateRow(t: Transaction, hidden: Boolean, link: () -> Unit) {
 }
 
 /**
- * Creates or edits a debt. Installments derive their total from each payment times the count;
+ * Creates or edits a debt. Installments use an exact total or each payment times the count;
  * open balances default the total to the amount. On Save, each invalid field shows its error and the
  * first one takes focus, which scrolls it into view.
  */
@@ -492,7 +490,7 @@ private fun DebtEditorScreenContent(model: DebtEditorModel) {
             s.principalError != null -> principalFocus.requestFocus()
             s.installmentError != null -> installmentFocus.requestFocus()
             s.countError != null -> countFocus.requestFocus()
-            s.totalError != null -> if (s.kind == DebtKind.OPEN) totalFocus.requestFocus() else installmentFocus.requestFocus()
+            s.totalError != null -> totalFocus.requestFocus()
             s.feeError != null -> feeFocus.requestFocus()
             s.paidBeforeError != null -> paidBeforeFocus.requestFocus()
         }
@@ -505,6 +503,14 @@ private fun DebtEditorScreenContent(model: DebtEditorModel) {
         Column(contentModifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (s.error != null && !s.ready) Text(s.error!!, color = MaterialTheme.colorScheme.error)
+            if (s.reviewingLoan) Text("Read from a loan image. Check every term before saving. Missing amounts stay blank; the note holds the dated repayments and charge breakdown.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (s.paidPaymentDrafts > 0) {
+                Text("Payment drafts from this image need review. Check dates and accounts, or discard duplicates. If Already paid includes a payment, keep it unlinked or subtract its amount before linking. Otherwise, link the confirmed payment to the debt or add its amount to Already paid, once only.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = { model.navigate("account-review") }) { Text("Review paid payments") }
+            }
+            s.error?.takeIf { s.ready }?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Segments(listOf("I owe", "Owed to me"), s.direction.ordinal) { model.edit(direction = DebtDirection.entries[it]) }
             MoneylessField(s.name, { model.edit(name = it) }, "Name", s.nameError, nameFocus, placeholder = if (owe) "SLoan, salary loan, Mama" else "Who owes you")
             MoneylessField(s.counterparty, { model.edit(counterparty = it) }, if (owe) "Lender or person (optional)" else "Person (optional)", null, null)
@@ -516,7 +522,7 @@ private fun DebtEditorScreenContent(model: DebtEditorModel) {
             AmountField(s.principal, { model.edit(principal = it) }, if (owe) "Amount borrowed" else "Amount lent", s.principalError, principalFocus)
             if (s.kind == DebtKind.INSTALLMENT) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    AmountField(s.installment, { model.edit(installment = it) }, "Each payment", s.installmentError ?: s.totalError, installmentFocus, Modifier.weight(1.4f))
+                    AmountField(s.installment, { model.edit(installment = it) }, "Each payment", s.installmentError, installmentFocus, Modifier.weight(1.4f))
                     OutlinedTextField(s.count, { value -> model.edit(count = value.filter(Char::isDigit).take(3)) }, label = { Text("Payments") },
                         singleLine = true, isError = s.countError != null, supportingText = s.countError?.let { { Text(it) } },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f).focusRequester(countFocus))
@@ -524,7 +530,10 @@ private fun DebtEditorScreenContent(model: DebtEditorModel) {
                 Segments(listOf("Weekly", "Monthly"), if (s.repeat == BillRepeat.WEEKLY) 0 else 1) {
                     model.edit(repeat = if (it == 0) BillRepeat.WEEKLY else BillRepeat.MONTHLY)
                 }
-                OutlinedTextField(shortDate(s.firstDue) + " ${s.firstDue.year}", {}, readOnly = true, label = { Text("First due date") }, modifier = Modifier.fillMaxWidth(),
+                AmountField(s.total, { model.edit(total = it) }, if (s.reviewingLoan) "Total to repay" else "Total to repay (optional)", s.totalError, totalFocus,
+                    supporting = if (s.reviewingLoan) "Use the printed total or the complete schedule's exact sum."
+                        else "Leave blank to use each payment × count. An exact total preserves the final payment adjustment.")
+                OutlinedTextField(if (s.firstDueConfirmed) shortDate(s.firstDue) + " ${s.firstDue.year}" else "Choose first installment date", {}, readOnly = true, label = { Text("First due date") }, modifier = Modifier.fillMaxWidth(),
                     trailingIcon = { IconTooltip("Choose date") { IconButton(onClick = { showDate = true }) {
                         Icon(painterResource(Res.drawable.symbol_calendar_today), "Choose date") } } })
             } else {
@@ -553,7 +562,7 @@ private fun DebtEditorScreenContent(model: DebtEditorModel) {
         val pickerState = rememberDatePickerState(initialSelectedDateMillis = s.firstDue.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds())
         DatePickerDialog(onDismissRequest = { showDate = false },
             confirmButton = { TextButton(onClick = {
-                pickerState.selectedDateMillis?.let { ms -> model.edit(firstDue = Instant.fromEpochMilliseconds(ms).toLocalDateTime(TimeZone.UTC).date) }
+                pickerState.selectedDateMillis?.let { ms -> model.confirmFirstDue(Instant.fromEpochMilliseconds(ms).toLocalDateTime(TimeZone.UTC).date) }
                 showDate = false
             }) { Text("OK") } },
             dismissButton = { TextButton(onClick = { showDate = false }) { Text("Cancel") } }) { PickerTypography { DatePicker(state = pickerState) } }

@@ -125,6 +125,9 @@ internal fun BillEditorState.withSavedDraft(draft: SavedState): BillEditorState 
 /** Only editable draft fields and validation messages; original records and lookup data reload. */
 internal fun DebtEditorState.toSavedDraft(): SavedState = savedState {
     putString("name", name)
+    putInt("paidPaymentDrafts", paidPaymentDrafts)
+    putBoolean("reviewingLoan", reviewingLoan)
+    putBoolean("firstDueConfirmed", firstDueConfirmed)
     putString("counterparty", counterparty)
     putString("principal", principal)
     putString("total", total)
@@ -165,6 +168,9 @@ internal fun DebtEditorState.withSavedDraft(draft: SavedState): DebtEditorState 
     val firstDue = getStringOrNull("firstDue")?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return@read this@withSavedDraft
     val feeUpfront = if (contains("feeUpfront")) getBoolean("feeUpfront") else return@read this@withSavedDraft
     val disbursementId = if (contains("disbursementId")) getLong("disbursementId") else null
-    copy(name = name, counterparty = counterparty, principal = principal, total = total, installment = installment, count = count, paidBefore = paidBefore, note = note, fee = fee, direction = direction, kind = kind, repeat = repeat, firstDue = firstDue, feeUpfront = feeUpfront, disbursementId = disbursementId,
+    copy(paidPaymentDrafts = if (contains("paidPaymentDrafts")) getInt("paidPaymentDrafts") else 0,
+        reviewingLoan = if (contains("reviewingLoan")) getBoolean("reviewingLoan") else false,
+        firstDueConfirmed = if (contains("firstDueConfirmed")) getBoolean("firstDueConfirmed") else true,
+        name = name, counterparty = counterparty, principal = principal, total = total, installment = installment, count = count, paidBefore = paidBefore, note = note, fee = fee, direction = direction, kind = kind, repeat = repeat, firstDue = firstDue, feeUpfront = feeUpfront, disbursementId = disbursementId,
         nameError = getStringOrNull("e:name"), principalError = getStringOrNull("e:principal"), totalError = getStringOrNull("e:total"), installmentError = getStringOrNull("e:installment"), countError = getStringOrNull("e:count"), paidBeforeError = getStringOrNull("e:paidBefore"), feeError = getStringOrNull("e:fee"), error = getStringOrNull("e:error"))
 }

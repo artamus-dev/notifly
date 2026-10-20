@@ -154,6 +154,8 @@ fun NotiflyApp(
     notificationsAllowed: Boolean = true,
     requestNotifications: () -> Unit = {},
     sendTestReminder: () -> Unit = {},
+    sharedLoanDraft: androidx.savedstate.SavedState? = null,
+    onSharedLoanConsumed: (String) -> Unit = {},
     launchRoute: String? = null,
     launchRouteKey: Int = 0,
     onDarkChanged: (Boolean) -> Unit = {},
@@ -357,6 +359,15 @@ fun NotiflyApp(
                     val status = s.statuses.find { row -> row.debt.id == id }
                     AppDestination(status?.debt?.name ?: "Debt", snackbar, onBack = { if (!nav.popBackStack()) navigation.navigate("debts") }, maxWidth = FormWidth,
                         actions = { status?.let { DebtDetailActions(m, it) } }) { DebtDetailScreen(m, s, id) } }
+                composable("debt-review/{token}", arguments = listOf(navArgument("token") { type = NavType.StringType })) {
+                    val token = it.arguments?.read { getString("token") }.orEmpty()
+                    val draft = sharedLoanDraft?.takeIf { value -> value.read { getStringOrNull("loanToken") } == token }
+                    val m = viewModel(key = "loan-review-$token") { DebtEditorModel(debts, transactions, 0, savedState = createSavedStateHandle(), initialDraft = draft) }; Events(m, handle)
+                    val state by m.state.collectAsState()
+                    LaunchedEffect(state.ready) { if (state.ready) onSharedLoanConsumed(token) }
+                    AppDestination("Review loan", snackbar, maxWidth = FormWidth, sticky = true,
+                        onBack = { if (!nav.popBackStack()) navigation.navigate("debts") }) { DebtEditorScreen(m) }
+                }
                 composable("debt-edit/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
                     val m = viewModel { DebtEditorModel(debts, transactions, id, savedState = createSavedStateHandle()) }; Events(m, handle)

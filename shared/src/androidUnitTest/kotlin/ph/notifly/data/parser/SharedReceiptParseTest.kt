@@ -43,6 +43,15 @@ class SharedReceiptParseTest {
         assertIs<ParseOutcome.Unrecognized>(parse("", "[TEST] Paid\nAmount PHP 150.00\n" + "x".repeat(4100)))
     }
 
+    @Test fun loanStatementsNeverFallThroughAsPaymentTransactions() {
+        assertIs<ParseOutcome.Unrecognized>(parse("GCash", "[TEST] GLoan\nLoan Due on November 10, 2030\nTotal Amount Due PHP 65.55\nPay Loan"))
+    }
+
+    @Test fun aSuccessfulLoanPaymentReceiptStillCreatesATransactionDraft() {
+        val result = parse("GCash", "[TEST] Paid successfully\nAmount PHP 150.00\nLoan account TEST00001\nRef No. TEST000902")
+        assertEquals(15_000L, assertIs<ParseOutcome.Parsed>(result).draft.amountMinor)
+    }
+
     @Test fun referenceNeedsADigit() {
         assertEquals("TEST000001", AndroidSharedImageSource.REFERENCE.find("Ref No. TEST000001")?.groupValues?.get(1))
         assertNull(AndroidSharedImageSource.REFERENCE.find("Reference number will follow by SMS"))

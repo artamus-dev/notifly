@@ -1,0 +1,100 @@
+package ph.notifly.data.parser
+
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import ph.notifly.data.share.ReceiptDates
+import ph.notifly.domain.model.LoanDraft
+import ph.notifly.domain.model.LoanDraftPayment
+
+/** Shared-image loan statements are terms to review, never evidence of money moving. */
+class LoanParser {
+    private val amounts = NotificationParser()
+    private val money = Regex("""(?i)^\s*(?:PHP|₱|P)?\s*([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(\.[0-9]{2})?\s*$""")
+    private val foreign = Regex("""(?i)\b(?:USD|EUR|GBP)\b|[$€£]""")
+    private val installment = Regex("""^(\d{1,3})\s*/\s*(\d{1,3})\s*,?\s*((?:PHP|₱|P)?\s*[\d,.]+)(?:\s+(Paid|Unpaid))?$""", RegexOption.IGNORE_CASE)
+
+    fun isLoan(text: String): Boolean {
+        val heading = Regex("""(?i)\b(?:gloan|sloan|loan details|loan account|loan due|monthly repayment details)\b""")
+        val terms = Regex("""(?i)\b(?:total loan amount|loan tenure|monthly repayment details|breakdown of charges|total amount due)\b""")
+        return heading.containsMatchIn(text) && terms.containsMatchIn(text)
+    }
+
+    /** Null is still a loan when [isLoan] is true: callers must keep it out of transaction parsing. */
+    fun parse(text: String, sourceLabel: String = ""): LoanDraft? {
+        if (text.length > 4096 || !isLoan(text) || foreign.containsMatchIn(text)) return null
+        val rows = text.lines().map(String::trim).filter(String::isNotBlank)
+        val gloan = Regex("(?i)\\bgloan\\b").containsMatchIn(text) ||
+            (sourceLabel.equals("GCash", true) && text.contains("Breakdown of Charges", true))
+        val sloan = Regex("(?i)\\bsloan\\b").containsMatchIn(text) || sourceLabel.equals("Shopee", true)
+        fun value(label: String): String? {
+            val pattern = Regex("^${Regex.escape(label)}(?:\\s*:\\s*|\\s+|$)(.*)$", RegexOption.IGNORE_CASE)
+            val matches = rows.mapIndexedNotNull { index, row ->
+                val found = pattern.matchEntire(row) ?: return@mapIndexedNotNull null
+                found.groupValues[1].ifBlank { rows.getOrNull(index + 1).orEmpty() }.trim()
+            }.distinct()
+            return matches.singleOrNull()
+        }
+        fun amount(label: String) = value(label)?.let(::minor)
+        fun printedDate(label: String) = value(label)?.let(::parseDate)
+        val counts = mutableSetOf<Int>()
+        rows.forEach { row -> Regex("(?i)^Loan Tenure\\s+(\\d{1,3}) months?$").matchEntire(row)?.groupValues?.get(1)?.toIntOrNull()?.let(counts::add) }
+        Regex("(?i)\\b\\d+ of (\\d{1,3}) paid\\b").find(text)?.groupValues?.get(1)?.toIntOrNull()?.let(counts::add)
+        val payments = rows.mapIndexedNotNull { index, row ->
+            val match = installment.matchEntire(row) ?: return@mapIndexedNotNull null
+            val number = match.groupValues[1].toInt()
+            val count = match.groupValues[2].toInt()
+            if (number !in 1..count || count !in 1..600) return@mapIndexedNotNull null
+            counts += count
+            val amount = minor(match.groupValues[3])?.takeIf { it > 0 } ?: return@mapIndexedNotNull null
+            val tail = rows.drop(index + 1).takeWhile { !installment.matches(it) }.take(3)
+            val status = (listOf(match.groupValues[4]) + tail.map { it.substringAfterLast(' ') })
+                .map(String::lowercase).filter { it == "paid" || it == "unpaid" }.distinct().singleOrNull()
+            LoanDraftPayment(number, amount, tail.firstOrNull { it.startsWith("Due Date", true) }?.let(::parseDate),
+                when (status) { "paid" -> true; "unpaid" -> false; else -> null })
+        }
+        // Conflicting or repeated installments need human review, rather than a guessed schedule.
+        val uniquePayments = payments.takeIf { it.map { p -> p.number }.distinct().size == it.size }.orEmpty()
+        val paidRow = value("Amount Paid")
+        val paidParts = paidRow?.split(Regex("(?i)\\s+out of\\s+"))?.takeIf { it.size == 2 }
+        val principalLabel = Regex("""(?i)^Total loan amount(?:\s*:\s*|\s+|$)(.*)$""")
+        val totalLoan = rows.flatMapIndexed { index, row ->
+            val match = principalLabel.matchEntire(row) ?: return@flatMapIndexed emptyList()
+            val inline = match.groupValues[1].trim()
+            if (inline.isNotEmpty()) listOfNotNull(minor(inline))
+            else listOfNotNull(rows.getOrNull(index - 1)?.let(::minor), rows.getOrNull(index + 1)?.let(::minor))
+        }.distinct().singleOrNull()
+        val fees = listOf("Admin fee", "Total processing fee", "Penalties due", "Previous balance")
+            .mapNotNull { label -> amount(label)?.let { label to it } }.toMap()
+        val rates = listOf("Monthly interest rate", "Monthly processing fee %", "Interest rate")
+            .mapNotNull { label -> value(label)?.takeIf { Regex("\\d+(?:\\.\\d+)?%").matches(it) }?.let { label to it } }.toMap()
+        val lender = value("Lender") ?: rows.indexOfFirst { it.equals("Loan Account ID Lender", true) }
+            .takeIf { it >= 0 }?.let { rows.getOrNull(it + 1)?.substringAfter(' ', "") }
+        val breakdownRate = Regex("(?i)\\(Interest Rate:\\s*(\\d+(?:\\.\\d+)?%)\\)").find(text)?.groupValues?.get(1)
+        return LoanDraft(
+            name = when { gloan -> "GLoan"; sloan -> "SLoan"; else -> "Loan" },
+            lender = lender?.takeIf { it.length <= 100 && it.any(Char::isLetter) }.orEmpty(),
+            principalMinor = totalLoan?.takeIf { it > 0 },
+            // GLoan's charge breakdown shows this installment's principal, not the original borrowing.
+            paymentPrincipalMinor = amount("Principal Amount"),
+            totalPayableMinor = paidParts?.get(1)?.let(::minor),
+            paidMinor = paidParts?.get(0)?.let(::minor),
+            monthlyPaymentMinor = amount("Total Amount Due")?.takeIf { it > 0 }
+                ?: uniquePayments.sortedBy { it.number }.firstOrNull()?.amountMinor,
+            paymentCount = counts.singleOrNull()?.takeIf { it in 1..600 },
+            startedOn = printedDate("Start Date"),
+            nextDueOn = printedDate("Loan Due on"),
+            interestMinor = amount("Total Interest Amount") ?: amount("Interest Due"),
+            fees = fees, rates = rates + listOfNotNull(breakdownRate?.let { "Interest due rate" to it }).toMap(), payments = uniquePayments.sortedBy { it.number },
+        )
+    }
+
+    private fun minor(value: String): Long? {
+        val match = money.matchEntire(value) ?: return null
+        // A bare integer can be a loan ID or a count; require currency or printed centavos.
+        if (match.groupValues[2].isEmpty() && !Regex("(?i)^(?:PHP|₱|P)").containsMatchIn(value.trim())) return null
+        return runCatching { amounts.toMinorUnits(match.groupValues[1] + match.groupValues[2]) }.getOrNull()
+    }
+
+    private fun parseDate(value: String): LocalDate? = ReceiptDates.fromText(value, null, TimeZone.UTC)?.toLocalDateTime(TimeZone.UTC)?.date
+}

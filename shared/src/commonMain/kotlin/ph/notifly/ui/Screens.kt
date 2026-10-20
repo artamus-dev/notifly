@@ -1187,7 +1187,7 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                     Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         StatusMark(confirmed = false, size = 16.dp)
-                        Text("Parsed on your device. Check the details before confirming.",
+                        Text(s.sourceReason ?: "Parsed on your device. Check the details before confirming.",
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
                     }
                 }
