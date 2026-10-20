@@ -61,6 +61,8 @@ that enforces it. Each line gives the control, where it lives, and why it exists
   removes messages and breadcrumbs. Only the fixed "Error reported" log line is sent, and
   metrics keep only `SAFE_METRIC_ATTRIBUTES`. Turning reporting off drops everything, because
   `transmitting` gates each callback. Transactions are not scrubbed; see KI-028.
+  The explicit bug-report form sends only the user-entered description as Sentry feedback linked
+  to a scrubbed event, requires crash-report consent, and attaches no ledger data or images.
 - Every PendingIntent uses `FLAG_IMMUTABLE`.
 
 ## CI and supply chain

@@ -94,7 +94,7 @@ components:
 
 Every notification becomes a slip that waits. It sits as an open ring, uncounted, until the user stamps it with a check. The whole system is built to make that single transition legible and satisfying: open ring to filled tick, pending line to headline balance. Everything else is quiet so the transition reads.
 
-Ube is a violet-on-night world. The brand is dark-first: deep plum surfaces stepping up in small tonal increments, with Lilac as the one light in the room. The app follows the system light/dark setting by default; light theme is the same hues inverted onto Gata (a warm off-white), a first-class theme rather than a separate identity. Voice lives in Fraunces: italic serif on taglines and empty states against Geist everywhere else. Numbers are Geist with tabular figures, so money columns align and the cents sit dimmer than the pesos.
+Ube is a violet-on-night world. The brand is dark-first: deep plum surfaces stepping up in small tonal increments, with Lilac as the one light in the room. The app follows the system light/dark setting by default; light theme is the same hues inverted onto Gata (a warm off-white), a first-class theme rather than a separate identity. Voice lives in Fraunces: italic serif on taglines and empty states against Geist everywhere else. Numbers are Geist with tabular figures, so money columns align and both pesos and centavos retain full contrast.
 
 The system is Material 3 Expressive in structure (navigation bar, ListItem, Material buttons, snackbars) with the brand expressed through colour roles, type, shape and motion, never through custom controls. Tone: calm, confident, private. It is not loud, glossy, or gamified.
 
@@ -131,7 +131,7 @@ Wallpaper uses the system dynamic colour scheme on Android 12+, respecting the e
 - **Plum** (#1A1422), **Plum Raised** (#221A2D), **Plum High** (#2D2439): Dark surface container steps; cards and trays climb this ladder instead of casting shadows.
 - **Gata** (#F4F0F8): Light background and surface; on-surface text in dark.
 - **Mute** (#A39AB6): Secondary text and icons in dark.
-- **Dim** (#6F6683): Outline in dark; de-emphasised cents and tertiary meta.
+- **Dim** (#6F6683): Outline in dark; tertiary metadata. Money keeps the full-opacity foreground specified below.
 - **Line** (#3A2F4C): Outline variant, dividers and chip borders in dark.
 - **Stone Violet** (#5F5675): On-surface-variant in light.
 
@@ -227,6 +227,13 @@ These map to `MaterialTheme.shapes`: `small` = chip (10), `medium` = card (24), 
 ### Inputs / Fields
 - **Money:** All monetary inputs use `MoneyField`: ₱ prefix, live thousands commas, and two decimal places on blur. Store plain numeric text and parse exact `Long` centavos; retain each field’s zero and signed-value rules. Percentage fields remain percentages.
 - **Style:** Material 3 defaults, themed through colour roles. Validation rejects empty description (except transfers, which default to 'From → To') and non-positive amount with inline error text.
+
+### Bug report
+A quiet native Material 3 form opened from Settings: a pushed destination on compact windows and the Settings detail pane on expanded windows. Keep the form and its actions together in one hinge-free region, constrained to the existing form width.
+
+- **Description:** A labelled, sentence-capitalised outlined multiline field that grows from four to eight lines, then scrolls internally. Place supporting guidance and a trailing character count against the 4,096-character limit together below the outline, separated by 4dp. Empty or whitespace-only descriptions show inline validation and move focus back to the field. Preserve drafts and validation when the window folds, rotates, or recreates.
+- **Privacy:** A tonal surface-container panel explains what the user sends. Keep it readable in both themes, with the same 16dp gutters and vertical rhythm as the form. Reporting requires the existing crash-report setting; when unavailable or disabled, explain why and provide a route back to Settings.
+- **Actions and state:** Use the existing sticky action surface for Send report, moving the action to the top bar below 400dp available height. Keyboard insets leave the action reachable. While sending, disable repeated submission and show a linear progress indicator. Delivery failures retain the description for retry; SDK acceptance shows the queued state with Done and does not claim server delivery.
 
 ### Validation Rule
 - **Transactions is the reference.** On Save, show an error on each invalid field, style that field as invalid, then scroll to and focus the first invalid field. Account Details, category editing and budget allocation follow the same rule. Do not put form validation only in a snackbar or at the bottom of a long form.

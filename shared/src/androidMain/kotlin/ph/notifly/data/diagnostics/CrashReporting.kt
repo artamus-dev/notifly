@@ -6,8 +6,10 @@ import io.sentry.Sentry
 import io.sentry.SentryEvent
 import io.sentry.SentryLogEvent
 import io.sentry.SentryMetricsEvent
+import io.sentry.protocol.Feedback
 import io.sentry.metrics.SentryMetricsParameters
 import io.sentry.android.core.SentryAndroid
+import io.sentry.protocol.SentryId
 import ph.notifly.domain.diagnostics.ErrorReporter
 import ph.notifly.domain.diagnostics.ErrorSite
 import ph.notifly.domain.diagnostics.TransactionMetricEvent
@@ -96,6 +98,17 @@ object CrashReporting {
     fun count(metric: String) {
         if (usageTransmitting) Sentry.metrics().count(metric, 1.0)
     }
+
+    fun captureBugReport(comments: String): Boolean {
+        if (!transmitting || comments.isBlank() || comments.length > 4096) return false
+        val id = Sentry.captureMessage("User bug report") { scope ->
+            scope.setFingerprint(listOf("user-bug-report"))
+        }
+        if (id == SentryId.EMPTY_ID || !transmitting) return false
+        return Sentry.feedback().capture(Feedback(comments.trim()).apply {
+            setAssociatedEventId(id)
+        }) != SentryId.EMPTY_ID
+    }
 }
 
 class SentryErrorReporter : ErrorReporter {
@@ -109,6 +122,8 @@ class SentryErrorReporter : ErrorReporter {
             }
         }
     }
+
+    override suspend fun reportBug(comments: String) = CrashReporting.captureBugReport(comments)
 }
 
 class SentryTransactionMetrics : TransactionMetrics {

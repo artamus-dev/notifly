@@ -1,6 +1,7 @@
 package ph.notifly.ui
 
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.DrawableResource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
@@ -236,6 +237,17 @@ fun NotiflyApp(
             else -> NavigationSuiteType.None
         }
         val settingsPaneBodies: Map<String, @Composable (() -> Unit) -> Unit> = mapOf(
+            "bug-report" to { onBack ->
+                val reporter = koinInject<ph.notifly.domain.diagnostics.ErrorReporter>()
+                val m = viewModel(key = "settings-pane-bug-report") { BugReportModel(reporter, createSavedStateHandle()) }
+                val enabled by preferences.crashReporting.collectAsState(false)
+                val leave = { m.finish(); onBack() }
+                AppDestination(stringResource(Res.string.bug_title), snackbar, onBack = leave, sticky = true, maxWidth = FormWidth) {
+                    NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None),
+                        isBackEnabled = true, onBackCompleted = leave)
+                    BugReportScreen(m, crashReportingAvailable, enabled, leave)
+                }
+            },
             "appearance" to { onBack ->
                 val m = viewModel(key = "settings-pane-appearance") { SettingsModel(preferences) }; Events(m, handle)
                 AppDestination("Look & feel", snackbar, onBack = onBack, maxWidth = FormWidth) {
@@ -461,6 +473,7 @@ fun NotiflyApp(
                             } else settingsPaneBodies[selectedSetting]?.invoke { settingsPane = null }
                         } }) }
                 composable("appearance") { settingsPaneBodies.getValue("appearance").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
+                composable("bug-report") { settingsPaneBodies.getValue("bug-report").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
                 composable("budgets") { settingsPaneBodies.getValue("budgets").invoke { if (!nav.popBackStack()) navigation.navigate("home") } }
                 composable("pay-schedule") { settingsPaneBodies.getValue("pay-schedule").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
                 composable("allow-list") { settingsPaneBodies.getValue("allow-list").invoke { if (!nav.popBackStack()) navigation.navigate("home") } }

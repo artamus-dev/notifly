@@ -1322,7 +1322,6 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
 
 private const val RELEASE_NOTES_URL = "https://github.com/kryoware/notifly/releases"
 private const val HELP_URL = "https://www.google.com/search?q=notifly+help"
-private const val BUG_REPORT_URL = "https://www.google.com/search?q=notifly+report+a+bug"
 
 @Composable
 private fun SettingsSection(title: String) {
@@ -1519,10 +1518,8 @@ fun SettingsScreen(
             SettingsGroup {
                 SettingsRow("Privacy policy", "What Notifly collects and how it is used",
                     onClick = { uriHandler.openUri("https://notifly.bsumatra.dev/privacy") }, external = true)
-                SettingsRow("Privacy policy", "What Notifly collects and how it is used",
-                    onClick = { uriHandler.openUri("https://notifly.bsumatra.dev/privacy") }, external = true)
                 SettingsRow("Help", "Guides for setting up capture", onClick = { uriHandler.openUri(HELP_URL) }, external = true)
-                SettingsRow("Report a bug", "Tell us what went wrong", onClick = { uriHandler.openUri(BUG_REPORT_URL) }, external = true)
+                SettingsRow("Report a bug", "Tell us what went wrong", onClick = { model.navigate("bug-report") })
                 if (crashReportingAvailable) {
                     SettingsRow(
                         "Send crash reports",
@@ -1538,7 +1535,6 @@ fun SettingsScreen(
                     )
                 } else {
                     SettingsRow("Send crash reports", "Not available in this build")
-                    SettingsRow("Send usage statistics", "Not available in this build")
                     SettingsRow("Send usage statistics", "Not available in this build")
                 }
             }
