@@ -47,7 +47,8 @@ internal fun suggestedImportAccount(entry: TransactionCsv.Entry, destination: Bo
     val pkg = if (destination) entry.transaction.toApp else entry.transaction.fromApp ?: entry.transaction.sourceApp
     // Budge exports have names without account types; require an explicit choice.
     if (name != null && type == null) return null
-    return accounts.filter { !it.archived && if (name != null) it.name.equals(name, true) && it.type == type else pkg != null && pkg in it.linkedApps }.singleOrNull()?.id
+    if (name == null) return pkg?.let { accounts.defaultFor(it) }?.id
+    return accounts.filter { !it.archived && it.name.equals(name, true) && it.type == type }.singleOrNull()?.id
 }
 
 /** File account identity is shared by expenses, income and both transfer endpoints. */

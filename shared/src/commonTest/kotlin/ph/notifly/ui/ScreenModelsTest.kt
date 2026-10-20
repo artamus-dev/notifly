@@ -1,5 +1,6 @@
 package ph.notifly.ui
 
+import ph.notifly.data.catalog.StaticAppCatalog
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineStart
@@ -392,7 +393,7 @@ class ScreenModelsTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             val repository = DemoAllowList()
-            val model = AllowListModel(repository)
+            val model = AllowListModel(repository, StaticAppCatalog())
             val states = mutableListOf<AllowListState>()
             val job = launch { model.state.collect { states.add(it) } }
             runCurrent()
@@ -410,7 +411,7 @@ class ScreenModelsTest {
     @Test fun allowListSearchFiltersCaseInsensitively() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
-            val model = AllowListModel(DemoAllowList())
+            val model = AllowListModel(DemoAllowList(), StaticAppCatalog())
             val states = mutableListOf<AllowListState>()
             val job = launch { model.state.collect { states.add(it) } }
             runCurrent()
@@ -428,7 +429,7 @@ class ScreenModelsTest {
         try {
             val repository = FakeAllowListRepository()
             repository.seed(AllowedApp("com.maya", "Maya", "Wallet", listening = true), AllowedApp("com.game", "Game", "Other", listening = false))
-            val model = AllowListModel(repository, finance = true)
+            val model = AllowListModel(repository, StaticAppCatalog(), finance = true)
             val states = mutableListOf<AllowListState>()
             val job = launch { model.state.collect { states.add(it) } }
             runCurrent()

@@ -10,6 +10,7 @@ import notifly.shared.generated.resources.symbol_star_filled
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -94,6 +95,62 @@ class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListR
         val draft = ledger.observeDrafts().first().find { it.id == id }
         ledger.deleteDraft(id)
         draft?.let { recordDiscard(it.sourceApp, it.type) }
+    }
+}
+
+/**
+ * Offers the catalog's accounts for apps the user allowed. Nothing is created without confirmation, and every
+ * created account starts at zero. [packages] limits the targets; null means every listening finance app the catalog knows.
+ */
+class AccountSetupModel(private val catalog: AppCatalogRepository, private val ledger: LedgerRepository,
+    apps: AllowListRepository, private val packages: Set<String>?) : ScreenModel() {
+    data class Row(val account: CatalogAccount, val added: Boolean, val checked: Boolean)
+    data class Group(val app: CatalogApp, val rows: List<Row>)
+    data class State(val groups: List<Group> = emptyList(), val loaded: Boolean = false) {
+        val pending get() = groups.any { g -> g.rows.any { !it.added } }
+        val selected get() = groups.sumOf { g -> g.rows.count { it.checked } }
+    }
+    private val unchecked = MutableStateFlow(emptySet<Pair<String, AccountType>>())
+    private val mutableBusy = MutableStateFlow(false)
+    val busy = mutableBusy.asStateFlow()
+    val state = combine(catalog.observe(), ledger.observeAccounts(), apps.observeAll(), unchecked) { known, accounts, allowed, off ->
+        val wanted = packages ?: allowed.filter { it.listening && it.finance }.map { it.packageName }.toSet()
+        State(known.filter { it.finance && it.packageName in wanted }.map { app ->
+            val missing = missingAccounts(app, accounts)
+            Group(app, app.accounts.map { Row(it, it !in missing, it in missing && app.packageName to it.type !in off) })
+        }, true)
+    }.guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), State())
+    fun toggle(app: CatalogApp, account: CatalogAccount) {
+        val key = app.packageName to account.type
+        unchecked.update { if (key in it) it - key else it + key }
+    }
+    /** Creates the checked accounts, then calls [onDone]. The package keeps one primary, so an existing catch-all never moves silently. */
+    fun create(onDone: () -> Unit) {
+        if (mutableBusy.value) return
+        mutableBusy.value = true
+        work { try { createChecked(onDone) } finally { mutableBusy.value = false } }
+    }
+    private suspend fun createChecked(onDone: () -> Unit) {
+        val existing = ledger.observeAccounts().first()
+        var created = 0
+        for (group in state.value.groups) {
+            val picked = group.rows.filter { it.checked }.map { it.account }
+            if (picked.isEmpty()) continue
+            val pkg = group.app.packageName
+            val linked = existing.filter { !it.archived && pkg in it.linkedApps }
+            val primary = when {
+                linked.any { pkg in it.primaryApps } || linked.size > 1 -> null
+                linked.size == 1 -> { ledger.saveAccount(linked.single().let { it.copy(primaryApps = it.primaryApps + pkg) }); null }
+                else -> group.app.accounts.let { all -> all.firstOrNull { it.primary } ?: all.first() }.takeIf { it in picked } ?: picked.first()
+            }
+            for (account in picked) {
+                ledger.saveAccount(Account(name = account.name, type = account.type, freeTransfer = account.freeTransfer, linkedApps = setOf(pkg),
+                    primaryApps = if (account == primary) setOf(pkg) else emptySet()))
+                created++
+            }
+        }
+        if (created > 0) mutableEvents.emit(UiEvent.Message(if (created == 1) "1 account added" else "$created accounts added"))
+        onDone()
     }
 }
 
@@ -281,7 +338,8 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
             val account = Account(id, name, type, cardType.trim().takeIf { type == AccountType.CARD && it.isNotEmpty() },
                 lastFour.trim().takeIf { it.isNotEmpty() }, free, balance,
                 if (reconcile) Clock.System.now() else original?.balanceAsOf ?: Clock.System.now(),
-                dueDay.takeIf { type == AccountType.CARD }, statementDay.takeIf { type == AccountType.CARD }, archived, links, creditLimitMinor = limit,
+                dueDay.takeIf { type == AccountType.CARD }, statementDay.takeIf { type == AccountType.CARD }, archived, links,
+                primaryApps = original?.primaryApps.orEmpty().intersect(links), creditLimitMinor = limit,
                 excludedFromBalance = lockFunds && type != AccountType.CARD, pinned = pinned)
             try { account.validate(); model.save(account) } catch (e: IllegalArgumentException) { error = e.message }
         }
@@ -545,4 +603,40 @@ fun AccountReviewScreen(model: LedgerSettingsModel) {
     discard?.let { draft -> AlertDialog(onDismissRequest = { discard = null }, title = { Text("Discard draft?") }, text = { Text(draft.title) },
         confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { model.discardDraft(draft.id); discard = null }) { Text("Discard") } },
         dismissButton = { TextButton(onClick = { discard = null }) { Text("Cancel") } }) }
+}
+
+/** Pre-checked catalog accounts per app. Skipping, or finishing with nothing missing, creates nothing. */
+@Composable
+fun AccountSetupScreen(model: AccountSetupModel, onDone: () -> Unit) {
+    val s by model.state.collectAsState()
+    val busy by model.busy.collectAsState()
+    val read by model.readState.collectAsState()
+    if (read.failed && !read.loaded) { ReadErrorState(model::retryRead, Modifier.fillMaxSize()); return }
+    StickyActionScaffold(actions = {
+        Button(onClick = { if (s.selected > 0) model.create(onDone) else onDone() }, enabled = !busy,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(if (s.pending) "Create accounts" else "Done") }
+        if (s.pending) TextButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Skip") }
+    }) { modifier ->
+        LazyColumn(modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+            item(key = "intro", contentType = "intro") {
+                Text("Add the accounts these apps are known for. They start at zero and link to the app, so alerts find them.",
+                    Modifier.padding(vertical = Space.sm), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            s.groups.forEach { group ->
+                item(key = group.app.packageName, contentType = "app") {
+                    ListItem(headlineContent = { Text(group.app.label, style = MaterialTheme.typography.titleMedium) },
+                        leadingContent = { AppIcon(group.app.packageName, group.app.label) })
+                }
+                items(group.rows, key = { group.app.packageName + it.account.type }, contentType = { "account" }) { row ->
+                    val enabled = !row.added
+                    ListItem(
+                        headlineContent = { Text(row.account.name) },
+                        supportingContent = { Text(if (row.added) "Added" else row.account.type.name.lowercase().replaceFirstChar { it.uppercase() }) },
+                        modifier = Modifier.toggleable(row.checked, enabled, Role.Checkbox) { model.toggle(group.app, row.account) },
+                        trailingContent = { Checkbox(row.checked || row.added, onCheckedChange = null, enabled = enabled) },
+                    )
+                }
+            }
+        }
+    }
 }

@@ -41,6 +41,7 @@ class NavigationRestorationTest {
             single<CaptureRepository> { data.captures }
             single<BillRepository> { data.bills }
             single<DebtRepository> { data.debts }
+            single<ph.notifly.domain.repository.AppCatalogRepository> { ph.notifly.data.catalog.StaticAppCatalog() }
         }
         FoldableTestActivity.content = {
             KoinApplication(application = { modules(dependencies) }) { NotiflyApp(animationsEnabled = false) }

@@ -224,7 +224,7 @@ class DemoLedger(private val transactions: TransactionRepository, private val bi
             transactions.observeAll().first().none { it.accountId == account.id || it.toAccountId == account.id })
         require(accounts.value.none { it.id != account.id && it.name.equals(account.name, true) })
         val id = account.id.takeIf { it > 0 } ?: (accounts.value.maxOfOrNull { it.id } ?: 0) + 1
-        accounts.value = accounts.value.filterNot { it.id == id } + account.copy(id = id)
+        accounts.value = accounts.value.filterNot { it.id == id }.map { it.copy(primaryApps = it.primaryApps - account.primaryApps) } + account.copy(id = id)
         return id
     }
     override suspend fun deleteAccount(id: Long) {

@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "apps": [
+    { "package": "com.globe.gcash.android", "label": "GCash", "accounts": [
+      { "type": "WALLET", "name": "GCash", "primary": true, "freeTransfer": false },
+      { "type": "BANK", "name": "GSave", "freeTransfer": false },
+      { "type": "CARD", "name": "GCredit", "freeTransfer": false } ] },
+    { "package": "com.paymaya", "label": "Maya", "accounts": [
+      { "type": "WALLET", "name": "Maya Wallet", "primary": true, "freeTransfer": false },
+      { "type": "BANK", "name": "Maya Savings", "freeTransfer": false },
+      { "type": "CARD", "name": "Maya Credit", "freeTransfer": false } ] },
+    { "package": "com.bpi.ng.app", "label": "BPI", "accounts": [ { "type": "BANK", "name": "BPI", "freeTransfer": false } ] },
+    { "package": "ph.com.bdo.retail", "label": "BDO", "accounts": [ { "type": "BANK", "name": "BDO", "freeTransfer": false } ] },
+    { "package": "com.unionbankph.online", "label": "UnionBank", "accounts": [ { "type": "BANK", "name": "UnionBank", "freeTransfer": false } ] },
+    { "package": "com.shopee.ph", "label": "Shopee" },
+    { "package": "com.lazada.android", "label": "Lazada" },
+    { "package": "com.grabtaxi.passenger", "label": "Grab" }
+  ]
+}

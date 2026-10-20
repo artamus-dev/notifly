@@ -45,6 +45,7 @@ class LaunchViewModel : ViewModel() {
 class MainActivity : FragmentActivity() {
     private val source: TransactionSource by inject()
     private val installedApps: ph.notifly.data.local.InstalledApps by inject()
+    private val appCatalog: ph.notifly.domain.repository.AppCatalogRepository by inject()
     private val sharedImages: ph.notifly.domain.source.SharedImageSource by inject()
     private val accurateOcr: ph.notifly.data.share.AccurateOcrModel by inject()
     private val available = mutableStateOf(false)
@@ -270,6 +271,11 @@ class MainActivity : FragmentActivity() {
             try { installedApps.refresh() }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { messages.trySend("Couldn't refresh installed apps. Reopen Settings to retry.") }
+        }
+        lifecycleScope.launch {
+            try { appCatalog.refresh() }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { }
         }
     }
     override fun onDestroy() {

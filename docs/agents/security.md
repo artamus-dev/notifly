@@ -42,6 +42,13 @@ that enforces it. Each line gives the control, where it lives, and why it exists
   (`TransactionCsv.decodeEntries`, `decodeBudge`, `TransactionDao`), so untrusted input can't
   move the balance. The exception is transfers between the user's own accounts:
   `TransactionDao.validated` confirms them, and that includes imported transfers.
+- The app catalog (`AndroidAppCatalog.kt`) is fetched with a bare GET at most daily and carries no
+  user data. The remote copy is untrusted: it is capped at 64 KB and 300 apps, must be version 1, and
+  invalid packages, types or names are dropped. A catalog only suggests apps and offers accounts; nothing
+  is created without the user's confirmation on the setup screen. A bad fetch never replaces the cache.
+- A package's primary account (`Account.primaryApps`, `defaultFor`) catches alerts that name no account
+  when several accounts are linked. A contradictory last-four still blocks the fallback
+  (`matchAccount`), and a name match wins over the primary. Transfers never use the primary: only a single linked account or an explicit match resolves them.
 
 ## Export and telemetry
 

@@ -88,6 +88,7 @@ class FoldableAdaptationTest {
             single<CaptureRepository> { data.captures }
             single<BillRepository> { data.bills }
             single<DebtRepository> { data.debts }
+            single<ph.notifly.domain.repository.AppCatalogRepository> { ph.notifly.data.catalog.StaticAppCatalog() }
         }
         var wide by mutableStateOf(true)
         var launchRoute by mutableStateOf("debts")

@@ -769,7 +769,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
             else debtId.takeIf { id -> state.value.debts.find { it.id == id }?.direction?.paymentType == type }
         val chosen = state.value.categories.find { it.name == category && it.type == type }
         val suggestion = if (sourceApp != state.value.sourceApp && accountId == null)
-            state.value.accounts.filter { !it.archived && sourceApp in it.linkedApps }.singleOrNull()?.id else accountId
+            sourceApp?.let { state.value.accounts.defaultFor(it) }?.id else accountId
         mutableState.value = state.value.copy(title = title, amount = amount,
             category = if (type == TransactionType.TRANSFER) "Transfer" else if (type != state.value.type && chosen == null) "Other" else category,
             categoryId = if (type == TransactionType.TRANSFER) null else chosen?.id, type = type, date = date,
@@ -1164,16 +1164,19 @@ class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepositor
 data class AllowListState(
     val apps: List<AllowedApp> = emptyList(), val query: String = "", val finance: Boolean = false,
     val checked: Int = 0, val suggestions: List<AllowedApp> = emptyList(), val selectedPackage: String? = null,
+    /** Installed apps the catalog knows, with their catalog entry. */
+    val suggested: Map<String, CatalogApp> = emptyMap(),
 )
 private data class AppSearch(val query: String = "", val selectedPackage: String? = null)
 /** In finance mode, only allowed apps are eligible, including search suggestions. */
 @OptIn(kotlinx.coroutines.FlowPreview::class)
-class AllowListModel(private val repository: AllowListRepository, private val finance: Boolean = false) : ScreenModel() {
+class AllowListModel(private val repository: AllowListRepository, private val catalog: AppCatalogRepository,
+    private val finance: Boolean = false) : ScreenModel() {
     private val search = MutableStateFlow(AppSearch())
     // Keep initial enabled packages pinned until this model is recreated.
     private var pinned: Set<String>? = null
     val state = combine(repository.observeAll(), search,
-        search.debounce { if (it.query.isBlank() || it.selectedPackage != null) 0L else 150L }) { all, current, settled ->
+        search.debounce { if (it.query.isBlank() || it.selectedPackage != null) 0L else 150L }, catalog.observe()) { all, current, settled, known ->
         val apps = if (finance) all.filter { it.listening } else all
         val p = pinned ?: apps.filter { it.isChecked() }.map { it.packageName }.toSet().also { pinned = it }
         val q = settled.query.trim()
@@ -1182,13 +1185,22 @@ class AllowListModel(private val repository: AllowListRepository, private val fi
         val suggestions = if (current == settled && q.isNotBlank() && settled.selectedPackage == null)
             matching.sortedWith(compareBy<AllowedApp> { !it.label.startsWith(q, true) }
                 .thenBy { it.label.lowercase() }.thenBy { it.packageName }).take(5) else emptyList()
-        AllowListState(visible.sortedBy { it.packageName !in p }, settled.query, finance,
-            apps.count { it.isChecked() }, suggestions, current.selectedPackage)
+        val byPackage = known.associateBy { it.packageName }
+        val suggested = apps.mapNotNull { a -> byPackage[a.packageName]?.let { a.packageName to it } }.toMap()
+        AllowListState(visible.sortedWith(compareBy({ it.packageName !in p }, { it.packageName !in suggested })), settled.query, finance,
+            apps.count { it.isChecked() }, suggestions, current.selectedPackage, suggested)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AllowListState(finance = finance))
     fun AllowedApp.isChecked() = if (this@AllowListModel.finance) finance else listening
     fun toggle(app: AllowedApp) = work {
-        if (finance) repository.setFinance(app.packageName, !app.finance)
-        else repository.setListening(app.packageName, !app.listening)
+        val known = catalog.observe().value.find { it.packageName == app.packageName }?.takeIf { it.finance }
+        if (finance) {
+            repository.setFinance(app.packageName, !app.finance)
+            // This model has no ledger, so the setup screen decides what is already present.
+            if (!app.finance && known != null) mutableEvents.emit(UiEvent.Navigate("setup-accounts?apps=${app.packageName}"))
+        } else {
+            repository.setListening(app.packageName, !app.listening)
+            if (!app.listening && known != null) repository.setFinance(app.packageName, true)
+        }
     }
     fun search(value: String) { search.value = AppSearch(value) }
     fun selectSuggestion(packageName: String) {

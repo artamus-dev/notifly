@@ -8,7 +8,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 
-const val DATABASE_VERSION = 23
+const val DATABASE_VERSION = 24
 
 @Database(
     entities = [TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class, BudgetGroupEntity::class, BudgetGroupCategoryEntity::class, FinancialConfigEntity::class, RecordIdentityAliasEntity::class, DebtEntity::class, DebtPaymentEntity::class],
@@ -31,6 +31,20 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
 }
 
 val databaseMigrations = arrayOf(
+    object : androidx.room.migration.Migration(23, 24) {
+        /** Adds missing account flags from either pre-merge version-23 schema. */
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            fun hasColumn(table: String, column: String) = connection.prepare("PRAGMA table_info($table)").use { statement ->
+                var found = false
+                while (statement.step()) if (statement.getText(1) == column) found = true
+                found
+            }
+            if (!hasColumn("accounts", "pinned"))
+                connection.prepare("ALTER TABLE accounts ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0").use { it.step() }
+            if (!hasColumn("account_apps", "isPrimary"))
+                connection.prepare("ALTER TABLE account_apps ADD COLUMN isPrimary INTEGER NOT NULL DEFAULT 0").use { it.step() }
+        }
+    },
     object : androidx.room.migration.Migration(20, 21) {
         /** Confirms transfers still awaiting review and queues them for sync like any confirmed row. Database errors propagate. */
         override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
