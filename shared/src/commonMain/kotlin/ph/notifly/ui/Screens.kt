@@ -1524,13 +1524,13 @@ fun SettingsScreen(
                 if (crashReportingAvailable) {
                     SettingsRow(
                         "Send crash reports",
-                        "Sends error types, stack traces, device model and OS/app versions to Sentry. No error messages, notification text, images or transaction details.",
+                        "Sends error types, stack traces, device model and OS/app versions to Sentry. No error messages, notification text, images or transaction details. Disabling may not cancel reports already queued for delivery.",
                         checked = s.crashReporting,
                         onCheckedChange = model::crashReporting,
                     )
                     SettingsRow(
                         "Send usage statistics",
-                        "Sends capture and review counts, reason categories, income/expense/transfer direction, source app identifiers, performance timings and fixed diagnostic logs to Sentry. No amounts, merchants, accounts, notification text or images.",
+                        "Sends capture and review counts, reason categories, income/expense/transfer direction, source app identifiers, performance timings and fixed diagnostic logs to Sentry. No amounts, merchants, accounts, notification text or images. Disabling may not cancel data already queued for delivery.",
                         checked = s.usageStatistics,
                         onCheckedChange = model::usageStatistics,
                     )

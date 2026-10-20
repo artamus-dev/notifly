@@ -199,9 +199,13 @@ jobs:
           "@
           $sdk = $env:ANDROID_HOME
           # Every run cold-boots its own clean AVD.
-          # Another session may own emulator-5554; take the first even console port nobody is using.
+          # Emulator uses adjacent console and ADB ports; don't collide with either listener or registered device.
           $busy = (adb devices) -join ' '
-          $port = (5554..5584 | Where-Object { $_ % 2 -eq 0 -and $busy -notmatch "emulator-$_\b" } | Select-Object -First 1)
+          $listeners = (Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue).LocalPort
+          $port = (5554..5584 | Where-Object {
+            $_ % 2 -eq 0 -and $busy -notmatch "emulator-$_\b" -and
+            $_ -notin $listeners -and ($_ + 1) -notin $listeners
+          } | Select-Object -First 1)
           if (-not $port) { throw 'no free emulator port' }
           $serial = "emulator-$port"
           "NOTIFLY_EMULATOR=$serial" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
@@ -215,9 +219,11 @@ jobs:
             -RedirectStandardOutput temp/android-checks/emulator.log -RedirectStandardError temp/android-checks/emulator.err `
             -ArgumentList $emulatorArgs
           "NOTIFLY_EMULATOR_PID=$($emulator.Id)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "NOTIFLY_EMULATOR_START_TICKS=$($emulator.StartTime.ToUniversalTime().Ticks)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           $deadline = (Get-Date).AddSeconds(360)
           do {
             Start-Sleep -Seconds 3
+            if ($emulator.HasExited) { throw "emulator process exited with code $($emulator.ExitCode)" }
             $booted = (adb -s $serial shell getprop sys.boot_completed 2>$null) -join ''
           } until ($booted.Trim() -eq '1' -or (Get-Date) -gt $deadline)
           if ($booted.Trim() -ne '1') { throw 'emulator did not boot' }
@@ -236,8 +242,10 @@ jobs:
       - name: Stop owned emulator
         if: always() && env.NOTIFLY_EMULATOR != ''
         run: |
-          adb -s $env:NOTIFLY_EMULATOR emu kill
-          if ($env:NOTIFLY_EMULATOR_PID) {
+          $process = if ($env:NOTIFLY_EMULATOR_PID) { Get-Process -Id $env:NOTIFLY_EMULATOR_PID -ErrorAction SilentlyContinue }
+          if ($process -and $process.ProcessName -eq 'emulator' -and
+              $process.StartTime.ToUniversalTime().Ticks -eq [long]$env:NOTIFLY_EMULATOR_START_TICKS) {
+            adb -s $env:NOTIFLY_EMULATOR emu kill
             Wait-Process -Id $env:NOTIFLY_EMULATOR_PID -Timeout 30 -ErrorAction SilentlyContinue
             if (Get-Process -Id $env:NOTIFLY_EMULATOR_PID -ErrorAction SilentlyContinue) {
               throw 'Owned emulator is still running; retaining its AVD files'

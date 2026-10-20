@@ -1,4 +1,5 @@
 import hashlib
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,6 +9,39 @@ import share_test_image as image
 
 
 class CleanupTest(unittest.TestCase):
+    def test_remote_exists_distinguishes_missing_path_from_adb_failure(self):
+        with patch.object(image.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, b"", b"")):
+            self.assertTrue(image.remote_exists("emulator-5556", image.REMOTE))
+        with patch.object(image.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, b"", b"")):
+            self.assertFalse(image.remote_exists("emulator-5556", image.REMOTE))
+        with patch.object(image.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, b"", b"device offline")):
+            with self.assertRaises(subprocess.CalledProcessError):
+                image.remote_exists("emulator-5556", image.REMOTE)
+        with patch.object(image.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, b"device offline", b"")):
+            with self.assertRaises(subprocess.CalledProcessError):
+                image.remote_exists("emulator-5556", image.REMOTE)
+
+    def test_share_refuses_to_overwrite_existing_image(self):
+        device_image = [b"user image"]
+        original_hash = hashlib.sha256(device_image[0]).hexdigest()
+
+        def fake_adb(args, **kwargs):
+            if args[3:5] == ["shell", "test"]:
+                return subprocess.CompletedProcess(args, 0, b"", b"")
+            if args[3] == "push":
+                device_image[0] = Path(args[-1]).read_bytes()
+            return subprocess.CompletedProcess(args, 0, b"", b"")
+
+        with patch.object(image.subprocess, "run", side_effect=fake_adb) as adb:
+            with self.assertRaisesRegex(SystemExit, "already exists"):
+                image.share("emulator-5556", 0)
+        self.assertEqual(hashlib.sha256(device_image[0]).hexdigest(), original_hash)
+        self.assertEqual(adb.call_count, 1)
+
+    def test_scale_prefers_override_size_and_falls_back_to_physical(self):
+        self.assertEqual(image.parse_wm_size("Physical size: 720x1600\nOverride size: 1000x2200"), (1000, 2200))
+        self.assertEqual(image.parse_wm_size("Physical size: 720x1600"), (720, 1600))
+
     def test_cleanup_matches_canonical_media_path_after_verifying_bytes(self):
         content = b"synthetic image"
         with tempfile.TemporaryDirectory() as directory:

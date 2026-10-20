@@ -51,14 +51,16 @@ Notifly offers two independent Sentry settings, both off by default:
 Neither setting sends notification bodies, shared images, screenshots, view
 hierarchies or transaction details such as amounts, merchants or accounts.
 Session replay is disabled. Sentry initializes only after at least one setting
-is enabled. Each type of transmission requires its corresponding setting;
-turning both off closes Sentry. Builds without a Sentry project configured show
+is enabled. New events require their corresponding setting; turning both off
+closes Sentry. Builds without a Sentry project configured show
 both settings as "Not available in this build" and never send reports or metrics.
 Usage consent stays on the device and is not included in exported backups.
 
 Two accepted limitations: crashes before the preference loads are not captured;
-data already queued before disabling a setting may be delivered if that setting
-is enabled again. The public policy is at https://notifly.bsumatra.dev/privacy.
+data already queued before disabling a setting may still be delivered after it is
+disabled, including while the other Sentry setting remains enabled. Turning both
+settings off closes Sentry but may not cancel envelopes already queued for delivery.
+The public policy is at https://notifly.bsumatra.dev/privacy.
 
 There are no advertising SDKs. Android backup is disabled. You can save a
 backup file yourself from Settings > Your data; it holds your accounts,

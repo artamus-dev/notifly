@@ -64,6 +64,7 @@ object CrashReporting {
                 o.isAttachViewHierarchy = false
                 o.sessionReplay.sessionSampleRate = 0.0
                 o.sessionReplay.onErrorSampleRate = 0.0
+                o.isEnableAutoSessionTracking = false
                 o.logs.isEnabled = true
                 o.tracesSampleRate = 1.0
                 o.metrics.isEnabled = true
