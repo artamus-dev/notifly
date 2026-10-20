@@ -687,7 +687,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                         val inbound = draft.type == TransactionType.TRANSFER && draft.inbound == true
                         val assignedId = if (inbound) state.value.toAccountId else state.value.accountId
                         val assigned = accounts.find { it.id == assignedId }
-                        val history = if (assignedId == null) historyGuess(accounts, transactions, draft.sourceApp, draft.title) else null
+                        val history = if (assignedId == null && draft.accountHint == null) historyGuess(accounts, transactions, draft.sourceApp, draft.title, inbound) else null
                         val guessedId = assigned?.id ?: history?.id
                         mutableState.value = state.value.copy(
                             accountId = if (!inbound && history != null) history.id else state.value.accountId,

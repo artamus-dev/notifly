@@ -110,6 +110,18 @@ class AccountPickerTest {
         assertEquals(accounts[1], historyGuess(accounts, txs, "com.maya", "Grab"))
     }
 
+    @Test fun historyGuessInboundCountsReceivingAccount() {
+        val accounts = listOf(account(1), account(2))
+        val txs = listOf(tx(1, toAccountId = 2), tx(1, toAccountId = 2))
+        assertEquals(accounts[1], historyGuess(accounts, txs, "com.maya", "Grab", inbound = true))
+        assertEquals(accounts[0], historyGuess(accounts, txs, "com.maya", "Grab"))
+    }
+
+    @Test fun historyGuessInboundNullWithoutDestination() {
+        val accounts = listOf(account(1), account(2))
+        assertNull(historyGuess(accounts, listOf(tx(1), tx(2)), "com.maya", "Grab", inbound = true))
+    }
+
     @Test fun explainGuessLastFourWhenHintMatches() {
         val a = account(1, lastFour = "1234", linkedApps = setOf("com.maya"))
         assertEquals(AccountGuess.LAST_FOUR, explainGuess(a, listOf(a), "com.maya", "1234"))

@@ -131,13 +131,14 @@ fun explainGuess(account: Account, accounts: List<Account>, sourceApp: String, a
     else -> AccountGuess.NAME
 }
 
-/** Most-used non-archived account for confirmed transactions with the same app and title; null on tie or no history. */
-fun historyGuess(accounts: List<Account>, transactions: List<Transaction>, sourceApp: String?, title: String): Account? {
+/** Most-used non-archived account for confirmed transactions with the same app and title; null on tie or no history. [inbound] counts the receiving side of transfers. */
+fun historyGuess(accounts: List<Account>, transactions: List<Transaction>, sourceApp: String?, title: String, inbound: Boolean = false): Account? {
     if (sourceApp == null || title.isBlank()) return null
     val live = accounts.filter { !it.archived }.associateBy { it.id }
     val counts = transactions.filter { it.status == TransactionStatus.CONFIRMED && it.sourceApp == sourceApp &&
-        it.title.trim().equals(title.trim(), ignoreCase = true) && it.accountId in live }
-        .groupingBy { it.accountId }.eachCount()
+        it.title.trim().equals(title.trim(), ignoreCase = true) }
+        .mapNotNull { if (inbound) it.toAccountId else it.accountId }.filter { it in live }
+        .groupingBy { it }.eachCount()
     val best = counts.maxByOrNull { it.value } ?: return null
     if (counts.count { it.value == best.value } > 1) return null
     return live[best.key]
