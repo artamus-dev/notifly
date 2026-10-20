@@ -139,7 +139,7 @@ them: recording the ₱36,000 purchase **and** the monthly ₱3,000 counts the p
 | Spending in Insights | ₱3,000 a month for 12 months | ₱36,000 in the purchase month |
 | Card's debt in Notifly | Matches the statement: billed installments only | Everything owed, including unbilled installments |
 | Credit utilization | Understated until fully billed | Matches what the bank holds |
-| Schedule, reminders, progress | Debts tab, plus "Debt payments" on the Bills tab | None |
+| Schedule, reminders, progress | Debts tab, plus "Debt payments" on the Bills tab | None, unless you add a [schedule-only debt](#b--schedule-only-debt-accurate-utilization-and-installment-tracking) |
 | Upcoming dues (card's "owed") | Close to the statement amount | Includes the months not billed yet |
 
 ### A. Monthly installment + Debt (recommended)
@@ -175,7 +175,37 @@ already billed as **Already paid before tracking** on the debt.
 Confirm the ₱36,000 purchase as an **expense on the card**. Pay the card with
 transfers as usual. Don't create a debt: you'd have no expenses to link, because the
 monthly ₱3,000 isn't recorded separately. Use this for short or small plans, or when
-seeing your real credit utilization matters more than spreading the cost.
+seeing your real credit utilization matters more than spreading the cost. To track
+the schedule too, add a schedule-only debt (below).
+
+### B + schedule-only debt: accurate utilization and installment tracking
+
+No method gives both automatically: a debt's progress comes only from linked
+expenses (`DebtStatus` in `Debt.kt`), and a card's utilization comes only from its
+transactions (`creditUtilizationPercent` in `ui/Accounts.kt`). To get both, record
+the purchase with method B and add a debt that **never has transactions linked**.
+Move its progress forward by hand with **Already paid before tracking**, a field that
+"counts toward what's paid without adding old transactions".
+
+1. Confirm the ₱36,000 purchase as an **expense on the card** (method B). Utilization
+   and the headline balance now include the whole plan.
+2. **Debts → Add debt** with the same terms as method A, step 2. Leave **Money
+   received** as None and **Already paid before tracking** at the installments
+   already billed (0 for a new plan).
+3. **Each statement**: edit the debt and raise **Already paid before tracking** by
+   ₱3,000. The debt then shows what's left to bill and the next billing date.
+4. **Pay the card** with one **transfer**, as usual.
+
+Rules for this debt, or the plan is counted twice:
+
+- **Never** tap **Record payment** or **Link existing** on it, including from its row
+  under Bills → Debt payments. Either one adds a second ₱3,000 expense, or counts an
+  existing expense toward the plan a second time.
+- Its row on the Bills tab and the Debts tab badge show the installment as due until
+  you raise Already paid. That is the reminder to update it, not a payment to make.
+- The card's "owed" in upcoming dues still includes the months not billed yet
+  ([KI-022](../KNOWN_ISSUES.md)). For the statement amount, subtract what the debt
+  shows as left.
 
 ## Revolving balance with installments
 
