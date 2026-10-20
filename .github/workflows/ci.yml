@@ -12,6 +12,9 @@ on:
       - '.claude/**'
       - '.mcp.json'
       - '.impeccable/**'
+      # Other workflows and repo metadata cannot affect the Android build; ci.yml itself still runs.
+      - '.github/**'
+      - '!.github/workflows/ci.yml'
       - 'VERSION'
   push:
     branches:
@@ -24,6 +27,9 @@ on:
       - '.claude/**'
       - '.mcp.json'
       - '.impeccable/**'
+      # Other workflows and repo metadata cannot affect the Android build; ci.yml itself still runs.
+      - '.github/**'
+      - '!.github/workflows/ci.yml'
       # Release Metadata commits only CHANGELOG.md and VERSION after the release already shipped.
       - 'VERSION'
 
