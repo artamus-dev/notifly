@@ -67,6 +67,25 @@ spans such as database and screen spans pass through unchanged.
 descriptions and data in `setBeforeSendTransaction`, or to drop auto
 instrumentation and keep the manual `CrashReporting.trace` spans.
 
+### KI-029: Ambiguous alerts from a multi-account app go to its primary account
+
+- **Status:** Open
+- **Severity:** Low
+- **Area:** parser
+- **Affects:** Apps with several linked accounts, such as a wallet, savings and credit in one app
+- **Found:** 2026-10-20
+- **Tracking:** none
+
+**Symptoms:** An alert that has no last-four digits and no account name lands on the app's primary
+account, so a savings alert can show under the wallet. The row is still `NEEDS_REVIEW` and editable. The
+account editor cannot change which account is primary. An existing account named like a catalog account
+counts as added and stays unlinked; there is no "link existing" yet.
+
+**Cause:** With several linked accounts there is no single candidate, so `defaultFor` in
+`shared/src/commonMain/kotlin/ph/notifly/domain/model/Account.kt` uses the one marked primary.
+
+**Workaround:** Review the account on the transaction. Link an existing account from its editor.
+
 ### KI-020: A debug reinstall can leave the app on a blank screen
 
 - **Status:** Open

@@ -19,7 +19,7 @@ data class AccountEntity(
 
 @Entity(tableName = "account_apps", primaryKeys = ["accountId", "packageName"], foreignKeys = [
     ForeignKey(entity = AccountEntity::class, parentColumns = ["id"], childColumns = ["accountId"], onDelete = ForeignKey.CASCADE)])
-data class AccountAppEntity(val accountId: Long, val packageName: String)
+data class AccountAppEntity(val accountId: Long, val packageName: String, @ColumnInfo(defaultValue = "0") val isPrimary: Boolean = false)
 
 @Entity(tableName = "categories", indices = [Index(value = ["type", "nameKey"], unique = true)])
 data class CategoryEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -57,8 +57,9 @@ data class CapturedDraftEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0
  */
 fun AccountEntity.toDomain(links: List<AccountAppEntity>) = Account(id, name, AccountType.valueOf(type),
     cardType, lastFour, freeTransfer, balanceMinor, Instant.fromEpochMilliseconds(balanceAsOfMillis),
-    dueDate, statementDate, archived, links.filter { it.accountId == id }.map { it.packageName }.toSet(), creditLimitMinor,
-    excludedFromBalance, pinned = pinned)
+    dueDate, statementDate, archived, links.filter { it.accountId == id }.map { it.packageName }.toSet(),
+    primaryApps = links.filter { it.accountId == id && it.isPrimary }.map { it.packageName }.toSet(),
+    creditLimitMinor = creditLimitMinor, excludedFromBalance = excludedFromBalance, pinned = pinned)
 fun CategoryEntity.toDomain() = Category(id, name, TransactionType.valueOf(type), archived, budgetMinor, parentId)
 fun BudgetGroupEntity.toDomain(members: List<BudgetGroupCategoryEntity>) = BudgetGroup(id, name, fixedLimitMinor,
     incomeBasisPoints, members.map { it.categoryId }.toSet())
@@ -181,6 +182,7 @@ interface LedgerDao : TransactionDao {
     @Upsert suspend fun upsertCategory(category: CategoryEntity): Long
     @Insert suspend fun insertLinks(links: List<AccountAppEntity>)
     @Query("DELETE FROM account_apps WHERE accountId = :id") suspend fun clearLinks(id: Long)
+    @Query("UPDATE account_apps SET isPrimary = 0 WHERE packageName = :pkg AND accountId != :id") suspend fun clearPrimary(pkg: String, id: Long)
     @Query("SELECT EXISTS(SELECT 1 FROM allowed_apps WHERE packageName = :pkg AND finance = 1)") suspend fun financeApp(pkg: String): Boolean
     @Query("SELECT COUNT(*) FROM transactions WHERE accountId = :id OR toAccountId = :id") suspend fun references(id: Long): Int
     @Query("DELETE FROM accounts WHERE id = :id") suspend fun removeAccount(id: Long)
@@ -214,7 +216,8 @@ interface LedgerDao : TransactionDao {
             account.creditLimitMinor, account.excludedFromBalance, account.pinned))
         val id = account.id.takeIf { it != 0L } ?: inserted
         clearLinks(id)
-        insertLinks(account.linkedApps.map { AccountAppEntity(id, it) })
+        insertLinks(account.linkedApps.map { AccountAppEntity(id, it, it in account.primaryApps) })
+        account.primaryApps.forEach { clearPrimary(it, id) }
         return id
     }
 

@@ -22,6 +22,8 @@ data class Account(
     val statementDate: Int? = null,
     val archived: Boolean = false,
     val linkedApps: Set<String> = emptySet(),
+    /** Apps for which this account catches alerts that name no account. Always a subset of [linkedApps]. */
+    val primaryApps: Set<String> = emptySet(),
     val creditLimitMinor: Long? = null,
     /** "Lock funds": savings you don't plan to touch, shown on Home but left out of the headline balance and accounts total. */
     val excludedFromBalance: Boolean = false,
@@ -41,6 +43,7 @@ data class Account(
         require(statementDate == null || statementDate in 1..31) { "Statement day must be 1–31." }
         require(creditLimitMinor == null || creditLimitMinor > 0) { "Enter a credit limit above zero." }
         require(!excludedFromBalance || type != AccountType.CARD) { "Card debt can't be locked." }
+        require(linkedApps.containsAll(primaryApps)) { "A primary app must be linked." }
         require(type == AccountType.CARD || (cardType == null && dueDate == null && statementDate == null && creditLimitMinor == null))
     }
 }
@@ -92,32 +95,42 @@ fun billingDate(year: Int, month: Int, day: Int): LocalDate {
     return LocalDate(year, month, minOf(day, last.day))
 }
 
-/** Only linked accounts are candidates. An explicit contradictory identifier prevents fallback. */
-fun resolveAccount(accounts: List<Account>, sourceApp: String, body: String): Account? {
+/**
+ * Only linked accounts are candidates. An explicit contradictory identifier prevents fallback.
+ * [primaryFallback] lets the primary catch an alert that names no account; transfers turn it off, because a
+ * guess there would move money between the wrong accounts.
+ */
+fun resolveAccount(accounts: List<Account>, sourceApp: String, body: String, primaryFallback: Boolean = true): Account? {
     val candidates = accounts.filter { !it.archived && sourceApp in it.linkedApps }
-    return matchAccount(candidates, body, true)
+    return matchAccount(candidates, body, candidates.defaultFor(sourceApp, primaryFallback))
 }
 
-private fun matchAccount(candidates: List<Account>, body: String, allowSingle: Boolean): Account? {
+/** The account that catches [pkg] alerts naming no account: the only linked one, else (if [primary]) the one marked primary. */
+fun List<Account>.defaultFor(pkg: String, primary: Boolean = true): Account? {
+    val linked = filter { !it.archived && pkg in it.linkedApps }
+    return linked.singleOrNull() ?: if (primary) linked.singleOrNull { pkg in it.primaryApps } else null
+}
+
+private fun matchAccount(candidates: List<Account>, body: String, fallback: Account?): Account? {
     val identifiers = Regex("(?i)(?:ending(?:\\s+in)?|ends(?:\\s+in)?|(?:account|acct|card)(?:\\s+(?:number|no\\.?))?)\\s*[:#*xX. -]*([0-9]{4,})\\b")
         .findAll(body).map { it.groupValues[1].takeLast(4) }.toSet()
     if (identifiers.isNotEmpty()) return candidates.filter { it.lastFour in identifiers }.singleOrNull()
     val named = candidates.filter { Regex("(?i)(?<![\\p{L}\\p{N}])${Regex.escape(it.name)}(?![\\p{L}\\p{N}])").containsMatchIn(body) }
-    return named.singleOrNull() ?: candidates.singleOrNull().takeIf { named.isEmpty() && allowSingle }
+    return named.singleOrNull() ?: fallback.takeIf { named.isEmpty() }
 }
 
 /** For a transfer, separate the named counterparty from the notification's own account. */
 fun resolveTransactionAccounts(accounts: List<Account>, sourceApp: String, body: String,
     type: TransactionType, inbound: Boolean?): Pair<Account?, Account?> {
-    if (type != TransactionType.TRANSFER || inbound == null) return resolveAccount(accounts, sourceApp, body) to null
+    if (type != TransactionType.TRANSFER || inbound == null) return resolveAccount(accounts, sourceApp, body, primaryFallback = type != TransactionType.TRANSFER) to null
     val from = Regex("(?is)\\bfrom\\s+(.+?)(?=\\s+to\\s+|[;\\n]|$)").find(body)
     val to = Regex("(?is)\\bto\\s+(.+?)(?=\\s+from\\s+|[;\\n]|$)").find(body)
     val counterparty = if (inbound) from else to
     val ownSegment = (if (inbound) to else from)?.groupValues?.get(1)
         ?: counterparty?.let { body.removeRange(it.range) } ?: body
-    val own = resolveAccount(accounts, sourceApp, ownSegment)
+    val own = resolveAccount(accounts, sourceApp, ownSegment, primaryFallback = false)
     val other = counterparty?.groupValues?.get(1)?.let { text ->
-        matchAccount(accounts.filter { !it.archived && it.id != own?.id }, text, false)
+        matchAccount(accounts.filter { !it.archived && it.id != own?.id }, text, null)
     }
     return if (inbound) other to own else own to other
 }

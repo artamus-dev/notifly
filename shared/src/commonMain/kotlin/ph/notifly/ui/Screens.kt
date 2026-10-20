@@ -1889,7 +1889,7 @@ fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
                 modifier = Modifier.toggleable(checked, role = androidx.compose.ui.semantics.Role.Switch) { model.toggle(app) },
                 colors = plain,
                 leadingContent = { AppIcon(app.packageName, app.label) },
-                supportingContent = { Text("${app.kind} · ${app.capturedCount} captures") },
+                supportingContent = { Text(s.suggested[app.packageName]?.suggestion() ?: "${app.kind} · ${app.capturedCount} captures") },
                 trailingContent = { Switch(checked, onCheckedChange = null) },
             )
         }
@@ -2082,3 +2082,6 @@ internal fun ThemeModeChoices(selected: ThemeMode, choose: (ThemeMode) -> Unit) 
     }
 }
 private val IdSetSaver = Saver<Set<Long>, Any>(save = { it.toLongArray() }, restore = { (it as LongArray).toSet() })
+
+private fun CatalogApp.suggestion() = if (!finance) "Suggested"
+    else "Suggested · " + accounts.joinToString(", ") { it.type.name.lowercase() }.replaceFirstChar { it.uppercase() }

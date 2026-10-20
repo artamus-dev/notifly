@@ -45,6 +45,10 @@ recognised text stay on the device and no SDK reports usage. The optional accura
 model is downloaded from GitHub only when the user turns it on; the request sends
 no user data, so it adds nothing to the data-safety declaration.
 
+The app also fetches its app catalog (`app_catalog.json`) from GitHub at most once a day. Unlike the
+opt-in model this is automatic, but the request is a bare GET that sends no user data, so it adds
+nothing to the declaration either.
+
 ## Release gates
 
 - Publish the final privacy-policy URL and operator contact information.

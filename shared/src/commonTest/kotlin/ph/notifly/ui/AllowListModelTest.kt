@@ -4,6 +4,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.test.*
+import ph.notifly.data.catalog.StaticAppCatalog
 import ph.notifly.domain.model.AllowedApp
 import ph.notifly.domain.repository.FakeAllowListRepository
 import kotlin.test.*
@@ -20,7 +21,7 @@ class AllowListModelTest {
     private fun checkModel(finance: Boolean = false, check: suspend TestScope.(AllowListModel, FakeAllowListRepository) -> Unit) = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val repository = FakeAllowListRepository().apply { seed(*apps) }
-        val model = AllowListModel(repository, finance)
+        val model = AllowListModel(repository, StaticAppCatalog(), finance)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.state.collect() }
         try { runCurrent(); check(model, repository) }
         finally { model.viewModelScope.cancel(); runCurrent(); Dispatchers.resetMain() }

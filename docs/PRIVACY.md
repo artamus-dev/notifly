@@ -25,6 +25,10 @@ anywhere. The recognised text follows the same raw-text rules as notifications.
 The optional accurate model is downloaded from GitHub only when you turn it on;
 the request carries no data from the app.
 
+Notifly also fetches a list of known banking and shopping apps from GitHub, at most once a day, to
+suggest which of your installed apps to listen to. The request carries no data from the app, and the
+matching against your installed apps happens on your device.
+
 Non-reversible notification fingerprints are retained locally to prevent duplicate
 transactions after the log is cleared. They contain no raw text and are removed
 when app data is cleared or the app is uninstalled.

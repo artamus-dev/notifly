@@ -128,6 +128,13 @@ oversized provider handoff fixes belong to T3, whose source is outside this repo
 Stop after one unchanged failure/retry; continue independent work instead of polling
 or repeating the same repair. Never remove another session's locks or stop its emulator.
 
+## App catalog
+
+`shared/src/commonMain/composeResources/files/app_catalog.json` lists known finance apps and recommended
+apps. Add a package only after checking its Play Store page (`play.google.com/store/apps/details?id=`);
+never guess an ID. `AndroidAppCatalogTest` validates the file. Installed apps read the bundled copy, and
+other users get a change within a day of it merging to `master`, via the raw GitHub URL.
+
 ## Delegation and recovery
 
 Read the live provider/model catalog rather than guessing availability. Use the

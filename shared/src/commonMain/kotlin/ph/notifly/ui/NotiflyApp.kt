@@ -167,6 +167,7 @@ fun NotiflyApp(
     val realCaptures = koinInject<CaptureRepository>()
     val realBills = koinInject<BillRepository>()
     val realDebts = koinInject<DebtRepository>()
+    val catalog = koinInject<AppCatalogRepository>()
     var demo by rememberSaveable { mutableStateOf(demo) }
     var barsDarkOverride by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(demo) { onDemoChanged(demo) }
@@ -262,11 +263,11 @@ fun NotiflyApp(
                 AppDestination("Assign accounts", snackbar, onBack = onBack, maxWidth = FormWidth) { AccountReviewScreen(m) }
             },
             "allow-list" to { onBack ->
-                val m = viewModel(key = "settings-pane-allow-list") { AllowListModel(apps) }; Events(m, handle)
+                val m = viewModel(key = "settings-pane-allow-list") { AllowListModel(apps, catalog) }; Events(m, handle)
                 AppDestination("Allowed apps", snackbar, onBack = onBack, maxWidth = FormWidth) { AllowListScreen(m) }
             },
             "finance-apps" to { onBack ->
-                val m = viewModel(key = "settings-pane-finance-apps") { AllowListModel(apps, finance = true) }; Events(m, handle)
+                val m = viewModel(key = "settings-pane-finance-apps") { AllowListModel(apps, catalog, finance = true) }; Events(m, handle)
                 AppDestination("Finance apps", snackbar, onBack = onBack, maxWidth = FormWidth) { AllowListScreen(m) }
             },
             "log" to { onBack ->
@@ -452,13 +453,26 @@ fun NotiflyApp(
                 composable("budgets") { settingsPaneBodies.getValue("budgets").invoke { if (!nav.popBackStack()) navigation.navigate("home") } }
                 composable("pay-schedule") { settingsPaneBodies.getValue("pay-schedule").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
                 composable("allow-list") { settingsPaneBodies.getValue("allow-list").invoke { if (!nav.popBackStack()) navigation.navigate("home") } }
-                composable("choose-apps") { val m = viewModel { AllowListModel(apps) }; Events(m, handle)
+                composable("choose-apps") { val m = viewModel { AllowListModel(apps, catalog) }; Events(m, handle)
                     val finish = viewModel { OnboardingModel(preferences) }; Events(finish, handle)
+                    val setup = viewModel(key = "choose-apps-setup") { AccountSetupModel(catalog, ledger, apps, null) }
+                    val setupState by setup.state.collectAsState()
                     FoldableRegion(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
                         Box(Modifier.widthIn(max = FormWidth).fillMaxSize()) {
-                            AllowListScreen(m, onFinish = finish::finish)
+                            AllowListScreen(m, onFinish = { if (setupState.pending) navigation.navigate("setup-accounts?onboarding=true") else finish.finish() })
                         }
                     } }
+                composable("setup-accounts?apps={apps}&onboarding={onboarding}", arguments = listOf(
+                    navArgument("apps") { type = NavType.StringType; nullable = true; defaultValue = null },
+                    navArgument("onboarding") { type = NavType.BoolType; defaultValue = false })) { entry ->
+                    val targets = entry.arguments?.read { if (contains("apps")) getStringOrNull("apps") else null }?.split(',')?.toSet()
+                    val onboarding = entry.arguments?.read { getBoolean("onboarding") } ?: false
+                    val m = viewModel { AccountSetupModel(catalog, ledger, apps, targets, createSavedStateHandle()) }; Events(m, handle)
+                    val finish = viewModel { OnboardingModel(preferences) }; Events(finish, handle)
+                    val done: () -> Unit = { if (onboarding) finish.finish() else if (!nav.popBackStack()) navigation.navigate("home") }
+                    if (onboarding) FoldableRegion(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+                        Box(Modifier.widthIn(max = FormWidth).fillMaxSize()) { AccountSetupScreen(m, done) }
+                    } else AppDestination("Set up accounts", snackbar, onBack = done, maxWidth = FormWidth, sticky = true) { AccountSetupScreen(m, done) } }
                 composable("finance-apps") { settingsPaneBodies.getValue("finance-apps").invoke { if (!nav.popBackStack()) navigation.navigate("home") } }
                 composable("edit/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
