@@ -95,7 +95,6 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     private val crashReportingKey = booleanPreferencesKey("crash_reporting")
     private val accurateOcrKey = booleanPreferencesKey("accurate_ocr")
     private val usageStatisticsKey = booleanPreferencesKey("usage_statistics")
-    private val usageStatisticsKey = booleanPreferencesKey("usage_statistics")
     private val pinHashKey = stringPreferencesKey("pin_hash")
     private val pinSaltKey = stringPreferencesKey("pin_salt")
     private val biometricKey = booleanPreferencesKey("biometric_unlock")
@@ -146,7 +145,6 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     val crashReporting = data.map { it[crashReportingKey] ?: false }
     /** The user chose the downloaded accurate text recognition model. Not backed up: the file stays on this device. */
     val accurateOcr = data.map { it[accurateOcrKey] ?: false }
-    val usageStatistics = data.map { it[usageStatisticsKey] ?: false }
     val usageStatistics = data.map { it[usageStatisticsKey] ?: false }
     /** Reads the lock settings without the cosmetic fallback: any failure is [PinState.Unreadable], never "no PIN". */
     val pinState: Flow<PinState> = store.data.map(::pinStateOf)
@@ -238,7 +236,6 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     suspend fun setKeepRawText(value: Boolean) { store.edit { it[retentionKey] = value } }
     suspend fun setCrashReporting(value: Boolean) { store.edit { it[crashReportingKey] = value } }
     suspend fun setAccurateOcr(value: Boolean) { store.edit { it[accurateOcrKey] = value } }
-    suspend fun setUsageStatistics(value: Boolean) { store.edit { it[usageStatisticsKey] = value } }
     suspend fun setUsageStatistics(value: Boolean) { store.edit { it[usageStatisticsKey] = value } }
     /**
      * Stores the reminder lead time in days (zero means due day); null disables reminders.
