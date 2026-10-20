@@ -14,13 +14,13 @@ internal object AmountContexts {
     private val compact = Regex("(?i)(?<![a-z0-9_.,])($number)(k)(?![a-z0-9_]|[.,][0-9])")
     private val tokens = Regex("[^$space]+")
     val inbound = listOf("received", "credited", "refund", "refunded", "deposited", "cash in", "cashback", "salary", "payroll", "added", "payout", "reimbursement", "incoming", "client paid")
-    val outbound = listOf("paid", "payment", "debited", "sent", "purchase", "purchased", "withdrawn", "withdrawal", "cash out", "charged", "transferred", "spent", "repayment", "approved transaction", "credit transaction", "card transaction")
+    val outbound = listOf("paid", "payment", "debited", "sent", "purchase", "purchased", "withdrawn", "withdrawal", "cash out", "charged", "transferred", "spent", "repayment", "approved transaction", "credit transaction", "card transaction", "deducted", "transaction of", "for the amount of")
     val documents = listOf("receipt", "invoice")
     val bills = listOf("bill amount", "amount due", "bill of", "statement balance", "bill is", "loan repayment of", "SLoan has an amount of")
     val holds = listOf("hold", "pre-auth", "preauth", "authorization hold", "may differ")
     private val balances = listOf("balance is", "available balance", "current balance", "new balance", "balance:", "as of")
     private val noise = listOf("price change", "price alert", "price drop", "tracked flight", "tracked price", "prices updated", "offer", "save", "discount", "estimate", "budget", "otp", "verification code", "received this email", "mailing list", "newsletter")
-    val incomplete = listOf("failed", "declined", "decline", "rejected", "reject", "denied", "not approved", "not authorized", "not authorised", "unsuccessful", "pending", "cancelled", "canceled")
+    val incomplete = listOf("failed", "declined", "decline", "rejected", "reject", "denied", "not approved", "not authorized", "not authorised", "unsuccessful", "pending", "cancelled", "canceled", "will be debited", "will be deducted", "will be charged")
     private val failure = Regex("(?i)\\b(?:declin(?:e|ed)|reject(?:ed)?|denied|not$ws+approved|not$ws+authori[sz]ed|failed|unsuccessful)\\b")
     private val completedRefund = Regex("(?is)(?:\\b(?:received$ws+)?refund$ws+of$ws+.{0,40}\\bfor$ws+the$ws+rejected$ws+payment\\b|\\brefund$ws+of$ws+.{0,30}\\bcredited$ws+after$ws+the$ws+payment$ws+was$ws+denied\\b|\\bpayment$ws+rejected\\b.{0,30}\\byou$ws+were$ws+refunded\\b)")
     private val pendingRefund = Regex("(?i)\\brefund\\b.{0,30}\\b(?:pending|processing|not$ws+completed)\\b")
@@ -52,8 +52,12 @@ internal object AmountContexts {
     data class Evidence(val word: String, val distance: Int, val lines: Int)
     data class Context(val match: MatchResult, val text: String, val start: Int, val cue: Evidence?, val blocked: Boolean) {
         fun nearest(words: Collection<String>) = nearest(text, words, match.range.first - start, match.range.last + 1 - start)
-        val factor: Double get() = if (blocked || cue == null) 0.0 else
-            (1.0 - 0.04 * maxOf(0, cue.distance - 2) - 0.08 * cue.lines).coerceAtLeast(0.0)
+        val factor: Double get() = when {
+            blocked -> 0.0
+            // Uncued money caps direction at 0.5 so it reaches review instead of a silent `other`.
+            cue == null -> 0.5
+            else -> (1.0 - 0.04 * maxOf(0, cue.distance - 2) - 0.08 * cue.lines).coerceAtLeast(0.0)
+        }
     }
 
     fun nearest(text: String, words: Collection<String>, start: Int, end: Int): Evidence? = words.flatMap { word ->
