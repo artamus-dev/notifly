@@ -2,6 +2,25 @@
 
 Generated from published GitHub releases. Do not edit by hand.
 
+## [v0.9.0](https://github.com/kryoware/notifly/releases/tag/v0.9.0) — 2026-10-20
+
+<!-- Release notes generated using configuration in .github/release.yml at v0.9.0 -->
+
+## What's Changed
+### ✨ Features
+* feat: expand insights and harden Android capture and state recovery by @kryoware in https://github.com/kryoware/notifly/pull/103
+
+### 🛠️ Other Changes
+* ci: ignore VERSION changes and extend adb install timeout by @kryoware in https://github.com/kryoware/notifly/pull/98
+* ci: stabilise HomeAccountsTest move helper and ignore .test compose versions by @kryoware in https://github.com/kryoware/notifly/pull/99
+* chore(deps): bump the gradle-minor group with 6 updates by @dependabot[bot] in https://github.com/kryoware/notifly/pull/101
+* chore(deps): bump actions/setup-java from 6.0.1 to 6.1.0 in the actions group by @dependabot[bot] in https://github.com/kryoware/notifly/pull/100
+* ci: run bash workflow steps with bash on self-hosted runner by @kryoware in https://github.com/kryoware/notifly/pull/104
+* ci: run bash steps with Git Bash, not WSL, on self-hosted runner by @kryoware in https://github.com/kryoware/notifly/pull/105
+
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.8.4...v0.9.0
+
 ## [v0.8.4](https://github.com/kryoware/notifly/releases/tag/v0.8.4) — 2026-10-17
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.8.4 -->
