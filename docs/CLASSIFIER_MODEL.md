@@ -14,7 +14,7 @@ with push access are trusted with it; fork PRs never receive it. Builds without 
 and skip only the three model-dependent tests in `ModelNotificationParserTest`.
 Release builds fail without it.
 
-The asset is a 123,000-byte, format-version-2 export (release `2026-10-18`) from
+The asset is a 122,777-byte, format-version-3 export (release `2026-10-20`) from
 the `notifly-model` training project: character 3–5 gram TF-IDF and logistic regression with int8
 weights. Kotlin performs inference using Android's built-in JSON support and
 standard math. No network, downloaded model, GPU or extra ML runtime is needed.
@@ -38,7 +38,11 @@ using exact `Long` minor units.
   `unreceived` do not match `hold`, `paid` or `received`. Training and inference
   use the same amount window. Transaction probability decreases with word/line
   distance; nearby balance, price/promotion and incomplete-payment notices are
-  rejected. Completed refunds for earlier rejected payments remain income; failed
+  rejected, as is future debit wording (`will be deducted`). An amount with no
+  nearby direction word keeps at most 0.5 direction probability, so it falls back
+  to the rules instead of being confidently `other`. Version 3 appends `qqin`/`qqout`
+  tokens for "X paid you" / "you paid X" wording, which character n-grams
+  cannot separate. Completed refunds for earlier rejected payments remain income; failed
   refunds and ambiguous completion statuses are rejected. A distant email footer
   cannot establish an incoming payment.
 - `PHP10000.00` remains 10,000 pesos. `400K` becomes 400,000, `20k` becomes
@@ -107,8 +111,9 @@ and shared `AmountContext.kt` helper in agreement with `classifier.py` and
 probabilities, numeric invariance, filtering, rule fallback and a capture-to-Room
 check that verifies review status, zero confirmed balance, privacy and deduplication.
 `shared/src/androidUnitTest/resources/notifications.regression.json` replays the
-78 regression cases, retaining the existing 62 cases and adding the six October
-loan/cashback screenshots plus nine guards from the training project and a bare-amount footer guard. Related
+82 regression cases, retaining the existing 62 cases and adding the six October
+loan/cashback screenshots plus nine guards from the training project, a bare-amount footer guard
+and four version-3 cue/agency guards. Related
 training templates exist; passing these checks
 demonstrates regression behavior, not accuracy on unseen notifications.
 

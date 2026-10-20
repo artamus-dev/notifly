@@ -76,5 +76,9 @@
   {"id":"cashback-promotion-only","source":"Maya","text":"Earn up to PHP100 cashback when you spend with your Maya Card. Offer ends tomorrow.","type":null,"model_direction":"other"},
   {"id":"loan-paid-unicode-whitespace","source":"MariBank","text":"Successfully  PAID 4,200.75 for Mari Loan.","type":"expense","amount_minor":420075,"model_direction":"expense","model_confident":true,"parser_review_reason":"uncategorized"},
   {"id":"unidentified-loan-bare-currency","source":"Bank","text":"Successfully paid 3,175.50 for a loan.","type":null,"no_amount":true},
-  {"id":"bare-gcash-distant-failure-footer","source":"GCash","text":"You have received 500.00 of GCash from ALEX REYES. Ref 123. For questions about any of your failed or reversed transaction, contact our support hotline.","type":"income","amount_minor":50000}
+  {"id":"bare-gcash-distant-failure-footer","source":"GCash","text":"You have received 500.00 of GCash from ALEX REYES. Ref 123. For questions about any of your failed or reversed transaction, contact our support hotline.","type":"income","amount_minor":50000},
+  {"id":"future-auto-debit","source":"Bank","text":"Auto-debit scheduled: PHP 1,500 will be deducted from your account on Oct 25.","type":null,"model_direction":"other"},
+  {"id":"deducted-cue","source":"Bank","text":"PHP 1,200.00 was deducted from your account for Meralco.","type":"expense","amount_minor":120000,"model_direction":"expense"},
+  {"id":"agency-you-paid","source":"GCash","text":"You paid PHP 500.00 to Alex. Ref 123.","type":"expense","amount_minor":50000,"model_direction":"expense"},
+  {"id":"agency-curly-apostrophe","source":"GCash","text":"You’ve received PHP 500.00 from Alex.","type":"income","amount_minor":50000,"model_direction":"income"}
 ]

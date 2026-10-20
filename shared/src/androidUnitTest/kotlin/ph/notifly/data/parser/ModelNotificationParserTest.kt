@@ -77,7 +77,8 @@ class ModelNotificationParserTest {
             assertTrue(context.factor <= previous)
             previous = context.factor
         }
-        assertEquals(0.0, AmountContexts.select("Paid " + "word ".repeat(10) + "PHP100")!!.factor)
+        assertEquals(0.5, AmountContexts.select("Paid " + "word ".repeat(10) + "PHP100")!!.factor)
+        assertEquals(0.0, AmountContexts.select("Your current balance is PHP400K.")!!.factor)
         for (lines in 0..2) assertEquals(1 - .08 * lines,
             AmountContexts.select("Paid" + "\n".repeat(lines) + " PHP100")!!.factor, 1e-12)
     }
@@ -90,10 +91,10 @@ class ModelNotificationParserTest {
         assertEquals("income", original.direction)
         assertEquals(null, original.label) // Direction alone never proves account ownership.
         assertEquals("unknown_ownership", original.reason)
-        // Reference values from classifier.py using the 2026-10-18 asset pinned in tools/fetch_model.sh.
-        assertEquals(0.9242449097976692, original.confidence, 1e-9)
-        assertEquals(0.04498353860088975, original.probabilities.getValue("expense"), 1e-9)
-        assertEquals(0.030771551601441183, original.probabilities.getValue("other"), 1e-9)
+        // Reference values from classifier.py using the 2026-10-20 asset pinned in tools/fetch_model.sh.
+        assertEquals(0.9817053326772661, original.confidence, 1e-9)
+        assertEquals(0.008324625198359473, original.probabilities.getValue("expense"), 1e-9)
+        assertEquals(0.009970042124374245, original.probabilities.getValue("other"), 1e-9)
         assertTrue(classifier.demoOnly)
     }
 
