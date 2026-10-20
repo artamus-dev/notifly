@@ -67,3 +67,14 @@ class CleanupTest(unittest.TestCase):
                     self.assertTrue(stamp.exists())
                     self.assertTrue(all(call.args[2] not in ("rm", "content")
                                         for call in adb.call_args_list))
+
+
+class ShareTest(unittest.TestCase):
+    def test_existing_destination_aborts_before_stamp_or_push(self):
+        with tempfile.TemporaryDirectory() as directory:
+            stamp = Path(directory) / "stamp"
+            with patch.object(image, "STAMP", stamp), patch.object(image, "adb", return_value="exists\n") as adb:
+                with self.assertRaises(SystemExit):
+                    image.share("emulator-5556", 0)
+                self.assertFalse(stamp.exists())
+                self.assertFalse(any(call.args[1] == "push" for call in adb.call_args_list))

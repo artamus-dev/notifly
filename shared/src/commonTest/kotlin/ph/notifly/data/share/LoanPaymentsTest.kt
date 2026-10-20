@@ -2,6 +2,7 @@ package ph.notifly.data.share
 
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import ph.notifly.data.parser.LoanParser
 import ph.notifly.domain.model.*
 import kotlin.test.*
 import kotlin.time.Instant
@@ -45,6 +46,22 @@ class LoanPaymentsTest {
         }
         assertTrue(LoanDraft("[TEST] malformed paid", payments = listOf(LoanDraftPayment(1, 0, null, true)))
             .paidPaymentDrafts(fallback, TimeZone.UTC).isEmpty())
+    }
+
+    @Test fun zeroPaidSummaryDoesNotCreateAnInstallmentDraft() {
+        val text = """
+            [TEST] Loan Details
+            Total loan amount PHP 1,200.00
+            Loan Tenure 3 months
+            Monthly Repayment Details
+            1/3, PHP 414.00
+            Due Date: 24 Sep 2030
+            Amount Paid
+            PHP 0.00 out of 200.00
+        """.trimIndent()
+
+        val loan = assertNotNull(LoanParser().parse(text))
+        assertTrue(loan.paidPaymentDrafts(fallback, TimeZone.UTC).isEmpty())
     }
 
     @Test fun aPaidRowWithoutADateUsesTheFlaggedFallbackAndRetainsExactMoney() {

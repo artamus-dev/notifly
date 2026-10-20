@@ -96,6 +96,21 @@ class LoanParserTest {
         assertNull(LoanDraft("[TEST] overflow", paymentCount = 2, payments = listOf(
             LoanDraftPayment(1, Long.MAX_VALUE, null, true), LoanDraftPayment(2, 1, null, true))).scheduleTotalMinor)
     }
+    @Test fun amountPaidSummaryDoesNotBecomeAnInstallmentStatus() {
+        val text = """
+            [TEST] Loan Details
+            Total loan amount PHP 1,200.00
+            Loan Tenure 3 months
+            Monthly Repayment Details
+            1/3, PHP 414.00
+            Due Date: 24 Sep 2030
+            Amount Paid
+            PHP 0.00 out of 200.00
+        """.trimIndent()
+
+        val payment = assertNotNull(parser.parse(text)).payments.single()
+        assertNull(payment.paid)
+    }
     @Test fun sourceHintAndTwoColumnLenderWorkWhenTheProductBannerWasNotRead() {
         val text = gloan.replace("[TEST] GLoan", "[TEST]")
             .replace("Lender [TEST] Financing", "Loan Account ID Lender\nTEST00000 [TEST] Financing")

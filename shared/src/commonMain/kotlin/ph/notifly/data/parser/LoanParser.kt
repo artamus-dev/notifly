@@ -48,7 +48,17 @@ class LoanParser {
             counts += count
             val amount = minor(match.groupValues[3])?.takeIf { it > 0 } ?: return@mapIndexedNotNull null
             val tail = rows.drop(index + 1).takeWhile { !installment.matches(it) }.take(3)
-            val status = (listOf(match.groupValues[4]) + tail.map { it.substringAfterLast(' ') })
+            val statusRows = tail.takeWhile {
+                it.equals("Paid", true) || it.equals("Unpaid", true) || it.startsWith("Due Date", true)
+            }
+            val status = (listOf(match.groupValues[4]) + statusRows.mapNotNull { row ->
+                when {
+                    row.equals("Paid", true) || row.equals("Unpaid", true) -> row
+                    row.startsWith("Due Date", true) -> Regex("(?i)^Due Date:?\\s*(.+?)\\s+(Paid|Unpaid)$")
+                        .matchEntire(row)?.takeIf { parseDate(it.groupValues[1]) != null }?.groupValues?.get(2)
+                    else -> null
+                }
+            })
                 .map(String::lowercase).filter { it == "paid" || it == "unpaid" }.distinct().singleOrNull()
             LoanDraftPayment(number, amount, tail.firstOrNull { it.startsWith("Due Date", true) }?.let(::parseDate),
                 when (status) { "paid" -> true; "unpaid" -> false; else -> null })
