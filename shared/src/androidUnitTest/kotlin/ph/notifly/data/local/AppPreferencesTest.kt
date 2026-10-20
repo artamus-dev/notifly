@@ -117,6 +117,20 @@ class AppPreferencesTest {
         }
     }
 
+    @Test fun usageStatisticsDefaultsOffAndPersistsIndependently() = runBlocking {
+        val store = memoryStore()
+        val preferences = AppPreferences(store)
+        assertEquals(false, preferences.usageStatistics.first())
+        preferences.setCrashReporting(true)
+        assertEquals(false, preferences.usageStatistics.first())
+        preferences.setUsageStatistics(true)
+        assertEquals(true, AppPreferences(store).usageStatistics.first())
+        preferences.setCrashReporting(false)
+        assertEquals(true, preferences.usageStatistics.first())
+        preferences.setUsageStatistics(false)
+        assertEquals(false, preferences.usageStatistics.first())
+    }
+
     @Test fun ioReadFailuresUseDefaults() = runBlocking {
         val preferences = AppPreferences(failingStore(IOException("read failed")))
 
@@ -124,6 +138,7 @@ class AppPreferencesTest {
         assertEquals(false, preferences.onboardingComplete.first())
         assertEquals(false, preferences.keepRawText.first())
         assertEquals(false, preferences.crashReporting.first())
+        assertEquals(false, preferences.usageStatistics.first())
         assertEquals(emptyList(), preferences.homeAccountOrder.first())
     }
 

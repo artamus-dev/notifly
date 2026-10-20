@@ -213,6 +213,6 @@
              init on the user's opt-in preference instead. -->
         <meta-data android:name="io.sentry.auto-init" android:value="false" />
         <meta-data android:name="io.sentry.environment" android:value="${sentryEnvironment}" />
-        <meta-data android:name="io.sentry.auto-session-tracking.enable" android:value="true" />
+        <meta-data android:name="io.sentry.auto-session-tracking.enable" android:value="false" />
     </application>
 </manifest>

@@ -35,8 +35,25 @@ def adb(serial, *args, binary=False):
     return result.stdout if binary else result.stdout.decode(errors="replace")
 
 
+def remote_exists(serial, path):
+    result = subprocess.run(["adb", "-s", serial, "shell", "test", "-e", path], capture_output=True,
+                            check=False, env={**os.environ, "MSYS_NO_PATHCONV": "1"})
+    if result.stdout or result.stderr:
+        raise subprocess.CalledProcessError(result.returncode, result.args, result.stdout, result.stderr)
+    return result.returncode == 0
+
+
+def parse_wm_size(output):
+    match = re.search(r"Override size:\s*(\d+)x(\d+)", output)
+    if not match:
+        match = re.search(r"Physical size:\s*(\d+)x(\d+)", output) or re.search(r"(\d+)x(\d+)", output)
+    if not match:
+        raise ValueError(f"Could not read display size from wm output: {output!r}")
+    return tuple(map(int, match.groups()))
+
+
 def scale(serial):
-    width, height = map(int, re.search(r"(\d+)x(\d+)", adb(serial, "shell", "wm", "size")).groups())
+    width, height = parse_wm_size(adb(serial, "shell", "wm", "size"))
     return lambda x, y: (round(x * width / 720), round(y * height / 1600))
 
 
@@ -69,6 +86,8 @@ def draw(path):
 
 
 def share(serial, target):
+    if remote_exists(serial, REMOTE):
+        sys.exit(f"{REMOTE} already exists; refusing to overwrite it")
     to_px = scale(serial)
     with tempfile.TemporaryDirectory() as tmp:
         local = Path(tmp) / IMAGE

@@ -68,9 +68,10 @@ class NotiflyApplication : Application(), KoinComponent {
         }
 
         scope.launch {
-            preferences.crashReporting.collect { enabled ->
-                CrashReporting.setEnabled(enabled, this@NotiflyApplication, BuildConfig.SENTRY_DSN)
-            }
+            preferences.crashReporting.combine(preferences.usageStatistics) { crash, usage -> crash to usage }
+                .distinctUntilChanged().collect { (crash, usage) ->
+                    CrashReporting.setEnabled(crash, this@NotiflyApplication, BuildConfig.SENTRY_DSN, usage)
+                }
         }
         scope.launch {
             preferences.hideAmounts.combine(preferences.pinSet) { hidden, pin -> hidden || pin }

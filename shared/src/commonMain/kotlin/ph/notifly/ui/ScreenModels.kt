@@ -886,7 +886,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
 }
 
 data class SettingsState(val palette: NotiflyPalette = NotiflyPalette.Ube, val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val crashReporting: Boolean = false,
+    val crashReporting: Boolean = false, val usageStatistics: Boolean = false,
     /** Download percent while the accurate model is being fetched, else null. */
     val ocrProgress: Int? = null, val ocrFailed: Boolean = false, val accurateOcr: Boolean = false,
     val pinSet: Boolean = false, val biometric: Boolean = false, val billReminderDays: Int? = null, val paySchedule: PaySchedule? = null,
@@ -901,6 +901,7 @@ class SettingsModel(private val preferences: AppPreferences, private val accurat
     val state = combine(preferences.palette, preferences.themeMode, preferences.crashReporting) { palette, mode, crash ->
         SettingsState(palette, mode, crashReporting = crash)
     }
+        .combine(preferences.usageStatistics) { s, usage -> s.copy(usageStatistics = usage) }
         .combine(preferences.pinSet) { s, pin -> s.copy(pinSet = pin) }
         .combine(preferences.biometricUnlock) { s, bio -> s.copy(biometric = bio) }
         .combine(preferences.billReminderDays) { s, days -> s.copy(billReminderDays = days) }
@@ -922,6 +923,7 @@ class SettingsModel(private val preferences: AppPreferences, private val accurat
     fun palette(value: NotiflyPalette) = work { preferences.setPalette(value) }
     fun themeMode(value: ThemeMode) = work { preferences.setThemeMode(value) }
     fun crashReporting(value: Boolean) = work { preferences.setCrashReporting(value) }
+    fun usageStatistics(value: Boolean) = work { preferences.setUsageStatistics(value) }
     /** Turning on downloads the model and stores the choice only once it is verified; off removes it. Never retries by itself. */
     fun accurateOcr(value: Boolean) {
         val model = accurateModel ?: return

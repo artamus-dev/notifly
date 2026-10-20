@@ -1517,17 +1517,26 @@ fun SettingsScreen(
         item { SettingsSection("Support & privacy") }
         item {
             SettingsGroup {
+                SettingsRow("Privacy policy", "What Notifly collects and how it is used",
+                    onClick = { uriHandler.openUri("https://notifly.bsumatra.dev/privacy") }, external = true)
                 SettingsRow("Help", "Guides for setting up capture", onClick = { uriHandler.openUri(HELP_URL) }, external = true)
                 SettingsRow("Report a bug", "Tell us what went wrong", onClick = { uriHandler.openUri(BUG_REPORT_URL) }, external = true)
                 if (crashReportingAvailable) {
                     SettingsRow(
                         "Send crash reports",
-                        "Reports contain stack traces and device info only — never notification text.",
+                        "Sends error types, stack traces, device model and OS/app versions to Sentry. No error messages, notification text, images or transaction details. Disabling may not cancel reports already queued for delivery.",
                         checked = s.crashReporting,
                         onCheckedChange = model::crashReporting,
                     )
+                    SettingsRow(
+                        "Send usage statistics",
+                        "Sends capture and review counts, reason categories, income/expense/transfer direction, source app identifiers, performance timings and fixed diagnostic logs to Sentry. No amounts, merchants, accounts, notification text or images. Disabling may not cancel data already queued for delivery.",
+                        checked = s.usageStatistics,
+                        onCheckedChange = model::usageStatistics,
+                    )
                 } else {
                     SettingsRow("Send crash reports", "Not available in this build")
+                    SettingsRow("Send usage statistics", "Not available in this build")
                 }
             }
         }
