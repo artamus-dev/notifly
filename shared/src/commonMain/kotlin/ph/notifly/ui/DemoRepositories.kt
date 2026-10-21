@@ -475,3 +475,72 @@ class DemoDebts(private val rows: List<Transaction> = emptyList()) : DebtReposit
     override suspend fun unlink(transactionId: Long) { payments.value = payments.value.filterNot { it.transactionId == transactionId } }
     override suspend fun markReminded(id: Long, due: LocalDate) { byId(id)?.let { save(it.copy(remindedFor = due)) } }
 }
+
+/**
+ * Isolated demo goals relative to today: a dated trip part-way there, an emergency fund with a withdrawal,
+ * and a contribution goal already reached. [entries] are seeded against the goals they belong to.
+ */
+class DemoGoals : GoalRepository {
+    private val now = Clock.System.now()
+    private val today = now.toLocalDateTime(TimeZone.currentSystemDefault()).date
+    private val japanStart = today.plus(-4, DateTimeUnit.MONTH)
+    private val laptopDays = List(11) { today.plus(-(5 + 15 * it), DateTimeUnit.DAY) }
+    private fun seeded(goalId: Long, kind: GoalEntryKind, amountMinor: Long, on: LocalDate) =
+        GoalEntry(goalId = goalId, kind = kind, amountMinor = amountMinor, on = on, createdAt = now)
+    private val goals = MutableStateFlow(listOf(
+        Goal(1, "Japan trip", 15_000_000, GoalPlan.BY_DATE, deadline = today.plus(8, DateTimeUnit.MONTH), startedOn = japanStart, createdAt = now),
+        Goal(2, "Emergency fund", 6_000_000, GoalPlan.BY_CONTRIBUTION, perCadenceMinor = 250_000, startedOn = today.plus(-6, DateTimeUnit.MONTH), createdAt = now),
+        Goal(3, "New laptop", 5_500_000, GoalPlan.BY_CONTRIBUTION, perCadenceMinor = 500_000, startedOn = laptopDays.last(), createdAt = now),
+    ))
+    private val entries = MutableStateFlow((
+        listOf(seeded(1, GoalEntryKind.SET_ASIDE, 2_000_000, japanStart)) +
+            listOf(-3, -2, -1).map { seeded(1, GoalEntryKind.SET_ASIDE, 750_000, today.plus(it, DateTimeUnit.MONTH)) } +
+            (-5..-2).map { seeded(2, GoalEntryKind.SET_ASIDE, 250_000, today.plus(it, DateTimeUnit.MONTH)) } +
+            listOf(seeded(2, GoalEntryKind.WITHDRAWAL, 300_000, today.plus(-1, DateTimeUnit.MONTH))) +
+            laptopDays.map { seeded(3, GoalEntryKind.SET_ASIDE, 500_000, it) }
+    ).mapIndexed { i, e -> e.copy(id = i + 1L) })
+    private var nextGoalId = goals.value.size + 1L
+    private var nextEntryId = entries.value.size + 1L
+    private val images = MutableStateFlow<Map<Long, ByteArray>>(emptyMap())
+    private fun netOf(goalId: Long, excluding: Long = 0) = entries.value.filter { it.goalId == goalId && it.id != excluding }
+        .sumOf { if (it.kind == GoalEntryKind.SET_ASIDE) it.amountMinor else -it.amountMinor }
+    private fun checkWithdrawal(entry: GoalEntry, excluding: Long = 0) =
+        require(entry.kind == GoalEntryKind.SET_ASIDE || entry.amountMinor <= netOf(entry.goalId, excluding)) {
+            "You can't take out more than is set aside." }
+    override fun observeGoals() = goals
+    override fun observeEntries() = entries
+    override suspend fun byId(id: Long) = goals.value.find { it.id == id }
+    override suspend fun save(goal: Goal): Long {
+        goal.validate()
+        val id = goal.id.takeIf { it > 0 } ?: nextGoalId++
+        goals.value = goals.value.filterNot { it.id == id } + goal.copy(id = id)
+        return id
+    }
+    override suspend fun delete(id: Long) {
+        goals.value = goals.value.filterNot { it.id == id }
+        entries.value = entries.value.filterNot { it.goalId == id }
+        images.value = images.value - id
+    }
+    override suspend fun addEntry(entry: GoalEntry): Long {
+        checkWithdrawal(entry)
+        val id = nextEntryId++
+        entries.value = entries.value + entry.copy(id = id)
+        return id
+    }
+    override suspend fun updateEntry(entry: GoalEntry) {
+        checkWithdrawal(entry, entry.id)
+        entries.value = entries.value.map { if (it.id == entry.id) entry else it }
+    }
+    override suspend fun deleteEntry(entry: GoalEntry) { entries.value = entries.value.filterNot { it.id == entry.id } }
+    override suspend fun setAsideFromReminder(goalId: Long, on: LocalDate, amountMinor: Long): Long? {
+        if (entries.value.any { it.goalId == goalId && it.reminderOn == on }) return null
+        val id = nextEntryId++
+        entries.value = entries.value + GoalEntry(id = id, goalId = goalId, kind = GoalEntryKind.SET_ASIDE, amountMinor = amountMinor,
+            on = on, createdAt = Clock.System.now(), reminderOn = on)
+        return id
+    }
+    override suspend fun markReminded(id: Long, on: LocalDate) { goals.value = goals.value.map { if (it.id == id) it.copy(remindedFor = on) else it } }
+    override fun observeImage(goalId: Long) = images.map { it[goalId] }
+    override suspend fun setImage(goalId: Long, jpeg: ByteArray) { images.value = images.value + (goalId to jpeg) }
+    override suspend fun clearImage(goalId: Long) { images.value = images.value - goalId }
+}

@@ -8,10 +8,10 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 
-const val DATABASE_VERSION = 24
+const val DATABASE_VERSION = 26
 
 @Database(
-    entities = [TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class, BudgetGroupEntity::class, BudgetGroupCategoryEntity::class, FinancialConfigEntity::class, RecordIdentityAliasEntity::class, DebtEntity::class, DebtPaymentEntity::class],
+    entities = [TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class, BudgetGroupEntity::class, BudgetGroupCategoryEntity::class, FinancialConfigEntity::class, RecordIdentityAliasEntity::class, DebtEntity::class, DebtPaymentEntity::class, GoalEntity::class, GoalEntryEntity::class, GoalImageEntity::class],
     version = DATABASE_VERSION,
 )
 @ConstructedBy(AppDatabaseConstructor::class)
@@ -22,6 +22,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun allowedAppDao(): AllowedAppDao
     abstract fun billDao(): BillDao
     abstract fun debtDao(): DebtDao
+    abstract fun goalDao(): GoalDao
 }
 
 // The Room compiler generates the `actual` implementation for each platform target.
@@ -31,6 +32,21 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
 }
 
 val databaseMigrations = arrayOf(
+    object : androidx.room.migration.Migration(25, 26) {
+        /** Adds goal cover photos; existing data is untouched. Database errors propagate. */
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            connection.prepare("CREATE TABLE IF NOT EXISTS goal_images (goalId INTEGER NOT NULL, bytes BLOB NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(goalId), FOREIGN KEY(goalId) REFERENCES goals(id) ON UPDATE NO ACTION ON DELETE CASCADE )").use { it.step() }
+        }
+    },
+    object : androidx.room.migration.Migration(24, 25) {
+        /** Adds savings goals and their set-asides; existing data is untouched. Database errors propagate. */
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            connection.prepare("CREATE TABLE IF NOT EXISTS goals (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, targetMinor INTEGER NOT NULL, plan TEXT NOT NULL, deadlineDay INTEGER, perCadenceMinor INTEGER, cadence TEXT NOT NULL, accountId INTEGER, remind INTEGER NOT NULL, paused INTEGER NOT NULL, remindedForDay INTEGER, archivedAtMillis INTEGER, createdAtMillis INTEGER NOT NULL, startedOnDay INTEGER NOT NULL)").use { it.step() }
+            connection.prepare("CREATE TABLE IF NOT EXISTS goal_entries (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, goalId INTEGER NOT NULL, kind TEXT NOT NULL, amountMinor INTEGER NOT NULL, onDay INTEGER NOT NULL, reminderDay INTEGER, createdAtMillis INTEGER NOT NULL, FOREIGN KEY(goalId) REFERENCES goals(id) ON UPDATE NO ACTION ON DELETE CASCADE )").use { it.step() }
+            connection.prepare("CREATE INDEX IF NOT EXISTS index_goal_entries_goalId ON goal_entries(goalId)").use { it.step() }
+            connection.prepare("CREATE UNIQUE INDEX IF NOT EXISTS index_goal_entries_goalId_reminderDay ON goal_entries(goalId, reminderDay)").use { it.step() }
+        }
+    },
     object : androidx.room.migration.Migration(23, 24) {
         /** Adds missing account flags from either pre-merge version-23 schema. */
         override fun migrate(connection: androidx.sqlite.SQLiteConnection) {

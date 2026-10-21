@@ -65,11 +65,18 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapConcat
+import kotlinx.coroutines.flow.runningFold
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.billsNeedingAttention
 import ph.notifly.domain.model.debtStatuses
 import ph.notifly.domain.model.debtsNeedingAttention
+import ph.notifly.domain.model.GoalPlan
+import ph.notifly.domain.model.GoalState
+import ph.notifly.domain.model.GoalStatus
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
@@ -111,6 +118,7 @@ class DemoDataModel : ViewModel() {
         val bills = DemoBills(demoRows(kotlin.random.Random(seed)))
         val ledger = DemoLedger(transactions, bills)
         val debts = DemoDebts(demoRows(kotlin.random.Random(seed)))
+        val goals = DemoGoals()
         val apps = DemoAllowList()
     }
     private var data: Data? = null
@@ -172,6 +180,7 @@ fun NotiflyApp(
     val realCaptures = koinInject<CaptureRepository>()
     val realBills = koinInject<BillRepository>()
     val realDebts = koinInject<DebtRepository>()
+    val realGoals = koinInject<GoalRepository>()
     val catalog = koinInject<AppCatalogRepository>()
     var demo by rememberSaveable { mutableStateOf(demo) }
     var barsDarkOverride by remember { mutableStateOf<Boolean?>(null) }
@@ -183,6 +192,7 @@ fun NotiflyApp(
     val ledger = demoData?.ledger ?: realLedger
     val bills = demoData?.bills ?: realBills
     val debts = demoData?.debts ?: realDebts
+    val goals = demoData?.goals ?: realGoals
     val apps = demoData?.apps ?: realApps
     val allowed by apps.observeAll().collectAsState(emptyList())
     val appLabels = remember(allowed) { allowed.associate { it.packageName to it.label } }
@@ -223,7 +233,29 @@ fun NotiflyApp(
             }
         }; Unit }
     } }
-    val railSecondary = listOf("appearance", "settings", "debt/{id}", "accounts", "categories", "budgets", "pay-schedule", "allow-list", "finance-apps", "licenses", "log")
+    val celebrationFlow = remember(goals, debts, transactions) {
+        combine(
+            combine(goals.observeGoals(), goals.observeEntries(), preferences.paySchedule, localToday()) { goalList, entries, schedule, today ->
+                goalList.map { GoalStatus(it, entries, schedule, today) }
+            },
+            combine(debts.observeDebts(), debts.observePayments(), transactions.observeAll()) { debtList, payments, rows ->
+                debtStatuses(debtList, payments, rows)
+            },
+        ) { goalStatuses, debtStatusList -> celebrationSnapshot(goalStatuses, debtStatusList) }
+            .distinctUntilChanged()
+            .runningFold<CelebrationSnapshot, Pair<CelebrationSnapshot?, List<Celebration>>>(null to emptyList()) { (before, _), after -> after to celebrationsBetween(before, after) }
+            .flatMapConcat { it.second.asFlow() }
+    }
+    val queue = remember(goals, debts) { mutableStateListOf<Celebration>() }
+    LaunchedEffect(celebrationFlow) { celebrationFlow.collect { queue.add(it) } }
+    val hideAmounts by preferences.hideAmounts.collectAsState(true)
+    val goalStatuses by remember(goals) {
+        combine(goals.observeGoals(), goals.observeEntries(), preferences.paySchedule, localToday()) { g, e, s, day ->
+            g.filter { it.archivedAt == null }.map { GoalStatus(it, e, s, day) }.filter { it.state != GoalState.REACHED }
+                .sortedWith(compareBy({ it.goal.plan != GoalPlan.BY_DATE }, { it.goal.deadline }, { it.goal.name }))
+        }
+    }.collectAsState(emptyList())
+    val railSecondary = listOf("appearance", "settings", "debt/{id}", "goals", "goal/{id}", "accounts", "categories", "budgets", "pay-schedule", "allow-list", "finance-apps", "licenses", "log")
     // No default-palette frame while the persisted theme or security state is still loading.
     val loadedAppearance = appearance ?: return
     if (onboarded == null || pinState == null) return
@@ -319,7 +351,7 @@ fun NotiflyApp(
                 }
                 composable("home") { val m = viewModel { HomeModel(transactions, apps, preferences, ledger, bills) }; Events(m, handle); HomeScreen(m, appLabels, snackbar, demo,
                     allowed.filter { it.listening }.map { it.label }, permissionAvailable, requestPermission,
-                    settled = transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible) }
+                    settled = transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible, goals = goalStatuses, animated = animationsEnabled) }
                 composable("insights?start={start}&end={end}", arguments = listOf(
                     navArgument("start") { type = NavType.StringType; nullable = true; defaultValue = null },
                     navArgument("end") { type = NavType.StringType; nullable = true; defaultValue = null })) { entry ->
@@ -343,7 +375,7 @@ fun NotiflyApp(
                 }
                 composable("year/{year}", arguments = listOf(navArgument("year") { type = NavType.IntType })) {
                     val year = it.arguments?.read { getInt("year") } ?: 0
-                    val m = viewModel(key = "year-$year") { YearModel(transactions, preferences, debts, year, ledger) }; Events(m, handle)
+                    val m = viewModel(key = "year-$year") { YearModel(transactions, preferences, debts, year, ledger, goals) }; Events(m, handle)
                     YearReviewScreen(m, animationsEnabled, onBudgets = { navigation.navigate("budgets") }) { if (!nav.popBackStack()) navigation.navigate("insights") }
                 }
                 composable("debts") { val m = viewModel { DebtsModel(debts, transactions, ledger, preferences) }; Events(m, handle)
@@ -387,6 +419,24 @@ fun NotiflyApp(
                     val m = viewModel { DebtEditorModel(debts, transactions, id, savedState = createSavedStateHandle()) }; Events(m, handle)
                     AppDestination(if (id == 0L) "New debt" else "Edit debt", snackbar, maxWidth = FormWidth, sticky = true,
                         onBack = { if (!nav.popBackStack()) navigation.navigate("debts") }) { DebtEditorScreen(m) } }
+                composable("goals") { val m = viewModel { GoalsModel(goals, ledger, preferences) }; Events(m, handle)
+                    GoalsScreen(m, animationsEnabled) }
+                composable("goal/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
+                    val id = it.arguments?.read { getLong("id") } ?: 0L
+                    val m = viewModel { GoalsModel(goals, ledger, preferences) }; Events(m, handle)
+                    val s by m.state.collectAsState()
+                    val status = s.status(id)
+                    AppDestination(status?.goal?.name ?: "Goal", snackbar, onBack = { if (!nav.popBackStack()) navigation.navigate("goals") }, maxWidth = FormWidth,
+                        actions = { status?.let { GoalDetailActions(m, it) } }) { GoalDetailScreen(m, s, id, animationsEnabled) } }
+                composable("goal-edit/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
+                    val id = it.arguments?.read { getLong("id") } ?: 0L
+                    val m = viewModel { GoalEditorModel(goals, ledger, preferences, id) }; Events(m, handle)
+                    LaunchedEffect(m) { m.requestNotifications.collect {
+                        scope.launch { preferences.setGoalReminders(true) }
+                        if (!notificationsAllowed) requestNotifications()
+                    } }
+                    AppDestination(if (id == 0L) "New goal" else "Edit goal", snackbar, maxWidth = FormWidth, sticky = true,
+                        onBack = { if (!nav.popBackStack()) navigation.navigate("goals") }) { GoalEditorScreen(m) } }
                 composable("pay-debt/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
                     val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, debts = debts, payingDebtId = id, savedState = createSavedStateHandle()) }; Events(m, handle)
@@ -625,6 +675,9 @@ fun NotiflyApp(
             if (launchAnimation != null && !launchAnimation.complete) {
                 LaunchSplash(launchAnimation, startLaunchAnimation, animationsEnabled, onLaunchComplete)
             }
+            if (!locked && launchAnimation?.complete != false) CelebrationHost(queue.firstOrNull(), animationsEnabled, hideAmounts,
+                onDismiss = { if (queue.isNotEmpty()) queue.removeAt(0) }, onOpen = { navigation.open(it) },
+                showSnackbar = { snackbar.showSnackbar(it, duration = SnackbarDuration.Short) })
         }
     }
     }

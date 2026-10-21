@@ -1,0 +1,68 @@
+package ph.notifly.android.widget
+
+import android.appwidget.AppWidgetManager
+import android.content.Intent
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.state.getAppWidgetState
+import androidx.glance.appwidget.state.updateAppWidgetState
+import androidx.glance.state.PreferencesGlanceStateDefinition
+import androidx.lifecycle.lifecycleScope
+import kotlin.time.Clock
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import org.koin.android.ext.android.inject
+import ph.notifly.data.local.AppPreferences
+import ph.notifly.domain.model.GoalStatus
+import ph.notifly.domain.repository.GoalRepository
+import ph.notifly.ui.GoalWidgetSetup
+import ph.notifly.ui.GoalsState
+import ph.notifly.ui.theme.NotiflyTheme
+
+/** Opened by the launcher when a Savings goal widget is placed or reconfigured. */
+class GoalWidgetSetupActivity : ComponentActivity() {
+    private val goals: GoalRepository by inject()
+    private val preferences: AppPreferences by inject()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+        // Backing out before Save must not leave a half-placed widget.
+        setResult(RESULT_CANCELED, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
+        if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) { finish(); return }
+        lifecycleScope.launch {
+            val glanceId = GlanceAppWidgetManager(this@GoalWidgetSetupActivity).getGlanceIdBy(widgetId)
+            val initial = getAppWidgetState(this@GoalWidgetSetupActivity, PreferencesGlanceStateDefinition, glanceId)[GoalIdKey]
+            val appearance = preferences.appearance.first()
+            val quiet = preferences.hideAmounts.first() || preferences.pinSet.first()
+            val schedule = preferences.paySchedule.first()
+            val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+            val entries = goals.observeEntries().first()
+            val choices: List<GoalStatus> = GoalsState(statuses = goals.observeGoals().first().map { GoalStatus(it, entries, schedule, today) }).active
+            if (choices.isEmpty()) {
+                Toast.makeText(this@GoalWidgetSetupActivity, "Add a goal in Notifly first", Toast.LENGTH_LONG).show()
+                finish()
+                return@launch
+            }
+            setContent {
+                NotiflyTheme(appearance.palette, appearance.themeMode) {
+                    GoalWidgetSetup(choices, initial, quiet, onClose = ::finish, onSave = { goalId ->
+                        lifecycleScope.launch {
+                            updateAppWidgetState(this@GoalWidgetSetupActivity, glanceId) { prefs -> prefs[GoalIdKey] = goalId }
+                            GoalWidget().update(this@GoalWidgetSetupActivity, glanceId)
+                            setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
+                            finish()
+                        }
+                    })
+                }
+            }
+        }
+    }
+}

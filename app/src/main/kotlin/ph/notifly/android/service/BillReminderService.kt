@@ -20,9 +20,11 @@ import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.diagnostics.ErrorReporter
 import ph.notifly.domain.diagnostics.ErrorSite
 import ph.notifly.domain.model.TransactionStatus
+import ph.notifly.domain.model.GoalStatus
 import ph.notifly.domain.model.debtStatuses
 import ph.notifly.domain.repository.BillRepository
 import ph.notifly.domain.repository.DebtRepository
+import ph.notifly.domain.repository.GoalRepository
 import ph.notifly.domain.repository.TransactionRepository
 import ph.notifly.domain.repository.LedgerRepository
 import ph.notifly.domain.repository.AllowListRepository
@@ -39,6 +41,7 @@ import kotlin.time.Clock
 class BillReminderService : JobService() {
     private val bills: BillRepository by inject()
     private val debts: DebtRepository by inject()
+    private val goals: GoalRepository by inject()
     private val transactions: TransactionRepository by inject()
     private val ledger: LedgerRepository by inject()
     private val apps: AllowListRepository by inject()
@@ -91,6 +94,16 @@ class BillReminderService : JobService() {
             if (notice != null && postReminder(this, ROUTINE_NOTIFICATION_ID, notice.title, notice.text,
                     "Notifly has an update", notice.route, channelFor(notice.kind))) {
                 preferences.markRoutineNotificationSent(today.toString(), notice.summaryWeek, notice.budgetKeys)
+            }
+        }
+        if (preferences.goalReminders.first() && reminderSlotPassed(now, zone) && notificationChannelEnabled(this, NotificationChannelType.GOAL)) {
+            val schedule = preferences.paySchedule.first()
+            val entries = goals.observeEntries().first()
+            val locked = preferences.pinSet.first()
+            goals.observeGoals().first().forEach { goal ->
+                val status = GoalStatus(goal, entries, schedule, today)
+                val ask = status.askMinor
+                if (status.reminderDue() && ask != null && postGoalReminder(this, goal, ask, today, quiet, locked)) goals.markReminded(goal.id, today)
             }
         }
         val lead = preferences.billReminderDays.first() ?: return

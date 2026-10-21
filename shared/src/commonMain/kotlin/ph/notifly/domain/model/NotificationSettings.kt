@@ -10,6 +10,7 @@ data class NotificationSettings(
     val budgetPercent: Int = 80,
     /** ISO weekday: Monday = 1, Sunday = 7. */
     val summaryDay: Int = 1,
+    val goalReminders: Boolean = false,
 ) {
     init {
         require(minuteOfDay in 0..1439)

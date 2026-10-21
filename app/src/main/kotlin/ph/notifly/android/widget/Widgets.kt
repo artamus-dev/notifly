@@ -120,20 +120,20 @@ import ph.notifly.ui.theme.ThemeMode
 import ph.notifly.ui.theme.schemeFor
 
 /** Amounts and merchant names stay off the home screen while App Lock is on or amounts are hidden. */
-private data class Look(val appearance: Appearance, val quiet: Boolean)
+internal data class Look(val appearance: Appearance, val quiet: Boolean)
 
 private const val MASKED = "₱ ••••"
 
-private fun looks(preferences: AppPreferences): Flow<Look> =
+internal fun looks(preferences: AppPreferences): Flow<Look> =
     combine(preferences.appearance, preferences.hideAmounts, preferences.pinSet) { appearance, hidden, pin -> Look(appearance, hidden || pin) }
 
 private fun zone() = TimeZone.currentSystemDefault()
 
 /** Read on every composition, so a refresh after midnight moves "today" even in a live session. */
-private fun today(): LocalDate = Clock.System.now().toLocalDateTime(zone()).date
+internal fun today(): LocalDate = Clock.System.now().toLocalDateTime(zone()).date
 
 /** Emits today's date, then again just after each midnight, so a session that stays open rolls over by itself. */
-private fun todayFlow(): Flow<LocalDate> = flow {
+internal fun todayFlow(): Flow<LocalDate> = flow {
     while (true) {
         val day = today()
         emit(day)
@@ -142,12 +142,12 @@ private fun todayFlow(): Flow<LocalDate> = flow {
 }
 
 /** Light and dark schemes for the palette chosen in Look & feel; a forced mode uses one scheme for both. */
-private class Schemes(val light: ColorScheme, val dark: ColorScheme) {
+internal class Schemes(val light: ColorScheme, val dark: ColorScheme) {
     fun of(alpha: Float, role: ColorScheme.() -> Color): ColorProvider =
         ColorProvider(day = light.role().copy(alpha = alpha), night = dark.role().copy(alpha = alpha))
 }
 
-private fun schemes(context: Context, appearance: Appearance): Schemes {
+internal fun schemes(context: Context, appearance: Appearance): Schemes {
     fun scheme(dark: Boolean): ColorScheme = when {
         appearance.palette != NotiflyPalette.Wallpaper -> schemeFor(appearance.palette, dark)
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
@@ -161,18 +161,18 @@ private fun schemes(context: Context, appearance: Appearance): Schemes {
 }
 
 @Composable
-private fun WidgetTheme(schemes: Schemes, content: @Composable () -> Unit) =
+internal fun WidgetTheme(schemes: Schemes, content: @Composable () -> Unit) =
     GlanceTheme(colors = ColorProviders(light = schemes.light, dark = schemes.dark), content = content)
 
-private fun open(context: Context, route: String): Action = actionStartActivity(
+internal fun open(context: Context, route: String): Action = actionStartActivity(
     Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, route).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
 
-private fun style(size: TextUnit, color: ColorProvider, weight: FontWeight = FontWeight.Normal) =
+internal fun style(size: TextUnit, color: ColorProvider, weight: FontWeight = FontWeight.Normal) =
     TextStyle(color = color, fontSize = size, fontWeight = weight)
 
 /** The surface every widget sits on: the launcher's corner radius on Android 12+, flat colour below. */
 @Composable
-private fun Frame(color: ColorProvider, modifier: GlanceModifier = GlanceModifier, content: @Composable ColumnScope.() -> Unit) = Column(
+internal fun Frame(color: ColorProvider, modifier: GlanceModifier = GlanceModifier, content: @Composable ColumnScope.() -> Unit) = Column(
     GlanceModifier.fillMaxSize().appWidgetBackground().background(color).then(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) GlanceModifier.cornerRadius(android.R.dimen.system_app_widget_background_radius)
         else GlanceModifier).then(modifier),
@@ -204,11 +204,12 @@ private fun Context.appLabel(packageName: String?): String? = packageName?.let {
     runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(it, 0)).toString() }.getOrNull()
 }
 
-/** Re-renders all three widgets and re-arms the midnight refresh that rolls "today" over. */
+/** Re-renders every widget and re-arms the midnight refresh that rolls "today" over. */
 suspend fun refreshWidgets(context: Context) {
     CapturesWidget().updateAll(context)
     BillsWidget().updateAll(context)
     BudgetWidget().updateAll(context)
+    GoalWidget().updateAll(context)
     val midnight = today().plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone()).toEpochMilliseconds()
     context.getSystemService(AlarmManager::class.java).set(AlarmManager.RTC, midnight, PendingIntent.getBroadcast(context, 0,
         Intent(context, WidgetClockReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
@@ -224,7 +225,7 @@ suspend fun publishWidgetPreviews(context: Context) {
     val published = context.getSharedPreferences("widget_previews", Context.MODE_PRIVATE)
     if (published.getLong("installed", -1) == installed) return
     val manager = GlanceAppWidgetManager(context)
-    val results = listOf(CapturesWidgetReceiver::class, BillsWidgetReceiver::class, BudgetWidgetReceiver::class)
+    val results = listOf(CapturesWidgetReceiver::class, BillsWidgetReceiver::class, BudgetWidgetReceiver::class, GoalWidgetReceiver::class)
         .map { runCatching { manager.setWidgetPreviews(it) }.getOrNull() }
     if (results.all { it == GlanceAppWidgetManager.SET_WIDGET_PREVIEWS_RESULT_SUCCESS }) published.edit().putLong("installed", installed).apply()
 }

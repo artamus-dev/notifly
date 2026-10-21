@@ -297,17 +297,22 @@ data class YearState(val insights: YearInsights? = null, val hideAmounts: Boolea
 
 /** The year review deck uses confirmed rows and the same disbursement exclusions as Insights. */
 class YearModel(repository: TransactionRepository, preferences: AppPreferences, debts: DebtRepository?, year: Int,
-    ledger: LedgerRepository, computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
+    ledger: LedgerRepository, goals: GoalRepository? = null,
+    computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
     private val debtData = if (debts == null) flowOf(emptyList<Debt>() to emptyList<DebtPayment>())
         else combine(debts.observeDebts(), debts.observePayments()) { records, links -> records to links }
+    private val goalData = if (goals == null) flowOf(emptyList<Goal>() to emptyList<GoalEntry>())
+        else combine(goals.observeGoals(), goals.observeEntries(), ::Pair)
     val state = combine(repository.observeAll(), debtData, preferences.hideAmounts, localToday(),
-        ledger.observeFinancialConfiguration().combine(ledger.observeCategories(), ::Pair)) { rows, debt, hide, today, (config, categories) ->
+        ledger.observeFinancialConfiguration().combine(ledger.observeCategories(), ::Pair).combine(goalData, ::Pair)) { rows, debt, hide, today, (ledgerPair, goalPair) ->
+        val (config, categories) = ledgerPair
+        val (goalList, goalEntries) = goalPair
         val zone = TimeZone.currentSystemDefault()
         val excluded = debt.first.mapNotNull { it.disbursementTransactionId }.toSet()
         val cashRows = rows.filter { it.id !in excluded }
         val insights = yearInsights(cashRows, year, today, zone, categoryTree(categories).parentOf)
         YearState(insights, hide, loaded = true, progress = yearProgress(cashRows, insights, today, zone,
-            config.monthlyCapMinor, debtStatuses(debt.first, debt.second, rows)))
+            config.monthlyCapMinor, debtStatuses(debt.first, debt.second, rows), goalList, goalEntries))
     }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), YearState())
 }
 
@@ -926,6 +931,7 @@ class SettingsModel(private val preferences: AppPreferences, private val accurat
     /** Asynchronously stores the reminder lead time in days, or disables reminders for null; non-cancellation failures become UI messages. */
     fun billReminders(days: Int?) = work { preferences.setBillReminderDays(days) }
     fun reviewReminders(value: Boolean) = work { preferences.setReviewReminders(value) }
+    fun goalReminders(value: Boolean) = work { preferences.setGoalReminders(value) }
     fun captureAlerts(value: Boolean) = work { preferences.setCaptureAlerts(value) }
     fun budgetAlerts(value: Boolean) = work { preferences.setBudgetAlerts(value) }
     fun weeklySummary(value: Boolean) = work { preferences.setWeeklySummary(value) }

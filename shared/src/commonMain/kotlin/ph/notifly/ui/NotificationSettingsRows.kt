@@ -20,7 +20,7 @@ import ph.notifly.domain.model.NotificationSettings
 @Composable
 internal fun NotificationSettingsRows(
     settings: NotificationSettings, allowed: Boolean, requestPermission: () -> Unit,
-    review: (Boolean) -> Unit, capture: (Boolean) -> Unit, budget: (Boolean) -> Unit, summary: (Boolean) -> Unit,
+    review: (Boolean) -> Unit, goal: (Boolean) -> Unit, capture: (Boolean) -> Unit, budget: (Boolean) -> Unit, summary: (Boolean) -> Unit,
     time: (Int) -> Unit, threshold: (Int) -> Unit, day: (Int) -> Unit,
 ) {
     fun enable(action: (Boolean) -> Unit): (Boolean) -> Unit = { on ->
@@ -29,6 +29,8 @@ internal fun NotificationSettingsRows(
     }
     SettingsRow("Review reminders", "A daily reminder when transactions need review or an account",
         checked = settings.reviewReminders, onCheckedChange = enable(review))
+    SettingsRow("Goal reminders", "On paydays, a reminder to set aside money for each savings goal",
+        checked = settings.goalReminders, onCheckedChange = enable(goal))
     SettingsRow("Capture alerts", "Alert once when notification access is off for allowed apps; checked periodically",
         checked = settings.captureAlerts, onCheckedChange = enable(capture))
     SettingsRow("Budget alerts", "Monthly, category and group budgets · confirmed spending only",

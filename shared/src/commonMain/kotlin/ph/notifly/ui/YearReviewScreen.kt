@@ -36,8 +36,10 @@ import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.symbol_check_circle
 import notifly.shared.generated.resources.symbol_close
 import org.jetbrains.compose.resources.painterResource
+import ph.notifly.domain.model.DebtDirection
 import ph.notifly.domain.model.Transaction
 import ph.notifly.ui.theme.Space
+import ph.notifly.ui.theme.accents
 import ph.notifly.ui.theme.balance
 import ph.notifly.ui.theme.tabular
 import ph.notifly.ui.theme.voice
@@ -74,6 +76,8 @@ private fun YearReviewScreenContent(model: YearModel, animated: Boolean, onBudge
     val slides = buildList {
         add(YearSlide(scheme.primaryContainer, scheme.onPrimaryContainer) { year, h -> CoverSlide(year, h) })
         if (s.progress.wins.isNotEmpty()) add(YearSlide(scheme.surfaceContainerHigh, scheme.onSurface) { _, h -> WinsSlide(s.progress.wins, h) })
+        s.progress.goals?.let { g -> add(YearSlide(scheme.tertiaryContainer, scheme.onTertiaryContainer) { _, h -> GoalsSlide(g, h, animated) }) }
+        if (s.progress.paidOff.isNotEmpty()) add(YearSlide(scheme.primaryContainer, scheme.onPrimaryContainer) { _, h -> PaidOffSlide(s.progress.paidOff, h, animated) })
         if (y.confirmed > 0) add(YearSlide(scheme.surfaceContainerHigh, scheme.onSurface) { year, h -> MoneySlide(year, h) })
         if (y.monthlySpend.any { (it ?: 0L) > 0L }) add(YearSlide(scheme.tertiaryContainer, scheme.onTertiaryContainer) { year, h -> MonthsSlide(year, h) })
         if (y.categories.isNotEmpty()) add(YearSlide(scheme.secondaryContainer, scheme.onSecondaryContainer) { year, h -> CategoriesSlide(year, h) })
@@ -325,6 +329,92 @@ private fun WinsSlide(wins: List<YearWin>, hidden: Boolean) {
             }
         }
         Text("From recorded activity; gaps aren't a win or a setback.", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun GoalsSlide(g: YearGoals, hidden: Boolean, animated: Boolean) {
+    val entrance = LocalYearEntrance.current
+    val scheme = MaterialTheme.colorScheme
+    Box {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.lg)) {
+            Text("Goals", style = MaterialTheme.typography.labelLarge)
+            Text("You set aside", style = MaterialTheme.typography.headlineLarge)
+            Text(money(g.netSetAsideMinor), style = MaterialTheme.typography.balance, modifier = hiddenMoneyModifier(hidden))
+            if (g.reached.isNotEmpty()) {
+                Text("Reached this year", style = MaterialTheme.typography.titleMedium)
+                g.reached.forEach { goal ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        Icon(painterResource(Res.drawable.symbol_check_circle), null, Modifier.size(24.dp).graphicsLayer {
+                            scaleX = 0.8f + entrance * 0.2f
+                            scaleY = scaleX
+                            rotationZ = -12f * (1f - entrance)
+                        }, tint = scheme.primary)
+                        Text(goal.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        Text(money(goal.targetMinor), style = MaterialTheme.typography.titleMedium.tabular(), modifier = hiddenMoneyModifier(hidden))
+                    }
+                }
+            }
+            if (g.active.isNotEmpty()) {
+                Text("Still going", style = MaterialTheme.typography.titleMedium)
+                g.active.forEach { goal ->
+                    val fraction = ratio(goal.setAsideMinor, goal.targetMinor)
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(goal.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            Text("${(fraction * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium.tabular(),
+                                modifier = hiddenMoneyModifier(hidden))
+                        }
+                        LinearProgressIndicator(progress = { fraction * entrance }, modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.accents.confirmed, trackColor = scheme.surfaceContainerHighest)
+                    }
+                }
+            }
+        }
+        if (g.reached.isNotEmpty()) ConfettiBurst(playKey = "year-goals", animated = animated, modifier = Modifier.matchParentSize())
+    }
+}
+
+@Composable
+private fun PaidOffSlide(items: List<YearPaidOff>, hidden: Boolean, animated: Boolean) {
+    val entrance = LocalYearEntrance.current
+    val scheme = MaterialTheme.colorScheme
+    val owe = items.filter { it.direction == DebtDirection.I_OWE }
+    val collected = items.filter { it.direction == DebtDirection.OWED_TO_ME }
+    val headline = when (owe.size) {
+        0 -> "Paid back in full"
+        1 -> "You paid off ${owe[0].name}"
+        else -> "You paid off ${owe.size} debts"
+    }
+    Box {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.lg)) {
+            Text("Debts", style = MaterialTheme.typography.labelLarge)
+            Text(headline, style = MaterialTheme.typography.voice)
+            owe.forEach { debt ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    Icon(painterResource(Res.drawable.symbol_check_circle), null, Modifier.size(24.dp).graphicsLayer {
+                        scaleX = 0.8f + entrance * 0.2f
+                        scaleY = scaleX
+                        rotationZ = -12f * (1f - entrance)
+                    }, tint = scheme.primary)
+                    Column(Modifier.weight(1f)) {
+                        Text(debt.name, style = MaterialTheme.typography.titleMedium)
+                        Text(shortDate(debt.on), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (debt.paidMinor > 0) Text(money(debt.paidMinor), style = MaterialTheme.typography.titleLarge.tabular(), modifier = hiddenMoneyModifier(hidden))
+                }
+            }
+            if (collected.isNotEmpty()) {
+                Text("Collected", style = MaterialTheme.typography.titleMedium)
+                collected.forEach { debt ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(debt.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        if (debt.paidMinor > 0) Text(money(debt.paidMinor), style = MaterialTheme.typography.bodyLarge.tabular(), modifier = hiddenMoneyModifier(hidden))
+                    }
+                }
+            }
+        }
+        if (owe.isNotEmpty()) ConfettiBurst(playKey = "year-paid-off", animated = animated, modifier = Modifier.matchParentSize())
     }
 }
 
