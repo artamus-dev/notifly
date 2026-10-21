@@ -119,6 +119,45 @@ class InsightsTest {
         assertEquals(29, monthInsights(emptyList(), LocalDate(2028, 2, 1), zone).length)
     }
 
+    @Test fun calendarMonthUsesMonthToDateAndSamePointLastMonth() {
+        val w = monthWindowInsights(listOf(
+            row("2026-09-01", 100), row("2026-09-26", 200), row("2026-09-27", 900),
+            row("2026-08-01", 300), row("2026-08-26", 400), row("2026-08-27", 900),
+            row("2026-09-15", 800, status = TransactionStatus.NEEDS_REVIEW),
+            row("2026-09-20", 500, TransactionType.INCOME),
+        ), today, zone)
+        assertEquals(LocalDate(2026, 9, 1), w.start)
+        assertEquals(today, w.end)
+        assertEquals(26, w.daily.size)
+        assertEquals(CashFlow(income = 500, spent = 300), w.current)
+        assertEquals(CashFlow(spent = 700), w.previous)
+    }
+
+    @Test fun calendarMonthCapsShortPreviousMonthAndCrossesYearBoundary() {
+        val march = monthWindowInsights(listOf(row("2028-02-29", 100), row("2028-03-01", 200),
+            row("2028-03-31", 300)), LocalDate(2028, 3, 31), zone)
+        assertEquals(CashFlow(spent = 100), march.previous)
+        assertEquals(CashFlow(spent = 500), march.current)
+        val january = monthWindowInsights(listOf(row("2025-12-01", 700), row("2025-12-02", 900),
+            row("2026-01-01", 400)), LocalDate(2026, 1, 1), zone)
+        assertEquals(1, january.days)
+        assertEquals(CashFlow(spent = 700), january.previous)
+        assertEquals(CashFlow(spent = 400), january.current)
+        assertEquals(CashFlow(), monthWindowInsights(emptyList(), today, zone).current)
+    }
+
+    @Test fun breakdownKeepsMonthComparisonStartAndSlotsCoverSelectedNames() {
+        val rows = listOf(row("2026-09-26", 100), row("2026-09-27", 900), row("2026-08-01", 300), row("2026-08-26", 400), row("2026-08-27", 900))
+        val w = monthWindowInsights(rows, today, zone)
+        assertEquals(LocalDate(2026, 8, 1), w.previousStart)
+        val share = subcategoryBreakdown(rows, "Food", emptySet(), w.start, w.end, zone, false, w.previousStart!!)
+        val default = subcategoryBreakdown(rows, "Food", emptySet(), w.start, w.end, zone, false)
+        assertEquals(w.previous.spent, share.sumOf { it.previous })
+        assertEquals(1300L, default.sumOf { it.previous })
+        val slots = categoryColorSlots(listOf(listOf("A"), listOf("B", "C")), 16)
+        assertEquals(3, slots.values.toSet().size)
+    }
+
     @Test fun customRangeComparesAgainstSameLengthSpanBeforeIt() {
         val insights = rangeInsights(rows, LocalDate(2026, 9, 15), LocalDate(2026, 9, 26), zone)
         assertEquals(12, insights.days)
