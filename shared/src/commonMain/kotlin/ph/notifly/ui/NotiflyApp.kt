@@ -438,7 +438,7 @@ fun NotiflyApp(
                         actions = { status?.let { GoalDetailActions(m, it) } }) { GoalDetailScreen(m, s, id, animationsEnabled) } }
                 composable("goal-edit/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
-                    val m = viewModel { GoalEditorModel(goals, ledger, preferences, id) }; Events(m, handle)
+                    val m = viewModel { GoalEditorModel(goals, ledger, preferences, id, savedState = createSavedStateHandle()) }; Events(m, handle)
                     LaunchedEffect(m) { m.requestNotifications.collect {
                         scope.launch { preferences.setGoalReminders(true) }
                         if (!notificationsAllowed) requestNotifications()

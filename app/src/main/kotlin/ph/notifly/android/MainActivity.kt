@@ -339,7 +339,7 @@ class MainActivity : FragmentActivity() {
         tryRebindNotificationListener()
         lifecycleScope.launch {
             try { installedApps.refresh() }
-            catch (e: kotlinx.coroutines.CancellationException) { launchModel.importing.value = false; throw e }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { messages.trySend("Couldn't refresh installed apps. Reopen Settings to retry.") }
         }
         lifecycleScope.launch {
