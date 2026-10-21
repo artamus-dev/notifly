@@ -21,12 +21,12 @@ class NotificationChannelsTest {
 
     @Test fun allTypesHaveIndependentChannelsAndExistingDueIdIsPreserved() {
         createNotificationChannels(context)
-        assertEquals(5, manager.notificationChannels.size)
+        assertEquals(6, manager.notificationChannels.size)
         assertEquals("reminders_v2", NotificationChannelType.DUE.id)
         assertEquals(NotificationManager.IMPORTANCE_HIGH, manager.getNotificationChannel(NotificationChannelType.DUE.id).importance)
         assertEquals(NotificationManager.IMPORTANCE_LOW, manager.getNotificationChannel(NotificationChannelType.REVIEW.id).importance)
         createNotificationChannels(context)
-        assertEquals(5, manager.notificationChannels.size)
+        assertEquals(6, manager.notificationChannels.size)
     }
 
     @Test fun postingUsesChosenChannelPrivatePublicVersionAndCorrectRoute() {
@@ -41,7 +41,7 @@ class NotificationChannelsTest {
             assertEquals("settings", intent.getStringExtra(ph.notifly.android.MainActivity.EXTRA_ROUTE))
             assertTrue(shadowOf(notification.contentIntent).flags and PendingIntent.FLAG_IMMUTABLE != 0)
         }
-        assertEquals(5, manager.activeNotifications.size)
+        assertEquals(6, manager.activeNotifications.size)
     }
 
     @Test fun blockedAppDoesNotPostOrClaimTestSuccess() {
@@ -58,5 +58,22 @@ class NotificationChannelsTest {
         assertTrue(BillReminderService.postReminder(context, 5, "Budget", "Detail", "Generic", "budgets", NotificationChannelType.BUDGET))
         assertEquals(NotificationManager.IMPORTANCE_NONE, manager.getNotificationChannel(NotificationChannelType.REVIEW.id).importance)
         assertEquals(1, manager.activeNotifications.size)
+    }
+
+    @Test fun goalReminderIsPrivateAndLockDropsTheDirectAction() {
+        val goal = ph.notifly.domain.model.Goal(id = 3, name = "Japan trip", targetMinor = 15_000_000,
+            plan = ph.notifly.domain.model.GoalPlan.BY_DATE, deadline = kotlinx.datetime.LocalDate(2027, 6, 1),
+            createdAt = kotlin.time.Instant.fromEpochMilliseconds(0), startedOn = kotlinx.datetime.LocalDate(2026, 10, 1))
+        val day = kotlinx.datetime.LocalDate(2026, 10, 30)
+        fun posted() = manager.activeNotifications.single { it.notification.channelId == NotificationChannelType.GOAL.id }.notification
+
+        assertTrue(postGoalReminder(context, goal, 250_000, day, quiet = false, locked = false))
+        assertEquals(Notification.VISIBILITY_PRIVATE, posted().visibility)
+        assertEquals("Goal reminder", posted().publicVersion.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals(listOf("Set aside ₱2,500.00", "Skip"), posted().actions.map { it.title.toString() })
+
+        assertTrue(postGoalReminder(context, goal, 250_000, day, quiet = true, locked = true))
+        assertNull(posted().actions)
+        assertFalse(posted().extras.getString(Notification.EXTRA_TEXT).orEmpty().contains("2,500"))
     }
 }

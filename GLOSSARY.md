@@ -36,3 +36,25 @@ An alert that confirmed spending has reached the person's chosen share of a reco
 
 **Weekly summary**:
 A digest of the previous completed week's confirmed spending and the transactions currently waiting for review.
+
+**Payday**:
+A date the person's pay schedule says they are paid, moved off weekends by their chosen weekend rule.
+_Avoid_: Salary date
+
+**Savings goal**:
+A target amount the person is saving toward, with a plan of either a deadline or a set-aside amount per cadence.
+_Avoid_: Goal (alone), envelope, sinking fund, pocket
+
+**Set-aside**:
+An amount the person confirms they put toward a savings goal. It records intent fulfilled, not a movement between financial accounts.
+_Avoid_: Contribution, deposit, transfer
+
+**Goal reminder**:
+A payday notification asking the person to make a savings goal's planned set-aside.
+
+**Withdrawal**:
+An amount the person takes back out of a savings goal, lowering its progress.
+
+**Paid-off debt**:
+A debt with nothing left to pay, either through recorded payments or because the person closed it early.
+_Avoid_: Cleared debt, settled debt

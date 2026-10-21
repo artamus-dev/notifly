@@ -16,6 +16,9 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -270,7 +273,7 @@ fun TransactionRow(
 fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                snackbar: SnackbarHostState? = null, demo: Boolean = false,
                listeningApps: List<String> = emptyList(), accessOn: Boolean = true, requestAccess: () -> Unit = {},
-               settled: Boolean = true) {
+               settled: Boolean = true, goals: List<GoalStatus> = emptyList(), animated: Boolean = true) {
     val s by model.state.collectAsState()
     val read by model.readState.collectAsState()
     val saving by model.savingOrder.collectAsState(false)
@@ -345,6 +348,9 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             item(key = "next-bill", span = { GridItemSpan(maxLineSpan) }) {
                 NextBillLine(s.nextBill, 0, s.hideAmounts) { model.navigate("bills") }
             }
+            if (goals.isNotEmpty()) item(key = "goals", span = { GridItemSpan(maxLineSpan) }) {
+                HomeGoalsCard(goals.take(3), s.hideAmounts, animated) { model.navigate(it) }
+            }
             if (accounts.isNotEmpty()) {
                 item(key = "accounts-heading", span = { GridItemSpan(maxLineSpan) }) {
                     AccountsHeader(s.net, s.hideAmounts, s.loaded, accounts.size >= 2, reordering,
@@ -412,6 +418,37 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
       }
     }
     HomeAddMenu(model::navigate)
+    }
+}
+
+@Composable
+private fun HomeGoalsCard(goals: List<GoalStatus>, hidden: Boolean, animated: Boolean, navigate: (String) -> Unit) {
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+        Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Goals", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                TextButton(onClick = { navigate("goals") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("See all") }
+            }
+            goals.forEach { status -> HomeGoalRow(status, hidden, animated) { navigate("goal/${status.goal.id}") } }
+        }
+    }
+}
+
+@Composable
+private fun HomeGoalRow(status: GoalStatus, hidden: Boolean, animated: Boolean, open: () -> Unit) {
+    val percent = (status.savedMinor.coerceAtMost(status.goal.targetMinor) * 100 / status.goal.targetMinor).toInt()
+    val fraction by animateFloatAsState(status.fraction, if (animated) spring(stiffness = Spring.StiffnessLow) else snap())
+    Column(Modifier.fillMaxWidth().clickable(onClick = open).heightIn(min = 48.dp).padding(vertical = Space.xs)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+            Column(Modifier.weight(1f)) {
+                Text(status.goal.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(planLine(status, hidden), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text("$percent%", style = MaterialTheme.typography.titleSmall.tabular())
+        }
+        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth().padding(top = Space.xs).height(4.dp),
+            color = MaterialTheme.accents.confirmed, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest, drawStopIndicator = {})
     }
 }
 
@@ -530,6 +567,7 @@ private fun HomeAddMenu(navigate: (String) -> Unit) {
                 Triple("Transaction", "edit/0", Res.drawable.symbol_receipt_long),
                 Triple("Bill", "bill/0", Res.drawable.symbol_event_upcoming),
                 Triple("Debt", "debt-edit/0", Res.drawable.symbol_handshake),
+                Triple("Savings goal", "goal-edit/0", Res.drawable.symbol_savings),
                 Triple("Account", "account/0", Res.drawable.symbol_account_balance_wallet),
                 Triple("Category", "categories", Res.drawable.symbol_list),
                 Triple("Budget", "budgets", Res.drawable.symbol_pie_chart),
@@ -1464,7 +1502,7 @@ fun SettingsScreen(
                 if (!notificationsAllowed) SettingsRow("Notifications blocked", "Allow notifications in Android settings", onClick = requestNotifications)
                 BillReminderRow(s.billReminderDays, notificationsAllowed, requestNotifications, model::billReminders)
                 NotificationSettingsRows(s.notifications, notificationsAllowed, requestNotifications,
-                    model::reviewReminders, model::captureAlerts, model::budgetAlerts, model::weeklySummary,
+                    model::reviewReminders, model::goalReminders, model::captureAlerts, model::budgetAlerts, model::weeklySummary,
                     model::notificationTime, model::budgetAlertPercent, model::summaryDay)
                 SettingsRow("Android notification settings", "Control sound, vibration and each notification channel", onClick = requestNotifications)
                 SettingsRow("Send test reminder", "Posts a sample bill reminder. Do Not Disturb or a silent ringer can still mute it.",

@@ -40,6 +40,10 @@ that enforces it. Each line gives the control, where it lives, and why it exists
   `QUERY_ALL_PACKAGES` lets every real provider resolve, so a null result means a forged
   `0@<ours>` authority. The provider's `getType` decides the type, and the reader caps bytes,
   sides and decoded pixels. It never writes the image anywhere.
+- Goal cover photos are the one stored image: the person picks one with the system photo picker
+  (no camera or storage permission). `encodeGoalPhoto` downscales it to 720 px on the long side,
+  applies EXIF rotation and re-encodes JPEG q85, which strips EXIF and location. The JPEG is stored
+  in `goal_images`, included in local backups, and never synced.
 - Parsed, imported and detected income and expense rows start as `NEEDS_REVIEW`
   (`TransactionCsv.decodeEntries`, `decodeBudge`, `TransactionDao`), so untrusted input can't
   move the balance. The exception is transfers between the user's own accounts:

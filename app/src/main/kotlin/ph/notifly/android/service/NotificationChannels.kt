@@ -8,6 +8,7 @@ internal enum class NotificationChannelType(val id: String, val title: String, v
     // Preserve the existing ID and the user's sound/blocking choices.
     DUE("reminders_v2", "Bill and debt reminders", "Bill and debt due dates", NotificationManager.IMPORTANCE_HIGH),
     REVIEW("review_reminders", "Review reminders", "Transactions waiting for review", NotificationManager.IMPORTANCE_LOW),
+    GOAL("goal_reminders", "Goal reminders", "Payday reminders to set aside money for savings goals", NotificationManager.IMPORTANCE_DEFAULT),
     CAPTURE("capture_alerts", "Capture alerts", "Detected loss of notification access", NotificationManager.IMPORTANCE_DEFAULT),
     BUDGET("budget_alerts", "Budget alerts", "Confirmed spending reaching a budget threshold", NotificationManager.IMPORTANCE_LOW),
     SUMMARY("weekly_summaries", "Weekly summaries", "Weekly recorded spending and outstanding reviews", NotificationManager.IMPORTANCE_LOW),

@@ -104,6 +104,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     private val billReminderDaysKey = intPreferencesKey("bill_reminder_days")
     private val billPromptDismissedKey = booleanPreferencesKey("bill_reminder_prompt_dismissed")
     private val reviewRemindersKey = booleanPreferencesKey("review_reminders")
+    private val goalRemindersKey = booleanPreferencesKey("goal_reminders")
     private val captureAlertsKey = booleanPreferencesKey("capture_alerts")
     private val budgetAlertsKey = booleanPreferencesKey("budget_alerts")
     private val weeklySummaryKey = booleanPreferencesKey("weekly_summary")
@@ -159,6 +160,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     val billPromptDismissed = data.map { it[billPromptDismissedKey] ?: false }
     val notificationSettings = data.map { prefs -> NotificationSettings(
         reviewReminders = prefs[reviewRemindersKey] ?: false,
+        goalReminders = prefs[goalRemindersKey] ?: false,
         captureAlerts = prefs[captureAlertsKey] ?: false,
         budgetAlerts = prefs[budgetAlertsKey] ?: false,
         weeklySummary = prefs[weeklySummaryKey] ?: false,
@@ -166,6 +168,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
         budgetPercent = prefs[budgetAlertPercentKey]?.takeIf { it in 1..100 } ?: 80,
         summaryDay = prefs[summaryDayKey]?.takeIf { it in 1..7 } ?: 1,
     ) }.distinctUntilChanged()
+    val goalReminders: Flow<Boolean> = data.map { it[goalRemindersKey] ?: false }
     // Delivery history stays on this device and is deliberately excluded from backups.
     val routineNotificationSent = data.map { it[routineSentKey] }
     val weeklySummarySent = data.map { it[summarySentKey] }
@@ -199,7 +202,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     // App lock state stays on this device: a backup must never set or clear the PIN.
     private val backupStrings = listOf(recentSearchesKey, paletteKey, themeModeKey, homeAccountOrderKey, payScheduleKey)
     private val backupBooleans = listOf(onboardingKey, hideAmountsKey, retentionKey, crashReportingKey, billPromptDismissedKey,
-        reviewRemindersKey, captureAlertsKey, budgetAlertsKey, weeklySummaryKey)
+        reviewRemindersKey, captureAlertsKey, budgetAlertsKey, weeklySummaryKey, goalRemindersKey)
     private val backupLongs = listOf(monthlyBudgetKey)
     private val backupInts = listOf(billReminderDaysKey, notificationTimeKey, budgetAlertPercentKey, summaryDayKey)
 
@@ -245,6 +248,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     /** Persists whether the Bills reminder prompt is dismissed; preference-write failures propagate. */
     suspend fun setBillPromptDismissed(value: Boolean) { store.edit { it[billPromptDismissedKey] = value } }
     suspend fun setReviewReminders(value: Boolean) { store.edit { it[reviewRemindersKey] = value } }
+    suspend fun setGoalReminders(value: Boolean) { store.edit { it[goalRemindersKey] = value } }
     suspend fun setCaptureAlerts(value: Boolean) { store.edit { it[captureAlertsKey] = value } }
     suspend fun setBudgetAlerts(value: Boolean) { store.edit { it[budgetAlertsKey] = value } }
     suspend fun setWeeklySummary(value: Boolean) { store.edit { it[weeklySummaryKey] = value } }

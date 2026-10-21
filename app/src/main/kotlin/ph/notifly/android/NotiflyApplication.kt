@@ -23,6 +23,7 @@ import ph.notifly.android.widget.publishWidgetPreviews
 import ph.notifly.android.widget.refreshWidgets
 import ph.notifly.domain.repository.BillRepository
 import ph.notifly.domain.repository.DebtRepository
+import ph.notifly.domain.repository.GoalRepository
 import ph.notifly.domain.repository.LedgerRepository
 import ph.notifly.domain.repository.TransactionRepository
 
@@ -32,6 +33,7 @@ class NotiflyApplication : Application(), KoinComponent {
     private val ledger: LedgerRepository by inject()
     private val bills: BillRepository by inject()
     private val debts: DebtRepository by inject()
+    private val goals: GoalRepository by inject()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val launches = MutableStateFlow(0L)
 
@@ -57,6 +59,7 @@ class NotiflyApplication : Application(), KoinComponent {
                 val enabled = setOfNotNull(
                     ph.notifly.android.service.NotificationChannelType.DUE.takeIf { lead != null },
                     ph.notifly.android.service.NotificationChannelType.REVIEW.takeIf { settings.reviewReminders },
+                    ph.notifly.android.service.NotificationChannelType.GOAL.takeIf { settings.goalReminders },
                     ph.notifly.android.service.NotificationChannelType.CAPTURE.takeIf { settings.captureAlerts },
                     ph.notifly.android.service.NotificationChannelType.BUDGET.takeIf { settings.budgetAlerts },
                     ph.notifly.android.service.NotificationChannelType.SUMMARY.takeIf { settings.weeklySummary },
@@ -88,7 +91,7 @@ class NotiflyApplication : Application(), KoinComponent {
         scope.launch {
             // Live widget sessions collect these themselves; this covers the ones that have gone idle.
             merge(transactions.observeAll(), ledger.observeDrafts(), ledger.observeAccounts(), bills.observeBills(),
-                bills.observePayments(), debts.observeDebts(), debts.observePayments(), preferences.appearance,
+                bills.observePayments(), debts.observeDebts(), debts.observePayments(), goals.observeGoals(), goals.observeEntries(), preferences.appearance,
                 preferences.hideAmounts, preferences.pinSet, preferences.paySchedule)
                 .collectLatest { delay(500); refreshWidgets(this@NotiflyApplication) }
         }

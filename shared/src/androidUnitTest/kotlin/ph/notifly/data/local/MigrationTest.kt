@@ -11,11 +11,70 @@ import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 class MigrationTest {
+    @Test fun upgradeFrom24AddsEmptyGoalTablesAndKeepsDebts() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-24-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/24.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO debts(id,name,counterparty,direction,kind,principalMinor,totalPayableMinor,paidBeforeMinor,note,createdAtMillis,feeMinor,feeUpfront) VALUES (1,'[TEST] IOU','','I_OWE','OPEN',1000000,1000000,0,'',0,0,0)")
+            sqlite.version = 24
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            assertEquals("[TEST] IOU", db.debtDao().byId(1)!!.name)
+            assertEquals(emptyList(), db.goalDao().observeGoals().first())
+            val goalId = db.goalDao().upsert(GoalEntity(name = "[TEST] Goal", targetMinor = 100_000, plan = "BY_CONTRIBUTION", deadlineDay = null,
+                perCadenceMinor = 1_000, cadence = "EVERY_PAYDAY", accountId = null, remind = true, paused = false, remindedForDay = null,
+                archivedAtMillis = null, createdAtMillis = 1000, startedOnDay = 20_000))
+            db.goalDao().addEntry(GoalEntryEntity(goalId = goalId, kind = ph.notifly.domain.model.GoalEntryKind.SET_ASIDE.name, amountMinor = 5_000,
+                onDay = 20_000, reminderDay = 20_000, createdAtMillis = 1000))
+            assertEquals(1, db.goalDao().observeEntries().first().size)
+            assertEquals(null, db.goalDao().setAsideOnce(GoalEntryEntity(goalId = goalId, kind = ph.notifly.domain.model.GoalEntryKind.SET_ASIDE.name,
+                amountMinor = 5_000, onDay = 20_000, reminderDay = 20_000, createdAtMillis = 2000)))
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
+    @Test fun upgradeFrom25AddsGoalImagesThatFollowGoalDeletes() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-25-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/25.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.version = 25
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val goalId = db.goalDao().upsert(GoalEntity(name = "[TEST] Goal", targetMinor = 100_000, plan = "BY_CONTRIBUTION", deadlineDay = null,
+                perCadenceMinor = 1_000, cadence = "EVERY_PAYDAY", accountId = null, remind = true, paused = false, remindedForDay = null,
+                archivedAtMillis = null, createdAtMillis = 1000, startedOnDay = 20_000))
+            db.goalDao().upsertImage(GoalImageEntity(goalId = goalId, bytes = byteArrayOf(1, 2, 3), updatedAt = 1000))
+            assertContentEquals(byteArrayOf(1, 2, 3), db.goalDao().observeImage(goalId).first())
+            db.goalDao().delete(goalId)
+            assertEquals(null, db.goalDao().observeImage(goalId).first())
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
     @Test fun upgradeFromPreMergeVersion23AddsPinnedWithoutLosingPrimaryApps() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-23-${System.nanoTime()}.db"

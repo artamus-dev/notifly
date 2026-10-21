@@ -1,0 +1,343 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package ph.notifly.ui
+
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import kotlinx.datetime.LocalDate
+import org.jetbrains.compose.resources.painterResource
+import notifly.shared.generated.resources.Res
+import notifly.shared.generated.resources.*
+import ph.notifly.domain.model.*
+import ph.notifly.ui.theme.accents
+import ph.notifly.ui.theme.balance
+import ph.notifly.ui.theme.tabular
+import ph.notifly.ui.theme.voice
+
+/** One line under a goal's name: what it asks next, or why it is waiting. Amounts stay out while hidden. */
+fun planLine(s: GoalStatus, hidden: Boolean): String = when (s.state) {
+    GoalState.REACHED -> if (s.overMinor > 0 && !hidden) "Reached · ${money(s.overMinor)} over" else "Reached"
+    GoalState.PAUSED -> "Paused"
+    GoalState.NEEDS_SCHEDULE -> "Needs a pay schedule"
+    GoalState.OVERDUE -> "Deadline passed · pick a new date"
+    GoalState.ACTIVE -> {
+        val unit = if (s.goal.cadence == GoalCadence.EVERY_PAYDAY) "payday" else "month"
+        val ask = s.askMinor
+        val head = if (hidden || ask == null) "Set aside each $unit" else "${money(ask)} per $unit"
+        when (s.goal.plan) {
+            GoalPlan.BY_DATE -> head + (s.goal.deadline?.let { " · by ${goalDateWords(it, s.today)}" }.orEmpty())
+            GoalPlan.BY_CONTRIBUTION -> if (s.overCap) "Over $GOAL_MAX_YEARS years · try a bigger amount" else head + (s.finishOn?.let { " · done ${goalDateWords(it, s.today)}" }.orEmpty())
+        }
+    }
+}
+
+private fun goalDateWords(d: LocalDate, today: LocalDate) = shortDate(d) + if (d.year != today.year) " ${d.year}" else ""
+
+/** Whole percent saved, rounded down and capped at the target: the figure the app shows. */
+fun GoalStatus.goalPercent(): Int = (savedMinor.coerceAtMost(goal.targetMinor) * 100 / goal.targetMinor).toInt()
+
+/** Goals in progress, reached, and archived, each with what it asks next and how far along it is. */
+@Composable
+fun GoalsScreen(model: GoalsModel, animated: Boolean) {
+    val s by model.state.collectAsState()
+    var showArchived by rememberSaveable { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = { MediumFlexibleTopAppBar(title = { Text("Goals") }, actions = { SettingsAction() }, scrollBehavior = scrollBehavior) },
+        floatingActionButton = { AddTransactionFab("New goal", expanded = !listState.canScrollBackward) { model.navigate("goal-edit/0") } },
+    ) { padding ->
+        ReadContent(model, Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                if (s.loaded && s.statuses.isEmpty()) {
+                    NoGoals(model)
+                } else if (s.loaded) LazyColumn(Modifier.widthIn(max = WideWidth).fillMaxSize().padding(horizontal = 16.dp), state = listState,
+                    contentPadding = PaddingValues(top = 12.dp, bottom = FAB_CLEARANCE)) {
+                    if (s.schedule == null) item { ScheduleBanner(model) }
+                    if (s.active.isNotEmpty()) {
+                        item(key = "header:active") { SectionHeader("In progress") }
+                        items(s.active, key = { "goal:${it.goal.id}" }) { st ->
+                            GoalRow(model, st, s.hideAmounts, animated) { model.navigate("goal/${st.goal.id}") }
+                        }
+                    }
+                    if (s.reached.isNotEmpty()) {
+                        item(key = "header:reached") { SectionHeader("Reached") }
+                        items(s.reached, key = { "goal:${it.goal.id}" }) { st ->
+                            GoalRow(model, st, s.hideAmounts, animated) { model.navigate("goal/${st.goal.id}") }
+                        }
+                    }
+                    if (s.archived.isNotEmpty()) {
+                        item(key = "archived") {
+                            TextButton(onClick = { showArchived = !showArchived }, modifier = Modifier.padding(top = 16.dp).heightIn(min = 48.dp)) {
+                                Text(if (showArchived) "Hide archived" else "Show archived (${s.archived.size})")
+                            }
+                        }
+                        if (showArchived) items(s.archived, key = { "goal:${it.goal.id}" }) { st ->
+                            GoalRow(model, st, s.hideAmounts, animated) { model.navigate("goal/${st.goal.id}") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoGoals(model: GoalsModel) {
+    Column(Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center) {
+        Icon(painterResource(Res.drawable.symbol_savings), null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.outline)
+        Text("Save up for something", style = MaterialTheme.typography.voice, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp))
+        Text("Set a target and Notifly reminds you on payday.", style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+        Button(onClick = { model.navigate("goal-edit/0") }, modifier = Modifier.padding(top = 16.dp).heightIn(min = 48.dp)) { Text("New goal") }
+    }
+}
+
+@Composable
+private fun ScheduleBanner(model: GoalsModel) {
+    Card(Modifier.fillMaxWidth().padding(top = 12.dp), shape = MaterialTheme.shapes.medium, colors = brandCardColors()) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Goals use your pay schedule", style = MaterialTheme.typography.titleMedium)
+            Text("Paydays decide when to set money aside.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = { model.navigate("pay-schedule") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Set pay schedule") }
+        }
+    }
+}
+
+@Composable
+private fun GoalRow(model: GoalsModel, status: GoalStatus, hidden: Boolean, animated: Boolean, open: () -> Unit) {
+    val line = planLine(status, hidden)
+    val percent = status.goalPercent()
+    val animatedFraction by animateFloatAsState(status.fraction, if (animated) spring(stiffness = Spring.StiffnessLow) else snap())
+    val cover by remember(status.goal.id) { model.photo(status.goal.id) }.collectAsState(null)
+    val thumbnail = rememberGoalPhoto(cover)
+    ListItem(
+        onClick = open,
+        modifier = Modifier.semantics { contentDescription = listOf(status.goal.name, "$percent%", line).joinToString(", ") },
+        leadingContent = {
+            if (thumbnail != null) Image(thumbnail, status.goal.name, Modifier.size(48.dp).clip(MaterialTheme.shapes.medium), contentScale = ContentScale.Crop)
+            else Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                Icon(painterResource(Res.drawable.symbol_savings), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        content = { Text(status.goal.name, style = MaterialTheme.typography.titleMedium) },
+        supportingContent = {
+            Column {
+                Text(line, style = MaterialTheme.typography.bodySmall,
+                    color = if (status.state == GoalState.OVERDUE) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
+                LinearProgressIndicator(progress = { animatedFraction }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    color = MaterialTheme.accents.confirmed, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest, drawStopIndicator = {})
+            }
+        },
+        trailingContent = { Text("$percent%", style = MaterialTheme.typography.titleMedium.tabular()) },
+    )
+}
+
+/** One goal: what is set aside, the plan behind it, the actions that change it, and its history. */
+@Composable
+fun GoalDetailScreen(model: GoalsModel, s: GoalsState, id: Long, animated: Boolean) {
+    ReadContent(model, Modifier.fillMaxSize()) { GoalDetailContent(model, s, id, animated) }
+}
+
+@Composable
+private fun GoalDetailContent(model: GoalsModel, s: GoalsState, id: Long, animated: Boolean) {
+    var adding by rememberSaveable { mutableStateOf(false) }
+    var taking by rememberSaveable { mutableStateOf(false) }
+    var editingEntry by rememberSaveable { mutableStateOf<Long?>(null) }
+    var removingEntry by rememberSaveable { mutableStateOf<Long?>(null) }
+    val cover by remember(id) { model.photo(id) }.collectAsState(null)
+    val photo = rememberGoalPhoto(cover)
+    val status = s.status(id) ?: return
+    val goal = status.goal
+    val hidden = s.hideAmounts
+    val history = s.history(id)
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp + LocalBottomNavigationClearance.current)) {
+        photo?.let { item { GoalPhotoBanner(it, goal.name, Modifier.padding(bottom = 16.dp)) } }
+        item { GoalHero(status, hidden, s.loaded, animated) }
+        if (status.state == GoalState.OVERDUE) item {
+            GoalNotice("Deadline passed", "Pick a new date to keep saving toward this goal.", "Pick a new date") { model.navigate("goal-edit/$id") }
+        }
+        if (status.state == GoalState.NEEDS_SCHEDULE) item {
+            GoalNotice("Needs a pay schedule", "Paydays decide when to set money aside.", "Set pay schedule") { model.navigate("pay-schedule") }
+        }
+        if (status.state == GoalState.PAUSED) item {
+            GoalNotice("Reminders paused", null, "Resume") { model.setPaused(goal, false) }
+        }
+        item {
+            Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { adding = true }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                    Icon(painterResource(Res.drawable.symbol_add), null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Set aside")
+                }
+                OutlinedButton(onClick = { taking = true }, enabled = status.savedMinor > 0, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                    Icon(painterResource(Res.drawable.symbol_remove), null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Take out")
+                }
+            }
+        }
+        item { GoalFacts(s, status) }
+        item { SectionHeader("History") }
+        if (history.isEmpty()) item {
+            Text("Nothing set aside yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp))
+        }
+        items(history, key = { "entry:${it.id}" }) { entry ->
+            EntryRow(entry, hidden, s.today) { editingEntry = entry.id }
+        }
+    }
+    if (adding) AmountDialog(title = "Set aside", initial = if (hidden) "" else status.askMinor?.let { amountText(it) }.orEmpty(),
+        supporting = null, confirmLabel = "Set aside", onDismiss = { adding = false }) { minor ->
+        model.setAside(id, minor); adding = false
+    }
+    if (taking) AmountDialog(title = "Take out", initial = "", supporting = if (hidden) "Up to the amount saved" else "Up to ${money(status.savedMinor)}",
+        confirmLabel = "Take out", max = status.savedMinor, onDismiss = { taking = false }) { minor ->
+        model.withdraw(id, minor); taking = false
+    }
+    // Looked up live, so an entry removed elsewhere closes the dialog instead of editing a stale row.
+    history.find { it.id == editingEntry }?.let { entry ->
+        AmountDialog(title = if (entry.kind == GoalEntryKind.SET_ASIDE) "Change set-aside" else "Change withdrawal",
+            initial = amountText(entry.amountMinor), supporting = null, confirmLabel = "Save",
+            extraAction = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                onClick = { editingEntry = null; removingEntry = entry.id }) { Text("Delete") } },
+            onDismiss = { editingEntry = null }) { minor ->
+            model.updateEntry(entry.copy(amountMinor = minor)); editingEntry = null
+        }
+    }
+    history.find { it.id == removingEntry }?.let { entry ->
+        AlertDialog(onDismissRequest = { removingEntry = null }, title = { Text("Remove this entry?") },
+            text = { Text("It comes out of the history and the total.") },
+            confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                onClick = { removingEntry = null; model.deleteEntry(entry) }) { Text("Remove") } },
+            dismissButton = { TextButton(onClick = { removingEntry = null }) { Text("Cancel") } })
+    }
+}
+
+/** Edit, pause reminders, archive, and delete, kept out of the way of the set-aside actions. */
+@Composable
+internal fun GoalDetailActions(model: GoalsModel, status: GoalStatus) {
+    var menu by remember { mutableStateOf(false) }
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    val goal = status.goal
+    Box {
+        IconTooltip("More options") { IconButton(onClick = { menu = true }) { Icon(painterResource(Res.drawable.symbol_more_vert), "More options") } }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("Edit") }, onClick = { menu = false; model.navigate("goal-edit/${goal.id}") })
+            DropdownMenuItem(text = { Text(if (goal.paused) "Resume reminders" else "Pause reminders") },
+                onClick = { menu = false; model.setPaused(goal, !goal.paused) })
+            DropdownMenuItem(text = { Text(if (goal.archivedAt == null) "Archive" else "Unarchive") },
+                onClick = { menu = false; if (goal.archivedAt == null) model.archive(goal) else model.unarchive(goal) })
+            DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; confirmDelete = true })
+        }
+    }
+    if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text("Delete ${goal.name}?") },
+        text = { Text("Its set-asides and withdrawals are removed too.") },
+        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            onClick = { confirmDelete = false; model.delete(goal) }) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } })
+}
+
+@Composable
+private fun GoalHero(status: GoalStatus, hidden: Boolean, loaded: Boolean, animated: Boolean) {
+    val goal = status.goal
+    val animatedFraction by animateFloatAsState(status.fraction, if (animated) spring(stiffness = Spring.StiffnessLow) else snap())
+    val ask = status.askMinor
+    val planned = status.plannedMinor
+    Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
+        Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Set aside", style = MaterialTheme.typography.labelLarge)
+            AnimatedMoney(amount = status.savedMinor, hidden = hidden, key = "goal-saved:${goal.id}", ready = loaded,
+                style = MaterialTheme.typography.balance, maxLines = 1)
+            Text("of ${money(goal.targetMinor)}", style = MaterialTheme.typography.bodyMedium.tabular(), modifier = hiddenMoneyModifier(hidden))
+            LinearProgressIndicator(progress = { animatedFraction }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).height(8.dp),
+                color = MaterialTheme.accents.confirmed, trackColor = LocalContentColor.current.copy(alpha = 0.16f), drawStopIndicator = {})
+            val line = planLine(status, hidden)
+            if (status.state == GoalState.REACHED) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(painterResource(Res.drawable.symbol_check_circle), null, Modifier.size(20.dp), tint = MaterialTheme.accents.confirmed)
+                Text(line, style = MaterialTheme.typography.bodyMedium)
+            } else Text(line, style = MaterialTheme.typography.bodyMedium)
+            if (status.behindPlan && !hidden && ask != null && planned != null) {
+                Text("${money(ask - planned)} more than planned to stay on track", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.tertiary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun GoalNotice(title: String, body: String?, action: String, onAction: () -> Unit) {
+    Card(Modifier.fillMaxWidth().padding(top = 16.dp), shape = MaterialTheme.shapes.medium, colors = brandCardColors()) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            body?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            TextButton(onClick = onAction, modifier = Modifier.heightIn(min = 48.dp)) { Text(action) }
+        }
+    }
+}
+
+@Composable
+private fun GoalFacts(s: GoalsState, status: GoalStatus) {
+    val goal = status.goal
+    val hidden = s.hideAmounts
+    Column(Modifier.padding(top = 16.dp)) {
+        Fact("Target", money(goal.targetMinor), true, hidden)
+        Fact("Plan", if (goal.plan == GoalPlan.BY_DATE) "By date" else "By amount", false, hidden)
+        Fact("Cadence", if (goal.cadence == GoalCadence.EVERY_PAYDAY) "Every payday" else "First payday of the month", false, hidden)
+        goal.accountId?.let { s.accounts[it] }?.let { Fact("Kept in", it, false, hidden) }
+        Fact("Remind on payday", if (goal.remind) "Yes" else "No", false, hidden)
+    }
+}
+
+@Composable
+private fun EntryRow(entry: GoalEntry, hidden: Boolean, today: LocalDate, open: () -> Unit) {
+    val setAside = entry.kind == GoalEntryKind.SET_ASIDE
+    ListItem(
+        onClick = open,
+        content = { Text(if (setAside) "Set aside" else "Taken out", style = MaterialTheme.typography.titleMedium) },
+        supportingContent = { Text(goalDateWords(entry.on, today), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+        trailingContent = {
+            Text((if (setAside) "+" else "−") + money(entry.amountMinor), style = MaterialTheme.typography.titleMedium.tabular(),
+                color = if (setAside) MaterialTheme.accents.income else MaterialTheme.accents.expense, modifier = hiddenMoneyModifier(hidden))
+        },
+    )
+}
+
+/** Asks for a whole amount; confirm needs a value above zero and no more than [max] when one is given. */
+@Composable
+private fun AmountDialog(title: String, initial: String, supporting: String?, confirmLabel: String, max: Long? = null,
+                         onDismiss: () -> Unit, extraAction: (@Composable () -> Unit)? = null, onConfirm: (Long) -> Unit) {
+    var amount by rememberSaveable(initial) { mutableStateOf(initial) }
+    val minor = parseAmountMinor(amount)
+    val error = if (minor != null && max != null && minor > max) "Enter at most the amount saved." else null
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(title) },
+        text = {
+            MoneyField(amount, { amount = it }, label = { Text("Amount") }, isError = error != null,
+                supportingText = (error ?: supporting)?.let { { Text(it) } }, placeholder = { Text("0.00") }, modifier = Modifier.fillMaxWidth())
+        },
+        confirmButton = { TextButton(onClick = { minor?.let(onConfirm) }, enabled = minor != null && error == null) { Text(confirmLabel) } },
+        dismissButton = { Row { extraAction?.invoke(); TextButton(onClick = onDismiss) { Text("Cancel") } } })
+}
