@@ -194,6 +194,10 @@ class MainActivity : FragmentActivity() {
                 preDraw?.let { content.viewTreeObserver.removeOnPreDrawListener(it) }
                 preDraw = null
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) nativeSplashReleased.value = true
+                // The system relaunches a visible activity whose process died (e.g. a package update) without a splash,
+                // so the exit listener never fires and LaunchSplash would cover the app forever.
+                // ponytail: fixed delay; if a real splash outlasts it, the mark starts tracing underneath the splash.
+                else content.postDelayed({ nativeSplashReleased.value = true }, 1000)
             }
             ready
         }.also { content.viewTreeObserver.addOnPreDrawListener(it) }
