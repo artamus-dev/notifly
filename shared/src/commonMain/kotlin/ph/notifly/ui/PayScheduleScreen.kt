@@ -61,7 +61,12 @@ fun PayScheduleScreen(model: PayScheduleModel) {
     val saved by model.saved.collectAsState()
     val schedule = draft.toSchedule()
     val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.lg)) {
+    StickyActionScaffold(actions = {
+        Button(onClick = { model.save() }, enabled = schedule != null, modifier = Modifier.fillMaxWidth()) { Text("Save schedule") }
+    }, topBarAction = {
+        TextButton(onClick = { model.save() }, enabled = schedule != null) { Text("Save schedule") }
+    }) { contentModifier ->
+    Column(contentModifier.verticalScroll(rememberScrollState()).padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.lg)) {
         Text("Once a schedule is set, Insights opens on your current pay period.", style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -82,11 +87,9 @@ fun PayScheduleScreen(model: PayScheduleModel) {
         else WeeklyAnchor(draft, today) { model.update(it) }
         WeekendOptions(draft.weekend) { rule -> model.update { copy(weekend = rule) } }
         PreviewCard(schedule, today)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-            if (saved != null) TextButton(onClick = { model.remove() }) { Text("Remove schedule") }
-            Spacer(Modifier.weight(1f))
-            Button(onClick = { model.save() }, enabled = schedule != null) { Text("Save") }
-        }
+        if (saved != null) TextButton(onClick = { model.remove() },
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove schedule") }
+    }
     }
 }
 

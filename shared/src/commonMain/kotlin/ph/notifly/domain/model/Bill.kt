@@ -130,6 +130,15 @@ fun UpcomingBills.summary(today: LocalDate): BillSummary {
         overdue.sumOf { it.bill.amountMinor }, overdue.size)
 }
 
+/** All unlinked expenses, newest first, for choosing a bill payment outside the suggestions. */
+fun billPaymentHistory(transactions: List<Transaction>, payments: List<BillPayment>): List<Transaction> {
+    val linked = payments.mapNotNull { it.transactionId }.toSet()
+    return transactions.asSequence()
+        .filter { it.type == TransactionType.EXPENSE && it.id !in linked }
+        .sortedWith(compareByDescending<Transaction> { it.occurredAt }.thenByDescending { it.id })
+        .toList()
+}
+
 /**
  * Expenses not already linked in [payments], dated 10 days before to 3 days after [due], inclusive
  * in [zone], with the same amount or a title containing the bill name ignoring case. All statuses qualify.

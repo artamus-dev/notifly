@@ -114,8 +114,10 @@ class FoldableAdaptationTest {
         compose.waitUntil { compose.onAllNodes(hasScrollToIndexAction()).fetchSemanticsNodes().size == 2 }
         compose.onAllNodes(hasScrollToIndexAction())[1].performScrollToNode(hasText("Link existing"))
         compose.onNodeWithText("Link existing").performClick()
-        compose.onAllNodes(hasScrollToIndexAction())[2].performScrollToNode(hasText("Search other expenses"))
-        val search = compose.onNodeWithText("Search other expenses")
+        compose.onAllNodes(hasScrollToIndexAction())[2].performScrollToNode(hasText("Search all history"))
+        compose.onNodeWithText("Search all history").performClick()
+        compose.onAllNodes(hasScrollToIndexAction())[2].performScrollToNode(hasSetTextAction())
+        val search = compose.onNodeWithText("Search expenses")
         search.performTextInput("[TEST] keep this search")
 
         compose.runOnIdle { wide = false }

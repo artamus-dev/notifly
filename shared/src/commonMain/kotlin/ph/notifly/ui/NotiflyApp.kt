@@ -82,6 +82,8 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.*
 import androidx.navigation.navArgument
 import androidx.savedstate.read
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
 import org.koin.compose.koinInject
@@ -549,11 +551,11 @@ fun NotiflyApp(
         val fabInRail = showRail && route in listOf("transactions", "bills")
         val reviewCount by remember(transactions) { transactions.observeByStatus(TransactionStatus.NEEDS_REVIEW).map { it.size } }.collectAsState(0)
         val draftCount by remember(ledger) { ledger.observeDrafts().map { it.size } }.collectAsState(0)
-        val billCount by remember(bills) { bills.observeBills().combine(localToday(), ::billsNeedingAttention) }.collectAsState(0)
+        val billCount by remember(bills) { bills.observeBills().combine(localToday(), ::billsNeedingAttention) }.flowOn(Dispatchers.Default).collectAsState(0)
         val debtCount by remember(debts, transactions) {
             combine(debts.observeDebts(), debts.observePayments(), transactions.observeAll(), localToday()) { d, p, t, today ->
                 debtsNeedingAttention(debtStatuses(d, p, t), today)
-            }
+            }.flowOn(Dispatchers.Default)
         }.collectAsState(0)
         // Each tab flags only its own work, so one pending item never badges two tabs.
         /**

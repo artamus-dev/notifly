@@ -60,7 +60,7 @@ data class ReadState(val failed: Boolean = false, val loaded: Boolean = false)
 open class ScreenModel : ViewModel() {
     protected val mutableEvents = MutableSharedFlow<UiEvent>()
     val events = mutableEvents.asSharedFlow()
-    private val reporter by lazy { KoinPlatformTools.defaultContext().getOrNull()?.get<ErrorReporter>() ?: ErrorReporter.None }
+    private val reporter by lazy { KoinPlatformTools.defaultContext().getOrNull()?.getOrNull<ErrorReporter>() ?: ErrorReporter.None }
     private val readTrigger = MutableStateFlow(0)
     private val mutableReadState = MutableStateFlow(ReadState())
     /** Drives the loading, error-with-retry and stale-data states of every observation wrapped in [guarded]. */
@@ -85,7 +85,7 @@ open class ScreenModel : ViewModel() {
             }
         }
     }
-    protected val metrics by lazy { KoinPlatformTools.defaultContext().getOrNull()?.get<TransactionMetrics>() ?: TransactionMetrics.None }
+    protected val metrics by lazy { KoinPlatformTools.defaultContext().getOrNull()?.getOrNull<TransactionMetrics>() ?: TransactionMetrics.None }
     protected fun recordConfirmation(sourceApp: String?, type: TransactionType) {
         metrics.record(TransactionMetricEvent.KEPT, sourceApp, type, TransactionMetricReason.USER_CONFIRMED)
         metrics.record(TransactionMetricEvent.CONFIRMED, sourceApp, type, TransactionMetricReason.USER_CONFIRMED)
@@ -297,7 +297,7 @@ data class YearState(val insights: YearInsights? = null, val hideAmounts: Boolea
 
 /** The year review deck uses confirmed rows and the same disbursement exclusions as Insights. */
 class YearModel(repository: TransactionRepository, preferences: AppPreferences, debts: DebtRepository?, year: Int,
-    ledger: LedgerRepository) : ScreenModel() {
+    ledger: LedgerRepository, computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
     private val debtData = if (debts == null) flowOf(emptyList<Debt>() to emptyList<DebtPayment>())
         else combine(debts.observeDebts(), debts.observePayments()) { records, links -> records to links }
     val state = combine(repository.observeAll(), debtData, preferences.hideAmounts, localToday(),
@@ -308,7 +308,7 @@ class YearModel(repository: TransactionRepository, preferences: AppPreferences, 
         val insights = yearInsights(cashRows, year, today, zone, categoryTree(categories).parentOf)
         YearState(insights, hide, loaded = true, progress = yearProgress(cashRows, insights, today, zone,
             config.monthlyCapMinor, debtStatuses(debt.first, debt.second, rows)))
-    }.guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), YearState())
+    }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), YearState())
 }
 
 data class CategoryBreakdownState(
@@ -326,7 +326,8 @@ data class CategoryBreakdownState(
 
 /** Splits one parent category's total across itself and its sub-categories over a window that starts as the one Insights showed. */
 class CategoryBreakdownModel(repository: TransactionRepository, preferences: AppPreferences, ledger: LedgerRepository,
-                             debts: DebtRepository?, private val categoryId: Long, start: LocalDate?, end: LocalDate?) : ScreenModel() {
+                             debts: DebtRepository?, private val categoryId: Long, start: LocalDate?, end: LocalDate?,
+                             computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
     private val disbursements = disbursementIds(debts)
     private val window = MutableStateFlow(if (start != null && end != null) start to end else null)
     val state = combine(combine(repository.observeAll(), disbursements, ::Pair), ledger.observeCategories(), window,
@@ -340,7 +341,7 @@ class CategoryBreakdownModel(repository: TransactionRepository, preferences: App
         CategoryBreakdownState(parent.name, income, from, to, today,
             shares.map { if (it.category == parent.name) it.copy(category = "${parent.name} (unassigned)") else it },
             shares.sumOf { it.spent }, hide, loaded = true)
-    }.guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CategoryBreakdownState())
+    }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CategoryBreakdownState())
     fun days(value: Int) {
         val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
         window.value = today.minus(value - 1, DateTimeUnit.DAY) to today
@@ -464,7 +465,7 @@ data class TransactionFilters(
     /** Hides income categorised as interest or cashback; pending rows stay visible while [needsReview] is on. */
     val hideRewards: Boolean = false,
 ) {
-    /** Dimensions set from the search view; status and type live on the list's own chip row. */
+    /** Counts the date, account, category and source-app filter dimensions. */
     val searchCount get() = listOf(accountIds.isNotEmpty(), categories.isNotEmpty(), sourceApps.isNotEmpty(), dates != null).count { it }
     fun clearSearch() = copy(accountIds = emptySet(), categories = emptySet(), sourceApps = emptySet(), dates = null)
     fun matches(t: Transaction, zone: TimeZone) =
@@ -476,6 +477,22 @@ data class TransactionFilters(
 }
 private val REWARD_CATEGORIES = listOf(INTEREST_CATEGORY, CASHBACK_CATEGORY)
 private fun Transaction.isReward() = type == TransactionType.INCOME && category.trim().let { c -> REWARD_CATEGORIES.any { it.equals(c, ignoreCase = true) } }
+/** Shares ledger search semantics with bill and debt payment pickers. */
+internal fun transactionSearch(query: String, names: Map<Long, String>, labels: Map<String, String> = emptyMap()): (Transaction) -> Boolean {
+    val needle = query.trim()
+    if (needle.isEmpty()) return { true }
+    // Accept displayed money and plain pesos; parse once per query, keeping centavos exact.
+    val amountNeedle = needle.filterNot { it in "₱,+-−" || it.isWhitespace() }
+    val amount = parseAmountMinor(amountNeedle) ?: 0L.takeIf { amountNeedle.isNotEmpty() && amountNeedle.all { it == '0' } }
+    val exactCents = '.' in amountNeedle
+    return { t ->
+        amount != null && (if (exactCents) t.amountMinor == amount else t.amountMinor / 100 == amount / 100) ||
+            listOfNotNull(t.title, t.category, names[t.accountId], t.toAccountId?.let(names::get),
+                t.sourceApp, t.sourceApp?.let(labels::get)).plus(t.identifiers.orEmpty().map { it.value })
+                .any { it.contains(needle, ignoreCase = true) }
+    }
+}
+
 /** Filter options come from every row, so narrowing one dimension never hides another's choices. */
 data class TransactionsState(val rows: List<Transaction> = emptyList(), val filters: TransactionFilters = TransactionFilters(),
     val accountNames: Map<Long, String> = emptyMap(), val query: String = "", val accountIcons: Map<Long, String> = emptyMap(),
@@ -510,14 +527,8 @@ class TransactionsModel(private val repository: TransactionRepository, ledger: L
             appOptions = rows.map { it.sourceApp }.distinct().sortedWith(compareBy(nullsLast()) { app -> app?.let { labels[it] ?: it }?.lowercase() })) to labels
     }
     val state = combine(catalog, filters, query) { (all, labels), f, q ->
-        val names = all.accountNames
-        val needle = q.trim()
-        // Accepts what a row shows, e.g. "−₱1,529.00"; without cents it matches the whole peso, so "1529" finds ₱1,529.50.
-        val amountNeedle = needle.filterNot { it in "₱,+-−" || it.isWhitespace() }
-        val amount = parseAmountMinor(amountNeedle) ?: 0L.takeIf { amountNeedle.isNotEmpty() && amountNeedle.all { it == '0' } }
-        val exactCents = '.' in amountNeedle
-        all.copy(rows = all.rows.filter { f.matches(it, zone) && (needle.isEmpty() || amount != null && (if (exactCents) it.amountMinor == amount else it.amountMinor / 100 == amount / 100) || listOfNotNull(it.title, it.category, names[it.accountId], it.toAccountId?.let(names::get),
-            it.sourceApp, it.sourceApp?.let(labels::get)).plus(it.identifiers.orEmpty().map { id -> id.value }).any { field -> field.contains(needle, ignoreCase = true) }) }, filters = f, query = q)
+        val matches = transactionSearch(q, all.accountNames, labels)
+        all.copy(rows = all.rows.filter { f.matches(it, zone) && matches(it) }, filters = f, query = q)
     }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TransactionsState())
     fun search(value: String) { query.value = value }
     /** Lets search match a source app by the name the user sees. */
@@ -994,7 +1005,8 @@ data class BillsState(
 }
 
 class BillsModel(private val bills: BillRepository, private val transactions: TransactionRepository,
-                 ledger: LedgerRepository, private val preferences: AppPreferences, debts: DebtRepository? = null) : ScreenModel() {
+                 ledger: LedgerRepository, private val preferences: AppPreferences, debts: DebtRepository? = null,
+                 computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
     private val debtDues = debts?.let { repo ->
         combine(repo.observeDebts(), repo.observePayments(), transactions.observeAll()) { d, p, t ->
             debtPaymentsDue(debtStatuses(d, p, t))
@@ -1007,7 +1019,7 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
         .combine(preferences.billReminderDays) { s, days -> s.copy(reminderDays = days) }
         .combine(preferences.billPromptDismissed) { s, dismissed -> s.copy(promptDismissed = dismissed) }
         .combine(localToday()) { s, day -> s.copy(today = day) }
-        .guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BillsState())
+        .flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BillsState())
 
     /** Asynchronously confirms or merges the bill and emits a success message; non-cancellation failures become UI messages. */
     fun confirm(bill: Bill) = work {
@@ -1212,14 +1224,14 @@ class AllowListModel(private val repository: AllowListRepository, private val ca
             search.value = search.value.copy(selectedPackage = packageName)
     }
 }
-/** First run finishes directly into the local ledger. */
+/** First run finishes in the ledger, or account creation for manual entry. */
 class OnboardingModel(private val preferences: AppPreferences) : ScreenModel() {
     /**
-     * Returns a job that persists onboarding completion, then emits navigation to Home.
+     * Persists onboarding completion, then opens Home or manual account setup.
      * Save failures become UI messages through [work]; cancellation is preserved.
      */
-    fun finish() = work {
+    fun finish(manual: Boolean = false) = work {
         preferences.completeOnboarding()
-        mutableEvents.emit(UiEvent.Navigate("home"))
+        mutableEvents.emit(UiEvent.Navigate(if (manual) "account/0" else "home"))
     }
 }

@@ -14,6 +14,30 @@ import kotlin.test.assertTrue
 class CategoryPaletteTest {
     private val seeds = listOf(Color(0xFF7443E6), Color(0xFF22684B), Color(0xFF8F4C38), Color(0xFF808080), Color(0xFFFFFFFF))
 
+    @Test fun sankeyReservesCoolHuesForIncomeAcrossThemes() {
+        NotiflyPalette.entries.forEach { palette ->
+            listOf(false, true).forEach { dark ->
+                val scheme = schemeFor(palette, dark)
+                val accents = if (palette == NotiflyPalette.Wallpaper) scheme.financialAccents(dark) else accentsFor(palette, dark)
+                val (income, expense) = accents.sankeyPalettes()
+                assertTrue(income.isNotEmpty() && expense.isNotEmpty())
+                assertTrue(income.none { it in expense })
+                assertEquals(accents.categories.toSet(), (income + expense).toSet())
+                fun hue(color: Color): Double {
+                    val (_, a, b) = oklab(color.red.toDouble(), color.green.toDouble(), color.blue.toDouble())
+                    return (kotlin.math.atan2(b, a) * 180 / kotlin.math.PI + 360) % 360
+                }
+                listOf(125.0..175.0, 235.0..275.0, 275.0..325.0).forEach { band ->
+                    assertTrue(income.any { hue(it) in band }, "$palette dark=$dark missing $band")
+                }
+                expense.forEach { assertTrue(hue(it) !in 125.0..175.0 && hue(it) !in 235.0..325.0) }
+                listOf(scheme.surfaceContainerHigh, scheme.surfaceContainerHighest).forEach { surface ->
+                    (income + expense).forEach { assertTrue(contrast(it, surface) >= 3f) }
+                }
+            }
+        }
+    }
+
     private fun distance(x: Color, y: Color): Double {
         val p = oklab(x.red.toDouble(), x.green.toDouble(), x.blue.toDouble())
         val q = oklab(y.red.toDouble(), y.green.toDouble(), y.blue.toDouble())

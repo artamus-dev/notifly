@@ -11,6 +11,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
@@ -65,12 +68,13 @@ data class DebtsState(
 }
 
 class DebtsModel(private val debts: DebtRepository, private val transactions: TransactionRepository,
-                 ledger: LedgerRepository, preferences: AppPreferences) : ScreenModel() {
+                 ledger: LedgerRepository, preferences: AppPreferences,
+                 computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
     val state = combine(debts.observeDebts(), debts.observePayments(), transactions.observeAll(), ledger.observeAccounts()) { d, p, t, a ->
         DebtsState(statuses = debtStatuses(d, p, t), links = p, transactions = t, accountNames = a.associate { it.id to it.name }, loaded = true)
     }.combine(preferences.hideAmounts) { s, hide -> s.copy(hideAmounts = hide) }
         .combine(localToday()) { s, day -> s.copy(today = day) }
-        .guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DebtsState())
+        .flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DebtsState())
 
     /**
      * Links without confirming: a payment still in review stays pending until the user confirms it.

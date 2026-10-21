@@ -38,6 +38,8 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlin.time.Clock
 import ph.notifly.data.local.AppPreferences
@@ -49,12 +51,13 @@ import ph.notifly.ui.theme.accents
 import ph.notifly.ui.theme.Space
 
 data class LogState(val captures: List<RawCapture> = emptyList(), val filter: CaptureResult? = null, val keepRaw: Boolean = false)
-class LogModel(private val captures: CaptureRepository, private val preferences: AppPreferences) : ScreenModel() {
+class LogModel(private val captures: CaptureRepository, private val preferences: AppPreferences,
+               computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
     private val filter = MutableStateFlow<CaptureResult?>(null)
     val state = combine(captures.observeLog(), filter, preferences.keepRawText) { rows, f, keep ->
         LogState(rows.filter { f == null || it.result == f }
             .sortedByDescending { it.capturedAt }, f, keep)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LogState())
+    }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LogState())
     init { work { captures.purgeExpired() } }
     fun filter(value: CaptureResult?) { filter.value = value }
     /** Updates retention and permanently redacts stored bodies when retention is disabled. */
@@ -87,6 +90,7 @@ private fun CaptureResult?.icon() = when (this) {
 fun LogScreen(model: LogModel, appLabels: Map<String, String> = emptyMap(), isDebugBuild: Boolean = false,
               twoPane: Boolean = false, onMessage: (String) -> Unit = {}) {
     val s by model.state.collectAsState()
+    val read by model.readState.collectAsState()
     var expanded by rememberSaveable { mutableStateOf<Long?>(null) }
     var selectedCaptureId by rememberSaveable { mutableStateOf<Long?>(null) }
     var clear by remember { mutableStateOf(false) }
@@ -123,7 +127,10 @@ fun LogScreen(model: LogModel, appLabels: Map<String, String> = emptyMap(), isDe
         }
         HorizontalDivider(Modifier.padding(horizontal = Space.lg, vertical = Space.xs))
         TextButton(onClick = { model.navigate("account-review") }) { Text("Assign accounts") }
-        if (s.captures.isEmpty()) {
+        ReadErrorBanner(read.failed && read.loaded, model::retryRead, Modifier.padding(horizontal = Space.lg))
+        if (read.failed && !read.loaded) {
+            ReadErrorState(model::retryRead, Modifier.fillMaxSize())
+        } else if (s.captures.isEmpty()) {
             EmptyState("Nothing here yet", "Notifications from your allowed apps will show up here.", Modifier.fillMaxSize())
         } else LazyColumn(Modifier.weight(1f).padding(horizontal = Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             items(s.captures, key = { it.id }) { capture ->
