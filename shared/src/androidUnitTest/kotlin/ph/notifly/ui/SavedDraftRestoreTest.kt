@@ -263,4 +263,58 @@ class SavedDraftRestoreTest {
         } finally { bill.viewModelScope.cancel(); debt.viewModelScope.cancel(); runCurrent(); Dispatchers.resetMain() }
     }
 
+    @Test fun goalDraftsRestoreFieldsAndValidationWithoutRepositoryWrites() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val goals = DemoGoals()
+        val ledger = DemoLedger(DemoTransactions())
+        val preferences = ph.notifly.data.local.AppPreferences(object : androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> {
+            private val values = kotlinx.coroutines.flow.MutableStateFlow(androidx.datastore.preferences.core.emptyPreferences())
+            override val data = values
+            override suspend fun updateData(transform: suspend (androidx.datastore.preferences.core.Preferences) -> androidx.datastore.preferences.core.Preferences) =
+                transform(values.value).also { values.value = it }
+        })
+        try {
+            preferences.setPaySchedule(ph.notifly.domain.model.PaySchedule.MonthDays(listOf(15, 30), ph.notifly.domain.model.WeekendRule.AS_SCHEDULED))
+            for (id in listOf(0L, 1L)) {
+                val before = goals.observeGoals().first()
+                val entries = goals.observeEntries().first()
+                val handle = SavedStateHandle()
+                val editor = GoalEditorModel(goals, ledger, preferences, id, savedState = handle)
+                try {
+                    runCurrent()
+                    editor.edit { copy(name = "[TEST] unfinished", target = "0.009", plan = ph.notifly.domain.model.GoalPlan.BY_CONTRIBUTION,
+                        deadline = kotlinx.datetime.LocalDate(2027, 2, 3), perCadence = "bad", cadence = ph.notifly.domain.model.GoalCadence.MONTHLY,
+                        accountId = 2L, remind = false, alreadySaved = "bad") }
+                    editor.save()
+                    runCurrent()
+                    assertNotNull(editor.state.value.targetError)
+                    assertNotNull(editor.state.value.perCadenceError)
+                    assertNotNull(editor.state.value.savedError)
+                    val restored = GoalEditorModel(goals, ledger, preferences, id, savedState = handle.afterProcessDeath())
+                    try {
+                        runCurrent()
+                        assertEquals(editor.state.value, restored.state.value)
+                        assertEquals(before, goals.observeGoals().first(), "restoration never writes a goal")
+                        assertEquals(entries, goals.observeEntries().first(), "restoration never writes an entry")
+                    } finally { restored.viewModelScope.cancel() }
+                    editor.edit { copy(name = "", target = "100.01", plan = ph.notifly.domain.model.GoalPlan.BY_DATE,
+                        deadline = null, perCadence = "25.33", accountId = null, alreadySaved = "1.23") }
+                    editor.save()
+                    runCurrent()
+                    assertNotNull(editor.state.value.nameError)
+                    assertNotNull(editor.state.value.deadlineError)
+                    val dated = GoalEditorModel(goals, ledger, preferences, id, savedState = handle.afterProcessDeath())
+                    try {
+                        runCurrent()
+                        assertEquals(editor.state.value, dated.state.value)
+                    } finally { dated.viewModelScope.cancel() }
+                    editor.edit { copy(name = "[TEST] saved", plan = ph.notifly.domain.model.GoalPlan.BY_CONTRIBUTION, remind = false) }
+                    editor.save()
+                    runCurrent()
+                    assertFalse(handle.afterProcessDeath().contains("goal-draft:$id"), "successful saves clear the draft")
+                } finally { editor.viewModelScope.cancel(); runCurrent() }
+            }
+        } finally { Dispatchers.resetMain() }
+    }
+
 }

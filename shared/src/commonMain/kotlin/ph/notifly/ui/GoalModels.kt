@@ -1,6 +1,8 @@
 package ph.notifly.ui
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import androidx.savedstate.SavedState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -8,6 +10,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
@@ -113,9 +116,11 @@ private fun GoalEditorState.draft(target: Long, perCadenceMinor: Long?, day: Loc
         name = name.trim(), targetMinor = target, plan = plan, deadline = deadline.takeIf { plan == GoalPlan.BY_DATE },
         perCadenceMinor = perCadenceMinor, cadence = cadence, accountId = accountId, remind = remind)
 
-class GoalEditorModel(private val goals: GoalRepository, ledger: LedgerRepository, preferences: AppPreferences, id: Long) : ScreenModel() {
+class GoalEditorModel(private val goals: GoalRepository, ledger: LedgerRepository, preferences: AppPreferences, id: Long,
+                      private val savedState: SavedStateHandle? = null, private val savedKey: String = "goal-draft:$id") : ScreenModel() {
     private val mutableState = MutableStateFlow(GoalEditorState(id = id))
     val state = mutableState.asStateFlow()
+    private var keepDraft = true
     /** Emits after a reminder-enabled goal saves, so the screen can ask for notification permission. */
     val requestNotifications = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
@@ -125,14 +130,19 @@ class GoalEditorModel(private val goals: GoalRepository, ledger: LedgerRepositor
                 .collect { (schedule, accounts) -> mutableState.value = mutableState.value.copy(schedule = schedule, accounts = accounts.associate { it.id to it.name }) }
         }
         work {
-            if (id == 0L) { mutableState.value = mutableState.value.copy(loaded = true); return@work }
-            val goal = goals.byId(id)
-            if (goal == null) { mutableEvents.emit(UiEvent.Message("Goal no longer exists.")); return@work }
-            val entries = goals.observeEntries().first().filter { it.goalId == id }
-            val cover = goals.observeImage(id).first()
-            mutableState.value = mutableState.value.copy(name = goal.name, target = amountText(goal.targetMinor), plan = goal.plan,
-                deadline = goal.deadline, perCadence = goal.perCadenceMinor?.let(::amountText).orEmpty(), cadence = goal.cadence,
-                accountId = goal.accountId, remind = goal.remind, existing = goal, existingEntries = entries, photo = cover, loaded = true)
+            if (id == 0L) { mutableState.value = mutableState.value.copy(loaded = true) } else {
+                val goal = goals.byId(id)
+                if (goal == null) { mutableEvents.emit(UiEvent.Message("Goal no longer exists.")); return@work }
+                val entries = goals.observeEntries().first().filter { it.goalId == id }
+                val cover = goals.observeImage(id).first()
+                mutableState.value = mutableState.value.copy(name = goal.name, target = amountText(goal.targetMinor), plan = goal.plan,
+                    deadline = goal.deadline, perCadence = goal.perCadenceMinor?.let(::amountText).orEmpty(), cadence = goal.cadence,
+                    accountId = goal.accountId, remind = goal.remind, existing = goal, existingEntries = entries, photo = cover, loaded = true)
+            }
+            savedState?.get<SavedState>(savedKey)?.let { mutableState.value = state.value.withSavedDraft(it) }
+            if (savedState != null) viewModelScope.launch {
+                state.filter { it.loaded }.collect { if (keepDraft) savedState[savedKey] = it.toSavedDraft() }
+            }
         }
     }
 
@@ -202,6 +212,8 @@ class GoalEditorModel(private val goals: GoalRepository, ledger: LedgerRepositor
                     val photo = s.photo
                     if (photo != null) goals.setImage(id, photo) else goals.clearImage(id)
                 } catch (e: CancellationException) { throw e } catch (_: Exception) { photoSaved = false }
+                keepDraft = false
+                savedState?.remove<SavedState>(savedKey)
                 if (goal.remind) requestNotifications.tryEmit(Unit)
                 mutableEvents.emit(UiEvent.Navigate("goal/$id"))
                 mutableEvents.emit(UiEvent.Message(if (photoSaved) "${goal.name} saved" else "${goal.name} saved, but the photo couldn't be stored"))

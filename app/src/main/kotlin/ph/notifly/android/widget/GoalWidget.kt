@@ -120,12 +120,13 @@ class GoalWidget : GlanceAppWidget(), KoinComponent {
             val state by data.collectAsState(seed)
             val goalId = currentState<Preferences>()[GoalIdKey]
             val today by todayFlow().collectAsState(today())
-            // Cover photos stay unread while a PIN is set, since the widget draws without unlocking.
-            val coverId = goalId.takeUnless { state.pinSet }
+            // Private widgets never read cover photos.
+            val quiet = state.look.quiet || state.pinSet
+            val coverId = goalId.takeUnless { quiet }
             val photo by remember(coverId) { coverFlow(coverId) }.collectAsState(null)
             val status = goalId?.let { id -> state.goals.firstOrNull { it.id == id } }?.let { GoalStatus(it, state.entries, state.schedule, today) }
             val schemes = schemes(LocalContext.current, state.look.appearance)
-            WidgetTheme(schemes) { GoalBody(goalId, status, photo, state.look.quiet, schemes, setup) }
+            WidgetTheme(schemes) { GoalBody(goalId, status, photo, quiet, schemes, setup) }
         }
     }
 
@@ -135,7 +136,8 @@ class GoalWidget : GlanceAppWidget(), KoinComponent {
 }
 
 @Composable
-private fun GoalBody(goalId: Long?, status: GoalStatus?, photo: Bitmap?, quiet: Boolean, schemes: Schemes, setup: Action) {
+internal fun GoalBody(goalId: Long?, status: GoalStatus?, photo: Bitmap?, quiet: Boolean, schemes: Schemes, setup: Action) {
+    if (quiet) { PrivateWidget(); return }
     val context = LocalContext.current
     val text = GlanceTheme.colors.onPrimaryContainer
     val dim = schemes.of(0.72f) { onPrimaryContainer }

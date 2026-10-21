@@ -244,7 +244,7 @@ class WidgetClockReceiver : BroadcastReceiver() {
 }
 
 @Composable
-private fun PrivateWidget() {
+internal fun PrivateWidget() {
     val context = LocalContext.current
     Frame(GlanceTheme.colors.surface, GlanceModifier.padding(12.dp).clickable(open(context, "home"))) {
         Text("Notifly", style = style(14.sp, GlanceTheme.colors.onSurface, FontWeight.Medium))

@@ -8,6 +8,8 @@ import ph.notifly.domain.model.TransactionType
 import ph.notifly.domain.model.BillRepeat
 import ph.notifly.domain.model.DebtDirection
 import ph.notifly.domain.model.DebtKind
+import ph.notifly.domain.model.GoalPlan
+import ph.notifly.domain.model.GoalCadence
 import kotlinx.datetime.LocalDate
 
 /*
@@ -173,4 +175,33 @@ internal fun DebtEditorState.withSavedDraft(draft: SavedState): DebtEditorState 
         firstDueConfirmed = if (contains("firstDueConfirmed")) getBoolean("firstDueConfirmed") else true,
         name = name, counterparty = counterparty, principal = principal, total = total, installment = installment, count = count, paidBefore = paidBefore, note = note, fee = fee, direction = direction, kind = kind, repeat = repeat, firstDue = firstDue, feeUpfront = feeUpfront, disbursementId = disbursementId,
         nameError = getStringOrNull("e:name"), principalError = getStringOrNull("e:principal"), totalError = getStringOrNull("e:total"), installmentError = getStringOrNull("e:installment"), countError = getStringOrNull("e:count"), paidBeforeError = getStringOrNull("e:paidBefore"), feeError = getStringOrNull("e:fee"), error = getStringOrNull("e:error"))
+}
+
+/** Goal form fields only; repository records and cover images reload instead of filling the saved-state bundle. */
+internal fun GoalEditorState.toSavedDraft(): SavedState = savedState {
+    putString("name", name); putString("target", target); putString("plan", plan.name)
+    deadline?.let { putString("deadline", it.toString()) }
+    putString("perCadence", perCadence); putString("cadence", cadence.name)
+    accountId?.let { putLong("accountId", it) }
+    putBoolean("remind", remind); putString("alreadySaved", alreadySaved)
+    nameError?.let { putString("e:name", it) }; targetError?.let { putString("e:target", it) }
+    deadlineError?.let { putString("e:deadline", it) }; perCadenceError?.let { putString("e:perCadence", it) }
+    savedError?.let { putString("e:saved", it) }
+}
+
+internal fun GoalEditorState.withSavedDraft(draft: SavedState): GoalEditorState = draft.read {
+    val name = getStringOrNull("name") ?: return@read this@withSavedDraft
+    val target = getStringOrNull("target") ?: return@read this@withSavedDraft
+    val plan = getStringOrNull("plan")?.let { value -> GoalPlan.entries.firstOrNull { it.name == value } } ?: return@read this@withSavedDraft
+    val deadlineText = getStringOrNull("deadline")
+    val deadline = deadlineText?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    if (deadlineText != null && deadline == null) return@read this@withSavedDraft
+    val perCadence = getStringOrNull("perCadence") ?: return@read this@withSavedDraft
+    val cadence = getStringOrNull("cadence")?.let { value -> GoalCadence.entries.firstOrNull { it.name == value } } ?: return@read this@withSavedDraft
+    if (!contains("remind")) return@read this@withSavedDraft
+    val alreadySaved = getStringOrNull("alreadySaved") ?: return@read this@withSavedDraft
+    copy(name = name, target = target, plan = plan, deadline = deadline, perCadence = perCadence, cadence = cadence,
+        accountId = if (contains("accountId")) getLong("accountId") else null, remind = getBoolean("remind"), alreadySaved = alreadySaved,
+        nameError = getStringOrNull("e:name"), targetError = getStringOrNull("e:target"), deadlineError = getStringOrNull("e:deadline"),
+        perCadenceError = getStringOrNull("e:perCadence"), savedError = getStringOrNull("e:saved"))
 }

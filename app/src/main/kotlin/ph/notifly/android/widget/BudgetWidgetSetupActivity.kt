@@ -3,6 +3,7 @@ package ph.notifly.android.widget
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -58,7 +59,10 @@ class BudgetWidgetSetupActivity : ComponentActivity() {
                                     preferences.paySchedule.first(), ledger.observeFinancialConfiguration().first().monthlyCapMinor,
                                     preferences.hideAmounts.first())
                             } catch (e: CancellationException) { throw e }
-                            catch (_: Exception) { finish() }
+                            catch (_: Exception) {
+                                Toast.makeText(this@BudgetWidgetSetupActivity, "Couldn't load widget settings. Please try setting up the widget again.", Toast.LENGTH_LONG).show()
+                                finish()
+                            }
                         }
                         setup?.let { data ->
                             BudgetWidgetSetup(data.config, data.pay, data.cap, data.quiet, onClose = ::finish, onSave = { config ->
