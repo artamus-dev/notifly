@@ -255,8 +255,13 @@ class ExpressiveControlsTest {
             override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
                 transform(emptyPreferences())
         }
-        val model = LogModel(DemoCaptures(), AppPreferences(store))
-        compose.setContent { NotiflyTheme { LogScreen(model) } }
+        val preferences = AppPreferences(store)
+        val model = LogModel(DemoCaptures(), preferences)
+        compose.setContent {
+            org.koin.compose.KoinApplication(application = { modules(org.koin.dsl.module { single { preferences } }) }) {
+                NotiflyTheme { LogScreen(model) }
+            }
+        }
         compose.waitUntil { model.state.value.captures.isNotEmpty() }
         compose.onNodeWithText("GCash · Parsed")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"))
