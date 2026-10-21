@@ -180,9 +180,7 @@ commit as any Open or Accepted entry.
 
 | KI | Status | Expect |
 |---|---|---|
-| 028 | Open | Opted-in usage traces, including auto-instrumented spans, bypass `scrub`; scrub them before adding spans. |
 | 029 | Open | A multi-account app's alert naming no account goes to its primary (`defaultFor`) and stays `NEEDS_REVIEW`. |
-| 020 | Open | `installDebug` can leave a blank screen on the Android 17 emulator; force-stop and reopen. |
 | 018 | Accepted | Year review compares recorded history against today's budget limit. |
 | 021 | Accepted | Widgets use system fonts, and square corners before Android 12. |
 | 022 | Accepted | A card's widget due is its current balance until it reaches zero. |

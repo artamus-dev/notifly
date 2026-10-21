@@ -62,9 +62,11 @@ transaction stays editable so the user can correct the account before confirming
 
 **Workaround:** Review the account on the transaction. The account editor can change the primary account per linked app; catalog setup also offers an explicit Link existing choice. These controls reduce repeated corrections, but an alert with no account evidence still needs review.
 
+## Resolved
+
 ### KI-020: A debug reinstall can leave the app on a blank screen
 
-- **Status:** Open
+- **Status:** Fixed in the next release (unreleased)
 - **Severity:** Medium
 - **Area:** build
 - **Affects:** Debug app running during an installDebug update on Android 17 emulator
@@ -73,11 +75,11 @@ transaction stays editable so the user can correct the account before confirming
 
 **Symptoms:** Opening the app after reinstalling can show only the background and system bars. The device snapshot helper cannot read foreground content. Reproduced during two debug installations; release updates and physical hardware have not been verified.
 
-**Cause:** Not diagnosed. No AndroidRuntime crash was reported in the inspected logs.
+**Cause:** Updating the package kills the running process, and Android relaunches the visible activity itself without a splash screen. The app's launch animation waits for the splash exit listener, which never fires in that case, so the opaque `LaunchSplash` surface stayed over the app and swallowed touches (`app/src/main/kotlin/ph/notifly/android/MainActivity.kt`). A configuration change released it, which ruled out the preference-loading gate in `NotiflyApp`.
 
 **Workaround:** Stop and reopen the debug app after installation.
 
-## Resolved
+**Fix:** On Android 12+, the launch animation now starts 1 s after the first ready frame if the splash exit listener has not fired. On an Android 17 emulator, the blank screen reproduced on a foreground `installDebug` before the fix; after the fix the app showed its content on two repeated foreground reinstalls, and a normal cold launch still showed the splash and the animation. Release-build updates and physical hardware were not verified.
 
 ### KI-028: Opted-in performance traces are sent without scrubbing
 
