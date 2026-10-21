@@ -53,7 +53,7 @@ class NotificationSettingsTest {
                 CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, 1.5f)) {
                     NotiflyTheme(themeMode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT) {
                         androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
-                            SettingsScreen(model, true, {}, "[TEST]", false)
+                            NotificationSettingsScreen(model, true, {}, {})
                         }
                     }
                 }

@@ -1443,7 +1443,6 @@ fun SettingsScreen(
     ledger: ph.notifly.domain.repository.LedgerRepository? = null,
     notificationsAllowed: Boolean = true,
     requestNotifications: () -> Unit = {},
-    sendTestReminder: () -> Unit = {},
     buildLabel: String = "unknown",
 ) {
     val s by model.state.collectAsState()
@@ -1456,7 +1455,6 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(Space.xs),
         contentPadding = PaddingValues(bottom = Space.xxl + LocalBottomNavigationClearance.current),
     ) {
-        item { SettingsSection("Capture") }
         item {
             SettingsGroup {
                 val listening = permissionAvailable && connection == "Connected"
@@ -1466,8 +1464,27 @@ fun SettingsScreen(
                     subtitleColor = if (listening) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     onClick = requestPermission,
                 )
-                SettingsRow("Notification log", "See what was captured and what couldn't be read", onClick = { model.navigate("log") })
+                if (!notificationsAllowed) SettingsRow("Notifications blocked", "Allow notifications in Android settings", onClick = requestNotifications)
+            }
+        }
+
+        item { SettingsSection("Money") }
+        item {
+            SettingsGroup {
+                SettingsRow("Accounts", "Bank, card and wallet balances and app links", onClick = { model.navigate("accounts") })
+                SettingsRow("Categories", "Customize income and expense categories", onClick = { model.navigate("categories") })
+                SettingsRow("Budgets", "Set a monthly limit and split it across categories", onClick = { model.navigate("budgets") })
+                SettingsRow("Pay schedule", paySummary(s.paySchedule), onClick = { model.navigate("pay-schedule") })
+                SettingsRow("Assign accounts", "Review captured transactions without an account", onClick = { model.navigate("account-review") })
+            }
+        }
+
+        item { SettingsSection("Capture") }
+        item {
+            SettingsGroup {
                 SettingsRow("Allowed notification apps", "Only these apps can provide payment alerts to Notifly", onClick = { model.navigate("allow-list") })
+                SettingsRow("Notification log", "See what was captured and what couldn't be read", onClick = { model.navigate("log") })
+                SettingsRow("Finance apps", "Link apps to accounts for transfer detection; this does not allow notifications", onClick = { model.navigate("finance-apps") })
                 if (model.accurateOcrAvailable) SettingsRow(
                     "Accurate text recognition",
                     when {
@@ -1479,44 +1496,20 @@ fun SettingsScreen(
                     checked = s.accurateOcr || s.ocrProgress != null,
                     onCheckedChange = model::accurateOcr,
                 )
-                SettingsRow("Finance apps", "Link apps to accounts for transfer detection; this does not allow notifications", onClick = { model.navigate("finance-apps") })
             }
         }
 
-        item { SettingsSection("General") }
+        item { SettingsSection("Preferences") }
         item {
             SettingsGroup {
-                SettingsRow("Accounts", "Bank, card and wallet balances and app links", onClick = { model.navigate("accounts") })
-                SettingsRow("Categories", "Customize income and expense categories", onClick = { model.navigate("categories") })
-                SettingsRow("Assign accounts", "Review captured transactions without an account", onClick = { model.navigate("account-review") })
-                SettingsRow("Budgets", "Set a monthly limit and split it across categories", onClick = { model.navigate("budgets") })
-                SettingsRow("Pay schedule", paySummary(s.paySchedule), onClick = { model.navigate("pay-schedule") })
-                SettingsRow("Demo mode", "Explore with random sample transactions. Your own data is left untouched.",
-                    checked = demo, onCheckedChange = onDemo)
+                SettingsRow("Notifications", notificationSummary(s.billReminderDays, s.notifications, notificationsAllowed),
+                    onClick = { model.navigate("notifications") })
+                SettingsRow("Look & feel", "${s.palette.name} · ${s.themeMode.name.lowercase().replaceFirstChar(Char::uppercase)}",
+                    onClick = { model.navigate("appearance") })
             }
         }
 
-        item { SettingsSection("Notifications") }
-        item {
-            SettingsGroup {
-                if (!notificationsAllowed) SettingsRow("Notifications blocked", "Allow notifications in Android settings", onClick = requestNotifications)
-                BillReminderRow(s.billReminderDays, notificationsAllowed, requestNotifications, model::billReminders)
-                NotificationSettingsRows(s.notifications, notificationsAllowed, requestNotifications,
-                    model::reviewReminders, model::goalReminders, model::captureAlerts, model::budgetAlerts, model::weeklySummary,
-                    model::notificationTime, model::budgetAlertPercent, model::summaryDay)
-                SettingsRow("Android notification settings", "Control sound, vibration and each notification channel", onClick = requestNotifications)
-                SettingsRow("Send test reminder", "Posts a sample bill reminder. Do Not Disturb or a silent ringer can still mute it.",
-                    onClick = sendTestReminder)
-            }
-        }
-
-        if (transactions != null) {
-            item { SettingsSection("Your data") }
-            item { SettingsGroup { TransactionDataControls(transactions, demo || !allowDataTransfer, ledger, onImport = { model.navigate("import") }, onMessage = onDataMessage)
-                AppBackupControls(demo || !allowDataTransfer, onDataMessage) } }
-        }
-
-        item { SettingsSection("Security") }
+        item { SettingsSection("Privacy & security") }
         item {
             var pinDialog by remember { mutableStateOf(false) }
             SettingsGroup {
@@ -1526,26 +1519,6 @@ fun SettingsScreen(
                 if (biometricAvailable) SettingsRow("Unlock with biometrics",
                     if (s.pinSet) "Use your fingerprint or face instead of the PIN" else "Set a PIN first",
                     checked = s.biometric, onCheckedChange = if (s.pinSet) { value -> if (value) authenticateBiometric { model.biometric(true) } else model.biometric(false) } else null)
-            }
-            if (pinDialog && s.pinSet) PinDialog(onDismiss = { pinDialog = false }) { pinDialog = false; model.clearPin(it) }
-            if (pinDialog && !s.pinSet) PinSetupScreen(onDismiss = { pinDialog = false }) { pinDialog = false; model.setPin(it) }
-        }
-
-        item { SettingsSection("Appearance") }
-        item {
-            SettingsGroup {
-                SettingsRow("Look & feel", "${s.palette.name} · ${s.themeMode.name.lowercase().replaceFirstChar(Char::uppercase)}",
-                    onClick = { model.navigate("appearance") })
-            }
-        }
-
-        item { SettingsSection("Support & privacy") }
-        item {
-            SettingsGroup {
-                SettingsRow("Privacy policy", "What Notifly collects and how it is used",
-                    onClick = { uriHandler.openUri("https://notifly.bsumatra.dev/privacy") }, external = true)
-                SettingsRow("Help", "Guides for setting up capture", onClick = { uriHandler.openUri(HELP_URL) }, external = true)
-                SettingsRow("Report a bug", "Tell us what went wrong", onClick = { model.navigate("bug-report") })
                 if (crashReportingAvailable) {
                     TelemetryRow(
                         "Send crash reports",
@@ -1563,16 +1536,29 @@ fun SettingsScreen(
                     SettingsRow("Send crash reports", "Not available in this build")
                     SettingsRow("Send usage statistics", "Not available in this build")
                 }
+                SettingsRow("Privacy policy", "What Notifly collects and how it is used",
+                    onClick = { uriHandler.openUri("https://notifly.bsumatra.dev/privacy") }, external = true)
             }
+            if (pinDialog && s.pinSet) PinDialog(onDismiss = { pinDialog = false }) { pinDialog = false; model.clearPin(it) }
+            if (pinDialog && !s.pinSet) PinSetupScreen(onDismiss = { pinDialog = false }) { pinDialog = false; model.setPin(it) }
         }
 
-        item { SettingsSection("About") }
+        if (transactions != null) {
+            item { SettingsSection("Your data") }
+            item { SettingsGroup { TransactionDataControls(transactions, demo || !allowDataTransfer, ledger, onImport = { model.navigate("import") }, onMessage = onDataMessage)
+                AppBackupControls(demo || !allowDataTransfer, onDataMessage) } }
+        }
+
+        item { SettingsSection("Help & about") }
         item {
             SettingsGroup {
-                SettingsRow("Version", versionName)
-                SettingsRow("Build", buildLabel)
+                SettingsRow("Help", "Guides for setting up capture", onClick = { uriHandler.openUri(HELP_URL) }, external = true)
+                SettingsRow("Report a bug", "Tell us what went wrong", onClick = { model.navigate("bug-report") })
+                SettingsRow("Demo mode", "Explore with random sample transactions. Your own data is left untouched.",
+                    checked = demo, onCheckedChange = onDemo)
                 SettingsRow("Release notes", "What changed in this version", onClick = { uriHandler.openUri("$RELEASE_NOTES_URL/tag/v${versionName.removePrefix("v")}") }, external = true)
                 SettingsRow("Open source licenses", "Libraries Notifly is built with", onClick = { model.navigate("licenses") })
+                SettingsRow("Version", "$versionName · Build $buildLabel")
             }
         }
 
@@ -1580,7 +1566,7 @@ fun SettingsScreen(
             item { SettingsSection("Developer") }
             item {
                 SettingsGroup {
-                        SettingsRow("Replay onboarding", "Restart the first-run flow", onClick = model::restartOnboarding)
+                    SettingsRow("Replay onboarding", "Restart the first-run flow", onClick = model::restartOnboarding)
                 }
             }
         }

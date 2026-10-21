@@ -22,6 +22,13 @@ class RoutineNotificationsTest {
                        available: Set<RoutineNotificationKind> = RoutineNotificationKind.entries.toSet()) =
         routineNotification(config, today, TimeZone.UTC, rows, drafts, categories, groups, finance, lastDay, lastWeek, sent, quiet, available)
 
+    @Test fun settingsSummaryCountsEnabledTypesAndShowsBlockedState() {
+        assertEquals("All off", notificationSummary(null, NotificationSettings(), allowed = true))
+        assertEquals("4 of 6 on · Daily at 18:00", notificationSummary(1, settings, allowed = true))
+        assertEquals("Blocked in Android settings · 3 of 6 on", notificationSummary(null, settings, allowed = false))
+        assertEquals("2 of 6 on", notificationSummary(0, NotificationSettings(goalReminders = true), allowed = true))
+    }
+
     @Test fun offAndEmptyLedgerStayQuiet() {
         assertNull(notice(listOf(row()), config = NotificationSettings()))
         assertNull(notice())

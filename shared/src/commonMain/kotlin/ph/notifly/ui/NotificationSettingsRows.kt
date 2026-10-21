@@ -2,7 +2,11 @@
 
 package ph.notifly.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -16,6 +20,50 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import ph.notifly.domain.model.NotificationSettings
+import ph.notifly.ui.theme.Space
+
+/** Settings-list subtitle: blocked state, how many of the six reminder types are on, and the daily time when it applies. */
+internal fun notificationSummary(billReminderDays: Int?, settings: NotificationSettings, allowed: Boolean): String {
+    val on = listOf(billReminderDays != null, settings.reviewReminders, settings.goalReminders, settings.captureAlerts,
+        settings.budgetAlerts, settings.weeklySummary).count { it }
+    val time = "${(settings.minuteOfDay / 60).toString().padStart(2, '0')}:${(settings.minuteOfDay % 60).toString().padStart(2, '0')}"
+    // Only routine review, budget and summary notifications use the chosen time; bills and goals keep a fixed hour.
+    val timed = settings.reviewReminders || settings.budgetAlerts || settings.weeklySummary
+    return when {
+        !allowed -> "Blocked in Android settings · $on of 6 on"
+        on == 0 -> "All off"
+        timed -> "$on of 6 on · Daily at $time"
+        else -> "$on of 6 on"
+    }
+}
+
+/** Reminder and alert controls, opened from the single Notifications row in Settings. */
+@Composable
+internal fun NotificationSettingsScreen(model: SettingsModel, allowed: Boolean, requestPermission: () -> Unit, sendTestReminder: () -> Unit) {
+    val s by model.state.collectAsState()
+    LazyColumn(
+        Modifier.fillMaxSize().padding(horizontal = Space.lg),
+        contentPadding = PaddingValues(vertical = Space.lg),
+        verticalArrangement = Arrangement.spacedBy(Space.xxl),
+    ) {
+        item {
+            SettingsGroup {
+                if (!allowed) SettingsRow("Notifications blocked", "Allow notifications in Android settings", onClick = requestPermission)
+                BillReminderRow(s.billReminderDays, allowed, requestPermission, model::billReminders)
+                NotificationSettingsRows(s.notifications, allowed, requestPermission,
+                    model::reviewReminders, model::goalReminders, model::captureAlerts, model::budgetAlerts, model::weeklySummary,
+                    model::notificationTime, model::budgetAlertPercent, model::summaryDay)
+            }
+        }
+        item {
+            SettingsGroup {
+                SettingsRow("Android notification settings", "Control sound, vibration and each notification channel", onClick = requestPermission)
+                SettingsRow("Send test reminder", "Posts a sample bill reminder. Do Not Disturb or a silent ringer can still mute it.",
+                    onClick = sendTestReminder)
+            }
+        }
+    }
+}
 
 @Composable
 internal fun NotificationSettingsRows(

@@ -22,6 +22,11 @@ class GoalRepositoryImpl(private val dao: GoalDao) : GoalRepository {
         val rowId = dao.upsert(goal.toEntity())
         return if (goal.id == 0L) rowId else goal.id
     }
+    override suspend fun create(goal: Goal, entries: List<GoalEntry>, cover: ByteArray?): Long {
+        goal.validate()
+        return dao.createWithEntries(goal.toEntity(), entries.map { it.toEntity() },
+            cover?.let { GoalImageEntity(0, it, Clock.System.now().toEpochMilliseconds()) })
+    }
     override suspend fun delete(id: Long) = dao.delete(id)
     override suspend fun addEntry(entry: GoalEntry) = dao.addEntry(entry.toEntity())
     override suspend fun updateEntry(entry: GoalEntry) = dao.updateEntry(entry.toEntity())

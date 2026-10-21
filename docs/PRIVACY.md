@@ -34,7 +34,8 @@ data handling.
 Notifly processes the information you enter, import, or choose to capture:
 accounts and balances; transaction amounts, dates, merchants, categories, notes,
 payment references and account identifiers where present; budgets; bills;
-debts and repayments; pay schedules; and app preferences and recent searches.
+debts and repayments; savings goals, their set-asides and optional cover photos;
+pay schedules; and app preferences and recent searches.
 
 These records are used on your device to maintain your ledger, calculate
 balances, display spending insights, manage budgets and debts, and provide
@@ -89,6 +90,12 @@ GitHub and its delivery infrastructure receive ordinary connection information,
 such as your IP address, requested resource and request time. See the
 [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 
+If you choose a cover photo for a savings goal, Notifly re-encodes the picked
+image on your device as a smaller JPEG, which removes location and other
+metadata, and stores it in the app's local database. It is not uploaded. The
+original photo remains wherever you stored it, and deleting the goal or the
+photo removes Notifly's copy.
+
 CSV and backup files you choose to import are processed on your device.
 Notifly does not upload their contents to an import service.
 
@@ -138,8 +145,8 @@ Sentry's own privacy practices.
 ## 6. Exports, backups and information you choose to share
 
 You can export transaction CSV files or use **Settings > Your data > Back up
-all data**. Backup files contain financial records, supported preferences and
-capture metadata, including app identifiers and duplicate-detection fingerprints.
+all data**. Backup files contain financial records, savings goals and their cover
+photos, supported preferences and capture metadata, including app identifiers and duplicate-detection fingerprints.
 They exclude raw notification bodies and the app PIN. Usage-statistics consent
 is not backed up; the crash-report preference is included.
 

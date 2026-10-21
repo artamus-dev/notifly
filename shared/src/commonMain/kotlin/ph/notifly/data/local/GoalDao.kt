@@ -31,6 +31,16 @@ interface GoalDao {
     @Query("DELETE FROM goal_images WHERE goalId = :goalId") suspend fun deleteImage(goalId: Long)
 
     @androidx.room.Transaction
+    suspend fun createWithEntries(goal: GoalEntity, entries: List<GoalEntryEntity>, cover: GoalImageEntity?): Long {
+        require(entries.netMinor() >= 0) { "Removing this would leave the goal below zero." }
+        val rowId = upsert(goal)
+        val id = if (goal.id == 0L) rowId else goal.id
+        entries.forEach { insertEntry(it.copy(id = 0, goalId = id)) }
+        cover?.let { upsertImage(it.copy(goalId = id)) }
+        return id
+    }
+
+    @androidx.room.Transaction
     suspend fun addEntry(entry: GoalEntryEntity): Long {
         val net = entriesFor(entry.goalId).netMinor()
         if (entry.kind == GoalEntryKind.WITHDRAWAL.name) require(entry.amountMinor <= net) { "You can't take out more than is set aside." }
