@@ -977,7 +977,7 @@ class SettingsModel(private val preferences: AppPreferences, private val accurat
         when (val result = preferences.verifyPin(current)) {
             PinResult.Ok -> { preferences.clearPin(); mutableEvents.emit(UiEvent.Message("App PIN removed.")) }
             PinResult.Wrong -> mutableEvents.emit(UiEvent.Message("Wrong PIN."))
-            is PinResult.LockedFor -> mutableEvents.emit(UiEvent.Message("Too many attempts. Try again in ${result.seconds}s."))
+            is PinResult.LockedFor -> mutableEvents.emit(UiEvent.Message(tooManyAttempts(result.seconds)))
             PinResult.Unavailable -> mutableEvents.emit(UiEvent.Message("Couldn't check your PIN. Try again."))
         }
     }

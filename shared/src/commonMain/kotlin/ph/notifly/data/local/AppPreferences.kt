@@ -26,6 +26,7 @@ import ph.notifly.ui.theme.ThemeMode
 import kotlin.io.encoding.Base64
 import kotlin.random.Random
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
@@ -42,6 +43,8 @@ enum class PinState { None, Set, Unreadable }
 
 private const val MAX_PIN_FAILURES = 5
 private val PIN_LOCKOUT = 30.seconds
+/** Doubling stops at 2^7 x 30 s = 64 min. */
+private const val MAX_LOCKOUT_DOUBLINGS = 7
 private const val CATEGORY_BUDGET_PREFIX = "category_budget_minor:"
 private const val ACCOUNT_BALANCE_PREFIX = "account_balance:"
 
@@ -100,6 +103,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     private val biometricKey = booleanPreferencesKey("biometric_unlock")
     private val pinFailuresKey = intPreferencesKey("pin_failures")
     private val pinLockedUntilKey = longPreferencesKey("pin_locked_until")
+    private val pinLockoutsKey = intPreferencesKey("pin_lockouts")
     private val monthlyBudgetKey = longPreferencesKey("monthly_budget_minor")
     private val billReminderDaysKey = intPreferencesKey("bill_reminder_days")
     private val billPromptDismissedKey = booleanPreferencesKey("bill_reminder_prompt_dismissed")
@@ -301,6 +305,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
             it[pinHashKey] = Base64.encode(hash)
             it.remove(pinFailuresKey)
             it.remove(pinLockedUntilKey)
+            it.remove(pinLockoutsKey)
         }
     }
     /** Removes the PIN, biometric opt-in, failed attempts, and lockout; storage failures propagate. */
@@ -311,17 +316,21 @@ class AppPreferences(private val store: DataStore<Preferences>) {
             it.remove(biometricKey)
             it.remove(pinFailuresKey)
             it.remove(pinLockedUntilKey)
+            it.remove(pinLockoutsKey)
         }
     }
     /** Stores the biometric opt-in; [biometricUnlock] remains false until a PIN hash is present. */
     suspend fun setBiometricUnlock(value: Boolean) { store.edit { it[biometricKey] = value } }
+    /** After a biometric unlock, restarts lockout doubling like a correct PIN does. An active lockout is left as is. */
+    suspend fun resetPinFailures() { store.edit { it.remove(pinFailuresKey); it.remove(pinLockoutsKey) } }
     /** Seconds left on a PIN lockout, rounded up, or 0. Biometric unlock must honour it too. Read failures propagate: an unreadable lockout is not "no lockout". */
     suspend fun lockoutSeconds(now: Instant = Clock.System.now()): Long {
         val left = (store.data.first()[pinLockedUntilKey] ?: 0L) - now.toEpochMilliseconds()
         return if (left > 0) (left + 999) / 1000 else 0L
     }
     /**
-     * Checks [pin]; every [MAX_PIN_FAILURES] consecutive misses locks entry for [PIN_LOCKOUT].
+     * Checks [pin]; every [MAX_PIN_FAILURES] consecutive misses locks entry for [PIN_LOCKOUT], doubling with each
+     * lockout since the last match up to [MAX_LOCKOUT_DOUBLINGS].
      * [now] determines lockout expiry; remaining seconds are rounded up. A match clears failures.
      * Without an active lockout, returns [PinResult.Ok] only when neither hash nor salt is stored.
      * A read [IOException], or a hash and salt that are half-present or undecodable, returns [PinResult.Unavailable].
@@ -340,18 +349,21 @@ class AppPreferences(private val store: DataStore<Preferences>) {
         val hash = Base64.decode(prefs[pinHashKey]!!)
         val salt = Base64.decode(prefs[pinSaltKey]!!)
         val matches = withContext(Dispatchers.Default) { constantTimeEquals(pbkdf2(pin, salt), hash) }
-        var locked = false
+        var lockout: Duration? = null
         store.edit {
-            if (matches) { it.remove(pinFailuresKey); it.remove(pinLockedUntilKey); return@edit }
+            if (matches) { it.remove(pinFailuresKey); it.remove(pinLockedUntilKey); it.remove(pinLockoutsKey); return@edit }
             val failures = (it[pinFailuresKey] ?: 0) + 1
-            locked = failures >= MAX_PIN_FAILURES
-            if (locked) { it.remove(pinFailuresKey); it[pinLockedUntilKey] = nowMillis + PIN_LOCKOUT.inWholeMilliseconds }
-            else it[pinFailuresKey] = failures
+            if (failures < MAX_PIN_FAILURES) { it[pinFailuresKey] = failures; return@edit }
+            val lockouts = (it[pinLockoutsKey] ?: 0) + 1
+            val duration = PIN_LOCKOUT * (1 shl (lockouts - 1).coerceAtMost(MAX_LOCKOUT_DOUBLINGS))
+            it.remove(pinFailuresKey)
+            it[pinLockoutsKey] = lockouts
+            it[pinLockedUntilKey] = nowMillis + duration.inWholeMilliseconds
+            lockout = duration
         }
         return when {
             matches -> PinResult.Ok
-            locked -> PinResult.LockedFor(PIN_LOCKOUT.inWholeSeconds)
-            else -> PinResult.Wrong
+            else -> lockout?.let { PinResult.LockedFor(it.inWholeSeconds) } ?: PinResult.Wrong
         }
     }
 }

@@ -54,6 +54,7 @@ kotlin {
             implementation(libs.kotlinx.coroutines.test)
         }
         androidMain.dependencies {
+            implementation(libs.sqlcipher)
             implementation(libs.androidx.activity.compose)
             implementation(compose.preview)
             implementation(libs.koin.android)
@@ -66,6 +67,7 @@ kotlin {
             implementation(libs.sqlite.framework)
         }
         androidInstrumentedTest.dependencies {
+            implementation(kotlin("test"))
             implementation("androidx.compose.ui:ui-test-junit4:1.13.0-beta01")
             implementation("androidx.test.ext:junit:1.3.0")
         }

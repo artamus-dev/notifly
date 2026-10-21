@@ -27,7 +27,7 @@ actual val androidModule: Module = module {
         ph.notifly.domain.source.AndroidSharedImageSource(get(), get(), get(), get(), get(), get(), get())
     }
     single<ph.notifly.domain.repository.AppCatalogRepository> { ph.notifly.data.catalog.AndroidAppCatalog(androidContext()) }
-    single<AppDatabase> { getRoomDatabase(getDatabaseBuilder(get())) }
+    single<AppDatabase> { ph.notifly.data.local.EncryptedDatabase.open(get()) }
     single<ErrorReporter> { SentryErrorReporter() }
     single<TransactionMetrics> { SentryTransactionMetrics() }
 }

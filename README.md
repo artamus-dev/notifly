@@ -92,8 +92,9 @@ Privacy is part of the architecture. You can't switch it off in settings.
 - Shared images are read on-device, held in memory only and never saved.
 - Keeping raw notification text is **off** by default. If you turn it on, the text stays on the device for troubleshooting only.
 - Outside opt-in Sentry, notifly makes two network requests, and neither carries app data: a daily fetch of the app catalog from GitHub, and a one-time download of the accurate text recognition model, only if you turn it on.
-- Sentry has two separate settings, both **off** by default. *Send crash reports* sends stack traces without exception messages or breadcrumbs. *Send usage statistics* sends performance traces and counts. *Report a bug* sends only what you type, and needs crash reports on. Performance traces are not yet scrubbed ([KI-028](KNOWN_ISSUES.md)); in v0.9.0 they're sent whenever crash reports are on.
-- Android backup and device transfer are disabled. A manual backup file (Settings > Your data) holds your accounts, transactions, bills, debts and settings, but no notification text and no app PIN. It is **not encrypted**, so store it somewhere you trust.
+- Sentry has two separate settings, both **off** by default. *Send crash reports* sends stack traces without exception messages or breadcrumbs. *Send usage statistics* sends counts. *Report a bug* sends only what you type, and needs crash reports on. Performance tracing is disabled; v0.9.0 sent unscrubbed traces whenever crash reports were on ([KI-028](KNOWN_ISSUES.md)).
+- The Android database, app preferences and saved budget-widget settings are encrypted with device-bound keys.
+- Android backup and device transfer are disabled. A manual backup file (Settings > Your data) holds your accounts, transactions, bills, debts and settings, but no notification text and no app PIN. It uses a separate password and authenticated encryption; keep that password to restore on another installation.
 
 Read the [privacy policy](https://notifly.bsumatra.dev/privacy) (source: [`docs/PRIVACY.md`](docs/PRIVACY.md)) and the [security controls](docs/agents/security.md).
 

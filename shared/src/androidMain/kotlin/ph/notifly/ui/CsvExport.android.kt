@@ -14,11 +14,12 @@ import kotlinx.coroutines.withContext
 actual fun rememberCsvSaver(csv: () -> String, onMessage: (String) -> Unit): (filename: String) -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val authorize = rememberSensitiveAction()
     val currentCsv by rememberUpdatedState(csv)
     val message by rememberUpdatedState(onMessage)
     fun requireDebug() = requireNotificationExport(context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
-        if (uri != null) scope.launch {
+        if (uri != null) authorize { scope.launch {
             try {
                 requireDebug()
                 val text = currentCsv()
@@ -29,7 +30,7 @@ actual fun rememberCsvSaver(csv: () -> String, onMessage: (String) -> Unit): (fi
                 message("Log exported.")
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { message("Couldn't export log. Export again to retry.") }
-        }
+        } }
     }
     return { filename ->
         try { requireDebug(); saver.launch(filename) }

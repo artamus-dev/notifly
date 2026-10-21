@@ -8,7 +8,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -52,10 +51,10 @@ private fun PinField(state: TextFieldState, label: String, isError: Boolean = fa
 /** Asks for the current PIN before removing it. */
 @Composable
 internal fun PinDialog(onDismiss: () -> Unit, onDone: (String) -> Unit) {
-    val pin = rememberTextFieldState()
+    val pin = remember { TextFieldState() }
     AlertDialog(onDismissRequest = onDismiss,
         title = { Text("Remove app PIN") },
-        text = { PinField(pin, "Current PIN") },
+        text = { ProtectSensitiveWindow(); PinField(pin, "Current PIN") },
         confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { onDone(pin.text.toString()) }, enabled = pin.text.length == PIN_LENGTH) { Text("Remove") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
@@ -131,6 +130,7 @@ internal fun PinSetupScreen(onDismiss: () -> Unit, onDone: (String) -> Unit) {
     }
     val type: (Char) -> Unit = { if (entry.length < PIN_LENGTH) { entry += it; error = null } }
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
+        ProtectSensitiveWindow()
         Surface(Modifier.fillMaxSize()) {
             PinContent(Modifier.safeDrawingPadding()) {
                 Text(if (first == null) "Create your PIN" else "Confirm your PIN",
@@ -152,6 +152,9 @@ internal fun PinSetupScreen(onDismiss: () -> Unit, onDone: (String) -> Unit) {
 }
 
 private const val UNREADABLE_PIN_MESSAGE = "Couldn't check your PIN. Try again."
+
+internal fun tooManyAttempts(seconds: Long) =
+    "Too many attempts. Try again in ${if (seconds < 60) "${seconds}s" else "${(seconds + 59) / 60} min"}."
 
 /** Shown instead of the keypad while the stored lock can't be read; Notifly stays locked rather than assuming there is no PIN. */
 @Composable
@@ -182,6 +185,7 @@ fun LockScreen(
     biometric: Boolean,
     authenticateBiometric: (onSuccess: () -> Unit) -> Unit,
 ) {
+    ProtectSensitiveWindow()
     // Keep the entered PIN in memory only, just like PIN setup.
     var entry by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -189,7 +193,7 @@ fun LockScreen(
     val biometricUnlock: () -> Unit = { scope.launch {
         val seconds = try { lockoutSeconds() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         if (seconds == null) error = UNREADABLE_PIN_MESSAGE
-        else if (seconds > 0) error = "Too many attempts. Try again in ${seconds}s." else onUnlock()
+        else if (seconds > 0) error = tooManyAttempts(seconds) else onUnlock()
     } }
     // The lock is composed on ON_STOP, and a prompt raised while backgrounded is dropped; wait for resume, prompt once per lock.
     val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value == Lifecycle.State.RESUMED
@@ -202,7 +206,7 @@ fun LockScreen(
         error = when (result) {
             PinResult.Ok -> { onUnlock(); null }
             PinResult.Wrong -> "Incorrect PIN. Try again."
-            is PinResult.LockedFor -> "Too many attempts. Try again in ${result.seconds}s."
+            is PinResult.LockedFor -> tooManyAttempts(result.seconds)
             PinResult.Unavailable -> UNREADABLE_PIN_MESSAGE
         }
         entry = ""

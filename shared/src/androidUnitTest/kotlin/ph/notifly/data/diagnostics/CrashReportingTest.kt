@@ -35,6 +35,17 @@ class CrashReportingTest {
         assertEquals(metric, beforeSendMetric(metric))
     }
 
+    @Test fun performancePayloadsAreDroppedEvenWhenReportingIsEnabled() {
+        val options = io.sentry.SentryOptions()
+        disablePerformancePayloads(options)
+        assertEquals(0.0, options.tracesSampleRate)
+        for (enabled in listOf(false, true)) {
+            CrashReporting.transmitting = enabled
+            CrashReporting.usageTransmitting = enabled
+            assertNull(options.beforeSendTransaction!!.execute(io.sentry.protocol.SentryTransaction("[TEST] private span", 0.0, 1.0, emptyList(), emptyMap(), io.sentry.protocol.TransactionInfo("custom")), io.sentry.Hint()))
+        }
+    }
+
     private fun sentryExceptionFor(throwable: Throwable) = SentryException().apply {
         type = throwable::class.simpleName
         value = throwable.message

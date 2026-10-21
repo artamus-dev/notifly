@@ -7,6 +7,10 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
@@ -18,21 +22,30 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.koin.android.ext.android.inject
+import ph.notifly.android.protectFinancialData
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.model.GoalStatus
 import ph.notifly.domain.repository.GoalRepository
 import ph.notifly.ui.GoalWidgetSetup
 import ph.notifly.ui.GoalsState
+import ph.notifly.ui.rememberSensitiveAction
 import ph.notifly.ui.theme.NotiflyTheme
 
 /** Opened by the launcher when a Savings goal widget is placed or reconfigured. */
 class GoalWidgetSetupActivity : ComponentActivity() {
     private val goals: GoalRepository by inject()
     private val preferences: AppPreferences by inject()
+    private var authorized by mutableStateOf(false)
+
+    override fun onStop() {
+        if (!isChangingConfigurations) authorized = false
+        super.onStop()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        window.protectFinancialData()
         val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         // Backing out before Save must not leave a half-placed widget.
         setResult(RESULT_CANCELED, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
@@ -53,7 +66,9 @@ class GoalWidgetSetupActivity : ComponentActivity() {
             }
             setContent {
                 NotiflyTheme(appearance.palette, appearance.themeMode) {
-                    GoalWidgetSetup(choices, initial, quiet, onClose = ::finish, onSave = { goalId ->
+                    val authorize = rememberSensitiveAction(onCancel = ::finish)
+                    LaunchedEffect(authorized) { if (!authorized) authorize { authorized = true } }
+                    if (authorized) GoalWidgetSetup(choices, initial, quiet, onClose = ::finish, onSave = { goalId ->
                         lifecycleScope.launch {
                             updateAppWidgetState(this@GoalWidgetSetupActivity, glanceId) { prefs -> prefs[GoalIdKey] = goalId }
                             GoalWidget().update(this@GoalWidgetSetupActivity, glanceId)
