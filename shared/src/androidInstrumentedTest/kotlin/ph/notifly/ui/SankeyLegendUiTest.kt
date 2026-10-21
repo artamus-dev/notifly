@@ -61,7 +61,7 @@ class SankeyLegendUiTest {
                     Surface(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         Column {
                             Box(Modifier.width(width.dp).testTag("flow-fixture")) {
-                                IncomeExpenseFlowCard(window, "selected period", hidden.value, emptyMap())
+                                IncomeExpenseFlowCard(window, "selected period", hidden.value)
                             }
                         }
                     }

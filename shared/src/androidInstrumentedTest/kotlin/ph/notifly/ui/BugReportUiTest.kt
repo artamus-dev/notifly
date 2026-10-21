@@ -98,6 +98,7 @@ class BugReportUiTest {
             single<TransactionRepository> { data.transactions }
             single<AllowListRepository> { data.apps }
             single<LedgerRepository> { data.ledger }
+            single<GoalRepository> { data.goals }
             single<CaptureRepository> { data.captures }
             single<BillRepository> { data.bills }
             single<DebtRepository> { data.debts }

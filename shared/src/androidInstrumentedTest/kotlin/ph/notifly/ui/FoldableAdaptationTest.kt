@@ -85,6 +85,7 @@ class FoldableAdaptationTest {
             single<TransactionRepository> { data.transactions }
             single<AllowListRepository> { data.apps }
             single<LedgerRepository> { data.ledger }
+            single<ph.notifly.domain.repository.GoalRepository> { data.goals }
             single<CaptureRepository> { data.captures }
             single<BillRepository> { data.bills }
             single<DebtRepository> { data.debts }

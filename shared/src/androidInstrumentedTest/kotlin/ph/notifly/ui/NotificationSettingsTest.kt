@@ -95,7 +95,7 @@ class NotificationSettingsTest {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     SettingsGroup {
                         NotificationSettingsRows(state.notifications, false, { permissionRequests++ },
-                            model::reviewReminders, model::captureAlerts, model::budgetAlerts, model::weeklySummary,
+                            model::reviewReminders, model::goalReminders, model::captureAlerts, model::budgetAlerts, model::weeklySummary,
                             model::notificationTime, model::budgetAlertPercent, model::summaryDay)
                     }
                 }
