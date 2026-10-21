@@ -2,6 +2,22 @@
 
 Generated from published GitHub releases. Do not edit by hand.
 
+## [v0.10.0](https://github.com/kryoware/notifly/releases/tag/v0.10.0) — 2026-10-21
+
+<!-- Release notes generated using configuration in .github/release.yml at v0.10.0 -->
+
+## What's Changed
+### ✨ Features
+* feat: hide interest/cashback toggle and optional income description by @kryoware in https://github.com/kryoware/notifly/pull/106
+* feat: add configurable notification types by @kryoware in https://github.com/kryoware/notifly/pull/107
+* feat(accounts): add favorite account suggestions by @kryoware in https://github.com/kryoware/notifly/pull/112
+* feat: separate crash reporting and usage statistics consent by @kryoware in https://github.com/kryoware/notifly/pull/108
+* feat: curated app catalog and auto-created accounts by @kryoware in https://github.com/kryoware/notifly/pull/109
+* feat(loan-import): detect and review loans from shared images by @kryoware in https://github.com/kryoware/notifly/pull/110
+
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.9.0...v0.10.0
+
 ## [v0.9.0](https://github.com/kryoware/notifly/releases/tag/v0.9.0) — 2026-10-20
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.9.0 -->
