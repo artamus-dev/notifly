@@ -1,0 +1,54 @@
+name: Security scan
+
+on:
+  pull_request:
+    branches:
+      - master
+    paths:
+      - 'app/src/main/**'
+      - 'shared/src/androidMain/**'
+      - 'shared/src/commonMain/**'
+      - '.mobsf'
+      - '.github/workflows/security-scan.yml'
+  push:
+    branches:
+      - master
+    paths:
+      - 'app/src/main/**'
+      - 'shared/src/androidMain/**'
+      - 'shared/src/commonMain/**'
+      - '.mobsf'
+      - '.github/workflows/security-scan.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-scan-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mobsfscan:
+    name: mobsfscan
+    # libsast skips every semgrep code rule on Windows, so the self-hosted runner would pass without scanning code.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Scans shipped source sets only; suppressions live in .mobsf and as // mobsf-ignore: comments.
+      # libsast calls `semgrep` from PATH and mobsfscan exits 0 when it cannot, so put the venv on PATH
+      # and fail on any scanner error.
+      - name: Scan
+        run: |
+          python3 -m venv "$RUNNER_TEMP/mobsfscan"
+          "$RUNNER_TEMP/mobsfscan/bin/pip" install --quiet mobsfscan==1.0.1
+          export PATH="$RUNNER_TEMP/mobsfscan/bin:$PATH"
+          mobsfscan --config .mobsf --exit-warning --json -o mobsfscan.json \
+            app/src/main shared/src/androidMain shared/src/commonMain || status=$?
+          jq '{errors, results}' mobsfscan.json
+          jq -e '.errors | length == 0' mobsfscan.json > /dev/null
+          exit "${status:-0}"

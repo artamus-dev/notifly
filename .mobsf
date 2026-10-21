@@ -1,0 +1,9 @@
+---
+# INFO findings are absence notices (root detection, pinning, attestation); triage those manually.
+- severity-filter:
+    - WARNING
+    - ERROR
+  ignore-rules:
+    # Source manifests omit targetSdk, so mobsfscan assumes API 26; the real targetSdk (36) is set in
+    # gradle/libs.versions.toml, above the rule's <29 threshold. MobSF on the built APK does not flag it.
+    - android_task_hijacking2
