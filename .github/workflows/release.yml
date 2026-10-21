@@ -135,5 +135,10 @@ jobs:
           release=$(jq -er '. as $apk | .elements[0] | "\($apk.applicationId)@\(.versionName)+\(.versionCode)"' \
             app/build/outputs/apk/release/output-metadata.json)
           sentry-cli releases new "$release"
-          sentry-cli releases set-commits "$release" --local
+          # The checkout is owned by Administrators while the runner is unelevated, so sentry-cli's
+          # libgit2 rejects it; trust it via a throwaway global config without touching the runner's.
+          sentry_home="$RUNNER_TEMP/sentry-home"
+          mkdir -p "$sentry_home"
+          git config --file "$sentry_home/.gitconfig" safe.directory "$(pwd -W)"
+          HOME="$(cygpath -w "$sentry_home")" sentry-cli releases set-commits "$release" --local
           sentry-cli releases finalize "$release"
