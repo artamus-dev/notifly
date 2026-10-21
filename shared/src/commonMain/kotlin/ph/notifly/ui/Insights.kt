@@ -26,7 +26,7 @@ const val TRANSFER_FEES = "Transfer fees"
 
 data class CategorySpend(val category: String, val spent: Long, val previous: Long)
 
-/** The last [days] calendar days including today, set against the [days] days before them. */
+/** An inclusive date window and its comparison period. */
 data class WindowInsights(
     val days: Int,
     val start: LocalDate,
@@ -41,6 +41,8 @@ data class WindowInsights(
     val incomeCategories: List<CategorySpend> = emptyList(),
     val largestIncome: List<Transaction> = emptyList(),
     val end: LocalDate = start.plus(days - 1, DateTimeUnit.DAY),
+    /** Where the comparison window starts; null when it is simply the span before [start]. */
+    val previousStart: LocalDate? = null,
 ) {
     val dailyAverage get() = current.spent / days
     val dailyIncomeAverage get() = current.income / days
@@ -134,6 +136,13 @@ fun windowInsights(rows: List<Transaction>, today: LocalDate, days: Int, zone: T
                    incomeParentOf: Map<String, String> = emptyMap()): WindowInsights =
     rangeInsights(rows, today.minus(days - 1, DateTimeUnit.DAY), today, zone, parentOf = parentOf, incomeParentOf = incomeParentOf)
 
+/** Month to date against the same elapsed days last month, capped at that month's end. */
+internal fun monthWindowInsights(rows: List<Transaction>, today: LocalDate, zone: TimeZone,
+                                 parentOf: Map<String, String> = emptyMap(), incomeParentOf: Map<String, String> = emptyMap()): WindowInsights {
+    val first = LocalDate(today.year, today.month, 1)
+    return rangeInsights(rows, first, today, zone, first.minus(1, DateTimeUnit.MONTH), parentOf, incomeParentOf)
+}
+
 /**
  * [windowInsights] for any [start]..[end] span. The comparison window starts at [previousStart] and runs for the
  * same number of days, capped before [start]; by default that is the span immediately before [start].
@@ -165,6 +174,7 @@ fun rangeInsights(
         days = days,
         start = start,
         end = end,
+        previousStart = previousStart,
         current = cashFlow(current.map { it.second }),
         previous = cashFlow(previous),
         daily = (0 until days).map { byDay[start.plus(it, DateTimeUnit.DAY)] ?: 0L },

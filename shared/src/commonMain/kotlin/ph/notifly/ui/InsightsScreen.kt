@@ -35,6 +35,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -55,10 +57,13 @@ import io.androidpoet.drafter.theme.DrafterTheme
 import kotlin.math.abs
 import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.daysUntil
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import ph.notifly.domain.model.PayPeriod
 import ph.notifly.ui.theme.accents
@@ -69,8 +74,8 @@ import ph.notifly.ui.theme.balance
 import ph.notifly.ui.theme.voice
 
 /**
- * Shows insights for the selected day window, then an Expenses or Income tab, then budgets for the
- * current month. Renders nothing until the selected window is available. Selection and navigation,
+ * Shows a period overview and current-month budgets, then Expenses or Income analysis, followed by
+ * supplementary flow, account balances and year review. Renders nothing until the selected window is available. Selection and navigation,
  * including to budget setup, go through [model]; [appLabels] maps source package names to app display labels.
  */
 @Composable
@@ -84,7 +89,10 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
     LaunchedEffect(growth) { growth.animateTo(1f, tween(700, easing = EmphasizedDecelerate)) }
     val grow: () -> Float = { growth.value }
     if (read.failed && !read.loaded) { ReadErrorState(model::retryRead, Modifier.fillMaxSize()); return }
-    val w = s.selected ?: return
+    val w = s.selected ?: run {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        return
+    }
     val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
     val span = rangeNoun(w, s.range)
     val compared = comparedNoun(w, s.range)
@@ -93,7 +101,7 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
     val hidden = s.hideAmounts
     val categorySlots = categoryColorSlots(s.windows.map { window ->
         (if (tab == 0) window.categories else window.incomeCategories).map { it.category }
-    }, MaterialTheme.accents.categories.size)
+    } + listOf((if (tab == 0) w.categories else w.incomeCategories).map { it.category }), MaterialTheme.accents.categories.size)
     if (picking) RangePickerDialog(s.range as? InsightRange.Custom, w, today, onDismiss = { picking = false }) { model.select(it) }
     val full = StaggeredGridItemSpan.FullLine
     LazyVerticalStaggeredGrid(StaggeredGridCells.Adaptive(360.dp), Modifier.fillMaxSize(),
@@ -102,6 +110,8 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
         if (read.failed) item(span = full) { ReadErrorBanner(true, model::retryRead) }
         item(span = full) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                FilterChip(selected = s.range == InsightRange.CalendarMonth,
+                    onClick = { model.select(InsightRange.CalendarMonth) }, label = { Text("This month") })
                 FilterChip(
                     selected = s.range == InsightRange.PayCycle,
                     onClick = { if (s.hasPaySchedule) model.select(InsightRange.PayCycle) else model.navigate("pay-schedule") },
@@ -130,13 +140,15 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
                 supportingContent = { Text("Confirm them to include them here", color = MaterialTheme.colorScheme.onTertiaryContainer) },
             )
         }
-        if (pay != null) item { Box(Modifier.padding(top = 12.dp)) { PayPeriodCard(pay, w, today, hidden) { model.navigate("pay-schedule") } } }
-        item { Box(Modifier.padding(top = 12.dp)) { CashFlowCard(w, span, compared, hidden, s.loaded) } }
-        if (w.current.income > 0L || w.current.spent > 0L) item(span = full) {
-            IncomeExpenseFlowCard(w, span, hidden)
+        item(span = full) { CashFlowCard(w, span, compared, hidden, s.loaded) }
+        if (pay != null) item(span = full) { PayPeriodCard(pay, w, today, hidden) { model.navigate("pay-schedule") } }
+        s.month?.let { month ->
+            item(span = full) { SectionHeader("This month's budgets", topPadding = Space.md) }
+            item { BudgetCard(month, s.budget, hidden, grow) { model.navigate("budgets") } }
+            if (s.categoryBudgets.isNotEmpty() || s.groupBudgets.isNotEmpty()) item {
+                CategoryBudgetCard(month, s.categoryBudgets, s.groupBudgets, hidden, grow) { model.navigate("budgets") }
+            }
         }
-        if (s.accounts.isNotEmpty()) item { Box(Modifier.padding(top = 12.dp)) { AccountsCard(s.accounts, hidden) } }
-        if (s.years.isNotEmpty()) item { Box(Modifier.padding(top = 12.dp)) { YearCard(s.years, s.yearConfirmed, today) { model.navigate("year/$it") } } }
         item(span = full) {
             PrimaryTabRow(selectedTabIndex = tab) {
                 listOf("Expenses", "Income").forEachIndexed { i, title ->
@@ -147,37 +159,41 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
         val bucketEnd = if (w.end == today) "Today" else shortDate(w.end)
         if (tab == 0) {
             item { Box(Modifier.padding(top = 12.dp)) {
+                CategoryCard("Spending by category", span, compared, w.categories, w.current.spent, "spending", "spent", lowerIsBetter = true, hidden, grow, categorySlots,
+                    s.parentIds) { model.navigate("insights/category/$it?start=${w.start.toEpochDays()}&end=${w.end.toEpochDays()}${w.previousStart?.let { p -> "&prev=${p.toEpochDays()}" }.orEmpty()}") }
+            } }
+            item { Box(Modifier.padding(top = 12.dp)) {
                 DailyBarsCard(barCadence(w.days), "spending", barBuckets(w.daily, w.start), shortDate(w.start), bucketEnd, "No spending in $span",
                     MaterialTheme.colorScheme.primary, hidden, grow)
             } }
             if (rolling != null) item { Box(Modifier.padding(top = 12.dp)) { PaceCard(s.windows, rolling.days, model::days, hidden) } }
-            item { Box(Modifier.padding(top = 12.dp)) {
-                CategoryCard("Spending by category", span, compared, w.categories, w.current.spent, "spending", "spent", lowerIsBetter = true, hidden, grow, categorySlots,
-                    s.parentIds) { model.navigate("insights/category/$it?start=${w.start.toEpochDays()}&end=${w.end.toEpochDays()}") }
-            } }
             if (w.largest.isNotEmpty()) {
                 item(span = full) { SectionHeader("Largest expenses · $span", topPadding = 12.dp) }
                 items(w.largest, key = { it.id }, span = { full }) { t -> TransactionRow(t, appLabels, { model.navigate("edit/${t.id}") }, hideAmount = hidden) }
-            }
-            s.month?.let { month ->
-                item(span = full) { SectionHeader("This month", topPadding = 12.dp) }
-                item { BudgetCard(month, s.budget, hidden, grow) { model.navigate("budgets") } }
-                if (s.categoryBudgets.isNotEmpty() || s.groupBudgets.isNotEmpty()) item { CategoryBudgetCard(month, s.categoryBudgets, s.groupBudgets, hidden, grow) { model.navigate("budgets") } }
             }
         } else if (w.current.income == 0L) {
             item(span = full) { EmptyState("No income in $span", "Confirmed income shows up here.") }
         } else {
             item { Box(Modifier.padding(top = 12.dp)) {
-                DailyBarsCard(barCadence(w.days), "income", barBuckets(w.dailyIncome, w.start), shortDate(w.start), bucketEnd, "No income in $span",
-                    MaterialTheme.accents.income, hidden, grow)
+                CategoryCard("Income by category", span, compared, w.incomeCategories, w.current.income, "income", "received", lowerIsBetter = false, hidden, grow, categorySlots,
+                    s.incomeParentIds) { model.navigate("insights/category/$it?start=${w.start.toEpochDays()}&end=${w.end.toEpochDays()}${w.previousStart?.let { p -> "&prev=${p.toEpochDays()}" }.orEmpty()}") }
             } }
             item { Box(Modifier.padding(top = 12.dp)) {
-                CategoryCard("Income by category", span, compared, w.incomeCategories, w.current.income, "income", "received", lowerIsBetter = false, hidden, grow, categorySlots,
-                    s.incomeParentIds) { model.navigate("insights/category/$it?start=${w.start.toEpochDays()}&end=${w.end.toEpochDays()}") }
+                DailyBarsCard(barCadence(w.days), "income", barBuckets(w.dailyIncome, w.start), shortDate(w.start), bucketEnd, "No income in $span",
+                    MaterialTheme.accents.income, hidden, grow)
             } }
             item(span = full) { SectionHeader("Largest income · $span", topPadding = 12.dp) }
             items(w.largestIncome, key = { it.id }, span = { full }) { t -> TransactionRow(t, appLabels, { model.navigate("edit/${t.id}") }, hideAmount = hidden) }
         }
+        if (w.current.income > 0L || w.current.spent > 0L || s.accounts.isNotEmpty() || s.years.isNotEmpty()) {
+            item(span = full) { SectionHeader("More stats", topPadding = Space.md) }
+        }
+        if (w.current.income > 0L || w.current.spent > 0L) item(span = full) {
+            IncomeExpenseFlowCard(w, span, hidden)
+        }
+        if (s.accounts.isNotEmpty()) item { AccountsCard(s.accounts, hidden) }
+        if (s.years.isNotEmpty()) item(span = full) { YearCard(s.years, s.yearConfirmed, today) { model.navigate("year/$it") } }
+
     }
 }
 
@@ -354,6 +370,7 @@ private fun CategoryBreakdownScreenContent(model: CategoryBreakdownModel) {
     if (start == null || end == null || today == null) { Text("Category no longer exists."); return }
     val days = start.daysUntil(end) + 1
     val span = if (end == today && days in INSIGHT_WINDOWS) "the last $days days" else "${shortDate(start)} – ${shortDate(end)}"
+    val compared = s.previousStart?.let { p -> "${shortDate(p)} – ${shortDate(minOf(p.plus(days - 1, DateTimeUnit.DAY), start.minus(1, DateTimeUnit.DAY)))}" } ?: "the span before"
     val slots = categoryColorSlots(listOf(s.shares.map { it.category }), MaterialTheme.accents.categories.size)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg,
         bottom = Space.lg + LocalBottomNavigationClearance.current), verticalArrangement = Arrangement.spacedBy(Space.md)) {
@@ -363,13 +380,14 @@ private fun CategoryBreakdownScreenContent(model: CategoryBreakdownModel) {
             }
             if (end != today || days !in INSIGHT_WINDOWS) FilterChip(selected = true, onClick = {}, label = { Text(span) })
         } }
-        item { CategoryCard(s.parent, span, "the span before", s.shares, s.total, if (s.income) "income" else "spending",
+        item { CategoryCard(s.parent, span, compared, s.shares, s.total, if (s.income) "income" else "spending",
             if (s.income) "received" else "spent", lowerIsBetter = !s.income, s.hideAmounts, { growth.value }, slots) }
     }
 }
 
 /** Words for the range as the figures describe it, e.g. "the last 7 days" or "Mar 1 – Apr 15". */
 private fun rangeNoun(w: WindowInsights, range: InsightRange) = when (range) {
+    InsightRange.CalendarMonth -> "this month"
     is InsightRange.Rolling -> "the last ${w.days} days"
     InsightRange.PayCycle -> "this pay period"
     is InsightRange.Custom -> "${shortDate(w.start)} – ${shortDate(w.end)}"
@@ -377,6 +395,7 @@ private fun rangeNoun(w: WindowInsights, range: InsightRange) = when (range) {
 
 /** The span the figures are compared with; a pay period compares with the same point in the last one. */
 private fun comparedNoun(w: WindowInsights, range: InsightRange) = when (range) {
+    InsightRange.CalendarMonth -> "the same point last month"
     is InsightRange.Rolling, is InsightRange.Custom -> "the previous ${w.days} days"
     InsightRange.PayCycle -> "the same point last pay period"
 }
@@ -557,7 +576,14 @@ private fun DailyBarsCard(cadence: String, noun: String, bars: List<Bar>, startL
                         picked = if (picked == index) null else index
                     }
                 }
-                .semantics { contentDescription = "$title chart. ${if (hidden && showsAmount) "Amount hidden" else detail}" }
+                .semantics {
+                    contentDescription = "$title chart. ${if (hidden && showsAmount) "Amount hidden" else detail}"
+                    customActions = listOf(
+                        CustomAccessibilityAction("Next $unit") { picked = ((picked ?: -1) + 1) % days; true },
+                        CustomAccessibilityAction("Previous $unit") { picked = ((picked ?: days) - 1 + days) % days; true },
+                        CustomAccessibilityAction("Show average and peak") { picked = null; true },
+                    )
+                }
             ) {
                 val g = grow()
                 val slot = size.width / days
@@ -669,8 +695,8 @@ private fun BudgetCard(m: MonthInsights, budget: Long?, hidden: Boolean, grow: (
             } else {
                 val over = spent > budget
                 val trendingOver = m.projected > budget
-                Meter(ratio(spent, budget), if (over || trendingOver) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, grow = grow)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Meter(ratio(spent, budget), if (over || trendingOver) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary, grow = grow)
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
                     Text("${money(spent)} spent", style = MaterialTheme.typography.titleSmall.tabular(), modifier = amount)
                     Text("of ${money(budget)}", style = LocalTextStyle.current.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = amount)
                 }
@@ -680,7 +706,7 @@ private fun BudgetCard(m: MonthInsights, budget: Long?, hidden: Boolean, grow: (
                 Text(if (trendingOver) "At this pace: ${money(m.projected)} by month end, ${money(m.projected - budget)} over."
                     else "At this pace: ${money(m.projected)} by month end, within budget.",
                     style = MaterialTheme.typography.bodySmall.tabular(), modifier = amount,
-                    color = if (trendingOver) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                    color = if (trendingOver) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text("Money in this month: ${money(m.flow.income)}", style = MaterialTheme.typography.bodySmall.tabular(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = amount)
@@ -710,11 +736,13 @@ private fun CategoryCard(title: String, span: String, compared: String, categori
                 Column(Modifier.then(if (parentId == null) Modifier else Modifier.clip(MaterialTheme.shapes.small)
                     .clickable(onClickLabel = "Show ${c.category} breakdown") { open(parentId) }),
                     verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(c.category, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(c.category, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            if (parentId != null) Icon(painterResource(Res.drawable.symbol_keyboard_arrow_right), null, modifier = mirroredIconModifier(),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         Text(money(c.spent), style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden))
-                        if (parentId != null) Icon(painterResource(Res.drawable.symbol_keyboard_arrow_right), null, modifier = mirroredIconModifier(),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Meter(ratio(c.spent, total), categoryColor(c.category, categorySlots), grow = grow)
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -748,8 +776,8 @@ private fun AccountsCard(balances: List<AccountBalance>, hidden: Boolean) {
             if (funded.size > 1) ShareDonut(funded.map { it.account.name to it.netValue }, "in accounts", "Balance by account", hidden)
             funded.forEachIndexed { i, a ->
                 Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(a.account.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                        Text(a.account.name, style = MaterialTheme.typography.bodyLarge)
                         Text(money(a.netValue), style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden))
                     }
                     Meter(ratio(a.netValue, total), sliceColor(i))
@@ -794,8 +822,8 @@ private fun categoryColor(name: String, slots: Map<String, Int>) =
     slots[name]?.let { MaterialTheme.accents.categories[it] } ?: MaterialTheme.colorScheme.outline
 
 /**
- * Part-to-whole donut for [shares], largest first, totalled in the hole above [caption]. Tapping a
- * slice shows that slice in the hole instead. The rows after it are its legend and table view, so
+ * Part-to-whole donut for [shares], largest first, with [caption] in the hole and the exact amount below.
+ * Tapping a slice shows its label and amount instead. The rows after it are its legend and table view, so
  * the ring carries no labels of its own.
  */
 @OptIn(ExperimentalKoalaPlotApi::class)
@@ -822,7 +850,6 @@ private fun ShareDonut(shares: List<Pair<String, Long>>, caption: String, chart:
         holeContent = { padding ->
             Column(Modifier.fillMaxSize().padding(padding), verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(money(amount), style = MaterialTheme.typography.titleSmall.tabular(), maxLines = 1, modifier = hiddenMoneyModifier(hidden))
                 Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
@@ -831,6 +858,8 @@ private fun ShareDonut(shares: List<Pair<String, Long>>, caption: String, chart:
         forceCenteredPie = true,
         pieAnimationSpec = KoalaPlotTheme.animationSpec,
     )
+    Text(money(amount), style = MaterialTheme.typography.titleMedium.tabular(), textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().then(hiddenMoneyModifier(hidden)))
 }
 
 /**
@@ -853,14 +882,14 @@ private fun CategoryBudgetCard(m: MonthInsights, budgets: Map<String, Long>, gro
             sorted.forEach { (category, spent, budget) ->
                 val over = spent > budget
                 Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(category, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                        Text(category, style = MaterialTheme.typography.bodyLarge)
                         Text("${money(spent)} of ${money(budget)}", style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden))
                     }
-                    Meter(if (budget == 0L && over) 1f else ratio(spent, budget), if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, grow = grow)
+                    Meter(if (budget == 0L && over) 1f else ratio(spent, budget), if (over) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary, grow = grow)
                     Text(if (over) "Over by ${money(spent - budget)}" else "${money(budget - spent)} left",
                         style = MaterialTheme.typography.bodySmall.tabular(), modifier = hiddenMoneyModifier(hidden),
-                        color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                        color = if (over) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

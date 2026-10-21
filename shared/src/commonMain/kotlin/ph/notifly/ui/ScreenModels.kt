@@ -42,6 +42,7 @@ import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.atTime
+import kotlinx.datetime.daysUntil
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.toInstant
@@ -117,15 +118,16 @@ data class LedgerState(val rows: List<Transaction> = emptyList(), val net: Long 
 )
 /** [days] is negative once the bill is overdue. */
 data class NextBill(val name: String, val amountMinor: Long, val days: Int)
-/** What Insights describes: the last [Rolling.days] days, the current pay period, or a picked start..end. */
+/** The calendar month to date, last [Rolling.days] days, current pay period, or a picked start..end. */
 sealed interface InsightRange {
+    data object CalendarMonth : InsightRange
     data class Rolling(val days: Int) : InsightRange
     data object PayCycle : InsightRange
     data class Custom(val start: LocalDate, val end: LocalDate) : InsightRange
 }
 
 data class InsightsState(
-    val range: InsightRange = InsightRange.Rolling(INSIGHT_WINDOWS.first()),
+    val range: InsightRange = InsightRange.CalendarMonth,
     /** [range] against its comparison span; null when a pay period is requested but no schedule resolves it. */
     val selected: WindowInsights? = null,
     val windows: List<WindowInsights> = emptyList(),
@@ -249,8 +251,7 @@ class InsightsModel(repository: TransactionRepository, private val preferences: 
                     debts: DebtRepository? = null,
                     computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
     private val disbursements = disbursementIds(debts)
-    /** Null follows the pay schedule: the pay period once one is set, otherwise the last 7 days. */
-    private val requested = MutableStateFlow<InsightRange?>(null)
+    private val requested = MutableStateFlow<InsightRange>(InsightRange.CalendarMonth)
     private val budgetData = combine(ledger.observeBudgetGroups(), ledger.observeCategories(), ledger.observeFinancialConfiguration()) { groups, categories, config ->
         groupBudgetInsights(groups, categories, config.plannedIncomeMinor)
     }
@@ -265,11 +266,11 @@ class InsightsModel(repository: TransactionRepository, private val preferences: 
         val counted = rows.filter { it.id !in excluded }
         val payPeriod = schedule?.periodOn(today)
         val range = when {
-            request == null -> if (payPeriod != null) InsightRange.PayCycle else InsightRange.Rolling(INSIGHT_WINDOWS.first())
-            request == InsightRange.PayCycle && payPeriod == null -> InsightRange.Rolling(INSIGHT_WINDOWS.first())
+            request == InsightRange.PayCycle && payPeriod == null -> InsightRange.CalendarMonth
             else -> request
         }
         val selected = when (range) {
+            InsightRange.CalendarMonth -> monthWindowInsights(counted, today, zone, parentOf, tree.incomeParentOf)
             is InsightRange.Rolling -> rangeInsights(counted, today.minus(range.days - 1, DateTimeUnit.DAY), today, zone, parentOf = parentOf, incomeParentOf = tree.incomeParentOf)
             InsightRange.PayCycle -> payPeriod?.let { rangeInsights(counted, it.start, today, zone, it.previousStart, parentOf, tree.incomeParentOf) }
             is InsightRange.Custom -> rangeInsights(counted, range.start, range.end, zone, parentOf = parentOf, incomeParentOf = tree.incomeParentOf)
@@ -322,6 +323,7 @@ data class CategoryBreakdownState(
     val start: LocalDate? = null,
     val end: LocalDate? = null,
     val today: LocalDate? = null,
+    val previousStart: LocalDate? = null,
     /** The parent's own share first, then each sub, as [CategorySpend] named for display. */
     val shares: List<CategorySpend> = emptyList(),
     val total: Long = 0L,
@@ -332,24 +334,26 @@ data class CategoryBreakdownState(
 /** Splits one parent category's total across itself and its sub-categories over a window that starts as the one Insights showed. */
 class CategoryBreakdownModel(repository: TransactionRepository, preferences: AppPreferences, ledger: LedgerRepository,
                              debts: DebtRepository?, private val categoryId: Long, start: LocalDate?, end: LocalDate?,
+                             previousStart: LocalDate? = null,
                              computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
     private val disbursements = disbursementIds(debts)
-    private val window = MutableStateFlow(if (start != null && end != null) start to end else null)
+    private val window = MutableStateFlow(if (start != null && end != null) Triple(start, end, previousStart) else null)
     val state = combine(combine(repository.observeAll(), disbursements, ::Pair), ledger.observeCategories(), window,
         preferences.hideAmounts, localToday()) { (rows, excluded), categories, requested, hide, today ->
         val parent = categories.find { it.id == categoryId } ?: return@combine CategoryBreakdownState(hideAmounts = hide, loaded = true)
-        val (from, to) = requested ?: (today.minus(INSIGHT_WINDOWS.first() - 1, DateTimeUnit.DAY) to today)
+        val (from, to, prev) = requested ?: Triple(today.minus(INSIGHT_WINDOWS.first() - 1, DateTimeUnit.DAY), today, null)
         val subs = categoryTree(categories).subsOf[parent.id].orEmpty()
         val zone = TimeZone.currentSystemDefault()
         val income = parent.type == TransactionType.INCOME
-        val shares = subcategoryBreakdown(rows.filter { it.id !in excluded }, parent.name, subs, from, to, zone, income)
-        CategoryBreakdownState(parent.name, income, from, to, today,
+        val shares = subcategoryBreakdown(rows.filter { it.id !in excluded }, parent.name, subs, from, to, zone, income,
+            prev ?: from.minus(from.daysUntil(to) + 1, DateTimeUnit.DAY))
+        CategoryBreakdownState(parent.name, income, from, to, today, prev,
             shares.map { if (it.category == parent.name) it.copy(category = "${parent.name} (unassigned)") else it },
             shares.sumOf { it.spent }, hide, loaded = true)
     }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CategoryBreakdownState())
     fun days(value: Int) {
         val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
-        window.value = today.minus(value - 1, DateTimeUnit.DAY) to today
+        window.value = Triple(today.minus(value - 1, DateTimeUnit.DAY), today, null)
     }
 }
 

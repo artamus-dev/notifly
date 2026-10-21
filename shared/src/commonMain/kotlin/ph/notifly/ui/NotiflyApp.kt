@@ -359,17 +359,20 @@ fun NotiflyApp(
                     val end = entry.arguments?.read { getStringOrNull("end") }?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
                     val m = viewModel { InsightsModel(transactions, preferences, ledger, debts) }; Events(m, handle)
                     LaunchedEffect(start, end) { if (start != null && end != null && start <= end) m.select(InsightRange.Custom(start, end)) }
-                    AppDestination("Insights", snackbar, actions = { SettingsAction() }, flexible = true, subtitle = if (demo) "Demo" else null) { InsightsScreen(m, appLabels) } }
-                composable("insights/category/{id}?start={start}&end={end}", arguments = listOf(
+                    AppDestination("Stats", snackbar, actions = { SettingsAction() }, flexible = true, subtitle = if (demo) "Demo" else null) { InsightsScreen(m, appLabels) } }
+                composable("insights/category/{id}?start={start}&end={end}&prev={prev}", arguments = listOf(
                     navArgument("id") { type = NavType.LongType },
                     navArgument("start") { type = NavType.IntType; defaultValue = -1 },
-                    navArgument("end") { type = NavType.IntType; defaultValue = -1 })) {
+                    navArgument("end") { type = NavType.IntType; defaultValue = -1 },
+                    navArgument("prev") { type = NavType.IntType; defaultValue = -1 })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
                     val from = it.arguments?.read { getInt("start") } ?: -1
                     val to = it.arguments?.read { getInt("end") } ?: -1
+                    val prev = it.arguments?.read { getInt("prev") } ?: -1
                     val m = viewModel(key = "insights-category-$id") {
                         CategoryBreakdownModel(transactions, preferences, ledger, debts, id,
-                            from.takeIf { d -> d >= 0 }?.let(LocalDate::fromEpochDays), to.takeIf { d -> d >= 0 }?.let(LocalDate::fromEpochDays))
+                            from.takeIf { d -> d >= 0 }?.let(LocalDate::fromEpochDays), to.takeIf { d -> d >= 0 }?.let(LocalDate::fromEpochDays),
+                            prev.takeIf { d -> d >= 0 }?.let(LocalDate::fromEpochDays))
                     }; Events(m, handle)
                     AppDestination("Breakdown", snackbar, onBack = { if (!nav.popBackStack()) navigation.navigate("insights") }, maxWidth = FormWidth) { CategoryBreakdownScreen(m) }
                 }
@@ -587,7 +590,7 @@ fun NotiflyApp(
         val locked = pinState.let { it != null && it != PinState.None } && !session.unlocked
         val navItems = listOf(
             Triple("home", "Home", Res.drawable.symbol_home to Res.drawable.symbol_home_filled),
-            Triple("insights", "Insights", Res.drawable.symbol_pie_chart to Res.drawable.symbol_pie_chart_filled),
+            Triple("insights", "Stats", Res.drawable.symbol_bar_chart to Res.drawable.symbol_bar_chart_filled),
             Triple("transactions", "Transactions", Res.drawable.symbol_receipt_long to Res.drawable.symbol_receipt_long_filled),
             Triple("bills", "Bills", Res.drawable.symbol_event_upcoming to Res.drawable.symbol_event_upcoming_filled),
             Triple("debts", "Debts", Res.drawable.symbol_handshake to Res.drawable.symbol_handshake_filled),

@@ -247,7 +247,15 @@ A quiet native Material 3 form opened from Settings: a pushed destination on com
 
 ### Navigation
 - **Style:** On compact screens, a centered floating capsule overlays scrolling content: `primaryContainer` shell, 8dp inner inset, 48dp Material navigation items, and one sliding `primary` pill with `onPrimary` content. Only the active item's label expands horizontally. Motion settles in 280ms and becomes immediate when system animations are off. Keep bottom system insets, lift FABs and snackbars above the capsule, and reserve scroll-end clearance so final items remain reachable. Expanded screens retain the Material navigation rail. Contextual top app bar for selection: close X, count, actions, `surfaceVariant` container.
-- **Tabs:** Home, Insights, Transactions, Bills, Debts (Transactions sits in the middle). Settings is not a tab: a trailing gear (`SettingsAction`) sits on every tab's top bar and opens Settings as a pushed screen with a back arrow. The gear hides with the rest of the bar in selection mode.
+- **Tabs:** Home, Stats, Transactions, Bills, Debts (Transactions sits in the middle). Settings is not a tab: a trailing gear (`SettingsAction`) sits on every tab's top bar and opens Settings as a pushed screen with a back arrow. The gear hides with the rest of the bar in selection mode.
+
+### Stats
+
+Stats opens on **This month**: confirmed cash flow from the first day through today, compared with the same elapsed portion of the preceding calendar month (capped at its end). Pay period, rolling windows and Custom remain available. Existing `insights` routes stay stable for widgets and notifications; the visible title and navigation label are Stats, with outlined/filled Material Symbols `bar_chart`.
+
+Rank the page by the monthly check-in: period controls and review exclusion notice; cash-flow summary; current-month budgets; Expenses/Income analysis (categories, daily trend, rolling-only pace, largest transactions); supplementary money flow; today's account balances; Year in review. Pay-period context follows the summary when selected. Full-width section boundaries preserve this hierarchy in the adaptive grid. Budgets remain explicitly labelled as this month and visible in both analysis tabs, even when another date range is selected.
+
+Reuse the existing cards, theme roles, exact money formatting, amount hiding and transaction rows. Keep category/account/budget names above their amounts so large text can wrap. Budget overruns use tertiary with explicit words. Daily charts provide Next/Previous bucket and Show average and peak accessibility actions; hidden amounts remain masked in the chart descriptions. The scope, critique and verification record live in [Stats design audit](docs/design/stats.md).
 
 ### Transaction Row (signature)
 Avatar (40dp, app icon or initial) crossfades to a check-circle when selected. Title in Title style, supporting line "Category · Date · Needs review" with the review words in tertiary. Trailing: signed tabular amount (`accents.income` / `accents.expense`) then the status mark. Selected row tints primaryContainer at about 30% via `animateColorAsState`. Swipe actions via `SwipeToDismissBox` with `customActions`.
