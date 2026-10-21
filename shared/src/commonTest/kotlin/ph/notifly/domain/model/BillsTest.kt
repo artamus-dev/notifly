@@ -126,6 +126,16 @@ class BillsTest {
         assertEquals(listOf(1L, 5L, 2L), found.map { it.id })
     }
 
+    @Test fun historyContainsEveryUnlinkedExpenseRegardlessOfDateOrStatus() {
+        val rows = listOf(
+            expense(1, "Old payment", 20_000, "2020-01-01"),
+            expense(2, "Pending", 10_000, "2026-10-15", TransactionStatus.NEEDS_REVIEW),
+            expense(3, "Linked", 10_000, "2026-10-15"),
+            expense(4, "Income", 10_000, "2026-10-15").copy(type = TransactionType.INCOME),
+        )
+        assertEquals(listOf(2L, 1L), billPaymentHistory(rows, listOf(payment(1, "2026-10-15", 3))).map { it.id })
+    }
+
     @Test fun candidatesIgnoreIncomeAndCapAtThree() {
         val b = bill("2026-10-15", BillRepeat.MONTHLY)
         val rows = (1L..5L).map { expense(it, "Meralco", 241_000, "2026-10-15") } +

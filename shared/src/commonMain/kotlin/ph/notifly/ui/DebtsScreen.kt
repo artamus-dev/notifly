@@ -374,17 +374,16 @@ private fun ScheduleRow(status: DebtStatus, n: Int, today: kotlinx.datetime.Loca
     )
 }
 
-/**
- * Offers unlinked transactions of the payment type from the last 60 days: strong matches first,
- * then a searchable rest. Linking never confirms; a row still in review counts once the user confirms it.
- * Choosing a row asks how much of it counts toward the debt.
- */
+/** Shows recent suggestions first, with search across all unlinked payment history. */
 @Composable
 private fun LinkSheet(model: DebtsModel, s: DebtsState, status: DebtStatus, onDismiss: () -> Unit) {
     val debt = status.debt
     val type = debt.direction.paymentType
     val target = status.nextDue?.amountMinor ?: debt.installmentMinor
     var query by rememberSaveable { mutableStateOf("") }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    LaunchedEffect(searching) { if (searching) listState.scrollToItem(0) }
     var crediting by rememberSaveable { mutableStateOf<Long?>(null) }
     s.transactions.find { it.id == crediting }?.let { t ->
         val start = if (status.remainingMinor > 0) minOf(t.amountMinor, status.remainingMinor) else t.amountMinor
@@ -396,28 +395,47 @@ private fun LinkSheet(model: DebtsModel, s: DebtsState, status: DebtStatus, onDi
         debtLinkCandidates(type, target, debt.name, s.transactions, s.linked, s.today)
     }
     val suggested = candidates.filter { isDebtSuggestion(it, target, debt.name) }
+    val history = remember(s.transactions, s.linked, debt, target) {
+        debtLinkHistory(type, target, debt.name, s.transactions, s.linked)
+    }
     val needle = query.trim()
-    val rest = candidates.filter { it !in suggested && (needle.isEmpty() || it.title.contains(needle, ignoreCase = true) || money(it.amountMinor).contains(needle)) }
+    val matches = remember(history, needle, s.accountNames) {
+        val matches = transactionSearch(needle, s.accountNames)
+        history.filter { t -> matches(t) || shortDate(t.day()).contains(needle, ignoreCase = true) }
+    }
     val noun = if (type == TransactionType.EXPENSE) "expenses" else "income"
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        LazyColumn(Modifier.padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(state = listState, modifier = Modifier.padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
                 Text("Link a payment to ${debt.name}", style = MaterialTheme.typography.titleLarge)
-                Text("Unlinked $noun from the last 60 days.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (searching) "Unlinked $noun from all history." else "Unlinked $noun from the last 60 days.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (suggested.isNotEmpty()) {
-                item { SectionHeader("Suggested", topPadding = 16.dp) }
-                items(suggested, key = { "s:" + it.id }) { t -> CandidateRow(t, s.hideAmounts) { crediting = t.id } }
+            if (!searching) {
+                if (suggested.isNotEmpty()) {
+                    item { SectionHeader("Suggested", topPadding = 16.dp) }
+                    items(suggested, key = { "s:" + it.id }) { t -> CandidateRow(t, s.hideAmounts, s.accountNames) { crediting = t.id } }
+                }
+                val rest = candidates.filter { it !in suggested }
+                items(rest, key = { "r:" + it.id }) { t -> CandidateRow(t, s.hideAmounts, s.accountNames) { crediting = t.id } }
+                if (candidates.isEmpty()) item {
+                    Text("Nothing to link from the last 60 days.", style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 16.dp))
+                }
+                item { TextButton(onClick = { searching = true }, modifier = Modifier.fillMaxWidth()) { Text("Search all history") } }
+            } else {
+                item {
+                    SectionHeader("All history", topPadding = 16.dp)
+                    OutlinedTextField(query, { query = it }, label = { Text("Search $noun") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp), leadingIcon = { Icon(painterResource(Res.drawable.symbol_search), null) })
+                }
+                if (matches.isEmpty()) item {
+                    Text(if (history.isEmpty()) "No unlinked $noun in your history." else "No $noun match that search.",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 16.dp))
+                }
+                items(matches, key = { "all:" + it.id }) { t -> CandidateRow(t, s.hideAmounts, s.accountNames) { crediting = t.id } }
             }
-            if (candidates.isEmpty()) item {
-                Text("Nothing to link from the last 60 days.", style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 16.dp))
-            } else if (candidates.size > suggested.size) item {
-                OutlinedTextField(query, { query = it }, label = { Text("Search other $noun") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-                    leadingIcon = { Icon(painterResource(Res.drawable.symbol_search), null) })
-            }
-            items(rest, key = { "r:" + it.id }) { t -> CandidateRow(t, s.hideAmounts) { crediting = t.id } }
             item {
                 Button(onClick = { model.navigate("pay-debt/${debt.id}"); onDismiss() }, modifier = WideButton.padding(top = 16.dp)) { Text("Record a new payment") }
             }
@@ -453,7 +471,7 @@ private fun CreditDialog(title: String, confirmLabel: String, t: Transaction, in
 }
 
 @Composable
-private fun CandidateRow(t: Transaction, hidden: Boolean, link: () -> Unit) {
+private fun CandidateRow(t: Transaction, hidden: Boolean, accountNames: Map<Long, String>, link: () -> Unit) {
     val review = t.status == TransactionStatus.NEEDS_REVIEW
     ListItem(
         leadingContent = { StatusMark(confirmed = !review) },
@@ -461,7 +479,8 @@ private fun CandidateRow(t: Transaction, hidden: Boolean, link: () -> Unit) {
             Text(t.title, style = MaterialTheme.typography.titleMedium)
             Text(money(t.amountMinor), style = MaterialTheme.typography.bodySmall.tabular(), modifier = hiddenMoneyModifier(hidden))
         } },
-        supportingContent = { Text(shortDate(t.day()) + if (review) " · Needs review · counts once confirmed" else "", style = MaterialTheme.typography.bodySmall) },
+        supportingContent = { Text(listOfNotNull(shortDate(t.day()), accountNames[t.accountId],
+            if (review) "Needs review · counts once confirmed" else null).joinToString(" · "), style = MaterialTheme.typography.bodySmall) },
         trailingContent = { TextButton(onClick = link) { Text("Link") } },
     )
 }

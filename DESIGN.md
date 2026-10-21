@@ -149,6 +149,8 @@ Wallpaper uses the system dynamic colour scheme on Android 12+, respecting the e
 
 **The Category Chart Exception.** Insights category charts may use the distinct categorical hues generated in `accents.categories`, including in Ube. Use the same category mapping for slices and legend meters across time windows, with visible slice gaps and text labels. Other Ube surfaces retain the single-hue rules.
 
+The income-to-spending Sankey reserves green, blue, and purple category hues for income and left over; spending uses the remaining category hues. Its Available node is neutral, and legend markers match their nodes. Other category charts retain the shared category mapping.
+
 **The Sixteen Slots Rule.** Every palette, Wallpaper included, has 16 category colours per mode in two lightness bands. The order puts the eight most distinct first, and neighbouring slots differ in both hue and lightness, so small category sets look as clean as large ones. Each colour meets 3:1 against the chart surfaces. Only a window with more than 16 categories reuses a colour. Change the count or recipe in `tools/generate_colors.py`, never by hand in `Color.kt`.
 
 ## Typography
@@ -216,7 +218,7 @@ These map to `MaterialTheme.shapes`: `small` = chip (10), `medium` = card (24), 
 
 ### Chips
 - **Style:** 10dp radius, 1dp Line border at rest; selected fills with Halaya and Lilac text, border removed.
-- **State:** Filter chips (All / Needs review / Income / Expense).
+- **State:** Transactions keeps All and Needs review visible beside one Filters entry with an active count. Type, reward, date, account, category and app choices share the existing filter sheets.
 
 ### Cards / Containers
 - **Corner Style:** 24dp (cards), 28dp (balance hero).
@@ -241,7 +243,7 @@ A quiet native Material 3 form opened from Settings: a pushed destination on com
 ### Read errors
 - **Nothing on screen yet:** the screen's content becomes an empty state ("Couldn't load this") with a tonal "Try again" button. An empty ledger never shows this.
 - **Data already on screen:** a full-width errorContainer banner (chip radius) sits above the data, reading "Couldn't refresh. What you see may be out of date." with a "Try again" text button. It is a polite live region, and the existing figures stay put.
-- **Coverage:** Home, Insights, Transactions, Budgets, Bills, Debts, Year in review, category breakdowns and the transaction, bill and debt editors use one of the two. New screens that observe stored data follow the same split.
+- **Coverage:** Home, Insights, Transactions, Budgets, Bills, Debts, Year in review, category breakdowns, Notification log, Accounts, Categories, Assign accounts, and transaction, bill, debt, account and category editors use one of the two. New screens that observe stored data follow the same split.
 
 ### Navigation
 - **Style:** On compact screens, a centered floating capsule overlays scrolling content: `primaryContainer` shell, 8dp inner inset, 48dp Material navigation items, and one sliding `primary` pill with `onPrimary` content. Only the active item's label expands horizontally. Motion settles in 280ms and becomes immediate when system animations are off. Keep bottom system insets, lift FABs and snackbars above the capsule, and reserve scroll-end clearance so final items remain reachable. Expanded screens retain the Material navigation rail. Contextual top app bar for selection: close X, count, actions, `surfaceVariant` container.
@@ -262,6 +264,12 @@ Account tiles keep the same line slots, ellipsize names to one line, and animate
 The Debts tab follows the Bills shape: a surface-container summary card ("You owe" or "Owed to you", split-money headline, its own "pending · not counted" line with an open ring), filter chips, then rows. A debt row is a 40dp initial avatar, name, a supporting line ("5 of 12 paid · Due in 4 days" or "Open balance"), and a thin `accents.confirmed` progress bar of confirmed money paid; the trailing amount is what is left. Overdue words use tertiary, never error red. Paid-off debts collapse under "Paid off (n)" and show a confirmed tick instead of an amount.
 
 Debt detail opens with a primaryContainer hero (28dp): "Left to pay" or "Left to collect" in `typography.balance`, pending line, progress, "Paid X of Y". Facts follow as label/value rows, then Record payment (filled) and Link existing (outlined), then payment rows with the status mark and an unlink action, then the schedule with a ring or tick per installment. Linking never confirms a transaction; a payment in review reads "counts once confirmed".
+
+### Review and setup flows
+
+Review prompts open the filtered review queue. Transaction rows stack amounts at narrow widths, including the main ledger. Payment pickers keep ranked suggestions with an explicit route to search all eligible history; bill linking labels confirmation explicitly, while debt linking leaves review status unchanged. Bills totals and Calendar say that they exclude debt payments.
+
+Skipping notification access for manual entry opens account creation with Home beneath it. Settings puts Capture near the top and distinguishes permission to read apps from transfer classification. Account setup offers explicit create, link existing and skip choices; the account editor controls each linked app's primary account. Optional budget income and shared-group controls start collapsed when unused and reveal validation errors when needed. Pay schedule uses the shared sticky Save action.
 
 ### Motion
 Material motion patterns with the system's remove-animations setting honoured. Brand movements are restrained: a pending ring breathes gently, a tick appears only after confirmation, slips settle into the tray with a soft bounce. Never decorative loops on data screens.

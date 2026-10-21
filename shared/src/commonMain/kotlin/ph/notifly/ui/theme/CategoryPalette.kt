@@ -23,6 +23,13 @@ internal fun categoryPalette(seed: Color, dark: Boolean): List<Color> {
     }
 }
 
+/** Reserve green, blue and purple chart hues for income; spending uses the remaining hues. */
+internal fun NotiflyAccents.sankeyPalettes(): Pair<List<Color>, List<Color>> = categories.partition { color ->
+    val (_, a, b) = oklab(color.red.toDouble(), color.green.toDouble(), color.blue.toDouble())
+    val hue = (atan2(b, a) * 180 / PI + 360) % 360
+    hue in 125.0..175.0 || hue in 235.0..325.0
+}
+
 internal fun oklab(red: Double, green: Double, blue: Double): Triple<Double, Double, Double> {
     val r = decode(red); val g = decode(green); val b = decode(blue)
     val l = cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)

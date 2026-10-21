@@ -34,10 +34,10 @@ class RemainingReadErrorsTest {
                 }
                 val ledger = DemoLedger(demo)
                 val model: ScreenModel = when (screen) {
-                    "bills" -> BillsModel(DemoBills(), transactions, ledger, preferences())
-                    "debts" -> DebtsModel(DemoDebts(), transactions, ledger, preferences())
-                    "year" -> YearModel(transactions, preferences(), null, 2026, ledger)
-                    else -> CategoryBreakdownModel(transactions, preferences(), ledger, null, 1, null, null)
+                    "bills" -> BillsModel(DemoBills(), transactions, ledger, preferences(), computeDispatcher = StandardTestDispatcher(testScheduler))
+                    "debts" -> DebtsModel(DemoDebts(), transactions, ledger, preferences(), computeDispatcher = StandardTestDispatcher(testScheduler))
+                    "year" -> YearModel(transactions, preferences(), null, 2026, ledger, computeDispatcher = StandardTestDispatcher(testScheduler))
+                    else -> CategoryBreakdownModel(transactions, preferences(), ledger, null, 1, null, null, computeDispatcher = StandardTestDispatcher(testScheduler))
                 }
                 val state: Flow<*> = when (model) {
                     is BillsModel -> model.state

@@ -62,6 +62,7 @@ import kotlinx.datetime.daysUntil
 import kotlinx.datetime.toLocalDateTime
 import ph.notifly.domain.model.PayPeriod
 import ph.notifly.ui.theme.accents
+import ph.notifly.ui.theme.sankeyPalettes
 import ph.notifly.ui.theme.tabular
 import ph.notifly.ui.theme.Space
 import ph.notifly.ui.theme.balance
@@ -93,9 +94,6 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
     val categorySlots = categoryColorSlots(s.windows.map { window ->
         (if (tab == 0) window.categories else window.incomeCategories).map { it.category }
     }, MaterialTheme.accents.categories.size)
-    val flowCategorySlots = categoryColorSlots(s.windows.map { window ->
-        window.categories.map { it.category } + window.incomeCategories.map { it.category }
-    }, MaterialTheme.accents.categories.size)
     if (picking) RangePickerDialog(s.range as? InsightRange.Custom, w, today, onDismiss = { picking = false }) { model.select(it) }
     val full = StaggeredGridItemSpan.FullLine
     LazyVerticalStaggeredGrid(StaggeredGridCells.Adaptive(360.dp), Modifier.fillMaxSize(),
@@ -124,7 +122,7 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
         }
         if (s.pending > 0) item(span = full) {
             ListItem(
-                onClick = { model.navigate("transactions") },
+                onClick = { model.navigate("transactions?filter=review") },
                 modifier = Modifier.clip(MaterialTheme.shapes.large),
                 colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
                 leadingContent = { StatusMark(confirmed = false) },
@@ -135,7 +133,7 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
         if (pay != null) item { Box(Modifier.padding(top = 12.dp)) { PayPeriodCard(pay, w, today, hidden) { model.navigate("pay-schedule") } } }
         item { Box(Modifier.padding(top = 12.dp)) { CashFlowCard(w, span, compared, hidden, s.loaded) } }
         if (w.current.income > 0L || w.current.spent > 0L) item(span = full) {
-            IncomeExpenseFlowCard(w, span, hidden, flowCategorySlots)
+            IncomeExpenseFlowCard(w, span, hidden)
         }
         if (s.accounts.isNotEmpty()) item { Box(Modifier.padding(top = 12.dp)) { AccountsCard(s.accounts, hidden) } }
         if (s.years.isNotEmpty()) item { Box(Modifier.padding(top = 12.dp)) { YearCard(s.years, s.yearConfirmed, today) { model.navigate("year/$it") } } }
@@ -189,9 +187,8 @@ internal fun IncomeExpenseFlowCard(
     window: WindowInsights,
     span: String,
     hidden: Boolean,
-    categorySlots: Map<String, Int>,
 ) {
-    val flow = incomeExpenseSankeyData(window, categorySlots)
+    val flow = incomeExpenseSankeyData(window)
     val renderer = remember(flow.data) {
         SankeyChartRenderer(flow.data.copy(nodes = flow.data.nodes.map { it.copy(label = "") }))
     }
@@ -258,20 +255,22 @@ internal fun IncomeExpenseFlowCard(
 @Composable
 private fun incomeExpenseSankeyData(
     window: WindowInsights,
-    categorySlots: Map<String, Int>,
 ): IncomeExpenseSankey {
     data class Bucket(val label: String, val amount: Long, val color: Color)
 
-    @Composable
-    fun topBuckets(shares: List<CategorySpend>, fallback: Color): List<Bucket> {
+    val (incomeColors, expenseColors) = MaterialTheme.accents.sankeyPalettes()
+    fun topBuckets(shares: List<CategorySpend>, colors: List<Color>): List<Bucket> {
         val sorted = shares.filter { it.spent > 0L }.sortedByDescending { it.spent }
-        if (sorted.size <= 6) return sorted.map { Bucket(it.category, it.spent, categoryColor(it.category, categorySlots)) }
-        val visible = sorted.take(5).map { Bucket(it.category, it.spent, categoryColor(it.category, categorySlots)) }
-        return visible + Bucket("Other categories", sorted.drop(5).sumOf { it.spent }, fallback)
+        val shown = if (sorted.size <= 6) sorted else sorted.take(5)
+        val indices = sankeyBucketColorIndices(shown.map { it.category }, colors.size)
+        fun bucket(share: CategorySpend) = Bucket(share.category, share.spent, colors[indices.getValue(share.category)])
+        if (sorted.size <= 6) return sorted.map(::bucket)
+        val visible = shown.map(::bucket)
+        return visible + Bucket("Other categories", sorted.drop(5).sumOf { it.spent }, colors.last())
     }
 
-    val income = topBuckets(window.incomeCategories, MaterialTheme.accents.income)
-    val expenses = topBuckets(window.categories, MaterialTheme.colorScheme.error)
+    val income = topBuckets(window.incomeCategories, incomeColors)
+    val expenses = topBuckets(window.categories, expenseColors)
     val incomeTotal = window.current.income
     val expenseTotal = window.current.spent
     val balance = sankeyBalanceAmounts(incomeTotal, expenseTotal)
@@ -291,16 +290,16 @@ private fun incomeExpenseSankeyData(
     }
     val unlistedIncome = incomeTotal - income.sumOf { it.amount }
     if (unlistedIncome > 0L) {
-        addNode("income_other", "Other income", column = 0, amount = unlistedIncome, color = MaterialTheme.accents.income)
+        addNode("income_other", "Other income", column = 0, amount = unlistedIncome, color = incomeColors.first())
         links += SankeyLink("income_other", "inflow", sankeyWeight(unlistedIncome, throughput))
     }
     val spendingAboveIncome = balance.spendingAboveIncome
     if (spendingAboveIncome > 0L) {
         addNode("spending_above_income", "Spending above income", column = 0, amount = spendingAboveIncome,
-            color = MaterialTheme.colorScheme.tertiary)
+            color = expenseColors.first())
         links += SankeyLink("spending_above_income", "inflow", sankeyWeight(spendingAboveIncome, throughput))
     }
-    addNode("inflow", "Available", column = 1, amount = throughput, color = MaterialTheme.colorScheme.primary)
+    addNode("inflow", "Available", column = 1, amount = throughput, color = MaterialTheme.colorScheme.outline)
 
     expenses.forEachIndexed { index, bucket ->
         val id = "expense_$index"
@@ -310,12 +309,12 @@ private fun incomeExpenseSankeyData(
     val unlistedExpense = expenseTotal - expenses.sumOf { it.amount }
     if (unlistedExpense > 0L) {
         addNode("expense_other", "Other spending", column = 2, amount = unlistedExpense,
-            color = MaterialTheme.colorScheme.error)
+            color = expenseColors.last())
         links += SankeyLink("inflow", "expense_other", sankeyWeight(unlistedExpense, throughput))
     }
     val leftOver = balance.leftOver
     if (leftOver > 0L) {
-        addNode("left_over", "Left over", column = 2, amount = leftOver, color = MaterialTheme.accents.income)
+        addNode("left_over", "Left over", column = 2, amount = leftOver, color = incomeColors.first())
         links += SankeyLink("inflow", "left_over", sankeyWeight(leftOver, throughput))
     }
     return IncomeExpenseSankey(SankeyData(nodes = nodes, links = links), legend)
@@ -781,6 +780,13 @@ internal fun categoryColorSlots(windows: List<List<String>>, size: Int): Map<Str
         slots[name] = (0 until size).map { (start + it) % size }.firstOrNull { it !in taken } ?: start
     }
     return slots
+}
+
+/** Distinct palette indices for visible Sankey buckets, skipping first (other/left-over nodes) and last (Other categories). */
+internal fun sankeyBucketColorIndices(names: List<String>, paletteSize: Int): Map<String, Int> {
+    if (paletteSize <= 2) return names.associateWith { 0 }
+    // ponytail: small income partitions still wrap when visible > paletteSize - 2; expand palette if that matters.
+    return categoryColorSlots(listOf(names), paletteSize - 2).mapValues { it.value + 1 }
 }
 
 @Composable

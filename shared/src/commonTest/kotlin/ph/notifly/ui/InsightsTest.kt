@@ -3,6 +3,7 @@ package ph.notifly.ui
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
@@ -16,6 +17,14 @@ import ph.notifly.domain.model.TransactionType
 class InsightsTest {
     private val zone = TimeZone.UTC
     private val today = LocalDate(2026, 9, 26)
+
+    @Test fun sankeyBucketsGetDistinctInnerPaletteIndices() {
+        val idx = sankeyBucketColorIndices(listOf("A", "L", "B"), 6)
+        assertEquals(3, idx.values.toSet().size)
+        assertTrue(idx.values.all { it in 1..4 })
+        val five = sankeyBucketColorIndices(listOf("A", "B", "C", "D", "E"), 7)
+        assertTrue(five.values.all { it in 1..5 })
+    }
 
     private fun row(
         day: String, amountMinor: Long, type: TransactionType = TransactionType.EXPENSE,

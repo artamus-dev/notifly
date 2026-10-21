@@ -169,7 +169,7 @@ class LedgerControlsTest {
         screenshot("ledger-transfer-light.png")
         compose.runOnIdle { dark = true; editor.edit(type = TransactionType.INCOME) }
         compose.onNodeWithText("Category").performScrollTo().performClick()
-        compose.onNodeWithText("Salary").assertExists().performClick()
+        compose.onNodeWithText("Salary").performScrollTo().assertIsDisplayed().performClick()
         compose.runOnIdle { Assert.assertEquals("Salary", editor.state.value.category) }
         compose.onNodeWithText("Source details").performScrollTo().performClick()
         compose.onNodeWithText("Source app").performScrollTo().performClick()

@@ -150,6 +150,16 @@ class DebtsTest {
         assertEquals(listOf(3L, 1L, 2L, 6L), ids)
     }
 
+    @Test fun `search history keeps older matching type rows and excludes linked rows`() {
+        val rows = listOf(
+            tx(1, 185_000, on = "2020-06-01", title = "Old SLoan"),
+            tx(2, 50_000, on = "2026-09-30", title = "Coffee"),
+            tx(3, 185_000, on = "2026-09-25", title = "Linked SLoan"),
+            tx(4, 185_000, on = "2026-09-15", type = TransactionType.INCOME),
+        )
+        assertEquals(listOf(1L, 2L), debtLinkHistory(TransactionType.EXPENSE, 185_000, "SLoan", rows, setOf(3L)).map { it.id })
+    }
+
     @Test fun `payment and disbursement types follow direction`() {
         assertEquals(TransactionType.EXPENSE, DebtDirection.I_OWE.paymentType)
         assertEquals(TransactionType.INCOME, DebtDirection.I_OWE.disbursementType)

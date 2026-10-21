@@ -78,13 +78,12 @@ instrumentation and keep only the manual `error.report` trace.
 
 **Symptoms:** An alert that has no last-four digits and no account name lands on the app's primary
 account, so a savings alert can show under the wallet. The row is still `NEEDS_REVIEW` and editable. The
-account editor cannot change which account is primary. An existing account named like a catalog account
-counts as added and stays unlinked; the catalog has no "link existing".
+transaction stays editable so the user can correct the account before confirming it.
 
 **Cause:** With several linked accounts there is no single candidate, so `defaultFor` in
 `shared/src/commonMain/kotlin/ph/notifly/domain/model/Account.kt` uses the one marked primary for that app.
 
-**Workaround:** Review the account on the transaction. Link an existing account from its editor.
+**Workaround:** Review the account on the transaction. The account editor can change the primary account per linked app; catalog setup also offers an explicit Link existing choice. These controls reduce repeated corrections, but an alert with no account evidence still needs review.
 
 ### KI-020: A debug reinstall can leave the app on a blank screen
 

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -184,7 +185,8 @@ private fun SummaryCard(s: BillsState) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, colors = brandCardColors()) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Due in the next 30 days", style = MaterialTheme.typography.labelLarge)
+            Text("Bills due in the next 30 days", style = MaterialTheme.typography.labelLarge)
+            Text("Debt payments are listed separately below.", style = MaterialTheme.typography.bodySmall, color = muted)
             Text(splitMoney(sum.dueSoonMinor, LocalContentColor.current.copy(alpha = 0.55f)),
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold).tabular(),
                 modifier = hiddenMoneyModifier(s.hideAmounts))
@@ -311,14 +313,19 @@ private fun CalendarTab(model: BillsModel, s: BillsState, appLabels: Map<String,
         HorizontalPager(pager, Modifier.fillMaxWidth()) { page -> MonthGrid(monthAt(page), s, selected, select) }
         val monthStart = month
         val monthEnd = monthStart.plus(1, DateTimeUnit.MONTH).minus(1, DateTimeUnit.DAY)
-        val inMonth = billOccurrences(s.bills, s.payments, monthStart, monthEnd)
+        val inMonth = remember(s.bills, s.payments, monthStart, monthEnd) { billOccurrences(s.bills, s.payments, monthStart, monthEnd) }
         val dueTotal = inMonth.filter { !it.paid }.sumOf { it.bill.amountMinor }
         val paidTotal = inMonth.filter { it.paid }.sumOf { occ -> s.transactions.find { it.id == occ.payment?.transactionId }?.amountMinor ?: occ.bill.amountMinor }
         Row(Modifier.padding(top = 8.dp).then(hiddenMoneyModifier(s.hideAmounts))) {
-            Text("${money(dueTotal)} due · ${money(paidTotal)} paid", style = MaterialTheme.typography.bodyMedium.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("${money(dueTotal)} bills due · ${money(paidTotal)} bills paid", style = MaterialTheme.typography.bodyMedium.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Bills only · debt payments are on Debts", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = { model.navigate("debts") }) { Text("Debt schedule") }
         }
         SectionHeader("${weekday(selected)}, ${shortDate(selected)}")
-        val dayRows = billOccurrences(s.bills, s.payments, selected, selected)
+        val dayRows = remember(s.bills, s.payments, selected) { billOccurrences(s.bills, s.payments, selected, selected) }
         if (dayRows.isEmpty()) {
             Text("Nothing due on ${shortDate(selected)}.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp))
@@ -340,7 +347,9 @@ private fun CalendarTab(model: BillsModel, s: BillsState, appLabels: Map<String,
 private fun MonthGrid(month: LocalDate, s: BillsState, selected: LocalDate, select: (LocalDate) -> Unit) {
     val offset = month.dayOfWeek.isoDayNumber % 7
     val gridStart = month.minus(offset, DateTimeUnit.DAY)
-    val rows = billOccurrences(s.bills, s.payments, gridStart, gridStart.plus(41, DateTimeUnit.DAY)).groupBy { it.dueOn }
+    val rows = remember(s.bills, s.payments, gridStart) {
+        billOccurrences(s.bills, s.payments, gridStart, gridStart.plus(41, DateTimeUnit.DAY)).groupBy { it.dueOn }
+    }
     Column(Modifier.fillMaxWidth()) {
         repeat(6) { week ->
             Row(Modifier.fillMaxWidth()) {
@@ -380,39 +389,73 @@ private fun DayCell(date: LocalDate, inMonth: Boolean, today: Boolean, selected:
     }
 }
 
-/**
- * Offers matching transactions to link, a new payment to record, and skipping for recurring bills.
- * Linking an expense awaiting review also confirms it; selecting an action dismisses the sheet.
- */
+/** Offers ranked payment suggestions, searchable expense history, a new payment, and skipping. */
 @Composable
 private fun PaySheet(model: BillsModel, s: BillsState, due: BillDue, onDismiss: () -> Unit) {
     val bill = due.bill
     val candidates = remember(s.transactions, s.payments, bill, due.dueOn) { paymentCandidates(bill, due.dueOn, s.transactions, s.payments) }
+    val history = remember(s.transactions, s.payments) { billPaymentHistory(s.transactions, s.payments) }
+    var findAnother by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val listState = rememberLazyListState()
+    LaunchedEffect(findAnother) { if (findAnother) listState.scrollToItem(0) }
+    val needle = query.trim()
+    val matchingHistory = remember(history, needle, s.accountNames) {
+        val matches = transactionSearch(needle, s.accountNames)
+        history.filter { t -> matches(t) ||
+            shortDate(t.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault()).date).contains(needle, ignoreCase = true) }
+    }
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Mark ${bill.name} paid", style = MaterialTheme.typography.titleLarge)
-            Text("${money(bill.amountMinor)} · due ${shortDate(due.dueOn)}", style = MaterialTheme.typography.bodyMedium.tabular(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = hiddenMoneyModifier(s.hideAmounts))
-            if (candidates.isNotEmpty()) {
-                SectionHeader("Matching payments")
-                candidates.forEach { t ->
-                    val review = t.status == TransactionStatus.NEEDS_REVIEW
-                    ListItem(
-                        leadingContent = { StatusMark(confirmed = !review) },
-                        supportingContent = { Text(shortDate(t.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault()).date) + if (review) " · Needs review" else "",
-                            style = MaterialTheme.typography.bodySmall) },
-                        trailingContent = { TextButton(onClick = { model.link(bill, due.dueOn, t); onDismiss() }) { Text(if (review) "Confirm and link" else "Link") } },
-                        content = { Column {
-                            Text(t.title, style = MaterialTheme.typography.titleMedium)
-                            Text("−" + money(t.amountMinor), style = MaterialTheme.typography.bodySmall.tabular(), modifier = hiddenMoneyModifier(s.hideAmounts))
-                        } },
-                    )
-                }
+        LazyColumn(state = listState, modifier = Modifier.padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            item {
+                Text("Mark ${bill.name} paid", style = MaterialTheme.typography.titleLarge)
+                Text("${money(bill.amountMinor)} · due ${shortDate(due.dueOn)}", style = MaterialTheme.typography.bodyMedium.tabular(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = hiddenMoneyModifier(s.hideAmounts))
             }
-            Button(onClick = { model.navigate("pay-bill/${bill.id}?due=${due.dueOn}"); onDismiss() }, modifier = WideButton) { Text("Record payment") }
-            if (bill.repeat != BillRepeat.ONCE) TextButton(onClick = { model.skip(bill, due.dueOn); onDismiss() }, Modifier.fillMaxWidth()) { Text("Skip this one") }
+            if (!findAnother && candidates.isNotEmpty()) {
+                item { SectionHeader("Matching payments") }
+                items(candidates, key = { "suggested:${it.id}" }) { t -> BillPaymentCandidate(t, s, bill, due, model, onDismiss) }
+            }
+            if (!findAnother && candidates.isEmpty()) item {
+                Text("No suggested payments.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (!findAnother) item {
+                TextButton(onClick = { findAnother = true }, modifier = Modifier.fillMaxWidth()) { Text("Find another transaction") }
+            } else {
+                item {
+                    SectionHeader("Unlinked expenses", topPadding = 12.dp)
+                    OutlinedTextField(query, { query = it }, label = { Text("Search transactions") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth(), leadingIcon = { Icon(painterResource(Res.drawable.symbol_search), null) })
+                }
+                if (matchingHistory.isEmpty()) item {
+                    Text(if (history.isEmpty()) "No unlinked expenses to choose from." else "No expenses match that search.",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 16.dp))
+                }
+                items(matchingHistory, key = { "history:${it.id}" }) { t -> BillPaymentCandidate(t, s, bill, due, model, onDismiss) }
+            }
+            item {
+                Button(onClick = { model.navigate("pay-bill/${bill.id}?due=${due.dueOn}"); onDismiss() }, modifier = WideButton) { Text("Record payment") }
+                if (bill.repeat != BillRepeat.ONCE) TextButton(onClick = { model.skip(bill, due.dueOn); onDismiss() }, Modifier.fillMaxWidth()) { Text("Skip this one") }
+            }
         }
     }
+}
+
+@Composable
+private fun BillPaymentCandidate(t: Transaction, s: BillsState, bill: Bill, due: BillDue, model: BillsModel, onDismiss: () -> Unit) {
+    val review = t.status == TransactionStatus.NEEDS_REVIEW
+    val date = shortDate(t.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault()).date)
+    ListItem(
+        leadingContent = { StatusMark(confirmed = !review) },
+        supportingContent = { Text(listOfNotNull(date, s.accountNames[t.accountId], if (review) "Needs review" else null).joinToString(" · "), style = MaterialTheme.typography.bodySmall) },
+        trailingContent = { TextButton(onClick = { model.link(bill, due.dueOn, t); onDismiss() }) { Text(if (review) "Confirm and link" else "Link") } },
+        content = { Column {
+            Text(t.title, style = MaterialTheme.typography.titleMedium)
+            Text("−" + money(t.amountMinor), style = MaterialTheme.typography.bodySmall.tabular(), modifier = hiddenMoneyModifier(s.hideAmounts))
+        } },
+    )
 }
 
 /**

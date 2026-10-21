@@ -55,6 +55,9 @@ internal class AppNavigation(
 
     fun navigate(target: String) {
         if (route == target) return
+        if (target == "account/0" && route?.startsWith("onboarding/") == true) {
+            controller.navigate("home") { popUpTo(controller.graph.id) { inclusive = false } }
+        }
         if (target in listOf("accounts", "categories") &&
             controller.previousBackStackEntry?.destination?.route?.substringBefore('?') == "settings") {
             controller.popBackStack("settings", inclusive = false)

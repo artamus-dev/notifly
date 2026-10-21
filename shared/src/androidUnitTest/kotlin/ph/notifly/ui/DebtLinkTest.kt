@@ -29,7 +29,7 @@ class DebtLinkTest {
             .single { it.debt.id == 1L }.remainingMinor
         val before = remaining()
         val editor = EditorModel(transactions, 0L, ledger = ledger, apps = DemoAllowList(), debts = debts, payingDebtId = 1)
-        val list = DebtsModel(debts, transactions, ledger, AppPreferences(store))
+        val list = DebtsModel(debts, transactions, ledger, AppPreferences(store), computeDispatcher = StandardTestDispatcher(testScheduler))
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { editor.events.collect() }
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { list.events.collect() }
         try {
@@ -80,7 +80,7 @@ class DebtLinkTest {
         suspend fun remaining() = debtStatuses(debts.observeDebts().first(), debts.observePayments().first(), transactions.observeAll().first())
             .single { it.debt.id == 3L }.remainingMinor
         val editor = EditorModel(transactions, 0L, ledger = ledger, apps = DemoAllowList(), debts = debts, payingDebtId = 3)
-        val list = DebtsModel(debts, transactions, ledger, AppPreferences(store))
+        val list = DebtsModel(debts, transactions, ledger, AppPreferences(store), computeDispatcher = StandardTestDispatcher(testScheduler))
         val events = mutableListOf<UiEvent>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { editor.events.collect() }
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { list.events.collect { events += it } }

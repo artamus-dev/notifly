@@ -25,7 +25,7 @@ class BillsLinkTest {
         val transactions = DemoTransactions()
         val bills = DemoBills()
         val ledger = DemoLedger(transactions)
-        val model = BillsModel(bills, transactions, ledger, AppPreferences(store))
+        val model = BillsModel(bills, transactions, ledger, AppPreferences(store), computeDispatcher = StandardTestDispatcher(testScheduler))
         val pendingId = transactions.upsert(transactions.byId(2)!!.copy(id = 0, title = "[TEST] bill link expense"))
         val pending = transactions.byId(pendingId)!!
         val bill = bills.byId(1)!!
@@ -41,7 +41,7 @@ class BillsLinkTest {
             val failing = object : TransactionRepository by transactions {
                 override suspend fun upsert(transaction: Transaction): Long = throw IllegalStateException("write failed")
             }
-            val failedModel = BillsModel(bills, failing, ledger, AppPreferences(store))
+            val failedModel = BillsModel(bills, failing, ledger, AppPreferences(store), computeDispatcher = StandardTestDispatcher(testScheduler))
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { failedModel.events.collect() }
             failedModel.link(bill, due, pending)
             runCurrent()

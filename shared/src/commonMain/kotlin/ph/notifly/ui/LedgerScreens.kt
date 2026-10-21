@@ -57,7 +57,7 @@ class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListR
         val apps: List<AllowedApp> = emptyList(), val drafts: List<CapturedDraft> = emptyList(), val loaded: Boolean = false)
     val state = combine(ledger.observeAccounts(), ledger.observeCategories(), apps.observeAll(), ledger.observeDrafts()) { a, c, apps, drafts ->
         State(a, c, apps, drafts, true)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), State())
+    }.guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), State())
     private val mutableBusy = MutableStateFlow(false)
     val busy = mutableBusy.asStateFlow()
     data class CategoryDeletion(val usage: LedgerRepository.CategoryUsage? = null, val error: String? = null)
@@ -108,34 +108,70 @@ class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListR
  */
 class AccountSetupModel(private val catalog: AppCatalogRepository, private val ledger: LedgerRepository,
     apps: AllowListRepository, private val packages: Set<String>?, private val savedStateHandle: SavedStateHandle? = null) : ScreenModel() {
-    data class Row(val account: CatalogAccount, val added: Boolean, val checked: Boolean)
+    data class Row(val account: CatalogAccount, val added: Boolean, val checked: Boolean, val existing: List<Account> = emptyList(), val selectedId: Long? = null, val choice: String = "SKIP", val newName: String = account.name)
     data class Group(val app: CatalogApp, val rows: List<Row>)
     data class State(val groups: List<Group> = emptyList(), val loaded: Boolean = false) {
         val pending get() = groups.any { g -> g.rows.any { !it.added } }
         val selected get() = groups.sumOf { g -> g.rows.count { it.checked } }
     }
-    private val unchecked = MutableStateFlow(savedStateHandle?.get<SavedState>("account-setup-exclusions")?.read {
+    private val legacyExcluded = savedStateHandle?.get<SavedState>("account-setup-exclusions")?.read {
         val packages = getStringList("packages")
         val types = getStringList("types")
         packages.zip(types).mapNotNull { (pkg, type) -> AccountType.entries.firstOrNull { it.name == type }?.let { pkg to it } }.toSet()
-    } ?: emptySet())
+    }.orEmpty()
+    private val choices = MutableStateFlow(savedStateHandle?.get<SavedState>("account-setup-choices")?.read {
+        val packages = getStringList("packages")
+        val types = getStringList("types")
+        val actions = getStringList("actions")
+        val ids = getStringList("ids")
+        packages.indices.mapNotNull { i ->
+            val type = types.getOrNull(i)?.let { name -> AccountType.entries.firstOrNull { it.name == name } } ?: return@mapNotNull null
+            val action = actions.getOrNull(i)?.takeIf { it in setOf("CREATE", "LINK", "SKIP") } ?: return@mapNotNull null
+            (packages[i] to type) to (action to ids.getOrNull(i)?.toLongOrNull())
+        }.toMap()
+    } ?: legacyExcluded.associateWith { "SKIP" to null })
     private val mutableBusy = MutableStateFlow(false)
     val busy = mutableBusy.asStateFlow()
-    val state = combine(catalog.observe(), ledger.observeAccounts(), apps.observeAll(), unchecked) { known, accounts, allowed, off ->
+    val state = combine(catalog.observe(), ledger.observeAccounts(), apps.observeAll(), choices) { known, accounts, allowed, selected ->
         val wanted = packages ?: allowed.filter { it.listening && it.finance }.map { it.packageName }.toSet()
         State(known.filter { it.finance && it.packageName in wanted }.map { app ->
-            val missing = missingAccounts(app, accounts)
-            Group(app, app.accounts.map { Row(it, it !in missing, it in missing && app.packageName to it.type !in off) })
+            Group(app, app.accounts.map { wanted ->
+                val linked = accounts.any { !it.archived && it.type == wanted.type && app.packageName in it.linkedApps }
+                val key = app.packageName to wanted.type
+                val candidates = accounts.filter { !it.archived && it.type == wanted.type }
+                val saved = selected[key]
+                val selection = when {
+                    linked -> "LINKED"
+                    saved?.first == "LINK" && candidates.any { it.id == saved.second } -> "LINK"
+                    saved?.first == "LINK" -> "SKIP"
+                    saved != null -> saved.first
+                    candidates.isEmpty() -> "CREATE"
+                    else -> "SKIP"
+                }
+                val selectedId = saved?.second.takeIf { selection == "LINK" }
+                Row(wanted, linked, selection == "CREATE" || selection == "LINK", candidates, selectedId, selection,
+                    nextAvailableAccountName(wanted.name, accounts))
+            })
         }, true)
     }.guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), State())
     fun toggle(app: CatalogApp, account: CatalogAccount) {
-        val key = app.packageName to account.type
-        val exclusions = if (key in unchecked.value) unchecked.value - key else unchecked.value + key
-        unchecked.value = exclusions
-        if (exclusions.isEmpty()) savedStateHandle?.remove<SavedState>("account-setup-exclusions")
-        else savedStateHandle?.set("account-setup-exclusions", savedState {
-            putStringList("packages", exclusions.map { it.first })
-            putStringList("types", exclusions.map { it.second.name })
+        val row = state.value.groups.firstOrNull { it.app.packageName == app.packageName }?.rows?.firstOrNull { it.account.type == account.type } ?: return
+        choose(app, account.type, if (row.choice == "CREATE") "SKIP" else "CREATE")
+    }
+    fun createNew(app: CatalogApp, account: CatalogAccount) = choose(app, account.type, "CREATE")
+    fun linkExisting(app: CatalogApp, account: CatalogAccount, id: Long?) {
+        choose(app, account.type, if (id == null) "SKIP" else "LINK", id)
+    }
+    fun skip(app: CatalogApp, account: CatalogAccount) = choose(app, account.type, "SKIP")
+    private fun choose(app: CatalogApp, type: AccountType, action: String, id: Long? = null) {
+        val key = app.packageName to type
+        choices.value = choices.value + (key to (action to id))
+        val entries = choices.value.entries.toList()
+        savedStateHandle?.set("account-setup-choices", savedState {
+            putStringList("packages", entries.map { it.key.first })
+            putStringList("types", entries.map { it.key.second.name })
+            putStringList("actions", entries.map { it.value.first })
+            putStringList("ids", entries.map { it.value.second?.toString().orEmpty() })
         })
     }
     /** Creates the checked accounts, then calls [onDone]. The package keeps one primary, so an existing catch-all never moves silently. */
@@ -145,20 +181,40 @@ class AccountSetupModel(private val catalog: AppCatalogRepository, private val l
         work { try { createChecked(onDone) } finally { mutableBusy.value = false } }
     }
     private suspend fun createChecked(onDone: () -> Unit) {
-        val existing = ledger.observeAccounts().first()
         var created = 0
         for (group in state.value.groups) {
-            val picked = group.rows.filter { it.checked }.map { it.account }
-            if (picked.isEmpty()) continue
             val pkg = group.app.packageName
-            val linked = existing.filter { !it.archived && pkg in it.linkedApps }
-            val primary = when {
-                linked.any { pkg in it.primaryApps } || linked.size > 1 -> null
-                linked.size == 1 -> { ledger.saveAccount(linked.single().let { it.copy(primaryApps = it.primaryApps + pkg) }); null }
-                else -> group.app.accounts.let { all -> all.firstOrNull { it.primary } ?: all.first() }.takeIf { it in picked } ?: picked.first()
+            val selected = choices.value
+            val accounts = ledger.observeAccounts().first()
+            val pickedRows = group.rows.map { row ->
+                val raw = selected[pkg to row.account.type] ?: (row.choice to row.selectedId)
+                val stale = raw.first == "LINK" && accounts.none { it.id == raw.second && !it.archived && it.type == row.account.type }
+                val choice = if (stale) "SKIP" to null else raw
+                row.copy(choice = choice.first, selectedId = choice.second.takeIf { choice.first == "LINK" },
+                    checked = !row.added && choice.first in setOf("CREATE", "LINK"))
+            }.filter { it.checked }
+            if (pickedRows.isEmpty()) continue
+            val previousDefault = accounts.filter { !it.archived && pkg in it.linkedApps }.singleOrNull()
+            if (previousDefault != null && pkg !in previousDefault.primaryApps) {
+                // Preserve the existing catch-all when adding accounts; a new or newly linked one is not promoted.
+                ledger.saveAccount(previousDefault.copy(primaryApps = previousDefault.primaryApps + pkg))
             }
+            for (row in pickedRows) row.selectedId?.let { id ->
+                val latest = requireNotNull(ledger.observeAccounts().first().firstOrNull { it.id == id && !it.archived && it.type == row.account.type }) {
+                    "The selected account is no longer available. Choose another account."
+                }
+                if (pkg !in latest.linkedApps) ledger.saveAccount(latest.copy(linkedApps = latest.linkedApps + pkg))
+            }
+            val picked = pickedRows.filter { it.choice == "CREATE" }.map { it.account }
+            if (picked.isEmpty()) continue
+            val existing = ledger.observeAccounts().first()
+            val linked = existing.filter { !it.archived && pkg in it.linkedApps }
+            val primary = if (linked.isEmpty())
+                group.app.accounts.let { all -> all.firstOrNull { it.primary } ?: all.first() }.takeIf { it in picked } ?: picked.first()
+            else null
             for (account in picked) {
-                ledger.saveAccount(Account(name = account.name, type = account.type, freeTransfer = account.freeTransfer, linkedApps = setOf(pkg),
+                val latest = ledger.observeAccounts().first()
+                ledger.saveAccount(Account(name = nextAvailableAccountName(account.name, latest), type = account.type, freeTransfer = account.freeTransfer, linkedApps = setOf(pkg),
                     primaryApps = if (account == primary) setOf(pkg) else emptySet()))
                 created++
             }
@@ -166,6 +222,14 @@ class AccountSetupModel(private val catalog: AppCatalogRepository, private val l
         if (created > 0) mutableEvents.emit(UiEvent.Message(if (created == 1) "1 account added" else "$created accounts added"))
         onDone()
     }
+}
+
+internal fun nextAvailableAccountName(name: String, accounts: List<Account>): String {
+    val existing = accounts.mapTo(HashSet()) { it.name.lowercase() }
+    if (name.lowercase() !in existing) return name
+    var suffix = 2
+    while ("$name ($suffix)".lowercase() in existing) suffix++
+    return "$name ($suffix)"
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -258,7 +322,10 @@ internal fun AccountPicker(title: String, selected: Long?, accounts: List<Accoun
 @Composable
 fun AccountsScreen(model: LedgerSettingsModel) {
     val s by model.state.collectAsState()
+    val read by model.readState.collectAsState()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        item { ReadErrorBanner(read.failed && read.loaded, model::retryRead) }
+        if (!s.loaded && read.failed) item { ReadErrorState(model::retryRead) }
         item { Button(onClick = { model.navigate("account/0") }, Modifier.fillMaxWidth()) { Text("Add account") } }
         if (s.loaded && s.accounts.isEmpty()) item { Text("Add a bank, card or wallet account before creating transactions.") }
         if (s.accounts.isNotEmpty()) item { SettingsGroup {
@@ -298,6 +365,8 @@ internal val StringSetSaver = Saver<Set<String>, List<String>>(save = { it.toLis
 fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
     val s by model.state.collectAsState()
     val busy by model.busy.collectAsState()
+    val read by model.readState.collectAsState()
+    if (!s.loaded && read.failed) { ReadErrorState(model::retryRead, Modifier.fillMaxSize()); return }
     if (!s.loaded) { CircularProgressIndicator(); return }
     val original = s.accounts.find { it.id == id }
     if (id != 0L && original == null) { Text("Account no longer exists."); return }
@@ -322,6 +391,7 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
     var archived by rememberSaveable(id) { mutableStateOf(original?.archived ?: false) }
     var lockFunds by rememberSaveable(id) { mutableStateOf(original?.excludedFromBalance ?: false) }
     var links by rememberSaveable(id, stateSaver = StringSetSaver) { mutableStateOf(original?.linkedApps ?: emptySet()) }
+    var primary by rememberSaveable(id, stateSaver = StringSetSaver) { mutableStateOf(original?.primaryApps ?: emptySet()) }
     var changeLinks by rememberSaveable(id) { mutableStateOf(original?.linkedApps.isNullOrEmpty()) }
     var reconcile by rememberSaveable(id) { mutableStateOf(original == null) }
     var error by rememberSaveable(id) { mutableStateOf<String?>(null) }
@@ -353,7 +423,7 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
                 lastFour.trim().takeIf { it.isNotEmpty() }, free, balance,
                 if (reconcile) Clock.System.now() else original?.balanceAsOf ?: Clock.System.now(),
                 dueDay.takeIf { type == AccountType.CARD }, statementDay.takeIf { type == AccountType.CARD }, archived, links,
-                primaryApps = original?.primaryApps.orEmpty().intersect(links), creditLimitMinor = limit,
+                primaryApps = primary.intersect(links), creditLimitMinor = limit,
                 excludedFromBalance = lockFunds && type != AccountType.CARD, pinned = pinned)
             try { account.validate(); model.save(account) } catch (e: IllegalArgumentException) { error = e.message }
         }
@@ -378,6 +448,7 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
     }, topBarAction = { TextButton(enabled = !busy, onClick = save) { Text(if (busy) "Saving…" else "Save account") }
     }) { contentModifier ->
         LazyColumn(contentModifier, state = formState, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            item { ReadErrorBanner(read.failed && read.loaded, model::retryRead) }
             item { OutlinedTextField(name, { name = it; nameError = false }, label = { Text("Name") }, modifier = Modifier.fillMaxWidth().focusRequester(nameFocus), singleLine = true,
                 isError = nameError, supportingText = if (nameError) ({ Text(if (name.isBlank()) "Enter an account name." else "Choose a unique account name.") }) else null) }
             item { ChoiceField("Type", type.name.lowercase().replaceFirstChar { it.uppercase() }, AccountType.entries,
@@ -436,7 +507,16 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
             if (linkable.isNotEmpty() && changeLinks) item { SettingsGroup {
                 linkable.forEach { app ->
                     SettingsRow(app.label, "Linking does not enable notification access",
-                        checked = app.packageName in links, onCheckedChange = { checked -> links = if (checked) links + app.packageName else links - app.packageName })
+                        checked = app.packageName in links, onCheckedChange = { checked ->
+                            links = if (checked) links + app.packageName else links - app.packageName
+                            if (!checked) primary = primary - app.packageName
+                        })
+                }
+            } }
+            if (linkable.isNotEmpty()) item { SettingsGroup {
+                linkable.filter { it.packageName in links }.forEach { app ->
+                    SettingsRow("Primary for ${app.label}", "Fallback when an alert does not identify an account",
+                        checked = app.packageName in primary, onCheckedChange = { checked -> primary = if (checked) primary + app.packageName else primary - app.packageName })
                 }
             } }
             if (original != null) item { SettingsGroup { SettingsRow("Archived", "Keep history; hide from new transactions", checked = archived, onCheckedChange = { archived = it }) } }
@@ -462,9 +542,12 @@ internal fun List<Category>.nested(): List<Category> {
 @Composable
 fun CategoriesScreen(model: LedgerSettingsModel) {
     val s by model.state.collectAsState()
+    val read by model.readState.collectAsState()
     var type by remember { mutableStateOf(TransactionType.EXPENSE) }
     val categories = remember(s.categories, type) { s.categories.filter { it.type == type }.nested() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        item { ReadErrorBanner(read.failed && read.loaded, model::retryRead) }
+        if (!s.loaded && read.failed) item { ReadErrorState(model::retryRead) }
         item { Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             listOf(TransactionType.INCOME, TransactionType.EXPENSE).forEach { item ->
                 FilterChip(type == item, { type = item },
@@ -494,6 +577,8 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
     val s by model.state.collectAsState()
     val busy by model.busy.collectAsState()
     val deletion by model.categoryDeletion.collectAsState()
+    val read by model.readState.collectAsState()
+    if (!s.loaded && read.failed) { ReadErrorState(model::retryRead, Modifier.fillMaxSize()); return }
     if (!s.loaded) { CircularProgressIndicator(); return }
     val original = s.categories.find { it.id == id }
     if (id != 0L && original == null) { Text("Category no longer exists."); return }
@@ -597,8 +682,11 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
 @Composable
 fun AccountReviewScreen(model: LedgerSettingsModel) {
     val s by model.state.collectAsState()
+    val read by model.readState.collectAsState()
     var discard by remember { mutableStateOf<CapturedDraft?>(null) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        item { ReadErrorBanner(read.failed && read.loaded, model::retryRead) }
+        if (!s.loaded && read.failed) item { ReadErrorState(model::retryRead) }
         item { Text("Select an account and check the details before confirming. These drafts are not counted in your balance.",
             Modifier.padding(vertical = Space.sm), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         if (s.loaded && s.drafts.isEmpty()) item { Text("No drafts need account assignment.") }
@@ -627,9 +715,9 @@ fun AccountSetupScreen(model: AccountSetupModel, onDone: () -> Unit) {
     val read by model.readState.collectAsState()
     if (read.failed && !read.loaded) { ReadErrorState(model::retryRead, Modifier.fillMaxSize()); return }
     StickyActionScaffold(actions = {
-        Button(onClick = { if (s.selected > 0) model.create(onDone) else onDone() }, enabled = !busy,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(if (s.pending) "Create accounts" else "Done") }
-        if (s.pending) TextButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Skip") }
+        Button(onClick = { model.create(onDone) }, enabled = s.loaded && !busy,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(if (s.selected > 0) "Save account choices" else "Done") }
+        if (s.pending && s.selected > 0) TextButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Skip") }
     }) { modifier ->
         LazyColumn(modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             item(key = "intro", contentType = "intro") {
@@ -642,13 +730,45 @@ fun AccountSetupScreen(model: AccountSetupModel, onDone: () -> Unit) {
                         leadingContent = { AppIcon(group.app.packageName, group.app.label) })
                 }
                 items(group.rows, key = { group.app.packageName + it.account.type }, contentType = { "account" }) { row ->
-                    val enabled = !row.added
-                    ListItem(
-                        headlineContent = { Text(row.account.name) },
-                        supportingContent = { Text(if (row.added) "Added" else row.account.type.name.lowercase().replaceFirstChar { it.uppercase() }) },
-                        modifier = Modifier.toggleable(row.checked, enabled, Role.Checkbox) { model.toggle(group.app, row.account) },
-                        trailingContent = { Checkbox(row.checked || row.added, onCheckedChange = null, enabled = enabled) },
-                    )
+                    val enabled = !row.added && row.existing.isEmpty()
+                    if (row.existing.isNotEmpty() && !row.added) {
+                        Column(Modifier.fillMaxWidth()) {
+                            ListItem(
+                                headlineContent = { Text(row.account.name) },
+                                supportingContent = { Text(row.account.type.name.lowercase().replaceFirstChar { it.uppercase() }) },
+                            )
+                            SettingsGroup {
+                                Column(Modifier.fillMaxWidth().padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                                    Text(when (row.choice) {
+                                        "CREATE" -> "Selected: Create ${row.newName}"
+                                        "LINK" -> "Selected: Link ${row.existing.firstOrNull { it.id == row.selectedId }?.name.orEmpty()}"
+                                        else -> "Selected: Skip this account"
+                                    }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    AccountPicker("Link existing account", row.selectedId, row.existing, searchable = true) {
+                                        model.linkExisting(group.app, row.account, it)
+                                    }
+                                    Text("New account name: ${row.newName}", style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Button(onClick = { model.createNew(group.app, row.account) },
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                                        Text("Create new account")
+                                    }
+                                    OutlinedButton(onClick = { model.skip(group.app, row.account) },
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                                        Text("Skip this account")
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        ListItem(
+                            headlineContent = { Text(row.account.name) },
+                            supportingContent = { Text(if (row.added) "Already linked" else row.account.type.name.lowercase().replaceFirstChar { it.uppercase() }) },
+                            modifier = if (enabled) Modifier.toggleable(row.checked, true, Role.Checkbox) { model.toggle(group.app, row.account) } else Modifier,
+                            trailingContent = if (row.added) ({ Checkbox(true, onCheckedChange = null, enabled = false) })
+                                else ({ Checkbox(row.checked, onCheckedChange = null, enabled = enabled) }),
+                        )
+                    }
                 }
             }
         }

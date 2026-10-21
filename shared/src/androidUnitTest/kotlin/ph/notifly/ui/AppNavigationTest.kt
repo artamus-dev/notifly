@@ -22,6 +22,7 @@ class AppNavigationTest {
         controller.navigatorProvider.addNavigator(ComposeNavigator())
         controller.graph = controller.createGraph(startDestination = "home") {
             listOf("home", "bills", "debts", "settings", "accounts", "categories", "budgets").forEach { route -> composable(route) {} }
+            composable("onboarding/{page}") {}
             composable("transactions?filter={filter}", arguments = listOf(navArgument("filter") { nullable = true; defaultValue = null })) {}
             listOf("edit/{id}", "bill/{id}", "debt/{id}", "debt-edit/{id}", "pay-debt/{id}", "account/{id}").forEach { route ->
                 composable(route, arguments = listOf(navArgument("id") { type = NavType.LongType })) {}
@@ -73,6 +74,17 @@ class AppNavigationTest {
         assertEquals("home", nav.route)
         nav.navigate("accounts"); nav.navigate("account/4"); nav.navigate("accounts")
         assertEquals("accounts", nav.route)
+    }
+
+    @Test fun manualOnboardingStartsAccountSetupAndNeverReturnsToCaptureSetup() {
+        val nav = navigation()
+        nav.navigate("onboarding/1")
+        nav.open("account/0")
+        assertEquals("account/{id}", nav.route)
+        assertEquals("home", nav.controller.previousBackStackEntry?.destination?.route)
+        nav.navigate("accounts")
+        assertEquals("home", nav.route)
+        assertNull(nav.controller.previousBackStackEntry)
     }
 
     @Test fun savedDebtReplacesItsEditorAndOldDetail() {

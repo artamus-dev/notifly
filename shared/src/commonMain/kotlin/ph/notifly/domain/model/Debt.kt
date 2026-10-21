@@ -161,20 +161,23 @@ fun debtsNeedingAttention(statuses: List<DebtStatus>, today: LocalDate): Int = s
 fun linkedToDebts(debts: List<Debt>, links: List<DebtPayment>): Set<Long> =
     links.mapTo(mutableSetOf()) { it.transactionId } + debts.mapNotNull { it.disbursementTransactionId }
 
-/**
- * Transactions of [type] not tied to any debt, dated within [days] before [today] inclusive in [zone].
- * Ranks exact [amountMinor] first, then a title containing [name] ignoring case, then newest first.
- * Matches are returned before non-matches so the caller can show suggestions above a searchable rest.
- */
-fun debtLinkCandidates(type: TransactionType, amountMinor: Long?, name: String, transactions: List<Transaction>,
-    linked: Set<Long>, today: LocalDate, zone: TimeZone = TimeZone.currentSystemDefault(), days: Int = 60): List<Transaction> {
-    val from = today.minus(days, DateTimeUnit.DAY)
+/** All unlinked transactions of [type], ranked by amount, title match, then recency. */
+fun debtLinkHistory(type: TransactionType, amountMinor: Long?, name: String, transactions: List<Transaction>,
+    linked: Set<Long>): List<Transaction> {
     val words = name.trim()
     return transactions.asSequence()
-        .filter { it.type == type && it.id !in linked && it.occurredAt.toLocalDateTime(zone).date >= from }
+        .filter { it.type == type && it.id !in linked }
         .sortedWith(compareBy<Transaction>({ it.amountMinor != amountMinor },
             { words.isEmpty() || !it.title.contains(words, ignoreCase = true) }).thenByDescending { it.occurredAt })
         .toList()
+}
+
+/** Transactions of [type] not tied to any debt and dated within [days] before [today], inclusive in [zone]. */
+fun debtLinkCandidates(type: TransactionType, amountMinor: Long?, name: String, transactions: List<Transaction>,
+    linked: Set<Long>, today: LocalDate, zone: TimeZone = TimeZone.currentSystemDefault(), days: Int = 60): List<Transaction> {
+    val from = today.minus(days, DateTimeUnit.DAY)
+    return debtLinkHistory(type, amountMinor, name,
+        transactions.filter { it.occurredAt.toLocalDateTime(zone).date >= from }, linked)
 }
 
 /** True when [transaction] is a strong suggestion for the debt: same amount or the name in its title. */
