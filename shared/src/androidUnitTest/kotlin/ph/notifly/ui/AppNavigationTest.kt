@@ -21,10 +21,10 @@ class AppNavigationTest {
         controller.setViewModelStore(ViewModelStore())
         controller.navigatorProvider.addNavigator(ComposeNavigator())
         controller.graph = controller.createGraph(startDestination = "home") {
-            listOf("home", "bills", "debts", "settings", "accounts", "categories", "budgets").forEach { route -> composable(route) {} }
+            listOf("home", "bills", "debts", "goals", "settings", "accounts", "categories", "budgets").forEach { route -> composable(route) {} }
             composable("onboarding/{page}") {}
             composable("transactions?filter={filter}", arguments = listOf(navArgument("filter") { nullable = true; defaultValue = null })) {}
-            listOf("edit/{id}", "bill/{id}", "debt/{id}", "debt-edit/{id}", "pay-debt/{id}", "account/{id}").forEach { route ->
+            listOf("edit/{id}", "bill/{id}", "debt/{id}", "debt-edit/{id}", "pay-debt/{id}", "goal/{id}", "goal-edit/{id}", "account/{id}").forEach { route ->
                 composable(route, arguments = listOf(navArgument("id") { type = NavType.LongType })) {}
             }
         }
@@ -85,6 +85,18 @@ class AppNavigationTest {
         nav.navigate("accounts")
         assertEquals("home", nav.route)
         assertNull(nav.controller.previousBackStackEntry)
+    }
+
+    @Test fun savedGoalReplacesItsEditorAndOldDetail() {
+        val nav = navigation()
+        nav.navigate("goals"); nav.navigate("goal/4"); nav.navigate("goal-edit/4")
+        nav.open("goal/4")
+        assertEquals("goal/{id}", nav.route)
+        nav.controller.popBackStack()
+        assertEquals("goals", nav.route)
+        nav.navigate("goal-edit/0"); nav.open("goal/9")
+        nav.controller.popBackStack()
+        assertEquals("goals", nav.route)
     }
 
     @Test fun savedDebtReplacesItsEditorAndOldDetail() {

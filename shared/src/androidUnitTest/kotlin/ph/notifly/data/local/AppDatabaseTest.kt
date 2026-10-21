@@ -196,6 +196,25 @@ class AppDatabaseTest {
     }
 
     @Test
+    fun `goal create stores a history valid only as a whole and rolls back on a negative total`() = runTest {
+        val db = buildDatabase()
+        val goals = GoalRepositoryImpl(db.goalDao())
+        val goal = Goal(0, "[TEST] Fund", 1_000_000, GoalPlan.BY_CONTRIBUTION, perCadenceMinor = 250_000,
+            startedOn = LocalDate(2026, 1, 1), createdAt = Instant.fromEpochMilliseconds(1_000))
+        fun entry(kind: ph.notifly.domain.model.GoalEntryKind, minor: Long) = ph.notifly.domain.model.GoalEntry(
+            goalId = 0, kind = kind, amountMinor = minor, on = LocalDate(2026, 2, 1), createdAt = Instant.fromEpochMilliseconds(2_000))
+        val id = goals.create(goal, listOf(entry(ph.notifly.domain.model.GoalEntryKind.WITHDRAWAL, 10_000),
+            entry(ph.notifly.domain.model.GoalEntryKind.SET_ASIDE, 15_000)), byteArrayOf(7))
+        assertEquals(listOf(10_000L, 15_000L), goals.observeEntries().first().filter { it.goalId == id }.map { it.amountMinor })
+        assertContentEquals(byteArrayOf(7), goals.observeImage(id).first())
+
+        assertFailsWith<IllegalArgumentException> {
+            goals.create(goal.copy(name = "[TEST] Broken"), listOf(entry(ph.notifly.domain.model.GoalEntryKind.WITHDRAWAL, 1)))
+        }
+        assertEquals(listOf(id), goals.observeGoals().first().map { it.id })
+    }
+
+    @Test
     fun `goal cover photo is replaced, cleared, and removed with its goal`() = runTest {
         val db = buildDatabase()
         val goals = GoalRepositoryImpl(db.goalDao())

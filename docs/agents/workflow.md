@@ -192,6 +192,8 @@ commit as any Open or Accepted entry.
 | 015 | Accepted | Bills-tab debt payments are absent from Calendar, the 30-day total and Paid history. |
 | 010 | Accepted | A hand-made loan bill duplicates the debt's own payment. |
 | 023 | Accepted | Restore drops kept raw text, keeps the device PIN, rejects newer-version backups. |
+| 001 | Accepted | iOS cannot capture notifications; its source always reports unavailable. |
+| 024 | Accepted | Samsung "Sleeping apps" can still stop capture; remove Notifly from those lists. |
 
 ## Delegation and recovery
 

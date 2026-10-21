@@ -257,7 +257,7 @@ fun NotiflyApp(
                 .sortedWith(compareBy({ it.goal.plan != GoalPlan.BY_DATE }, { it.goal.deadline }, { it.goal.name }))
         }
     }.collectAsState(emptyList())
-    val railSecondary = listOf("appearance", "settings", "debt/{id}", "goals", "goal/{id}", "accounts", "categories", "budgets", "pay-schedule", "allow-list", "finance-apps", "licenses", "log")
+    val railSecondary = listOf("appearance", "notifications", "settings", "debt/{id}", "goals", "goal/{id}", "accounts", "categories", "budgets", "pay-schedule", "allow-list", "finance-apps", "licenses", "log")
     // No default-palette frame while the persisted theme or security state is still loading.
     val loadedAppearance = appearance ?: return
     if (onboarded == null || pinState == null) return
@@ -290,6 +290,12 @@ fun NotiflyApp(
                     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None),
                         isBackEnabled = true, onBackCompleted = onBack)
                     AppearanceScreen(m)
+                }
+            },
+            "notifications" to { onBack ->
+                val m = viewModel(key = "settings-pane-notifications") { SettingsModel(preferences) }; Events(m, handle)
+                AppDestination("Notifications", snackbar, onBack = onBack, maxWidth = FormWidth) {
+                    NotificationSettingsScreen(m, notificationsAllowed, requestNotifications, sendTestReminder)
                 }
             },
             "accounts" to { onBack ->
@@ -512,7 +518,7 @@ fun NotiflyApp(
                     val listHolder = rememberSaveableStateHolder()
                     val settingsList: @Composable () -> Unit = {
                         SettingsScreen(m, permissionAvailable, requestPermission, versionName, isDebugBuild, biometricAvailable, authenticateBiometric,
-                            buildLabel = buildLabel, crashReportingAvailable = crashReportingAvailable, ledger = ledger, demo = demo, onDemo = { if (!it) demoModel.clear(); demo = it }, transactions = transactions, allowDataTransfer = !demo, notificationsAllowed = notificationsAllowed, requestNotifications = requestNotifications, sendTestReminder = sendTestReminder,
+                            buildLabel = buildLabel, crashReportingAvailable = crashReportingAvailable, ledger = ledger, demo = demo, onDemo = { if (!it) demoModel.clear(); demo = it }, transactions = transactions, allowDataTransfer = !demo, notificationsAllowed = notificationsAllowed, requestNotifications = requestNotifications,
                             onDataMessage = { snackbar.showSnackbar(it) })
                     }
                     val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
@@ -527,6 +533,7 @@ fun NotiflyApp(
                             } else settingsPaneBodies[selectedSetting]?.invoke { settingsPane = null }
                         } }) }
                 composable("appearance") { settingsPaneBodies.getValue("appearance").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
+                composable("notifications") { settingsPaneBodies.getValue("notifications").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
                 composable("bug-report") { settingsPaneBodies.getValue("bug-report").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
                 composable("budgets") { settingsPaneBodies.getValue("budgets").invoke { if (!nav.popBackStack()) navigation.navigate("home") } }
                 composable("pay-schedule") { settingsPaneBodies.getValue("pay-schedule").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
@@ -604,7 +611,7 @@ fun NotiflyApp(
         val fabInRail = showRail && route in listOf("transactions", "bills")
         val reviewCount by remember(transactions) { transactions.observeByStatus(TransactionStatus.NEEDS_REVIEW).map { it.size } }.collectAsState(0)
         val draftCount by remember(ledger) { ledger.observeDrafts().map { it.size } }.collectAsState(0)
-        val billCount by remember(bills) { bills.observeBills().combine(localToday(), ::billsNeedingAttention) }.flowOn(Dispatchers.Default).collectAsState(0)
+        val billCount by remember(bills) { bills.observeBills().combine(localToday(), ::billsNeedingAttention).flowOn(Dispatchers.Default) }.collectAsState(0)
         val debtCount by remember(debts, transactions) {
             combine(debts.observeDebts(), debts.observePayments(), transactions.observeAll(), localToday()) { d, p, t, today ->
                 debtsNeedingAttention(debtStatuses(d, p, t), today)

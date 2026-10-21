@@ -4,34 +4,35 @@ on:
   pull_request:
     branches:
       - master
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.serena/**'
-      - '.codex/**'
-      - '.claude/**'
-      - '.mcp.json'
-      - '.impeccable/**'
-      # Other workflows and repo metadata cannot affect the Android build; ci.yml itself still runs.
-      - '.github/**'
-      - '!.github/workflows/ci.yml'
-      - 'VERSION'
+    # Include everything, subtract what cannot affect the Android build, then add ci.yml back (order matters).
+    paths:
+      - '**'
+      - '!**.md'
+      - '!docs/**'
+      - '!.serena/**'
+      - '!.codex/**'
+      - '!.claude/**'
+      - '!.mcp.json'
+      - '!.impeccable/**'
+      - '!.github/**'
+      - '!VERSION'
+      - '.github/workflows/ci.yml'
   push:
     branches:
       - master
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.serena/**'
-      - '.codex/**'
-      - '.claude/**'
-      - '.mcp.json'
-      - '.impeccable/**'
-      # Other workflows and repo metadata cannot affect the Android build; ci.yml itself still runs.
-      - '.github/**'
-      - '!.github/workflows/ci.yml'
-      # Release Metadata commits only CHANGELOG.md and VERSION after the release already shipped.
-      - 'VERSION'
+    # Release Metadata commits only CHANGELOG.md and VERSION after the release already shipped.
+    paths:
+      - '**'
+      - '!**.md'
+      - '!docs/**'
+      - '!.serena/**'
+      - '!.codex/**'
+      - '!.claude/**'
+      - '!.mcp.json'
+      - '!.impeccable/**'
+      - '!.github/**'
+      - '!VERSION'
+      - '.github/workflows/ci.yml'
 
 env:
   NOTIFLY_SOURCE_REF: ${{ github.head_ref || github.ref_name }}

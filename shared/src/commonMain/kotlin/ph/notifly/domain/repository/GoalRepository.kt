@@ -16,6 +16,14 @@ interface GoalRepository {
      * @throws IllegalArgumentException with a message for the user when a field is invalid.
      */
     suspend fun save(goal: Goal): Long
+    /**
+     * Saves a goal with its [entries] and optional [cover] photo in one transaction, so a failure leaves nothing behind.
+     * Entries are stored as given (a restored history may be valid only as a whole); the total must not be below zero.
+     * Returns the goal's ID; zero requests a new ID.
+     *
+     * @throws IllegalArgumentException when a field is invalid or the entries total below zero.
+     */
+    suspend fun create(goal: Goal, entries: List<GoalEntry> = emptyList(), cover: ByteArray? = null): Long
     /** Deletes the goal and its set-asides and withdrawals; missing IDs are ignored. */
     suspend fun delete(id: Long)
     /**

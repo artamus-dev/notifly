@@ -516,6 +516,14 @@ class DemoGoals : GoalRepository {
         goals.value = goals.value.filterNot { it.id == id } + goal.copy(id = id)
         return id
     }
+    override suspend fun create(goal: Goal, entries: List<GoalEntry>, cover: ByteArray?): Long {
+        require(entries.sumOf { if (it.kind == GoalEntryKind.SET_ASIDE) it.amountMinor else -it.amountMinor } >= 0) {
+            "Removing this would leave the goal below zero." }
+        val id = save(goal)
+        this.entries.value = this.entries.value.filterNot { it.goalId == id } + entries.map { it.copy(id = nextEntryId++, goalId = id) }
+        cover?.let { setImage(id, it) }
+        return id
+    }
     override suspend fun delete(id: Long) {
         goals.value = goals.value.filterNot { it.id == id }
         entries.value = entries.value.filterNot { it.goalId == id }

@@ -50,6 +50,9 @@ class GoalWidgetSetupActivity : ComponentActivity() {
         // Backing out before Save must not leave a half-placed widget.
         setResult(RESULT_CANCELED, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
         if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) { finish(); return }
+        // An explicit launch can name a removed widget or another app's; Glance throws for both.
+        val provider = AppWidgetManager.getInstance(this).getAppWidgetInfo(widgetId)?.provider
+        if (provider?.packageName != packageName || provider.className != GoalWidgetReceiver::class.java.name) { finish(); return }
         lifecycleScope.launch {
             val glanceId = GlanceAppWidgetManager(this@GoalWidgetSetupActivity).getGlanceIdBy(widgetId)
             val initial = getAppWidgetState(this@GoalWidgetSetupActivity, PreferencesGlanceStateDefinition, glanceId)[GoalIdKey]

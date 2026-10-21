@@ -70,9 +70,7 @@ class GoalsModel(private val goals: GoalRepository, ledger: LedgerRepository, pr
         goals.delete(goal.id)
         mutableEvents.emit(UiEvent.Navigate("goals"))
         mutableEvents.emit(UiEvent.Message("${goal.name} deleted", onUndo = {
-            val id = goals.save(goal)
-            removed.forEach { runCatching { goals.addEntry(it.copy(id = 0, goalId = id)) } }
-            cover?.let { runCatching { goals.setImage(id, it) } }
+            goals.create(goal, removed, cover)
         }))
     }
 }
@@ -195,10 +193,10 @@ class GoalEditorModel(private val goals: GoalRepository, ledger: LedgerRepositor
         mutableState.value = s.copy(saving = true)
         work {
             try {
-                val id = goals.save(goal)
-                if (s.existing == null && savedMinor > 0) {
-                    goals.addEntry(GoalEntry(goalId = id, kind = GoalEntryKind.SET_ASIDE, amountMinor = savedMinor, on = today, createdAt = now))
-                }
+                val id = if (s.existing == null) {
+                    val opening = if (savedMinor > 0) listOf(GoalEntry(goalId = 0, kind = GoalEntryKind.SET_ASIDE, amountMinor = savedMinor, on = today, createdAt = now)) else emptyList()
+                    goals.create(goal, opening)
+                } else goals.save(goal)
                 var photoSaved = true
                 if (s.photoEdited) try {
                     val photo = s.photo
