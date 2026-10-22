@@ -100,6 +100,30 @@ class MigrationTest {
         } finally { db.close(); context.deleteDatabase(name) }
     }
 
+    @Test fun upgradeFromVersion24KeepsDebtsUnbilledToAnyCard() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-24-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/24.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("$" + "{TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("$" + "{TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO debts(id,name,counterparty,direction,kind,principalMinor,totalPayableMinor,paidBeforeMinor,note,createdAtMillis,feeMinor,feeUpfront) VALUES (1,'[TEST] Loan','','I_OWE','OPEN',500000,500000,100000,'',0,0,0)")
+            sqlite.version = 24
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val debt = db.debtDao().byId(1)!!.toDomain()
+            assertEquals(null, debt.cardAccountId)
+            assertEquals(100_000L, debt.paidBeforeMinor)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
     @Test fun upgradeFromVersion22KeepsLinksAndAccountDefaults() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-22-${System.nanoTime()}.db"

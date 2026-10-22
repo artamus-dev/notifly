@@ -35,7 +35,7 @@ import ph.notifly.ui.theme.tabular
  */
 @Composable
 internal fun AccountSheet(account: AccountBalance, rows: List<Transaction>, accountNames: Map<Long, String>,
-                          hidden: Boolean, loaded: Boolean, dismiss: () -> Unit, open: (Transaction) -> Unit,
+                          hidden: Boolean, loaded: Boolean, split: CardDebtSplit? = null, dismiss: () -> Unit, open: (Transaction) -> Unit,
                           confirm: (Transaction) -> Unit, details: () -> Unit,
                           adjust: (targetMinor: Long, record: Boolean) -> Unit, reset: () -> Unit) {
     val history = remember(account, rows) { accountHistory(account, rows) }
@@ -59,6 +59,7 @@ internal fun AccountSheet(account: AccountBalance, rows: List<Transaction>, acco
                     Text(account.manual?.let { "${if (card) "Debt" else "Balance"} set ${shortDate(it.setAt.toLocalDateTime(TimeZone.currentSystemDefault()).date)}, plus confirmed transactions since" }
                         ?: "Estimated from confirmed transactions",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    split?.let { CardDebtBreakdown(it, account.creditUtilizationPercent, hidden) }
                     if (account.account.excludedFromBalance) Text("Locked · not counted in your Home balance",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(Modifier.padding(top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -86,6 +87,22 @@ internal fun AccountSheet(account: AccountBalance, rows: List<Transaction>, acco
     }
     if (adjusting) AdjustBalanceDialog(account, hidden, dismiss = { adjusting = false },
         reset = { reset(); adjusting = false }) { target, record -> adjust(target, record); adjusting = false }
+}
+
+/**
+ * Splits a card's debt into installments not billed yet and the rest. The rest is not the statement balance:
+ * the app keeps no statements, so it also holds anything charged since the last one.
+ */
+@Composable
+private fun CardDebtBreakdown(split: CardDebtSplit, utilization: Int?, hidden: Boolean) {
+    Column(Modifier.padding(top = Space.sm)) {
+        Fact("Billed so far", money(split.billedMinor), true, hidden)
+        Fact("Unbilled installments", money(split.unbilledMinor), true, hidden)
+        Text("Billed so far includes charges since your last statement, so it may be more than the statement asks for." +
+            if (utilization != null) " Utilization counts the whole debt." else "",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = Space.xs))
+    }
 }
 
 /** One row of an account's history: money in or out of this account, and its running balance when it counts. */

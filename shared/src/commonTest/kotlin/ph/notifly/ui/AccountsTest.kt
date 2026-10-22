@@ -25,6 +25,17 @@ class AccountsTest {
         assertEquals(50, accountBalances(listOf(card), listOf(pending.copy(status = TransactionStatus.CONFIRMED))).single().creditUtilizationPercent)
     }
 
+    @Test fun cardDebtSplitsUnbilledInstallmentsFromTheRestWithoutChangingUtilization() {
+        val card = AccountBalance(Account(2, "[TEST] Card", AccountType.CARD, creditLimitMinor = 5_000_000), 1_200_000)
+        assertEquals(CardDebtSplit(unbilledMinor = 900_000, billedMinor = 300_000), card.debtSplit(900_000))
+        assertEquals(24, card.creditUtilizationPercent)
+        // Paid down past the plan: the unbilled part can't exceed the debt, so nothing billed shows as negative.
+        assertEquals(CardDebtSplit(500_000, 0), card.copy(estimate = 500_000).debtSplit(900_000))
+        assertNull(card.debtSplit(null))
+        assertNull(card.debtSplit(0))
+        assertNull(AccountBalance(Account(1, "[TEST] Wallet", AccountType.WALLET), 1_000).debtSplit(500))
+    }
+
     @Test fun pendingNetIgnoresReviewRowsOnLockedAccounts() {
         val open = AccountBalance(Account(1, "[TEST] Open", AccountType.WALLET), 0)
         val locked = AccountBalance(Account(2, "[TEST] Locked", AccountType.WALLET, excludedFromBalance = true), 0)

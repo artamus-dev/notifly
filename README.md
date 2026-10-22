@@ -225,6 +225,7 @@ The code is layered **Data → Domain → Presentation**. The domain layer is pu
 | [`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md) | Reminder and alert types |
 | [`docs/SHARE_IMAGE_IMPORT.md`](docs/SHARE_IMAGE_IMPORT.md) · [`docs/LOAN_IMAGE_IMPORT.md`](docs/LOAN_IMAGE_IMPORT.md) | Screenshot and loan statement import |
 | [`docs/CLASSIFIER_MODEL.md`](docs/CLASSIFIER_MODEL.md) | The bundled on-device notification classifier |
+| [`docs/RECORDING_GUIDE.md`](docs/RECORDING_GUIDE.md) | Expense vs transfer, credit cards, installments, bills and debts |
 | [`docs/TRANSACTION_CSV.md`](docs/TRANSACTION_CSV.md) | CSV import/export format |
 | [`docs/ACCOUNT_LOGOS.md`](docs/ACCOUNT_LOGOS.md) | Bank and card artwork decisions |
 | [`docs/PRIVACY.md`](docs/PRIVACY.md) · [`docs/PLAY_STORE.md`](docs/PLAY_STORE.md) | Privacy policy source and Play Store submission notes |

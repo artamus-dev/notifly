@@ -315,6 +315,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
     if (settled) openAccount?.let { account ->
         val id = account.account.id
         AccountSheet(account, s.rows, s.accounts.associate { it.account.id to it.account.name }, s.hideAmounts, s.loaded,
+            split = account.debtSplit(s.unbilled[id]),
             dismiss = { openAccountId = null }, open = { model.navigate("edit/${it.id}") }, confirm = model::confirmInPlace,
             details = { openAccountId = null; model.navigate("account/$id") },
             adjust = { target, record -> model.adjustBalance(id, target, record) }, reset = { model.setBalance(id, null) })
@@ -1285,7 +1286,7 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                 val names = choices.associate { it.id to it.name }
                 CategoryField(s.category, choices.map { it.name },
                     choices.mapNotNull { c -> c.parentId?.let { names[it] }?.let { c.name to it } }.toMap()) { model.edit(category = it) }
-                val payable = s.debts.filter { it.direction.paymentType == s.type && (it.paidOffAt == null || it.id == s.debtId) }
+                val payable = s.debts.filter { it.direction.paymentType == s.type && !it.billedToCard && (it.paidOffAt == null || it.id == s.debtId) }
                 if (payable.isNotEmpty() || s.debtId != null) {
                     val options = listOf<Debt?>(null) + payable
                     ChoiceField("Debt", s.debts.find { it.id == s.debtId }?.name ?: "None", options,

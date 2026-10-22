@@ -115,6 +115,8 @@ data class LedgerState(val rows: List<Transaction> = emptyList(), val net: Long 
     /** Net of locked accounts; not part of [net]. */
     val locked: Long = 0L,
     val lockedAccounts: Int = 0,
+    /** Per card account ID: installments billed to it that no statement has asked for yet. */
+    val unbilled: Map<Long, Long> = emptyMap(),
 )
 /** [days] is negative once the bill is overdue. */
 data class NextBill(val name: String, val amountMinor: Long, val days: Int)
@@ -156,7 +158,14 @@ class HomeModel(
     private val ledger: LedgerRepository,
     bills: BillRepository? = null,
     private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    debts: DebtRepository? = null,
 ) : ScreenModel() {
+    private val unbilled = debts?.let { repo ->
+        combine(repo.observeDebts(), localToday()) { all, today ->
+            // Card plans take no payment links, so their status needs no links or transactions.
+            unbilledByCard(debtStatuses(all.filter { it.billedToCard }, emptyList(), emptyList(), today))
+        }
+    } ?: flowOf(emptyMap())
     private val billLine = (bills?.observeBills() ?: flowOf(emptyList())).combine(localToday()) { all, today ->
         val next = upcoming(all, today).all.firstOrNull()?.let { NextBill(it.bill.name, it.bill.amountMinor, (it.dueOn.toEpochDays() - today.toEpochDays()).toInt()) }
         next to all.count { it.status == TransactionStatus.NEEDS_REVIEW }
@@ -172,6 +181,7 @@ class HomeModel(
     val state = combine(savedState, pendingOrder) { saved, pending ->
         if (pending == null) saved else saved.copy(accounts = homeAccountOrder(saved.accounts, pending))
     }.combine(billLine) { s, (next, detected) -> s.copy(nextBill = next, detectedBills = detected)
+    }.combine(unbilled) { s, cards -> s.copy(unbilled = cards)
     }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LedgerState())
 
     fun reorderAccounts(ids: List<Long>) {
@@ -313,7 +323,7 @@ class YearModel(repository: TransactionRepository, preferences: AppPreferences, 
         val cashRows = rows.filter { it.id !in excluded }
         val insights = yearInsights(cashRows, year, today, zone, categoryTree(categories).parentOf)
         YearState(insights, hide, loaded = true, progress = yearProgress(cashRows, insights, today, zone,
-            config.monthlyCapMinor, debtStatuses(debt.first, debt.second, rows), goalList, goalEntries))
+            config.monthlyCapMinor, debtStatuses(debt.first, debt.second, rows, today), goalList, goalEntries))
     }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), YearState())
 }
 
@@ -738,7 +748,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     if (payingDebtId != null) {
                         val debt = debts?.byId(payingDebtId)
                         if (debt == null) { mutableState.value = state.value.copy(ready = false, error = "Debt no longer exists."); emit(Unit); return@flow }
-                        val status = debtStatuses(listOf(debt), debts.observePayments().first(), transactions).single()
+                        val status = debtStatuses(listOf(debt), debts.observePayments().first(), transactions, localToday().first()).single()
                         val amount = status.nextDue?.amountMinor ?: debt.installmentMinor?.coerceAtMost(status.remainingMinor) ?: status.remainingMinor
                         val type = debt.direction.paymentType
                         val categoryId = ledger.observeCategories().first().find { it.type == type && it.name == DEBT_PAYMENTS_CATEGORY }?.id
@@ -1018,8 +1028,8 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
                  ledger: LedgerRepository, private val preferences: AppPreferences, debts: DebtRepository? = null,
                  computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
     private val debtDues = debts?.let { repo ->
-        combine(repo.observeDebts(), repo.observePayments(), transactions.observeAll()) { d, p, t ->
-            debtPaymentsDue(debtStatuses(d, p, t))
+        combine(repo.observeDebts(), repo.observePayments(), transactions.observeAll(), localToday()) { d, p, t, today ->
+            debtPaymentsDue(debtStatuses(d, p, t, today))
         }
     } ?: flowOf(emptyList())
     val state = combine(bills.observeBills(), bills.observePayments(), transactions.observeAll(), ledger.observeAccounts()) { b, p, t, a ->
