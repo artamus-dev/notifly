@@ -92,11 +92,11 @@ private fun decodeCover(bytes: ByteArray): Bitmap? {
 
 private data class GoalData(val goals: List<Goal>, val entries: List<GoalEntry>, val schedule: PaySchedule?, val look: Look, val pinSet: Boolean)
 
-class GoalWidget : GlanceAppWidget(), KoinComponent {
+open class GoalWidget(private val multiple: Boolean = false) : GlanceAppWidget(), KoinComponent {
     private val goals: GoalRepository by inject()
     private val preferences: AppPreferences by inject()
 
-    override val sizeMode = SizeMode.Responsive(setOf(DpSize(110.dp, 40.dp), DpSize(250.dp, 40.dp), DpSize(110.dp, 110.dp), DpSize(250.dp, 110.dp)))
+    override val sizeMode = if (multiple) SizeMode.Responsive(setOf(DpSize(250.dp, 110.dp), DpSize(250.dp, 220.dp), DpSize(250.dp, 330.dp))) else SizeMode.Responsive(setOf(DpSize(110.dp, 40.dp), DpSize(250.dp, 40.dp), DpSize(110.dp, 110.dp), DpSize(250.dp, 110.dp)))
     override val previewSizeMode = sizeMode
 
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
@@ -108,7 +108,7 @@ class GoalWidget : GlanceAppWidget(), KoinComponent {
             PaySchedule.MonthDays(listOf(15, 30), WeekendRule.AS_SCHEDULED), today,
         )
         val schemes = schemes(context, Appearance())
-        provideContent { WidgetTheme(schemes) { GoalCard(sample, photo = null, quiet = false, schemes = schemes) } }
+        provideContent { WidgetTheme(schemes) { if (multiple) GoalsBody(listOf(sample, sample.copy(goal = sample.goal.copy(name = "Emergency fund"))), false, schemes) else GoalCard(sample, photo = null, quiet = false, schemes = schemes) } }
     }
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -122,11 +122,14 @@ class GoalWidget : GlanceAppWidget(), KoinComponent {
             val today by todayFlow().collectAsState(today())
             // Private widgets never read cover photos.
             val quiet = state.look.quiet || state.pinSet
-            val coverId = goalId.takeUnless { quiet }
+            val coverId = goalId.takeUnless { quiet || multiple }
             val photo by remember(coverId) { coverFlow(coverId) }.collectAsState(null)
             val status = goalId?.let { id -> state.goals.firstOrNull { it.id == id } }?.let { GoalStatus(it, state.entries, state.schedule, today) }
             val schemes = schemes(LocalContext.current, state.look.appearance)
-            WidgetTheme(schemes) { GoalBody(goalId, status, photo, quiet, schemes, setup) }
+            WidgetTheme(schemes) {
+                if (multiple) GoalsBody(ph.notifly.ui.GoalsState(statuses = state.goals.map { GoalStatus(it, state.entries, state.schedule, today) }).active, quiet, schemes)
+                else GoalBody(goalId, status, photo, quiet, schemes, setup)
+            }
         }
     }
 
@@ -165,10 +168,11 @@ private fun GoalCard(status: GoalStatus, photo: Bitmap?, quiet: Boolean, schemes
     val context = LocalContext.current
     val text = GlanceTheme.colors.onPrimaryContainer
     val dim = schemes.of(0.72f) { onPrimaryContainer }
-    val compact = LocalSize.current.height < 110.dp
+    val compact = LocalSize.current.height < 110.dp ||
+        (context.resources.configuration.fontScale > 1.15f && LocalSize.current.height < 160.dp)
     val pad = if (compact) GlanceModifier.padding(horizontal = 16.dp, vertical = 10.dp) else GlanceModifier.padding(horizontal = 16.dp, vertical = 14.dp)
     val waiting = status.state == GoalState.PAUSED || status.state == GoalState.OVERDUE
-    Frame(GlanceTheme.colors.primaryContainer, pad.clickable(open(context, "goal/${status.goal.id}"))) {
+    Frame(GlanceTheme.colors.primaryContainer, pad.clickable(open(context, "goals"))) {
         Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             if (photo != null) {
                 Image(ImageProvider(photo), contentDescription = null, modifier = GlanceModifier.size(if (compact) 40.dp else 56.dp),
@@ -199,4 +203,48 @@ private fun GoalCard(status: GoalStatus, photo: Bitmap?, quiet: Boolean, schemes
 
 class GoalWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = GoalWidget()
+}
+
+
+class GoalsWidget : GoalWidget(multiple = true)
+
+class GoalsWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = GoalsWidget()
+}
+
+internal fun visibleGoalCount(heightDp: Float): Int = ((heightDp - 48f) / 56f).toInt().coerceIn(1, 5)
+
+@Composable
+internal fun GoalsBody(statuses: List<GoalStatus>, quiet: Boolean, schemes: Schemes) {
+    if (quiet) { PrivateWidget(); return }
+    val context = LocalContext.current
+    val text = GlanceTheme.colors.onPrimaryContainer
+    val dim = schemes.of(0.72f) { onPrimaryContainer }
+    val largeText = context.resources.configuration.fontScale > 1.15f
+    val compact = largeText && LocalSize.current.height < 160.dp
+    val visible = statuses.take(visibleGoalCount(LocalSize.current.height.value / context.resources.configuration.fontScale))
+    Frame(GlanceTheme.colors.primaryContainer, GlanceModifier.padding(16.dp).clickable(open(context, "goals"))) {
+        Column(GlanceModifier.fillMaxSize()) {
+            Text("Savings goals", style = style(15.sp, text, FontWeight.Medium), maxLines = 1)
+            if (statuses.isEmpty()) {
+                Spacer(GlanceModifier.height(8.dp))
+                Text("Add a goal in Notifly", style = style(12.sp, dim), maxLines = 2)
+            } else {
+                visible.forEach { status ->
+                    Column(GlanceModifier.fillMaxWidth()) {
+                        Spacer(GlanceModifier.height(8.dp))
+                        Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(status.goal.name, modifier = GlanceModifier.defaultWeight(), style = style(14.sp, text), maxLines = 1)
+                            Spacer(GlanceModifier.width(8.dp))
+                            Text("${status.goalPercent()}%", style = style(12.sp, text, FontWeight.Medium), maxLines = 1)
+                        }
+                        if (!compact) Text("${money(status.savedMinor)} of ${money(status.goal.targetMinor)}", style = style(12.sp, dim), maxLines = 1)
+                        Spacer(GlanceModifier.height(4.dp))
+                        LinearProgressIndicator(status.fraction, GlanceModifier.fillMaxWidth().height(4.dp),
+                            color = GlanceTheme.colors.primary, backgroundColor = schemes.of(0.16f) { onPrimaryContainer })
+                    }
+                }
+            }
+        }
+    }
 }

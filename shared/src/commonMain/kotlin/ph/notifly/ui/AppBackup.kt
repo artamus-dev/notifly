@@ -1,6 +1,10 @@
 package ph.notifly.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -31,9 +35,9 @@ internal fun AppBackupControls(
         onClick = if (enabled) files.export else null)
     SettingsRow("Restore from backup", unavailable ?: "Replace everything in Notifly with a backup file",
         onClick = if (enabled) { { confirmRestore = true } } else null)
-    if (files.busy) LinearProgressIndicator(
-        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Backing up or restoring data" },
-    )
+    if (files.busy) Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(Modifier.semantics { contentDescription = "Backing up or restoring data" })
+    }
     if (confirmRestore) AlertDialog(
         onDismissRequest = { confirmRestore = false },
         title = { Text("Replace all data?") },
