@@ -18,6 +18,7 @@ data class AppBackupFiles(val available: Boolean, val busy: Boolean = false,
 expect fun rememberAppBackup(onMessage: suspend (String) -> Unit): AppBackupFiles
 
 @Composable
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 internal fun AppBackupControls(
     disabled: Boolean,
     onMessage: suspend (String) -> Unit,
@@ -36,7 +37,7 @@ internal fun AppBackupControls(
     SettingsRow("Restore from backup", unavailable ?: "Replace everything in Notifly with a backup file",
         onClick = if (enabled) { { confirmRestore = true } } else null)
     if (files.busy) Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(Modifier.semantics { contentDescription = "Backing up or restoring data" })
+        LoadingIndicator(Modifier.semantics { contentDescription = "Backing up or restoring data" })
     }
     if (confirmRestore) AlertDialog(
         onDismissRequest = { confirmRestore = false },

@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -15,6 +18,7 @@ import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.glance.GlanceId
+import androidx.glance.ColorFilter
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
 import androidx.glance.Image
@@ -26,12 +30,12 @@ import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
-import androidx.glance.appwidget.LinearProgressIndicator
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.provideContent
 import androidx.glance.currentState
 import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
@@ -60,7 +64,6 @@ import ph.notifly.domain.model.Goal
 import ph.notifly.domain.model.GoalEntry
 import ph.notifly.domain.model.GoalEntryKind
 import ph.notifly.domain.model.GoalPlan
-import ph.notifly.domain.model.GoalState
 import ph.notifly.domain.model.GoalStatus
 import ph.notifly.domain.model.PaySchedule
 import ph.notifly.domain.model.WeekendRule
@@ -171,7 +174,6 @@ private fun GoalCard(status: GoalStatus, photo: Bitmap?, quiet: Boolean, schemes
     val compact = LocalSize.current.height < 110.dp ||
         (context.resources.configuration.fontScale > 1.15f && LocalSize.current.height < 160.dp)
     val pad = if (compact) GlanceModifier.padding(horizontal = 16.dp, vertical = 10.dp) else GlanceModifier.padding(horizontal = 16.dp, vertical = 14.dp)
-    val waiting = status.state == GoalState.PAUSED || status.state == GoalState.OVERDUE
     Frame(GlanceTheme.colors.primaryContainer, pad.clickable(open(context, "goals"))) {
         Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             if (photo != null) {
@@ -180,7 +182,11 @@ private fun GoalCard(status: GoalStatus, photo: Bitmap?, quiet: Boolean, schemes
                 Spacer(GlanceModifier.width(12.dp))
             }
             Column(GlanceModifier.defaultWeight()) {
-                Text(status.goal.name, style = style(15.sp, text, FontWeight.Medium), maxLines = 1)
+                Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(status.goal.name, modifier = GlanceModifier.defaultWeight(), style = style(15.sp, text, FontWeight.Medium), maxLines = 1)
+                    Spacer(GlanceModifier.width(8.dp))
+                    Text("${status.goalPercent()}%", style = style(12.sp, text, FontWeight.Medium), maxLines = 1)
+                }
                 Text(planLine(status, quiet), style = style(12.sp, dim), maxLines = 1)
                 if (!quiet) {
                     if (!compact) {
@@ -188,13 +194,7 @@ private fun GoalCard(status: GoalStatus, photo: Bitmap?, quiet: Boolean, schemes
                         Text("${money(status.savedMinor)} of ${money(status.goal.targetMinor)} set aside", style = style(12.sp, text), maxLines = 1)
                     }
                     Spacer(GlanceModifier.height(6.dp))
-                    Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        LinearProgressIndicator(status.fraction, GlanceModifier.defaultWeight().height(4.dp),
-                            color = if (waiting) GlanceTheme.colors.tertiary else GlanceTheme.colors.primary,
-                            backgroundColor = schemes.of(0.16f) { onPrimaryContainer })
-                        Spacer(GlanceModifier.width(8.dp))
-                        Text("${status.goalPercent()}%", style = style(12.sp, text, FontWeight.Medium), maxLines = 1)
-                    }
+                    GoalProgress(status.fraction, LocalSize.current.width.value - 32f - if (photo == null) 0f else if (compact) 52f else 68f)
                 }
             }
         }
@@ -240,11 +240,49 @@ internal fun GoalsBody(statuses: List<GoalStatus>, quiet: Boolean, schemes: Sche
                         }
                         if (!compact) Text("${money(status.savedMinor)} of ${money(status.goal.targetMinor)}", style = style(12.sp, dim), maxLines = 1)
                         Spacer(GlanceModifier.height(4.dp))
-                        LinearProgressIndicator(status.fraction, GlanceModifier.fillMaxWidth().height(4.dp),
-                            color = GlanceTheme.colors.primary, backgroundColor = schemes.of(0.16f) { onPrimaryContainer })
+                        GoalProgress(status.fraction, LocalSize.current.width.value - 32f)
                     }
                 }
             }
         }
     }
+}
+
+/** Glance's platform ProgressBar has no M3 gap or stop marker; tint masks so launcher theme changes still work. */
+@Composable
+private fun GoalProgress(progress: Float, widthDp: Float) {
+    val context = LocalContext.current
+    val density = context.resources.displayMetrics.density
+    val width = (widthDp * density).toInt().coerceAtLeast(1)
+    val height = (4f * density).toInt().coerceAtLeast(1)
+    val rtl = context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+    val active = remember(progress, width, height, rtl) { goalProgressMask(progress, width, height, false, rtl) }
+    val track = remember(progress, width, height, rtl) { goalProgressMask(progress, width, height, true, rtl) }
+    Box(GlanceModifier.fillMaxWidth().height(4.dp)) {
+        Image(ImageProvider(track), null, GlanceModifier.fillMaxSize(), contentScale = ContentScale.FillBounds,
+            colorFilter = ColorFilter.tint(GlanceTheme.colors.onPrimaryContainer))
+        Image(ImageProvider(active), null, GlanceModifier.fillMaxSize(), contentScale = ContentScale.FillBounds,
+            colorFilter = ColorFilter.tint(GlanceTheme.colors.primary))
+    }
+}
+
+/** Same rounded geometry as Material3 LinearProgressIndicator: 4dp track, gap and stop. */
+internal fun goalProgressMask(progress: Float, width: Int, height: Int, track: Boolean, rtl: Boolean = false): Bitmap {
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    if (rtl) canvas.scale(-1f, 1f, width / 2f, height / 2f)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeWidth = height.toFloat()
+        strokeCap = Paint.Cap.ROUND
+        // RemoteViews tint drops color alpha; retain the app's 16% track opacity in the mask.
+        alpha = if (track) 41 else 255
+    }
+    val fraction = progress.coerceIn(0f, 1f)
+    val cap = minOf(height / 2f, width / 2f)
+    val start = if (track) fraction + minOf(fraction, 2f * height / width) else 0f
+    val end = if (track) 1f else fraction
+    if (start < end) canvas.drawLine((start * width).coerceIn(cap, width - cap), height / 2f,
+        (end * width).coerceIn(cap, width - cap), height / 2f, paint)
+    if (!track) canvas.drawCircle(width - cap, height / 2f, cap, paint)
+    return bitmap
 }

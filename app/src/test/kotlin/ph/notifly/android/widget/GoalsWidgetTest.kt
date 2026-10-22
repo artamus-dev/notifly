@@ -32,6 +32,27 @@ import kotlin.test.assertTrue
 @Config(sdk = [34], application = android.app.Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class GoalsWidgetTest {
+    @Test fun progressUsesRoundedEndsGapAndStopInBothDirections() {
+        for (rtl in listOf(false, true)) {
+            for (progress in listOf(0f, 0.36f, 1f)) {
+                val active = goalProgressMask(progress, 100, 4, false, rtl)
+                val track = goalProgressMask(progress, 100, 4, true, rtl)
+                fun filled(bitmap: android.graphics.Bitmap, x: Int) = android.graphics.Color.alpha(bitmap.getPixel(if (rtl) 99 - x else x, 2)) > 0
+                assertTrue(filled(active, 97)) // Stop marker remains at the end.
+                assertEquals(progress > 0f, filled(active, 10))
+                assertEquals(progress < 1f, filled(track, 70))
+                if (progress < 1f) assertEquals(41, android.graphics.Color.alpha(track.getPixel(if (rtl) 29 else 70, 2)))
+                if (progress == 0.36f) {
+                    assertTrue(filled(active, 34))
+                    assertTrue(!filled(active, 38) && !filled(track, 38))
+                    assertTrue(filled(track, 42))
+                }
+                active.recycle()
+                track.recycle()
+            }
+        }
+    }
+
     @Test fun rowLimitFitsEachSupportedHeight() {
         assertEquals(1, visibleGoalCount(110f))
         assertEquals(3, visibleGoalCount(220f))

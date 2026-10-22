@@ -147,7 +147,7 @@ private fun GoalRow(model: GoalsModel, status: GoalStatus, hidden: Boolean, anim
                 Text(line, style = MaterialTheme.typography.bodySmall,
                     color = if (status.state == GoalState.OVERDUE) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
                 LinearProgressIndicator(progress = { animatedFraction }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    color = MaterialTheme.accents.confirmed, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest, drawStopIndicator = {})
+                    color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest)
             }
         },
         trailingContent = { Text("$percent%", style = MaterialTheme.typography.titleMedium.tabular()) },
@@ -318,7 +318,7 @@ private fun GoalHero(status: GoalStatus, hidden: Boolean, loaded: Boolean, anima
                 style = MaterialTheme.typography.balance, maxLines = 1)
             Text("of ${money(goal.targetMinor)}", style = MaterialTheme.typography.bodyMedium.tabular(), modifier = hiddenMoneyModifier(hidden))
             LinearProgressIndicator(progress = { animatedFraction }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).height(8.dp),
-                color = MaterialTheme.accents.confirmed, trackColor = LocalContentColor.current.copy(alpha = 0.16f), drawStopIndicator = {})
+                color = MaterialTheme.colorScheme.primary, trackColor = LocalContentColor.current.copy(alpha = 0.16f))
             val line = planLine(status, hidden)
             if (status.state == GoalState.REACHED) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(painterResource(Res.drawable.symbol_check_circle), null, Modifier.size(20.dp), tint = MaterialTheme.accents.confirmed)
