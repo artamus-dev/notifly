@@ -1494,6 +1494,7 @@ fun SettingsScreen(
                         s.accurateOcr -> "On · uses the accurate model"
                         else -> "Downloads a 15 MB model from GitHub for shared images"
                     },
+                    subtitleColor = if (s.accurateOcr && s.ocrProgress == null && !s.ocrFailed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     checked = s.accurateOcr || s.ocrProgress != null,
                     onCheckedChange = model::accurateOcr,
                 )

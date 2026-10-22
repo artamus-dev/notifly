@@ -41,7 +41,7 @@ class NavigationRefinementsTest {
     @Test fun floatingTabsKeepTouchTargetsAndSelectionAtLargeText() {
         val items = listOf(
             Triple("home", "Home", Res.drawable.symbol_home to Res.drawable.symbol_home_filled),
-            Triple("insights", "Stats", Res.drawable.symbol_bar_chart to Res.drawable.symbol_bar_chart_filled),
+            Triple("insights", "Stats", Res.drawable.symbol_insert_chart to Res.drawable.symbol_insert_chart_filled),
             Triple("transactions", "Transactions", Res.drawable.symbol_receipt_long to Res.drawable.symbol_receipt_long_filled),
             Triple("bills", "Bills", Res.drawable.symbol_event_upcoming to Res.drawable.symbol_event_upcoming_filled),
             Triple("debts", "Debts", Res.drawable.symbol_handshake to Res.drawable.symbol_handshake_filled),

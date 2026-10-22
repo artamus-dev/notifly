@@ -1,5 +1,9 @@
 package ph.notifly.ui
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 
@@ -10,8 +14,11 @@ data class AppBackupFiles(val available: Boolean, val busy: Boolean = false,
 expect fun rememberAppBackup(onMessage: suspend (String) -> Unit): AppBackupFiles
 
 @Composable
-internal fun AppBackupControls(disabled: Boolean, onMessage: suspend (String) -> Unit) {
-    val files = rememberAppBackup(onMessage)
+internal fun AppBackupControls(
+    disabled: Boolean,
+    onMessage: suspend (String) -> Unit,
+    files: AppBackupFiles = rememberAppBackup(onMessage),
+) {
     var confirmRestore by remember { mutableStateOf(false) }
     val enabled = files.available && !files.busy && !disabled
     val unavailable = when {
@@ -24,6 +31,9 @@ internal fun AppBackupControls(disabled: Boolean, onMessage: suspend (String) ->
         onClick = if (enabled) files.export else null)
     SettingsRow("Restore from backup", unavailable ?: "Replace everything in Notifly with a backup file",
         onClick = if (enabled) { { confirmRestore = true } } else null)
+    if (files.busy) LinearProgressIndicator(
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Backing up or restoring data" },
+    )
     if (confirmRestore) AlertDialog(
         onDismissRequest = { confirmRestore = false },
         title = { Text("Replace all data?") },

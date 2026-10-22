@@ -247,11 +247,12 @@ A quiet native Material 3 form opened from Settings: a pushed destination on com
 
 ### Navigation
 - **Style:** On compact screens, a centered floating capsule overlays scrolling content: `primaryContainer` shell, 8dp inner inset, 48dp Material navigation items, and one sliding `primary` pill with `onPrimary` content. Only the active item's label expands horizontally. Motion settles in 280ms and becomes immediate when system animations are off. Keep bottom system insets, lift FABs and snackbars above the capsule, and reserve scroll-end clearance so final items remain reachable. Expanded screens retain the Material navigation rail. Contextual top app bar for selection: close X, count, actions, `surfaceVariant` container.
+- **Icons:** Every destination uses an outlined icon when inactive and its filled variant when active, in both the bottom navigation bar and navigation rail. The two variants must have visibly different shapes; tint alone is insufficient.
 - **Tabs:** Home, Stats, Transactions, Bills, Debts (Transactions sits in the middle). Settings is not a tab: a trailing gear (`SettingsAction`) sits on every tab's top bar and opens Settings as a pushed screen with a back arrow. The gear hides with the rest of the bar in selection mode.
 
 ### Stats
 
-Stats opens on **This month**: confirmed cash flow from the first day through today, compared with the same elapsed portion of the preceding calendar month (capped at its end). Pay period, rolling windows and Custom remain available. Existing `insights` routes stay stable for widgets and notifications; the visible title and navigation label are Stats, with outlined/filled Material Symbols `bar_chart`.
+Stats opens on **This month**: confirmed cash flow from the first day through today, compared with the same elapsed portion of the preceding calendar month (capped at its end). Pay period, rolling windows and Custom remain available. Existing `insights` routes stay stable for widgets and notifications; the visible title and navigation label are Stats, with Material Symbols `insert_chart` (outlined when inactive, filled when active).
 
 Rank the page by the monthly check-in: period controls and review exclusion notice; cash-flow summary; current-month budgets; Expenses/Income analysis (categories, daily trend, rolling-only pace, largest transactions); supplementary money flow; today's account balances; Year in review. Pay-period context follows the summary when selected. Full-width section boundaries preserve this hierarchy in the adaptive grid. Budgets remain explicitly labelled as this month and visible in both analysis tabs, even when another date range is selected.
 
