@@ -12,7 +12,6 @@ on:
       - docs/PRIVACY.md
       - docs/TRANSACTION_CSV.md
       - docs/brand/marks.png
-      - docs/screenshots/transaction-search/**
       - web/**
       - mkdocs.yml
       - tools/stage_docs.py

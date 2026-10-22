@@ -19,8 +19,6 @@ PUBLIC = [
     "docs/PRIVACY.md",
     "docs/TRANSACTION_CSV.md",
     "docs/brand/marks.png",
-    "docs/screenshots/transaction-search/search-menu-light-large.png",
-    "docs/screenshots/transaction-search/search-menu-dark-large.png",
 ]
 
 shutil.rmtree(SRC, ignore_errors=True)
