@@ -2,6 +2,53 @@
 
 Generated from published GitHub releases. Do not edit by hand.
 
+## [v0.11.1](https://github.com/kryoware/notifly/releases/tag/v0.11.1) — 2026-10-22
+
+<!-- Release notes generated using configuration in .github/release.yml at v0.11.1 -->
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.11.0...v0.11.1
+
+## [v0.11.2](https://github.com/kryoware/notifly/releases/tag/v0.11.2) — 2026-10-22
+
+<!-- Release notes generated using configuration in .github/release.yml at v0.11.2 -->
+
+## What's Changed
+### ✨ Features
+* feat(debts): bill installment plans to a credit card by @kryoware in https://github.com/kryoware/notifly/pull/127
+* feat: add setup guide and card installment tracking by @kryoware in https://github.com/kryoware/notifly/pull/131
+### 🐛 Fixes
+* fix(ui): show backup progress and distinguish stats icons by @kryoware in https://github.com/kryoware/notifly/pull/130
+### 🛠️ Other Changes
+* Fix blank screen after debug reinstall by @kryoware in https://github.com/kryoware/notifly/pull/128
+
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.11.1...v0.11.2
+
+## [v0.11.0](https://github.com/kryoware/notifly/releases/tag/v0.11.0) — 2026-10-22
+
+<!-- Release notes generated using configuration in .github/release.yml at v0.11.0 -->
+
+## What's Changed
+### ✨ Features
+* feat(settings): add Sentry bug report form by @kryoware in https://github.com/kryoware/notifly/pull/114
+* feat(parser): adopt classifier format v3 (release 2026-10-20) by @kryoware in https://github.com/kryoware/notifly/pull/117
+* feat(goals): add savings goals, reminders, and widget by @kryoware in https://github.com/kryoware/notifly/pull/121
+* feat(security): encrypt local storage and backups by @kryoware in https://github.com/kryoware/notifly/pull/122
+* feat(settings): group Settings by task and move notifications to their own page by @kryoware in https://github.com/kryoware/notifly/pull/123
+* feat(stats): prioritize monthly insights and budgets by @kryoware in https://github.com/kryoware/notifly/pull/124
+### 🐛 Fixes
+* fix(agents): pin Serena across worktrees and add video evidence guidance by @kryoware in https://github.com/kryoware/notifly/pull/115
+* fix(ui): move sticky action to top bar when the keyboard leaves no height by @kryoware in https://github.com/kryoware/notifly/pull/116
+* fix(ui): reduce friction across finance flows by @kryoware in https://github.com/kryoware/notifly/pull/120
+* fix: address widget privacy and goal state review findings by @kryoware in https://github.com/kryoware/notifly/pull/125
+### 📝 Documentation
+* docs: recheck known issues and add agent digest by @kryoware in https://github.com/kryoware/notifly/pull/113
+### 🛠️ Other Changes
+* ci: label PRs with an estimated size by @kryoware in https://github.com/kryoware/notifly/pull/118
+
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.10.1...v0.11.0
+
 ## [v0.10.0](https://github.com/kryoware/notifly/releases/tag/v0.10.0) — 2026-10-21
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.10.0 -->
