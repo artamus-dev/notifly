@@ -909,11 +909,11 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                 contentPadding = PaddingValues(bottom = FAB_CLEARANCE)) {
                 items(s.rows, key = { it.id }) { t ->
                     val toggle = { selectedIds = if (t.id in selectedIds) selectedIds - t.id else selectedIds + t.id }
-                    val row = @Composable {
+                    val row: @Composable (Modifier) -> Unit = { rowModifier ->
                         TransactionRow(
                             t, appLabels, { model.navigate("edit/${t.id}") },
                             confirm = if (t.status == TransactionStatus.NEEDS_REVIEW) { { model.confirm(t) } } else null,
-                            modifier = Modifier.animateItem().clip(RoundedCornerShape(rowCorner)), stackAmount = stackAmount,
+                            modifier = rowModifier.clip(RoundedCornerShape(rowCorner)), stackAmount = stackAmount,
                             accountNames = s.accountNames, accountIcons = s.accountIcons, selectionMode = selectionMode,
                             selected = t.id in selectedIds,
                             onToggleSelection = toggle,
@@ -921,7 +921,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                         )
                     }
                     if (selectionMode) {
-                        row()
+                        row(Modifier.animateItem())
                     } else {
                         val dismissState = rememberSwipeToDismissBoxState(positionalThreshold = { it * SWIPE_THRESHOLD })
                         // Swipe state is saveable and LazyColumn restores it by key, so an undone delete
@@ -943,15 +943,15 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                                     }
                                 }
                             },
-                            modifier = Modifier.semantics {
+                            modifier = Modifier.animateItem().semantics {
                                 customActions = buildList {
                                     if (t.status == TransactionStatus.NEEDS_REVIEW)
                                         add(CustomAccessibilityAction("Confirm transaction") { model.confirm(t); true })
-                                    add(CustomAccessibilityAction("Delete transaction") { model.delete(t); true })
+                                    add(CustomAccessibilityAction("Delete transaction") { deleteTarget = t; true })
                                 }
                             },
                             backgroundContent = { SwipeActionBackground(dismissState) },
-                            content = { row() },
+                            content = { row(Modifier) },
                         )
                     }
                 }

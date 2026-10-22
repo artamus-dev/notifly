@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-10-20T07:23:07+00:00",
+  "generatedAt": "2026-10-22T13:19:39.248215+00:00",
   "title": "Design System: Notifly",
   "extensions": {
     "colorMeta": {
@@ -293,6 +293,21 @@
         "name": "navigation-pill",
         "value": "280ms FastOutSlowInEasing; 0ms when animations are off",
         "purpose": "Sliding active indicator and expanding active label."
+      },
+      {
+        "name": "goal-debt-progress",
+        "value": "spring(stiffness = Spring.StiffnessLow); snap() when disabled",
+        "purpose": "Show changes in recorded goal progress and counted debt payments."
+      },
+      {
+        "name": "goal-debt-placement",
+        "value": "LazyItemScope.animateItem; omitted when disabled",
+        "purpose": "Preserve continuity when stable keyed records move between active and completed groups."
+      },
+      {
+        "name": "exact-money-settle",
+        "value": "180ms EmphasizedDecelerate, scale 0.98 to 1; platform duration scale",
+        "purpose": "Acknowledge the exact target amount without interpolating money; hidden amounts stay still."
       }
     ],
     "breakpoints": [
@@ -412,7 +427,7 @@
       },
       {
         "name": "The No-Red-Ink Rule",
-        "body": "Income is Lilac (dark) / Ube (light); expense is Gata (dark) / Night (light); both signed with + and −. Spending is not an alarm. Red is reserved for errors and destructive confirmation.",
+        "body": "Income is Lilac (dark) / Ube (light); expense is Gata (dark) / Night (light); both signed with + and âˆ’. Spending is not an alarm. Red is reserved for errors and destructive confirmation.",
         "section": "colors"
       },
       {
@@ -442,12 +457,12 @@
       },
       {
         "name": "The Largest-Region Rule",
-        "body": "One task lives in one hinge-free region: the largest one, ties decided top first, then leading. Separating folds and hinges split the window, including non-occluding folds and flat dual-screen hinges; non-separating creases leave it whole. Content and its actions stay together inside the region, keeping the existing gutters, width limits, and scrolling.",
+        "body": "One task lives in one hinge-free region: the largest one, ties decided top first, then leading. Separating folds and hinges split the window, including non-occluding folds and flat dual-screen hinges; non-separating creases leave it whole. Content and its actions stay together inside the region, keeping the existing gutters, width limits, and scrolling. Sheets and full-window dialogs open in their own window, so they follow the region of the screen or pane that opened them (`LocalFoldAnchor`), falling back to the largest region; celebrations follow the destinations' region beside the rail. Every bottom sheet uses `FoldAwareBottomSheet` rather than a bare `ModalBottomSheet`; it moves sheets sideways into their half, and under a horizontal hinge moves and caps the sheet's window-filling container so the sheet stays below the hinge; sheet bodies must scroll.",
         "section": "layout"
       },
       {
         "name": "The Drafts-Survive Rule",
-        "body": "Unfinished work — form drafts, linked-app selections, validation state, list selection, scroll position, the open tab and detail — survives folding, rotation, and Activity recreation, and nothing auto-saves to make it so. PIN digits are the exception: memory-only, cleared when the process recreates.",
+        "body": "Unfinished work â€” form drafts, linked-app selections, validation state, list selection, scroll position, the open tab and detail â€” survives folding, rotation, and Activity recreation, and nothing auto-saves to make it so. PIN digits are the exception: memory-only, cleared when the process recreates.",
         "section": "layout"
       },
       {
@@ -470,7 +485,7 @@
       "**Do** keep Fraunces for brand voice and Geist for everything functional."
     ],
     "donts": [
-      "**Don't** colour expenses red or income green; use `accents.income` / `accents.expense`, signed with + and −.",
+      "**Don't** colour expenses red or income green; use `accents.income` / `accents.expense`, signed with + and Ã¢Ë†â€™.",
       "**Don't** use hex outside `ui/theme/Color.kt`, and don't use `Color.Gray` or `Color.White` from guide samples.",
       "**Don't** let a pending item move the headline balance or share its line.",
       "**Don't** introduce a second accent hue in Ube; the system has one light.",

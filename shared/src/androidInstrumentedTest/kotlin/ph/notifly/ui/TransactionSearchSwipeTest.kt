@@ -1,5 +1,6 @@
 package ph.notifly.ui
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -17,6 +18,32 @@ import kotlin.time.Clock
 @RunWith(AndroidJUnit4::class)
 class TransactionSearchSwipeTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun accessibleDeleteRequiresConfirmationAndCanBeCancelled() {
+        val source = DemoTransactions(listOf(Transaction(
+            id = 1, title = "[TEST] Accessible delete", amountMinor = 10000, type = TransactionType.EXPENSE,
+            status = TransactionStatus.NEEDS_REVIEW, category = "Other",
+            occurredAt = Clock.System.now(), sourceApp = null, captureId = null, accountId = 1,
+        )))
+        val model = TransactionsModel(source, DemoLedger(source))
+        compose.setContent { NotiflyTheme { TransactionsScreen(model) } }
+        compose.waitUntil { model.state.value.rows.isNotEmpty() }
+        val transaction = model.state.value.rows.first()
+        val row = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions))
+        val delete = row.fetchSemanticsNode().config[SemanticsActions.CustomActions].first { it.label == "Delete transaction" }
+        compose.runOnIdle {
+            check(delete.action())
+        }
+        compose.onNodeWithText("Delete transaction?").assertIsDisplayed()
+        assertEquals(transaction, runBlocking { source.byId(transaction.id) })
+        compose.onNodeWithText("Cancel").performClick()
+        row.assertExists()
+        compose.runOnIdle {
+            check(delete.action())
+        }
+        compose.onNodeWithText("Delete", substring = false).performClick()
+        compose.waitUntil { runBlocking { source.byId(transaction.id) == null } }
+    }
 
     @Test fun recentSearchesCanBeReusedRemovedAndCleared() {
         val source = DemoTransactions()

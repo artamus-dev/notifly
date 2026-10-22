@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -19,10 +20,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.datetime.LocalDate
 import org.jetbrains.compose.resources.painterResource
 import notifly.shared.generated.resources.Res
@@ -77,13 +80,13 @@ fun GoalsScreen(model: GoalsModel, animated: Boolean) {
                     if (s.active.isNotEmpty()) {
                         item(key = "header:active") { SectionHeader("In progress") }
                         items(s.active, key = { "goal:${it.goal.id}" }) { st ->
-                            GoalRow(model, st, s.hideAmounts, animated) { model.navigate("goal/${st.goal.id}") }
+                            GoalRow(model, st, s.hideAmounts, animated, if (animated) Modifier.animateItem() else Modifier) { model.navigate("goal/${st.goal.id}") }
                         }
                     }
                     if (s.reached.isNotEmpty()) {
                         item(key = "header:reached") { SectionHeader("Reached") }
                         items(s.reached, key = { "goal:${it.goal.id}" }) { st ->
-                            GoalRow(model, st, s.hideAmounts, animated) { model.navigate("goal/${st.goal.id}") }
+                            GoalRow(model, st, s.hideAmounts, animated, if (animated) Modifier.animateItem() else Modifier) { model.navigate("goal/${st.goal.id}") }
                         }
                     }
                     if (s.archived.isNotEmpty()) {
@@ -93,7 +96,7 @@ fun GoalsScreen(model: GoalsModel, animated: Boolean) {
                             }
                         }
                         if (showArchived) items(s.archived, key = { "goal:${it.goal.id}" }) { st ->
-                            GoalRow(model, st, s.hideAmounts, animated) { model.navigate("goal/${st.goal.id}") }
+                            GoalRow(model, st, s.hideAmounts, animated, if (animated) Modifier.animateItem() else Modifier) { model.navigate("goal/${st.goal.id}") }
                         }
                     }
                 }
@@ -126,7 +129,7 @@ private fun ScheduleBanner(model: GoalsModel) {
 }
 
 @Composable
-private fun GoalRow(model: GoalsModel, status: GoalStatus, hidden: Boolean, animated: Boolean, open: () -> Unit) {
+private fun GoalRow(model: GoalsModel, status: GoalStatus, hidden: Boolean, animated: Boolean, modifier: Modifier, open: () -> Unit) {
     val line = planLine(status, hidden)
     val percent = status.goalPercent()
     val animatedFraction by animateFloatAsState(status.fraction, if (animated) spring(stiffness = Spring.StiffnessLow) else snap())
@@ -134,7 +137,7 @@ private fun GoalRow(model: GoalsModel, status: GoalStatus, hidden: Boolean, anim
     val thumbnail = rememberGoalPhoto(cover)
     ListItem(
         onClick = open,
-        modifier = Modifier.semantics { contentDescription = listOf(status.goal.name, "$percent%", line).joinToString(", ") },
+        modifier = modifier.semantics { contentDescription = listOf(status.goal.name, "$percent%", line).joinToString(", ") },
         leadingContent = {
             if (thumbnail != null) Image(thumbnail, status.goal.name, Modifier.size(48.dp).clip(MaterialTheme.shapes.medium), contentScale = ContentScale.Crop)
             else Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
@@ -186,16 +189,19 @@ private fun GoalDetailContent(model: GoalsModel, s: GoalsState, id: Long, animat
             GoalNotice("Reminders paused", null, "Resume") { model.setPaused(goal, false) }
         }
         item {
-            Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { adding = true }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                    Icon(painterResource(Res.drawable.symbol_add), null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Set aside")
-                }
-                OutlinedButton(onClick = { taking = true }, enabled = status.savedMinor > 0, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                    Icon(painterResource(Res.drawable.symbol_remove), null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Take out")
+            BoxWithConstraints(Modifier.padding(top = 16.dp)) {
+                FlowRow(maxItemsInEachRow = if (maxWidth < (360 * LocalDensity.current.fontScale).dp) 1 else 2,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { adding = true }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                        Icon(painterResource(Res.drawable.symbol_add), null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Set aside")
+                    }
+                    OutlinedButton(onClick = { taking = true }, enabled = status.savedMinor > 0, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                        Icon(painterResource(Res.drawable.symbol_remove), null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Take out")
+                    }
                 }
             }
         }
@@ -315,7 +321,9 @@ private fun GoalHero(status: GoalStatus, hidden: Boolean, loaded: Boolean, anima
         Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Set aside", style = MaterialTheme.typography.labelLarge)
             AnimatedMoney(amount = status.savedMinor, hidden = hidden, key = "goal-saved:${goal.id}", ready = loaded,
-                style = MaterialTheme.typography.balance, maxLines = 1)
+                style = MaterialTheme.typography.balance,
+                autoSize = TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = MaterialTheme.typography.balance.fontSize),
+                modifier = Modifier.fillMaxWidth())
             Text("of ${money(goal.targetMinor)}", style = MaterialTheme.typography.bodyMedium.tabular(), modifier = hiddenMoneyModifier(hidden))
             LinearProgressIndicator(progress = { animatedFraction }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).height(8.dp),
                 color = MaterialTheme.accents.confirmed, trackColor = LocalContentColor.current.copy(alpha = 0.16f), drawStopIndicator = {})
