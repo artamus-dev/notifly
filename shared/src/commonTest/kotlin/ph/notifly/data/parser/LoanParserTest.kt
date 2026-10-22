@@ -121,6 +121,62 @@ class LoanParserTest {
         assertEquals("1.59%", draft.rates["Interest due rate"])
     }
 
+    @Test fun scheduleMayIncludeOrExcludeFeesButMustMatchPrincipalPlusInterest() {
+        val noFees = sloan.replace("Admin Fee PHP 10.00", "Admin Fee PHP 0.00")
+            .replace("Total Processing Fee PHP 2.00", "Total Processing Fee PHP 0.00")
+            .replace("414.01", "410.01").replace("414.00", "410.00")
+        val draft = assertNotNull(parser.parse(noFees, "Shopee"))
+        assertEquals(120_000L, draft.principalMinor)
+        assertEquals(123_001L, draft.scheduleTotalMinor)
+        assertEquals(41_000L, draft.previouslyPaidMinor)
+    }
+
+    @Test fun scheduleThatDisagreesWithItsTermsLeavesEveryAmountInvolvedMissing() {
+        // A peso sign read as a leading 1, on an installment row and on the principal.
+        for (misread in listOf(sloan.replace("3/3, PHP 414.01", "3/3, PHP 1414.01"), sloan.replace("PHP 1,200.00", "PHP 11,200.00"))) {
+            val draft = assertNotNull(parser.parse(misread, "Shopee"))
+            assertNull(draft.principalMinor)
+            assertNull(draft.interestMinor)
+            assertNull(draft.feeMinor)
+            assertTrue(draft.payments.isEmpty())
+            assertNull(draft.scheduleTotalMinor)
+            assertNull(draft.previouslyPaidMinor)
+            assertNull(draft.monthlyPaymentMinor)
+            assertEquals(3, draft.paymentCount)
+            assertEquals(LocalDate(2030, 8, 24), draft.startedOn)
+            assertEquals("1.25%", draft.rates["Monthly interest rate"])
+        }
+    }
+
+    @Test fun partialScheduleRowAboveTheWholeLoanLeavesEveryAmountInvolvedMissing() {
+        val partial = sloan.replace("3/3, PHP 414.01 Unpaid", "").replace("2/3, PHP 414.00", "")
+        assertEquals(listOf(1), assertNotNull(parser.parse(partial, "Shopee")).payments.map { it.number })
+        val draft = assertNotNull(parser.parse(partial.replace("1/3, PHP 414.00 Paid", "1/3, PHP 1414.00 Paid"), "Shopee"))
+        assertTrue(draft.payments.isEmpty())
+        assertNull(draft.principalMinor)
+        assertNull(draft.interestMinor)
+        assertNull(draft.monthlyPaymentMinor)
+    }
+
+    @Test fun chargeBreakdownThatDisagreesWithTotalDueLeavesEveryChargeMissing() {
+        val draft = assertNotNull(parser.parse(gloan.replace("Total Amount Due PHP 65.55", "Total Amount Due PHP 165.55")))
+        assertNull(draft.paymentPrincipalMinor)
+        assertNull(draft.interestMinor)
+        assertNull(draft.monthlyPaymentMinor)
+        assertNull(draft.fees["Penalties due"])
+        assertNull(draft.fees["Previous balance"])
+        assertEquals(118_000L, draft.totalPayableMinor)
+        assertEquals(LocalDate(2030, 11, 10), draft.nextDueOn)
+    }
+
+    @Test fun paidAmountAboveTotalPayableLeavesBothMissing() {
+        val draft = assertNotNull(parser.parse(gloan.replace("PHP 131.10 out of 1,180.00", "PHP 1,311.00 out of 1,180.00")))
+        assertNull(draft.paidMinor)
+        assertNull(draft.totalPayableMinor)
+        assertNull(draft.previouslyPaidMinor)
+        assertEquals(6_555L, draft.monthlyPaymentMinor)
+    }
+
     @Test fun principalLayoutsAreReconciledBeforeAcceptingAnAmount() {
         for ((other, expected) in listOf("PHP 1,300.00" to null, "PHP 1,200.00" to 120_000L)) {
             for (second in listOf("Total loan amount $other", "Total loan amount\n$other", "$other\nTotal loan amount", "PHP 1,200.00\nTotal loan amount\n$other")) {

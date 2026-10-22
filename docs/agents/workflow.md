@@ -182,6 +182,7 @@ commit as any Open or Accepted entry.
 
 | KI | Status | Expect |
 |---|---|---|
+| 033 | Open | Loan OCR can misread `₱` as a leading `1`; `LoanParser` blanks it only where a printed total covers the amount. |
 | 029 | Open | A multi-account app's alert naming no account goes to its primary (`defaultFor`) and stays `NEEDS_REVIEW`. |
 | 018 | Accepted | Year review compares recorded history against today's budget limit. |
 | 021 | Accepted | Widgets use system fonts, and square corners before Android 12. |
