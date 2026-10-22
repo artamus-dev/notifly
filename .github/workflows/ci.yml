@@ -170,10 +170,11 @@ jobs:
       - name: Boot isolated emulator, verify requested tests and collect synthetic captures
         run: |
           New-Item -ItemType Directory -Force temp/android-checks | Out-Null
-          Get-PSDrive C | Format-Table | Out-File temp/android-checks/disk.txt
+          Get-PSDrive C,D | Format-Table | Out-File temp/android-checks/disk.txt
           # avdmanager cannot read devices.xml from the android-37.0 image, so write the AVD directly.
           # Private storage prevents concurrent sessions from sharing writable AVD state.
-          $avdHome = Join-Path $env:RUNNER_TEMP "notifly-avd-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          # The runner's C: drive cannot fit the Android 37 userdata partition.
+          $avdHome = Join-Path 'D:/actions-runner-avd' "notifly-avd-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
           $env:ANDROID_AVD_HOME = $avdHome
           "NOTIFLY_AVD_HOME=$avdHome" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           $avdDir = "$avdHome/notifly_ci.avd"
@@ -258,7 +259,7 @@ jobs:
               throw 'Owned emulator is still running; retaining its AVD files'
             }
           }
-          $expected = [IO.Path]::GetFullPath((Join-Path $env:RUNNER_TEMP "notifly-avd-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"))
+          $expected = [IO.Path]::GetFullPath((Join-Path 'D:/actions-runner-avd' "notifly-avd-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"))
           if ($env:NOTIFLY_AVD_HOME -and [IO.Path]::GetFullPath($env:NOTIFLY_AVD_HOME) -eq $expected) {
             Remove-Item -LiteralPath $expected -Recurse -Force -ErrorAction Stop
           }
