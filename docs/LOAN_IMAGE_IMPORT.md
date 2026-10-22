@@ -28,6 +28,14 @@ editor and its saved-draft restoration; the existing repository validates saves.
   does not establish the first installment date; missing first dates require selection.
 - Currency and money must read cleanly. Malformed or conflicting amounts stay
   missing; amounts are never repaired or reconstructed as total minus fees.
+- Printed totals are checked against their printed parts when all of them were read.
+  A complete schedule must equal principal + total interest, with or without the
+  admin/processing fees, and no single installment, even in a partial schedule, may
+  exceed that sum. A charge breakdown must equal **Total Amount Due**.
+  **Amount Paid** must not exceed its "out of" total. On a mismatch, every amount in
+  that check stays missing for review, because OCR can misread `₱` as a leading `1`
+  and the image does not show which value was misread. Dates, counts, rates and
+  amounts outside the check are kept. Remaining gaps are tracked as KI-033.
 
 ### SLoan
 
@@ -121,7 +129,34 @@ Verified **2026-10-20**, Android API 37 x86_64 emulator, debug build:
 - Required debug build/lint and JVM checks passed: 442 JVM tests passed, three
   skipped; all 63 Python tool tests and the money guard passed.
 
-Evidence stays under ignored `temp/loan-paid-reference/results.json` and
+### Re-verified 2026-10-22: accuracy and OCR confidence
+
+Same references, commit `c793371e`, Android 17 x86_64 emulator: SLoan 34/34 and GLoan
+25/25 fields matched with accurate OCR off and on (118 checks, two completed runs). The SLoan
+JSON has 34 keys (26 term + 8 paid-draft); the 33/116 counts above undercounted one term field.
+
+Tesseract line confidence is not read by any app code. Label and date lines score 0.94–0.97.
+Most low-confidence lines (0.00–0.78) are `₱`-prefixed values: the SLoan fees and installment
+rows and GLoan's Total Amount Due. Not all are, though: GLoan's `₱` Amount Paid line scores 0.95.
+`₱` is not in the `eng` character set, so it is read as `P`, `F` or `?`, dropped, or, at native
+scale, read as the digit `1`. That last case is a wrong amount; the 3× pass avoids it on these
+references. Glyph size also matters. Both headline amounts already have large glyphs and score
+near 0.00 after 3× enlargement, versus up to 0.60 at native scale.
+
+A label-only on-device matrix tried scale 1–3×, sparse vs automatic segmentation, grayscale,
+dark-band inversion, fixed 300 DPI, `tessdata_best`, and digit-preserving re-reads of
+low-confidence lines. Every variant that raised confidence lost fields on at least one image.
+`tessdata_best` reads `₱` as `£`/`¥` and GLoan's progress bar as `€`/`$`, so the
+foreign-currency guard rejects the draft. The shipped settings are the only all-correct
+configuration, so no recognizer change was made. A real confidence gain needs a model trained
+with `₱`. Instead, `LoanParser` now cross-checks printed totals (see Terms and review). Where
+a check applies, a `₱`→`1` misread becomes a missing value rather than a wrong one. Both
+references still match all fields with the checks enabled. The per-field table with values
+stays in the private reference directory.
+
+### Evidence and private references
+
+Evidence for the 2026-10-20 runs stays under ignored `temp/loan-paid-reference/results.json` and
 `temp/loan-paid-ui/results.json`; original term/receipt evidence is under
 `temp/loan-ui/results.json` (review rerun: `temp/loan-ui-final/results.json`).
 No reference images or financial values are checked in.

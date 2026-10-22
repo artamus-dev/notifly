@@ -81,21 +81,47 @@ class LoanParser {
         val lender = value("Lender") ?: rows.indexOfFirst { it.equals("Loan Account ID Lender", true) }
             .takeIf { it >= 0 }?.let { rows.getOrNull(it + 1)?.substringAfter(' ', "") }
         val breakdownRate = Regex("(?i)\\(Interest Rate:\\s*(\\d+(?:\\.\\d+)?%)\\)").find(text)?.groupValues?.get(1)
+        val principal = totalLoan?.takeIf { it > 0 }
+        val paymentCount = counts.singleOrNull()?.takeIf { it in 1..600 }
+        val schedule = uniquePayments.sortedBy { it.number }
+        val totalInterest = amount("Total Interest Amount")
+        val paymentPrincipal = amount("Principal Amount")
+        val interestDue = amount("Interest Due")
+        val totalDue = amount("Total Amount Due")
+        val paid = paidParts?.get(0)?.let(::minor)
+        val totalPayable = paidParts?.get(1)?.let(::minor)
+        // A printed total must equal its printed parts. A mismatch means one was misread (OCR can turn
+        // ₱ into a leading 1) and which one is unknowable, so every amount involved stays missing.
+        val scheduleTotal = LoanDraft("", paymentCount = paymentCount, payments = schedule).scheduleTotalMinor
+        val feeTotal = LoanDraft("", fees = fees).feeMinor
+        val scheduleConflict = principal != null && totalInterest != null && (principal + totalInterest).let { base ->
+            // Lenders differ on whether fees are added to the repayments or deducted at disbursement.
+            val totalMismatch = scheduleTotal != null && scheduleTotal != base && scheduleTotal != feeTotal?.let { base + it }
+            // Partial schedules have no total to compare, but no single installment can exceed the whole loan.
+            totalMismatch || schedule.any { it.amountMinor > base + (feeTotal ?: 0) }
+        }
+        val charges = listOfNotNull(paymentPrincipal, interestDue, fees["Penalties due"], fees["Previous balance"])
+        val chargeConflict = totalDue != null && charges.size == 4 && charges.sum() != totalDue
+        val paidConflict = paid != null && totalPayable != null && paid > totalPayable
+        val conflictingFees = (if (scheduleConflict) setOf("Admin fee", "Total processing fee") else emptySet()) +
+            (if (chargeConflict) setOf("Penalties due", "Previous balance") else emptySet())
         return LoanDraft(
             name = when { gloan -> "GLoan"; sloan -> "SLoan"; else -> "Loan" },
             lender = lender?.takeIf { it.length <= 100 && it.any(Char::isLetter) }.orEmpty(),
-            principalMinor = totalLoan?.takeIf { it > 0 },
+            principalMinor = principal.takeUnless { scheduleConflict },
             // GLoan's charge breakdown shows this installment's principal, not the original borrowing.
-            paymentPrincipalMinor = amount("Principal Amount"),
-            totalPayableMinor = paidParts?.get(1)?.let(::minor),
-            paidMinor = paidParts?.get(0)?.let(::minor),
-            monthlyPaymentMinor = amount("Total Amount Due")?.takeIf { it > 0 }
-                ?: uniquePayments.sortedBy { it.number }.firstOrNull()?.amountMinor,
-            paymentCount = counts.singleOrNull()?.takeIf { it in 1..600 },
+            paymentPrincipalMinor = paymentPrincipal.takeUnless { chargeConflict },
+            totalPayableMinor = totalPayable.takeUnless { paidConflict },
+            paidMinor = paid.takeUnless { paidConflict },
+            monthlyPaymentMinor = if (totalDue != null && totalDue > 0) totalDue.takeUnless { chargeConflict }
+                else schedule.firstOrNull()?.amountMinor.takeUnless { scheduleConflict },
+            paymentCount = paymentCount,
             startedOn = printedDate("Start Date"),
             nextDueOn = printedDate("Loan Due on"),
-            interestMinor = amount("Total Interest Amount") ?: amount("Interest Due"),
-            fees = fees, rates = rates + listOfNotNull(breakdownRate?.let { "Interest due rate" to it }).toMap(), payments = uniquePayments.sortedBy { it.number },
+            interestMinor = if (totalInterest != null) totalInterest.takeUnless { scheduleConflict }
+                else interestDue.takeUnless { chargeConflict },
+            fees = fees - conflictingFees, rates = rates + listOfNotNull(breakdownRate?.let { "Interest due rate" to it }).toMap(),
+            payments = if (scheduleConflict) emptyList() else schedule,
         )
     }
 
