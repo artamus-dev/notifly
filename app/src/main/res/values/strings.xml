@@ -11,4 +11,6 @@
     <string name="widget_goal_label">Savings goal</string>
     <string name="widget_goal_description">One savings goal: what is set aside, and what it asks each payday</string>
     <string name="widget_loading">Loading</string>
+    <string name="widget_goals_label">Savings goals</string>
+    <string name="widget_goals_description">Your active savings goals and progress at a glance</string>
 </resources>
