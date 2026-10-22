@@ -438,13 +438,13 @@ fun NotiflyApp(
                     ListDetailPaneScaffold(directive,
                         calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(),
                             ThreePaneScaffoldDestinationItem(if (debtPane == null) ListDetailPaneScaffoldRole.List else ListDetailPaneScaffoldRole.Detail, debtPane)),
-                        listPane = { TouchSafePane { listHolder.SaveableStateProvider("list") { DebtsScreen(m, if (debtPane == null) snackbar else null, demo) } } },
+                        listPane = { TouchSafePane { listHolder.SaveableStateProvider("list") { DebtsScreen(m, if (debtPane == null) snackbar else null, demo, animationsEnabled) } } },
                         detailPane = { TouchSafePane {
                             val selectedDebt = debtPane
                             if (selectedDebt != null) key(selectedDebt) {
                                 val status = s.statuses.find { it.debt.id == selectedDebt }
                                 AppDestination(status?.debt?.name ?: "Debt", snackbar, onBack = { debtPane = null }, maxWidth = FormWidth,
-                                    actions = { status?.let { DebtDetailActions(m, it) } }) { DebtDetailScreen(m, s, selectedDebt) }
+                                    actions = { status?.let { DebtDetailActions(m, it) } }) { DebtDetailScreen(m, s, selectedDebt, animationsEnabled) }
                             }
                             else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text("Select a debt", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -456,7 +456,7 @@ fun NotiflyApp(
                     val s by m.state.collectAsState()
                     val status = s.statuses.find { row -> row.debt.id == id }
                     AppDestination(status?.debt?.name ?: "Debt", snackbar, onBack = { if (!nav.popBackStack()) navigation.navigate("debts") }, maxWidth = FormWidth,
-                        actions = { status?.let { DebtDetailActions(m, it) } }) { DebtDetailScreen(m, s, id) } }
+                        actions = { status?.let { DebtDetailActions(m, it) } }) { DebtDetailScreen(m, s, id, animationsEnabled) } }
                 composable("debt-review/{token}", arguments = listOf(navArgument("token") { type = NavType.StringType })) {
                     val token = it.arguments?.read { getString("token") }.orEmpty()
                     val draft = sharedLoanDraft?.takeIf { value -> value.read { getStringOrNull("loanToken") } == token }

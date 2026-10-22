@@ -2,6 +2,12 @@
 
 package ph.notifly.ui
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.unit.sp
 import org.jetbrains.compose.resources.painterResource
 import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.*
@@ -27,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -61,7 +68,7 @@ private fun billWords(due: kotlinx.datetime.LocalDate, today: kotlinx.datetime.L
  * with confirmed payments; payments still in review show on their own pending line.
  */
 @Composable
-fun DebtsScreen(model: DebtsModel, snackbar: SnackbarHostState? = null, demo: Boolean = false) {
+fun DebtsScreen(model: DebtsModel, snackbar: SnackbarHostState? = null, demo: Boolean = false, animated: Boolean = true) {
     val s by model.state.collectAsState()
     var filter by rememberSaveable { mutableStateOf(DebtDirection.entries.size) }
     var showPaidOff by rememberSaveable { mutableStateOf(false) }
@@ -84,7 +91,7 @@ fun DebtsScreen(model: DebtsModel, snackbar: SnackbarHostState? = null, demo: Bo
                     item { DebtSummary(s) }
                     val sections = listOf(DebtDirection.I_OWE to s.owe, DebtDirection.OWED_TO_ME to s.owed).filter { it.second.isNotEmpty() }
                     if (sections.size > 1) item {
-                        Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(selected = filter == DebtDirection.entries.size, onClick = { filter = DebtDirection.entries.size }, label = { Text("All") })
                             DebtDirection.entries.forEach { d ->
                                 FilterChip(selected = filter == d.ordinal, onClick = { filter = d.ordinal }, label = { Text(d.sectionTitle()) })
@@ -94,7 +101,7 @@ fun DebtsScreen(model: DebtsModel, snackbar: SnackbarHostState? = null, demo: Bo
                     sections.filter { filter == DebtDirection.entries.size || filter == it.first.ordinal }.forEach { (direction, rows) ->
                         item(key = "header:$direction") { SectionHeader(direction.sectionTitle()) }
                         items(rows.sortedWith(compareBy({ it.nextDue == null }, { it.nextDue?.dueOn }, { it.debt.name.lowercase() })), key = { "debt:" + it.debt.id }) {
-                            DebtRow(it, s.today, s.hideAmounts) { model.navigate("debt/${it.debt.id}") }
+                            DebtRow(it, s.today, s.hideAmounts, animated, if (animated) Modifier.animateItem() else Modifier) { model.navigate("debt/${it.debt.id}") }
                         }
                     }
                     if (s.paidOff.isNotEmpty()) {
@@ -104,8 +111,8 @@ fun DebtsScreen(model: DebtsModel, snackbar: SnackbarHostState? = null, demo: Bo
                                 trailingContent = { Icon(painterResource(Res.drawable.symbol_expand_more), if (showPaidOff) "Hide paid off" else "Show paid off",
                                     Modifier.rotate(if (showPaidOff) 180f else 0f)) })
                         }
-                        if (showPaidOff) items(s.paidOff, key = { "paid:" + it.debt.id }) {
-                            DebtRow(it, s.today, s.hideAmounts) { model.navigate("debt/${it.debt.id}") }
+                        if (showPaidOff) items(s.paidOff, key = { "debt:" + it.debt.id }) {
+                            DebtRow(it, s.today, s.hideAmounts, animated, if (animated) Modifier.animateItem() else Modifier) { model.navigate("debt/${it.debt.id}") }
                         }
                     }
                 }
@@ -165,30 +172,38 @@ private fun DebtStatus.summaryLine(today: kotlinx.datetime.LocalDate, hidden: Bo
 }
 
 @Composable
-private fun DebtRow(status: DebtStatus, today: kotlinx.datetime.LocalDate, hidden: Boolean, open: () -> Unit) {
+private fun DebtRow(status: DebtStatus, today: kotlinx.datetime.LocalDate, hidden: Boolean, animated: Boolean, modifier: Modifier, open: () -> Unit) {
     val debt = status.debt
     val line = status.summaryLine(today, hidden)
     val overdue = status.overdueDays(today) > 0
-    ListItem(
-        onClick = open,
-        modifier = Modifier.semantics {
-            contentDescription = listOfNotNull(debt.name, if (hidden || status.paidOff) null else "${money(status.remainingMinor)} left", line).joinToString(", ")
-        },
-        leadingContent = { AppIcon(null, debt.counterparty.ifBlank { debt.name }) },
-        content = { Text(debt.name, style = MaterialTheme.typography.titleMedium) },
-        supportingContent = {
-            Column {
-                Text(line, style = MaterialTheme.typography.bodySmall,
-                    color = if (overdue) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
-                LinearProgressIndicator(progress = { status.percentPaid / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    color = MaterialTheme.accents.confirmed, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest, drawStopIndicator = {})
-            }
-        },
-        trailingContent = {
-            if (status.paidOff) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { StatusMark(confirmed = true) }
-            else Text(money(status.remainingMinor), style = MaterialTheme.typography.titleMedium.tabular(), modifier = hiddenMoneyModifier(hidden))
-        },
-    )
+    val fraction by animateFloatAsState(status.percentPaid / 100f, if (animated) spring(stiffness = Spring.StiffnessLow) else snap())
+    BoxWithConstraints(modifier) {
+        val stackAmount = maxWidth < TransactionRowStackWidth
+        val amount: @Composable () -> Unit = {
+            Text(money(status.remainingMinor), style = MaterialTheme.typography.titleMedium.tabular(), modifier = hiddenMoneyModifier(hidden))
+        }
+        ListItem(
+            onClick = open,
+            modifier = Modifier.semantics {
+                contentDescription = listOfNotNull(debt.name, if (hidden || status.paidOff) null else "${money(status.remainingMinor)} left", line).joinToString(", ")
+            },
+            leadingContent = { AppIcon(null, debt.counterparty.ifBlank { debt.name }) },
+            content = { Text(debt.name, style = MaterialTheme.typography.titleMedium) },
+            supportingContent = {
+                Column {
+                    Text(line, style = MaterialTheme.typography.bodySmall,
+                        color = if (overdue) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (stackAmount && !status.paidOff) amount()
+                    LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        color = MaterialTheme.accents.confirmed, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest, drawStopIndicator = {})
+                }
+            },
+            trailingContent = if (status.paidOff || !stackAmount) { {
+                if (status.paidOff) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { StatusMark(confirmed = true) }
+                else amount()
+            } } else null,
+        )
+    }
 }
 
 /** Edit, close early or reopen, and delete, kept out of the way of the payment actions. */
@@ -214,12 +229,12 @@ internal fun DebtDetailActions(model: DebtsModel, status: DebtStatus) {
 
 /** One debt: what is left, the facts it was set up with, linked payments, and the schedule. */
 @Composable
-fun DebtDetailScreen(model: DebtsModel, s: DebtsState, id: Long) {
-    ReadContent(model, Modifier.fillMaxSize()) { DebtDetailContent(model, s, id) }
+fun DebtDetailScreen(model: DebtsModel, s: DebtsState, id: Long, animated: Boolean = true) {
+    ReadContent(model, Modifier.fillMaxSize()) { DebtDetailContent(model, s, id, animated) }
 }
 
 @Composable
-private fun DebtDetailContent(model: DebtsModel, s: DebtsState, id: Long) {
+private fun DebtDetailContent(model: DebtsModel, s: DebtsState, id: Long, animated: Boolean) {
     val status = s.statuses.find { it.debt.id == id }
     var linking by rememberSaveable { mutableStateOf(false) }
     var changingCredit by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -231,7 +246,7 @@ private fun DebtDetailContent(model: DebtsModel, s: DebtsState, id: Long) {
     val hidden = s.hideAmounts
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp),
         contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp + LocalBottomNavigationClearance.current)) {
-        item { DebtHero(status, hidden) }
+        item { DebtHero(status, hidden, animated) }
         item { DebtFacts(model, s, status) }
         if (debt.billedToCard) item {
             Text("Each installment counts as billed on its date. Paying the card pays it, so there are no payments to record here.",
@@ -239,9 +254,12 @@ private fun DebtDetailContent(model: DebtsModel, s: DebtsState, id: Long) {
                 modifier = Modifier.padding(top = 16.dp).padding(horizontal = 4.dp))
         } else {
             item {
-                Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { model.navigate("pay-debt/${debt.id}") }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Record payment") }
-                    OutlinedButton(onClick = { linking = true }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Link existing") }
+                BoxWithConstraints(Modifier.padding(top = 16.dp)) {
+                    FlowRow(maxItemsInEachRow = if (maxWidth < (360 * LocalDensity.current.fontScale).dp) 1 else 2,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { model.navigate("pay-debt/${debt.id}") }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Record payment") }
+                        OutlinedButton(onClick = { linking = true }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Link existing") }
+                    }
                 }
             }
             item { SectionHeader("Payments") }
@@ -270,16 +288,19 @@ private fun DebtDetailContent(model: DebtsModel, s: DebtsState, id: Long) {
 }
 
 @Composable
-private fun DebtHero(status: DebtStatus, hidden: Boolean) {
+private fun DebtHero(status: DebtStatus, hidden: Boolean, animated: Boolean) {
     val debt = status.debt
+    val fraction by animateFloatAsState(status.percentPaid / 100f, if (animated) spring(stiffness = Spring.StiffnessLow) else snap())
     Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
         Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(if (debt.billedToCard) "Left to bill" else if (debt.direction == DebtDirection.I_OWE) "Left to pay" else "Left to collect", style = MaterialTheme.typography.labelLarge)
-            Text(splitMoney(status.remainingMinor.coerceAtLeast(0), LocalContentColor.current.copy(alpha = 0.55f)),
-                style = MaterialTheme.typography.balance, maxLines = 1, modifier = hiddenMoneyModifier(hidden))
+            AnimatedMoney(status.remainingMinor.coerceAtLeast(0), hidden, "debt-remaining:${debt.id}", true,
+                style = MaterialTheme.typography.balance,
+                autoSize = TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = MaterialTheme.typography.balance.fontSize),
+                modifier = Modifier.fillMaxWidth())
             if (status.pendingMinor > 0 && !status.paidOff) PendingLine(status.pendingMinor, hidden, LocalContentColor.current)
-            LinearProgressIndicator(progress = { status.percentPaid / 100f }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                 color = MaterialTheme.accents.confirmed, trackColor = LocalContentColor.current.copy(alpha = 0.16f), drawStopIndicator = {})
             Text("${if (debt.billedToCard) "Billed" else "Paid"} ${money(status.paidMinor)} of ${money(debt.totalPayableMinor)} · ${status.percentPaid}%",
                 style = MaterialTheme.typography.bodySmall.tabular(), modifier = hiddenMoneyModifier(hidden))
@@ -344,33 +365,40 @@ private fun PaymentRow(t: Transaction, counted: Long, direction: DebtDirection, 
     val review = t.status == TransactionStatus.NEEDS_REVIEW
     val sign = if (direction == DebtDirection.I_OWE) "−" else "+"
     var menu by remember { mutableStateOf(false) }
-    ListItem(
-        onClick = open,
-        leadingContent = { Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { StatusMark(confirmed = !review) } },
-        content = { Text(t.title, style = MaterialTheme.typography.titleMedium) },
-        supportingContent = {
-            Column {
-                Text(shortDate(t.day()) + if (review) " · Needs review · counts once confirmed" else "", style = MaterialTheme.typography.bodySmall,
-                    color = if (review) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
-                if (counted < t.amountMinor) Text("Part of ${money(t.amountMinor)}", style = MaterialTheme.typography.bodySmall.tabular(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = hiddenMoneyModifier(hidden))
-            }
-        },
-        trailingContent = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(sign + money(counted), style = MaterialTheme.typography.titleMedium.tabular(),
-                    color = if (direction == DebtDirection.I_OWE) MaterialTheme.accents.expense else MaterialTheme.accents.income,
-                    modifier = hiddenMoneyModifier(hidden))
-                Box {
-                    IconTooltip("Payment options") { IconButton(onClick = { menu = true }) { Icon(painterResource(Res.drawable.symbol_more_vert), "Payment options for ${t.title}") } }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text("Change amount counted") }, onClick = { menu = false; changeCredit() })
-                        DropdownMenuItem(text = { Text("Unlink payment", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; unlink() })
+    BoxWithConstraints {
+        val stackAmount = maxWidth < TransactionRowStackWidth
+        val amount: @Composable () -> Unit = {
+            Text(sign + money(counted), style = MaterialTheme.typography.titleMedium.tabular(),
+                color = if (direction == DebtDirection.I_OWE) MaterialTheme.accents.expense else MaterialTheme.accents.income,
+                modifier = hiddenMoneyModifier(hidden))
+        }
+        ListItem(
+            onClick = open,
+            leadingContent = { Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { StatusMark(confirmed = !review) } },
+            content = { Text(t.title, style = MaterialTheme.typography.titleMedium) },
+            supportingContent = {
+                Column {
+                    Text(shortDate(t.day()) + if (review) " · Needs review · counts once confirmed" else "", style = MaterialTheme.typography.bodySmall,
+                        color = if (review) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (counted < t.amountMinor) Text("Part of ${money(t.amountMinor)}", style = MaterialTheme.typography.bodySmall.tabular(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = hiddenMoneyModifier(hidden))
+                    if (stackAmount) amount()
+                }
+            },
+            trailingContent = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!stackAmount) amount()
+                    Box {
+                        IconTooltip("Payment options") { IconButton(onClick = { menu = true }) { Icon(painterResource(Res.drawable.symbol_more_vert), "Payment options for ${t.title}") } }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { Text("Change amount counted") }, onClick = { menu = false; changeCredit() })
+                            DropdownMenuItem(text = { Text("Unlink payment", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; unlink() })
+                        }
                     }
                 }
-            }
-        },
-    )
+            },
+        )
+    }
 }
 
 @Composable
