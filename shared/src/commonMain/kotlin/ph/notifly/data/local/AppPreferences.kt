@@ -93,6 +93,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     private val themeModeKey = stringPreferencesKey("theme_mode")
     private val onboardingKey = booleanPreferencesKey("onboarding_complete")
     private val hideAmountsKey = booleanPreferencesKey("hide_amounts")
+    private val hideRewardsKey = booleanPreferencesKey("hide_rewards")
     private val homeAccountOrderKey = stringPreferencesKey("home_account_order")
     private val retentionKey =booleanPreferencesKey("keep_raw_text")
     private val crashReportingKey = booleanPreferencesKey("crash_reporting")
@@ -146,6 +147,8 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     val themeMode = appearance.map { it.themeMode }.distinctUntilChanged()
     val onboardingComplete = data.map { it[onboardingKey] ?: false }
     val hideAmounts = data.map { it[hideAmountsKey] ?: false }
+    /** The Transactions "Hide interest & cashback" filter. */
+    val hideRewards = data.map { it[hideRewardsKey] ?: false }.distinctUntilChanged()
     /** Device-local Home order; an empty list preserves repository ordering. */
     val homeAccountOrder = data.map { prefs ->
         prefs[homeAccountOrderKey]?.split(',')?.mapNotNull(String::toLongOrNull)?.distinct().orEmpty()
@@ -215,7 +218,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
 
     // App lock state stays on this device: a backup must never set or clear the PIN.
     private val backupStrings = listOf(recentSearchesKey, paletteKey, themeModeKey, homeAccountOrderKey, payScheduleKey)
-    private val backupBooleans = listOf(onboardingKey, hideAmountsKey, retentionKey, crashReportingKey, billPromptDismissedKey,
+    private val backupBooleans = listOf(onboardingKey, hideAmountsKey, hideRewardsKey, retentionKey, crashReportingKey, billPromptDismissedKey,
         reviewRemindersKey, captureAlertsKey, budgetAlertsKey, weeklySummaryKey, goalRemindersKey)
     private val backupLongs = listOf(monthlyBudgetKey)
     private val backupInts = listOf(billReminderDaysKey, notificationTimeKey, budgetAlertPercentKey, summaryDayKey)
@@ -249,6 +252,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     suspend fun completeOnboarding() { store.edit { it[onboardingKey] = true } }
     suspend fun resetOnboarding() { store.edit { it[onboardingKey] = false } }
     suspend fun setHideAmounts(value: Boolean) { store.edit { it[hideAmountsKey] = value } }
+    suspend fun setHideRewards(value: Boolean) { store.edit { it[hideRewardsKey] = value } }
     suspend fun setHomeAccountOrder(ids: List<Long>) { store.edit { it[homeAccountOrderKey] = ids.distinct().joinToString(",") } }
     suspend fun setKeepRawText(value: Boolean) { store.edit { it[retentionKey] = value } }
     suspend fun setCrashReporting(value: Boolean) { store.edit { it[crashReportingKey] = value } }

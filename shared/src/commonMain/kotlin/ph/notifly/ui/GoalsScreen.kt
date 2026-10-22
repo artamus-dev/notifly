@@ -209,14 +209,7 @@ private fun GoalDetailContent(model: GoalsModel, s: GoalsState, id: Long, animat
             EntryRow(entry, hidden, s.today) { editingEntry = entry.id }
         }
     }
-    if (adding) AmountDialog(title = "Set aside", initial = if (hidden) "" else status.askMinor?.let { amountText(it) }.orEmpty(),
-        supporting = null, confirmLabel = "Set aside", onDismiss = { adding = false }) { minor ->
-        model.setAside(id, minor); adding = false
-    }
-    if (taking) AmountDialog(title = "Take out", initial = "", supporting = if (hidden) "Up to the amount saved" else "Up to ${money(status.savedMinor)}",
-        confirmLabel = "Take out", max = status.savedMinor, onDismiss = { taking = false }) { minor ->
-        model.withdraw(id, minor); taking = false
-    }
+    GoalMoneyDialogs(model, status, hidden, adding, taking) { adding = false; taking = false }
     // Looked up live, so an entry removed elsewhere closes the dialog instead of editing a stale row.
     history.find { it.id == editingEntry }?.let { entry ->
         AmountDialog(title = if (entry.kind == GoalEntryKind.SET_ASIDE) "Change set-aside" else "Change withdrawal",
@@ -235,6 +228,57 @@ private fun GoalDetailContent(model: GoalsModel, s: GoalsState, id: Long, animat
             dismissButton = { TextButton(onClick = { removingEntry = null }) { Text("Cancel") } })
     }
 }
+
+/** The set-aside and take-out prompts, shared by goal detail and Home's quick actions. */
+@Composable
+private fun GoalMoneyDialogs(model: GoalsModel, status: GoalStatus, hidden: Boolean, adding: Boolean, taking: Boolean, close: () -> Unit) {
+    val id = status.goal.id
+    if (adding) AmountDialog(title = "Set aside", initial = if (hidden) "" else status.askMinor?.let { amountText(it) }.orEmpty(),
+        supporting = null, confirmLabel = "Set aside", onDismiss = close) { minor ->
+        model.setAside(id, minor); close()
+    }
+    if (taking) AmountDialog(title = "Take out", initial = "", supporting = if (hidden) "Up to the amount saved" else "Up to ${money(status.savedMinor)}",
+        confirmLabel = "Take out", max = status.savedMinor, onDismiss = close) { minor ->
+        model.withdraw(id, minor); close()
+    }
+}
+
+/**
+ * Home's quick actions for one goal, as a grouped Material 3 Expressive menu anchored to the tapped row:
+ * open it, move money, then change its plan. Archive and delete stay on the detail screen.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun GoalQuickMenu(model: GoalsModel, status: GoalStatus, hidden: Boolean, expanded: Boolean, dismiss: () -> Unit) {
+    var adding by rememberSaveable { mutableStateOf(false) }
+    var taking by rememberSaveable { mutableStateOf(false) }
+    // Keeps the model's state live on Home, so its snackbars follow the saved hide-amounts preference.
+    model.state.collectAsState()
+    val goal = status.goal
+    val groups = listOf(
+        listOf(GoalMenuAction("Open goal", Res.drawable.symbol_savings) { model.navigate("goal/${goal.id}") }),
+        listOf(GoalMenuAction("Set aside", Res.drawable.symbol_add) { adding = true },
+            GoalMenuAction("Take out", Res.drawable.symbol_remove, enabled = status.savedMinor > 0) { taking = true }),
+        listOf(GoalMenuAction("Edit", Res.drawable.symbol_edit) { model.navigate("goal-edit/${goal.id}") },
+            if (goal.paused) GoalMenuAction("Resume reminders", Res.drawable.symbol_play_arrow) { model.setPaused(goal, false) }
+            else GoalMenuAction("Pause reminders", Res.drawable.symbol_pause) { model.setPaused(goal, true) }),
+    )
+    DropdownMenuPopup(expanded = expanded, onDismissRequest = dismiss) {
+        groups.forEachIndexed { groupIndex, actions ->
+            if (groupIndex > 0) Spacer(Modifier.height(MenuDefaults.GroupSpacing))
+            DropdownMenuGroup(MenuDefaults.groupShape(groupIndex, groups.size)) {
+                actions.forEachIndexed { index, action ->
+                    DropdownMenuItem(onClick = { dismiss(); action.run() }, text = { Text(action.label) },
+                        shape = MenuDefaults.itemShape(index, actions.size).shape, enabled = action.enabled,
+                        leadingIcon = { Icon(painterResource(action.icon), null, Modifier.size(MenuDefaults.LeadingIconSize)) })
+                }
+            }
+        }
+    }
+    GoalMoneyDialogs(model, status, hidden, adding, taking) { adding = false; taking = false }
+}
+
+private class GoalMenuAction(val label: String, val icon: org.jetbrains.compose.resources.DrawableResource, val enabled: Boolean = true, val run: () -> Unit)
 
 /** Edit, pause reminders, archive, and delete, kept out of the way of the set-aside actions. */
 @Composable

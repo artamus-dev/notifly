@@ -108,7 +108,7 @@ class HomeAccountsTest {
         }
     }
 
-    @Test fun reviewCountsRemainVisibleWhenClearedAndAmountsFitAdaptiveCards() {
+    @Test fun reviewSectionHidesWhenClearedAndAmountsFitAdaptiveCards() {
         accountRows.value = listOf(
             Account(1, "An exceptionally long wallet name that must truncate", AccountType.WALLET, balanceMinor = 9_000_000_000L),
             Account(2, "Card", AccountType.CARD, balanceMinor = 35000, creditLimitMinor = 100000))
@@ -124,7 +124,8 @@ class HomeAccountsTest {
         compose.onNodeWithContentDescription("Transactions, $count to review").assertExists()
         compose.runOnIdle { runBlocking { transactions.observeAll().first().forEach { transactions.delete(it.id) } } }
         compose.waitUntil { model.state.value.rows.isEmpty() }
-        compose.onNodeWithContentDescription("Transactions, 0 to review").assertExists().assertHasClickAction()
+        compose.onNodeWithContentDescription("Transactions, 0 to review").assertDoesNotExist()
+        compose.onNodeWithText("Review").assertDoesNotExist()
         compose.onNodeWithText("Card").performScrollTo()
         show("An exceptionally long wallet name that must truncate")
         var amountLayout: androidx.compose.ui.text.TextLayoutResult? = null
