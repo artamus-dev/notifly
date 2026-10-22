@@ -8,12 +8,19 @@ on:
 permissions:
   contents: read
 
+# The self-hosted Windows runner defaults to pwsh and resolves `bash` to WSL; these steps are Git Bash.
+# The 8.3 path avoids a space, which the runner would treat as the end of the executable.
+defaults:
+  run:
+    shell: C:/PROGRA~1/Git/bin/bash.exe --noprofile --norc -eo pipefail {0}
+
 jobs:
   update-metadata:
     name: Update changelog and source version
     permissions:
       contents: write
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
+    timeout-minutes: 10
     concurrency:
       group: release-metadata
       cancel-in-progress: false
@@ -40,7 +47,7 @@ jobs:
             git merge-base --is-ancestor "$RELEASE_TAG" HEAD
             gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp > "$RUNNER_TEMP/releases.json"
             git tag --merged HEAD > "$RUNNER_TEMP/merged-tags.txt"
-            python3 tools/update_release_metadata.py "$RUNNER_TEMP/releases.json" "$RUNNER_TEMP/merged-tags.txt"
+            python tools/update_release_metadata.py "$RUNNER_TEMP/releases.json" "$RUNNER_TEMP/merged-tags.txt"
             git add CHANGELOG.md VERSION
             if git diff --cached --quiet; then
               exit 0

@@ -1,0 +1,155 @@
+package ph.notifly.data.local
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import androidx.room.Room
+import androidx.room.useReaderConnection
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+/** Count archive bytes as well as decompressed entry sizes, including skips in legacy ZIP parsing. */
+internal fun boundedBackupInput(input: InputStream, maximum: Long): InputStream = object : InputStream() {
+    private var count = 0L
+    override fun read(): Int = input.read().also { if (it >= 0) { count++; require(count <= maximum) { "Backup is too large" } } }
+    override fun read(bytes: ByteArray, offset: Int, length: Int): Int {
+        if (length == 0) return 0
+        val size = minOf(length.toLong(), maximum - count + 1).toInt()
+        val result = input.read(bytes, offset, size)
+        if (result > 0) { count += result; require(count <= maximum) { "Backup is too large" } }
+        return result
+    }
+}
+
+/** Portable, password-encrypted backup; raw notification text and device lock keys are excluded. */
+object AppBackup {
+    const val EXTRA_RESTORE_FAILED = "ph.notifly.extra.RESTORE_FAILED"
+    private const val DATABASE_ENTRY = "notifly.db"
+    private const val PREFERENCES_ENTRY = "preferences.txt"
+    private const val MAX_DATABASE_BYTES = 512L * 1024 * 1024
+    private const val MAX_PREFERENCES_BYTES = 256L * 1024
+
+    fun export(context: Context, preferences: String, output: OutputStream, password: CharArray) = output.use {
+        val snapshot = File(context.cacheDir, "backup-${System.nanoTime()}.db")
+        val portableKey = BackupEncryption.databasePassword(password)
+        try {
+            require(preferences.toByteArray().size <= MAX_PREFERENCES_BYTES)
+            EncryptedDatabase.driver(context).open(context.getDatabasePath(DATABASE_NAME).path).use { source ->
+                EncryptedDatabase.export(source, snapshot, portableKey)
+            }
+            EncryptedDatabase.driver(portableKey).open(snapshot.path).use {
+                it.execSQL("UPDATE raw_captures SET body = NULL, extras = NULL")
+                it.execSQL("VACUUM")
+            }
+            require(snapshot.length() <= MAX_DATABASE_BYTES) { "Backup database is too large" }
+            ZipOutputStream(BackupEncryption.encrypt(output, password)).use { zip ->
+                zip.putNextEntry(ZipEntry(PREFERENCES_ENTRY))
+                zip.write(preferences.encodeToByteArray())
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry(DATABASE_ENTRY))
+                snapshot.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
+        } finally { portableKey.fill(0); EncryptedDatabase.delete(snapshot) }
+    }
+
+    class Staged internal constructor(internal val database: File, val preferences: String)
+
+    /** Legacy plaintext ZIPs are accepted only when the user explicitly selects that mode. */
+    suspend fun stage(context: Context, input: InputStream, password: CharArray, legacy: Boolean = false): Staged {
+        val portable = File.createTempFile("restore-input-", ".db", context.cacheDir)
+        val staged = context.getDatabasePath("restore-${System.nanoTime()}.db")
+        val portableKey = if (legacy) byteArrayOf() else BackupEncryption.databasePassword(password)
+        try {
+            var preferences: String? = null
+            val names = mutableSetOf<String>()
+            input.use { raw ->
+                val bounded = boundedBackupInput(raw, MAX_DATABASE_BYTES + MAX_PREFERENCES_BYTES + 2 * 1024 * 1024)
+                val decoded = if (legacy) bounded else BackupEncryption.decrypt(bounded, password)
+                decoded.use { authenticated ->
+                    val zip = ZipInputStream(authenticated)
+                    try {
+                        while (true) {
+                            val entry = zip.nextEntry ?: break
+                            require(!entry.isDirectory && names.add(entry.name)) { "Duplicate backup entry" }
+                            when (entry.name) {
+                                PREFERENCES_ENTRY -> preferences = zip.readCapped(MAX_PREFERENCES_BYTES).decodeToString(throwOnInvalidSequence = true)
+                                DATABASE_ENTRY -> portable.outputStream().use { zip.copyCapped(it, MAX_DATABASE_BYTES) }
+                                else -> error("Unexpected backup entry")
+                            }
+                        }
+                        require(names == setOf(DATABASE_ENTRY, PREFERENCES_ENTRY)) { "Not a Notifly backup" }
+                        // Verify the required final authentication chunk before opening any supplied SQLite file.
+                        authenticated.copyCapped(object : OutputStream() { override fun write(value: Int) {}
+                            override fun write(bytes: ByteArray, offset: Int, length: Int) {} }, 1024L * 1024)
+                    } finally { zip.close() }
+                }
+            }
+            val sourceDriver = if (legacy) BundledSQLiteDriver() else EncryptedDatabase.driver(portableKey)
+            sourceDriver.open(portable.path).use { connection ->
+                val version = connection.prepare("PRAGMA user_version").use { it.step(); it.getLong(0) }
+                // Room's downgrade fallback must never erase a newer, untrusted backup.
+                require(version in 1..DATABASE_VERSION) { "Unsupported backup version" }
+                // Room schema identity hashes do not validate triggers or views.
+                val extras = connection.prepare("SELECT COUNT(*) FROM sqlite_master WHERE type IN ('trigger', 'view')").use { it.step(); it.getLong(0) }
+                require(extras == 0L) { "Unexpected schema objects" }
+                // Force full Room schema validation rather than trusting a supplied identity hash.
+                connection.execSQL("DROP TABLE IF EXISTS room_master_table")
+            }
+            val room = getRoomDatabase(Room.databaseBuilder<AppDatabase>(context.applicationContext, portable.path), sourceDriver)
+            try { room.useReaderConnection { it.usePrepared("SELECT COUNT(*) FROM transactions") { it.step() } } }
+            finally { room.close() }
+            // Rewrap the portable database with this installation's random key. No plaintext intermediate.
+            EncryptedDatabase.driver(portableKey).open(portable.path).use { source ->
+                EncryptedDatabase.export(source, staged, StorageEncryption(context).databasePassword())
+            }
+            EncryptedDatabase.driver(context).open(staged.path).use { EncryptedDatabase.verify(it) }
+            return Staged(staged, checkNotNull(preferences))
+        } catch (e: Throwable) {
+            EncryptedDatabase.delete(staged)
+            throw e
+        } finally { portableKey.fill(0); EncryptedDatabase.delete(portable) }
+    }
+
+    fun replace(context: Context, staged: Staged, live: AppDatabase): Boolean {
+        live.close()
+        val target = context.getDatabasePath(DATABASE_NAME)
+        // The old WAL must be checkpointed by Room close before replacing its database.
+        if (!staged.database.renameTo(target)) return false
+        listOf("-wal", "-shm", "-journal").forEach { File(target.path + it).delete() }
+        EncryptedDatabase.delete(staged.database)
+        return true
+    }
+
+    fun restart(context: Context, activity: ComponentName, failed: Boolean): Nothing {
+        context.startActivity(Intent.makeRestartActivityTask(activity).putExtra(EXTRA_RESTORE_FAILED, failed))
+        Runtime.getRuntime().exit(0)
+        error("unreachable")
+    }
+
+    fun discard(staged: Staged) = EncryptedDatabase.delete(staged.database)
+
+    private inline fun <T> SQLiteConnection.use(block: (SQLiteConnection) -> T): T = try { block(this) } finally { close() }
+
+    private fun InputStream.readCapped(max: Long): ByteArray =
+        java.io.ByteArrayOutputStream().also { copyCapped(it, max) }.toByteArray()
+
+    private fun InputStream.copyCapped(output: OutputStream, max: Long) {
+        val buffer = ByteArray(64 * 1024)
+        var total = 0L
+        while (true) {
+            val count = read(buffer)
+            if (count < 0) break
+            total += count
+            require(total <= max) { "Backup entry is too large" }
+            output.write(buffer, 0, count)
+        }
+    }
+}

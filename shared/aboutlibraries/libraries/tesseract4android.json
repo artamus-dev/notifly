@@ -1,0 +1,7 @@
+{
+  "uniqueId": "cz.adaptech.tesseract4android:tesseract4android",
+  "name": "Tesseract4Android",
+  "description": "Android JNI wrapper for Tesseract OCR, version 4.9.0. Copyright 2019 Adaptech s.r.o. and Robert Pösel.",
+  "website": "https://github.com/adaptech-cz/Tesseract4Android",
+  "licenses": ["Apache-2.0"]
+}

@@ -49,7 +49,7 @@ internal fun TransactionImportScreen(model: TransactionImportModel, demo: Boolea
         if (wide) item {
             Text("$total transactions", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(Space.sm))
-            Text("Import for review. Nothing counts toward your balance until you confirm it.")
+            Text("Import for review. Nothing counts toward your balance until you confirm it, except transfers between your accounts.")
         }
         // The row count includes skipped duplicates.
         if (model.saving || model.importedCount != null) item { Column(
@@ -78,7 +78,7 @@ internal fun TransactionImportScreen(model: TransactionImportModel, demo: Boolea
         if (imported != null) item {
             Text("$imported transactions imported for review. ${total - imported} duplicates skipped.", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(Space.sm))
-            Text("Imported transactions need your review before they count toward your balance.")
+            Text("Imported transactions need your review before they count toward your balance, except transfers between your accounts.")
         }
         else if (total > 0 && !model.saving && wide) item {
             Text("Exact duplicates are skipped. Missing categories are added.", style = MaterialTheme.typography.bodyMedium,

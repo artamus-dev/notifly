@@ -1,0 +1,104 @@
+package ph.notifly.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.rememberNavController
+
+internal val topLevelRoutes = setOf("home", "transactions", "bills", "insights", "debts")
+internal val settingsPaneRoutes = setOf("appearance", "notifications", "accounts", "categories", "budgets", "pay-schedule", "account-review", "allow-list", "finance-apps", "log", "licenses", "bug-report")
+
+/** Owns route-return rules and adaptive pane selection; destination construction stays with the app. */
+internal class AppNavigation(
+    val controller: NavHostController,
+    private val wide: Boolean,
+    val transactionPane: MutableState<Long?>,
+    val billPane: MutableState<String?>,
+    val settingsPane: MutableState<String?>,
+    val debtPane: MutableState<Long?>,
+) {
+    private val route get() = controller.currentDestination?.route?.substringBefore('?')
+
+    val canClosePane get() = when (route) {
+        "bills" -> billPane.value != null
+        "debts" -> debtPane.value != null
+        "settings" -> settingsPane.value != null
+        else -> false
+    }
+
+    fun closePane() {
+        when (route) {
+            "bills" -> billPane.value = null
+            "debts" -> debtPane.value = null
+            "settings" -> settingsPane.value = null
+        }
+    }
+
+    fun open(target: String) {
+        when {
+            wide && route == "transactions" && target.startsWith("edit/") -> transactionPane.value = target.removePrefix("edit/").toLongOrNull()
+            route == "transactions" && target == "transactions" -> transactionPane.value = null
+            wide && route == "bills" && target.startsWith("bill/") -> billPane.value = target
+            route == "bills" && target == "bills" -> billPane.value = null
+            wide && route == "debts" && target.startsWith("debt/") -> debtPane.value = target.removePrefix("debt/").toLongOrNull()
+            route == "debts" && target == "debts" -> debtPane.value = null
+            wide && route == "settings" && target in settingsPaneRoutes -> settingsPane.value = target
+            route == "settings" && target == "settings" -> settingsPane.value = null
+            else -> navigate(target)
+        }
+    }
+
+    fun navigate(target: String) {
+        if (route == target) return
+        if (target == "goals" && route == "goal/{id}") {
+            if (!controller.popBackStack("goals", inclusive = false)) {
+                controller.navigate(target) { popUpTo("goal/{id}") { inclusive = true }; launchSingleTop = true }
+            }
+            return
+        }
+        if (target == "account/0" && route?.startsWith("onboarding/") == true) {
+            controller.navigate("home") { popUpTo(controller.graph.id) { inclusive = false } }
+        }
+        // The setup guide opens these lists as a step; only editors over Settings return to it.
+        if (target in listOf("accounts", "categories") && route != "setup-guide" &&
+            controller.previousBackStackEntry?.destination?.route?.substringBefore('?') == "settings") {
+            controller.popBackStack("settings", inclusive = false)
+            return
+        }
+        if (target.startsWith("debt/") && route in listOf("debt-edit/{id}", "pay-debt/{id}", "debt-review/{token}")) {
+            controller.popBackStack()
+            controller.navigate(target) { launchSingleTop = true; popUpTo("debt/{id}") { inclusive = true } }
+            return
+        }
+        if (target.startsWith("goal/") && route == "goal-edit/{id}") {
+            controller.popBackStack()
+            controller.navigate(target) { launchSingleTop = true; popUpTo("goal/{id}") { inclusive = true } }
+            return
+        }
+        if ((target == "accounts" && route == "account/{id}") ||
+            (target == "categories" && route == "category/{id}/{type}")) {
+            if (controller.popBackStack(target, inclusive = false)) return
+            if (target == "accounts" && controller.popBackStack()) return
+        }
+        controller.navigate(target) {
+            launchSingleTop = true
+            if (target.substringBefore('?') in topLevelRoutes) popUpTo(controller.graph.id) { inclusive = false }
+        }
+    }
+}
+
+/** The same saveable slots remain selected across window changes, with a fresh controller for each data mode. */
+@Composable
+internal fun rememberAppNavigation(demo: Boolean, wide: Boolean): AppNavigation {
+    val controller = key(demo) { rememberNavController() }
+    val transactionPane = rememberSaveable(demo) { mutableStateOf<Long?>(null) }
+    val billPane = rememberSaveable(demo) { mutableStateOf<String?>(null) }
+    val settingsPane = rememberSaveable(demo) { mutableStateOf<String?>(null) }
+    val debtPane = rememberSaveable(demo) { mutableStateOf<Long?>(null) }
+    return remember(controller, wide) { AppNavigation(controller, wide, transactionPane, billPane, settingsPane, debtPane) }
+}

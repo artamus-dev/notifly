@@ -18,6 +18,12 @@ interface TransactionRepository {
     /** Atomically appends drafts, skipping exact duplicates. Progress counts processed rows, starting at zero; only return means committed. */
     suspend fun importTransactions(transactions: List<Transaction>, onProgress: suspend (Int) -> Unit = {}): Int
     suspend fun delete(id: Long)
+    /**
+     * Runs [block] so every write it makes through this app's repositories commits together or not at all.
+     * A throw or cancellation inside [block] rolls all of them back, including sync-queue entries.
+     * Observers see nothing until the whole block commits. Implementations without a shared store just run [block].
+     */
+    suspend fun <T> atomically(block: suspend () -> T): T = block()
     /** Confirmed only. NEEDS_REVIEW must not move the headline balance. */
     fun observeConfirmedNetMinor(): Flow<Long>
 }

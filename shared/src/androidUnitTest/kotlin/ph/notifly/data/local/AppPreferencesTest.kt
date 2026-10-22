@@ -6,12 +6,14 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.PreferencesSerializer
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.stringPreferencesKey
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
@@ -28,6 +30,51 @@ import okio.FileSystem
 import okio.Path.Companion.toOkioPath
 
 class AppPreferencesTest {
+    @Test fun notificationSettingsPersistAndBackupExcludesDeliveryHistory() = runBlocking {
+        val store = memoryStore()
+        val prefs = AppPreferences(store)
+        assertEquals(ph.notifly.domain.model.NotificationSettings(), prefs.notificationSettings.first())
+        prefs.setReviewReminders(true)
+        prefs.setCaptureAlerts(true)
+        prefs.setBudgetAlerts(true)
+        prefs.setWeeklySummary(true)
+        prefs.setNotificationTime(20 * 60 + 15)
+        prefs.setBudgetAlertPercent(90)
+        prefs.setSummaryDay(5)
+        prefs.setGoalReminders(true)
+        prefs.markRoutineNotificationSent("2026-10-19", "2026-10-12", setOf("2026-10-01:monthly:90"))
+        prefs.setCaptureAlertSent(true)
+        val expected = ph.notifly.domain.model.NotificationSettings(true, true, true, true, 1215, 90, 5, goalReminders = true)
+        assertEquals(expected, AppPreferences(store).notificationSettings.first())
+        val restored = AppPreferences(memoryStore())
+        restored.restore(prefs.backup())
+        assertEquals(expected, restored.notificationSettings.first())
+        assertEquals(null, restored.routineNotificationSent.first())
+        assertEquals(null, restored.weeklySummarySent.first())
+        assertEquals(emptySet(), restored.budgetAlertsSent.first())
+        assertEquals(false, restored.captureAlertSent.first())
+        assertFailsWith<IllegalArgumentException> { prefs.setNotificationTime(1440) }
+        assertFailsWith<IllegalArgumentException> { prefs.setBudgetAlertPercent(0) }
+        assertFailsWith<IllegalArgumentException> { prefs.setSummaryDay(8) }
+        Unit
+    }
+
+    @Test fun recentSearchesAreLocalOrderedBoundedAndClearable() = runBlocking {
+        val store = memoryStore()
+        val preferences = AppPreferences(store)
+        preferences.rememberSearch("  Coffee, tea\n₱  ")
+        preferences.rememberSearch(" ")
+        assertEquals(listOf("Coffee, tea\n₱"), AppPreferences(store).recentSearches.first())
+        preferences.rememberSearch("Other")
+        preferences.rememberSearch("coffee, tea\n₱")
+        assertEquals(listOf("coffee, tea\n₱", "Other"), preferences.recentSearches.first())
+        preferences.clearRecentSearch("Other")
+        assertEquals(listOf("coffee, tea\n₱"), preferences.recentSearches.first())
+        repeat(12) { preferences.rememberSearch("Query $it") }
+        assertEquals((11 downTo 2).map { "Query $it" }, preferences.recentSearches.first())
+        preferences.clearRecentSearch()
+        assertEquals(emptyList(), AppPreferences(store).recentSearches.first())
+    }
     private fun failingStore(error: Throwable) = object : DataStore<Preferences> {
         override val data = flow<Preferences> { throw error }
         override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences) =
@@ -71,6 +118,20 @@ class AppPreferencesTest {
         }
     }
 
+    @Test fun usageStatisticsDefaultsOffAndPersistsIndependently() = runBlocking {
+        val store = memoryStore()
+        val preferences = AppPreferences(store)
+        assertEquals(false, preferences.usageStatistics.first())
+        preferences.setCrashReporting(true)
+        assertEquals(false, preferences.usageStatistics.first())
+        preferences.setUsageStatistics(true)
+        assertEquals(true, AppPreferences(store).usageStatistics.first())
+        preferences.setCrashReporting(false)
+        assertEquals(true, preferences.usageStatistics.first())
+        preferences.setUsageStatistics(false)
+        assertEquals(false, preferences.usageStatistics.first())
+    }
+
     @Test fun ioReadFailuresUseDefaults() = runBlocking {
         val preferences = AppPreferences(failingStore(IOException("read failed")))
 
@@ -78,7 +139,60 @@ class AppPreferencesTest {
         assertEquals(false, preferences.onboardingComplete.first())
         assertEquals(false, preferences.keepRawText.first())
         assertEquals(false, preferences.crashReporting.first())
+        assertEquals(false, preferences.usageStatistics.first())
         assertEquals(emptyList(), preferences.homeAccountOrder.first())
+    }
+
+    @Test fun unreadableLockSettingsStayLockedInsteadOfReadingAsNoPin() = runBlocking {
+        val preferences = AppPreferences(failingStore(IOException("read failed")))
+
+        assertEquals(PinState.Unreadable, preferences.pinState.first())
+        assertEquals(true, preferences.pinSet.first())
+        assertEquals(false, preferences.biometricUnlock.first())
+        assertEquals(PinResult.Unavailable, preferences.verifyPin("123456"))
+        assertFailsWith<IOException> { preferences.lockoutSeconds() }
+        // Non-IO failures are unreadable too: the gate must never fall open.
+        assertEquals(PinState.Unreadable, AppPreferences(failingStore(IllegalStateException("broken"))).pinState.first())
+    }
+
+    @Test fun halfWrittenOrUndecodablePinIsUnreadableNotOk() = runBlocking {
+        val hashOnly = memoryStore().also { store ->
+            store.updateData { it.toMutablePreferences().apply { set(stringPreferencesKey("pin_hash"), "AAAA") } }
+        }
+        val saltOnly = memoryStore().also { store ->
+            store.updateData { it.toMutablePreferences().apply { set(stringPreferencesKey("pin_salt"), "AAAA") } }
+        }
+        val garbage = memoryStore().also { store ->
+            store.updateData { it.toMutablePreferences().apply {
+                set(stringPreferencesKey("pin_hash"), "***"); set(stringPreferencesKey("pin_salt"), "AAAA")
+            } }
+        }
+        listOf(hashOnly, saltOnly, garbage).forEach { store ->
+            val preferences = AppPreferences(store)
+            assertEquals(PinState.Unreadable, preferences.pinState.first())
+            assertEquals(PinResult.Unavailable, preferences.verifyPin("123456"))
+        }
+        val fresh = AppPreferences(memoryStore())
+        assertEquals(PinState.None, fresh.pinState.first())
+        assertEquals(false, fresh.pinSet.first())
+        assertEquals(PinResult.Ok, fresh.verifyPin("123456"))
+    }
+
+    @Test fun lockStateRecoversWhenTheStoreReadsAgain() = runBlocking {
+        val backing = memoryStore().also { it.updateData { prefs -> prefs } }
+        val real = AppPreferences(backing)
+        real.setPin("123456")
+        var healthy = false
+        val flaky = object : DataStore<Preferences> {
+            override val data = flow { if (!healthy) throw IOException("transient") else emitAll(backing.data) }
+            override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences) = backing.updateData(transform)
+        }
+        val preferences = AppPreferences(flaky)
+        assertEquals(PinState.Unreadable, preferences.pinState.first())
+        healthy = true
+        assertEquals(PinState.Set, preferences.pinState.first())
+        assertEquals(PinResult.Wrong, preferences.verifyPin("000000"))
+        assertEquals(PinResult.Ok, preferences.verifyPin("123456"))
     }
 
     @Test fun nonIoReadFailuresAreRethrown() {
@@ -118,6 +232,28 @@ class AppPreferencesTest {
         assertEquals(30L, prefs.lockoutSeconds(now))
         assertEquals(0L, prefs.lockoutSeconds(now + kotlin.time.Duration.parse("31s")))
         assertEquals(PinResult.Ok, prefs.verifyPin("123456", now + kotlin.time.Duration.parse("31s")))
+        fun lockOut(at: kotlin.time.Instant): PinResult = runBlocking {
+            repeat(4) { assertEquals(PinResult.Wrong, prefs.verifyPin("000000", at)) }
+            prefs.verifyPin("000000", at)
+        }
+        var at = now + kotlin.time.Duration.parse("1m")
+        assertEquals(PinResult.LockedFor(30), lockOut(at))
+        at += kotlin.time.Duration.parse("31s")
+        assertEquals(PinResult.LockedFor(60), lockOut(at))
+        at += kotlin.time.Duration.parse("61s")
+        assertEquals(PinResult.LockedFor(120), lockOut(at))
+        repeat(5) { at += kotlin.time.Duration.parse("2h"); lockOut(at) }
+        at += kotlin.time.Duration.parse("2h")
+        assertEquals(PinResult.LockedFor(3840), lockOut(at))
+        at += kotlin.time.Duration.parse("2h")
+        assertEquals(PinResult.Ok, prefs.verifyPin("123456", at))
+        assertEquals(PinResult.LockedFor(30), lockOut(at))
+        at += kotlin.time.Duration.parse("31s")
+        assertEquals(PinResult.LockedFor(60), lockOut(at))
+        prefs.resetPinFailures()
+        assertEquals(60L, prefs.lockoutSeconds(at))
+        at += kotlin.time.Duration.parse("61s")
+        assertEquals(PinResult.LockedFor(30), lockOut(at))
         prefs.clearPin()
         assertEquals(false, prefs.pinSet.first())
         assertEquals(false, prefs.biometricUnlock.first())

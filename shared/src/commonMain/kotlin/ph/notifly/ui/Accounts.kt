@@ -11,7 +11,7 @@ enum class UtilizationLevel { NORMAL, ATTENTION, WARNING, ALERT }
 fun utilizationLevel(percent: Int): UtilizationLevel = when {
     percent >= 75 -> UtilizationLevel.ALERT
     percent >= 50 -> UtilizationLevel.WARNING
-    percent > 35 -> UtilizationLevel.ATTENTION
+    percent >= 30 -> UtilizationLevel.ATTENTION
     else -> UtilizationLevel.NORMAL
 }
 
@@ -38,11 +38,33 @@ data class AccountBalance(val account: Account, val estimate: Long) {
     }
 }
 
+/**
+ * A card's debt split by whether a statement has asked for it: [unbilledMinor] is installments billed to the
+ * card that haven't billed yet, [billedMinor] the rest, including purchases since the last statement. Utilization
+ * uses the whole debt, which is what the bank holds against the limit.
+ */
+data class CardDebtSplit(val unbilledMinor: Long, val billedMinor: Long)
+
+/** Null unless a card has unbilled installments; [unbilledMinor] is capped at the debt so the billed part is never negative. */
+fun AccountBalance.debtSplit(unbilledMinor: Long?): CardDebtSplit? {
+    if (account.type != AccountType.CARD || unbilledMinor == null || unbilledMinor <= 0) return null
+    val unbilled = minOf(unbilledMinor, estimate.coerceAtLeast(0L)).takeIf { it > 0 } ?: return null
+    return CardDebtSplit(unbilled, estimate - unbilled)
+}
+
 /** Net total of the accounts that count toward the headline balance; locked accounts are left out. */
 fun List<AccountBalance>.countedNet() = filter { !it.account.excludedFromBalance }.sumOf { it.netValue }
 
 /** Net total of the locked accounts, shown beside the headline instead of inside it. */
 fun List<AccountBalance>.lockedNet() = filter { it.account.excludedFromBalance }.sumOf { it.netValue }
+
+/** Signed total of review rows ([TransactionStatus.NEEDS_REVIEW]) shown under the headline; rows on locked accounts are left out like their balances. */
+fun pendingNet(rows: List<Transaction>, accounts: List<AccountBalance>): Long {
+    val locked = accounts.filter { it.account.excludedFromBalance }.map { it.account.id }.toSet()
+    return rows.filter { it.status == TransactionStatus.NEEDS_REVIEW && it.accountId !in locked }.sumOf {
+        when (it.type) { TransactionType.INCOME -> it.amountMinor; TransactionType.EXPENSE -> -it.amountMinor; TransactionType.TRANSFER -> -it.feeMinor }
+    }
+}
 
 /** Default Home order: cards first, then other accounts, locked accounts last; by name within each group. */
 internal val autoAccountOrder: Comparator<AccountBalance> = compareBy<AccountBalance>(
@@ -76,9 +98,23 @@ private fun countsToward(row: Transaction, account: Account) =
 /** Change to the displayed figure, which is debt for cards: money in lowers it. */
 private fun Account.balanceDelta(movement: Long) = if (type == AccountType.CARD) -movement else movement
 
-fun accountBalances(accounts: List<Account>, rows: List<Transaction>): List<AccountBalance> = accounts.map { account ->
-    val movement = rows.filter { countsToward(it, account) }.sumOf { accountMovement(it, account) }
-    AccountBalance(account, account.balanceMinor + account.balanceDelta(movement))
+fun accountBalances(accounts: List<Account>, rows: List<Transaction>): List<AccountBalance> {
+    val byId = accounts.withIndex().groupBy { it.value.id }
+    val movements = LongArray(accounts.size)
+    for (row in rows) {
+        if (row.status != TransactionStatus.CONFIRMED || row.currency != "PHP") continue
+        fun add(id: Long?) {
+            byId[id]?.forEach { (index, account) ->
+                if (row.occurredAt > account.balanceAsOf) movements[index] += accountMovement(row, account)
+            }
+        }
+        add(row.accountId)
+        // A self-transfer follows accountMovement's destination-first rule exactly once.
+        if (row.type == TransactionType.TRANSFER && row.toAccountId != row.accountId) add(row.toAccountId)
+    }
+    return accounts.mapIndexed { index, account ->
+        AccountBalance(account, account.balanceMinor + account.balanceDelta(movements[index]))
+    }
 }
 
 sealed interface AccountHistoryItem {

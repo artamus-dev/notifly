@@ -3,11 +3,13 @@ package ph.notifly.ui
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atTime
 import kotlinx.datetime.toInstant
+import ph.notifly.domain.model.Category
 import ph.notifly.domain.model.Transaction
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.TransactionType
@@ -15,6 +17,14 @@ import ph.notifly.domain.model.TransactionType
 class InsightsTest {
     private val zone = TimeZone.UTC
     private val today = LocalDate(2026, 9, 26)
+
+    @Test fun sankeyBucketsGetDistinctInnerPaletteIndices() {
+        val idx = sankeyBucketColorIndices(listOf("A", "L", "B"), 6)
+        assertEquals(3, idx.values.toSet().size)
+        assertTrue(idx.values.all { it in 1..4 })
+        val five = sankeyBucketColorIndices(listOf("A", "B", "C", "D", "E"), 7)
+        assertTrue(five.values.all { it in 1..5 })
+    }
 
     private fun row(
         day: String, amountMinor: Long, type: TransactionType = TransactionType.EXPENSE,
@@ -37,6 +47,23 @@ class InsightsTest {
         val shares = listOf("Food" to 500L, "Bills" to 300L, "Other" to 100L, "Gifts" to 60L, "Fees" to 40L)
         assertEquals(shares.take(2) + ("3 more" to 200L), chartSlices(shares, 2))
         assertEquals(shares, chartSlices(shares, 5))
+    }
+
+    @Test fun sankeyWeightsPreserveSmallSharesAndAvoidLongOverflow() {
+        assertEquals(0.0005f, sankeyWeight(1L, 2_000L))
+        assertEquals(0f, sankeyWeight(1L, 0L))
+        assertEquals(0f, sankeyWeight(0L, 1L))
+        assertEquals(1f, sankeyWeight(Long.MAX_VALUE - 1L, Long.MAX_VALUE))
+    }
+
+    @Test fun sankeyBalanceMappingHandlesEmptyAndOneSidedPeriodsExactly() {
+        assertEquals(SankeyBalanceAmounts(0L, 0L, 0L), sankeyBalanceAmounts(0L, 0L))
+        assertEquals(SankeyBalanceAmounts(500L, 0L, 500L), sankeyBalanceAmounts(500L, 0L))
+        assertEquals(SankeyBalanceAmounts(500L, 500L, 0L), sankeyBalanceAmounts(0L, 500L))
+        assertEquals(SankeyBalanceAmounts(Long.MAX_VALUE, 0L, 1L),
+            sankeyBalanceAmounts(Long.MAX_VALUE, Long.MAX_VALUE - 1L))
+        assertEquals(SankeyBalanceAmounts(Long.MAX_VALUE, Long.MAX_VALUE, 0L),
+            sankeyBalanceAmounts(0L, Long.MAX_VALUE))
     }
 
     @Test fun transferFeesGetTheirOwnShareSoCategoriesSumToSpent() {
@@ -90,6 +117,45 @@ class InsightsTest {
         assertEquals((200_000L - 134_999) / 5, m.perDayLeft(200_000))
         assertEquals(0L, m.perDayLeft(100_000))
         assertEquals(29, monthInsights(emptyList(), LocalDate(2028, 2, 1), zone).length)
+    }
+
+    @Test fun calendarMonthUsesMonthToDateAndSamePointLastMonth() {
+        val w = monthWindowInsights(listOf(
+            row("2026-09-01", 100), row("2026-09-26", 200), row("2026-09-27", 900),
+            row("2026-08-01", 300), row("2026-08-26", 400), row("2026-08-27", 900),
+            row("2026-09-15", 800, status = TransactionStatus.NEEDS_REVIEW),
+            row("2026-09-20", 500, TransactionType.INCOME),
+        ), today, zone)
+        assertEquals(LocalDate(2026, 9, 1), w.start)
+        assertEquals(today, w.end)
+        assertEquals(26, w.daily.size)
+        assertEquals(CashFlow(income = 500, spent = 300), w.current)
+        assertEquals(CashFlow(spent = 700), w.previous)
+    }
+
+    @Test fun calendarMonthCapsShortPreviousMonthAndCrossesYearBoundary() {
+        val march = monthWindowInsights(listOf(row("2028-02-29", 100), row("2028-03-01", 200),
+            row("2028-03-31", 300)), LocalDate(2028, 3, 31), zone)
+        assertEquals(CashFlow(spent = 100), march.previous)
+        assertEquals(CashFlow(spent = 500), march.current)
+        val january = monthWindowInsights(listOf(row("2025-12-01", 700), row("2025-12-02", 900),
+            row("2026-01-01", 400)), LocalDate(2026, 1, 1), zone)
+        assertEquals(1, january.days)
+        assertEquals(CashFlow(spent = 700), january.previous)
+        assertEquals(CashFlow(spent = 400), january.current)
+        assertEquals(CashFlow(), monthWindowInsights(emptyList(), today, zone).current)
+    }
+
+    @Test fun breakdownKeepsMonthComparisonStartAndSlotsCoverSelectedNames() {
+        val rows = listOf(row("2026-09-26", 100), row("2026-09-27", 900), row("2026-08-01", 300), row("2026-08-26", 400), row("2026-08-27", 900))
+        val w = monthWindowInsights(rows, today, zone)
+        assertEquals(LocalDate(2026, 8, 1), w.previousStart)
+        val share = subcategoryBreakdown(rows, "Food", emptySet(), w.start, w.end, zone, false, w.previousStart!!)
+        val default = subcategoryBreakdown(rows, "Food", emptySet(), w.start, w.end, zone, false)
+        assertEquals(w.previous.spent, share.sumOf { it.previous })
+        assertEquals(1300L, default.sumOf { it.previous })
+        val slots = categoryColorSlots(listOf(listOf("A"), listOf("B", "C")), 16)
+        assertEquals(3, slots.values.toSet().size)
     }
 
     @Test fun customRangeComparesAgainstSameLengthSpanBeforeIt() {
@@ -149,6 +215,54 @@ class InsightsTest {
         assertEquals(6, insights.confirmed)
         assertEquals(null, insights.monthlySpend[9])
         assertEquals(listOf(2026), insightYears(rows, zone))
+    }
+
+    private val tree = categoryTree(listOf(
+        Category(1, "Food", TransactionType.EXPENSE), Category(2, "Groceries", TransactionType.EXPENSE, parentId = 1),
+        Category(3, "Dining", TransactionType.EXPENSE, parentId = 1), Category(4, "Transport", TransactionType.EXPENSE)))
+    private val nested = listOf(
+        row("2026-09-26", 10_000, category = "Food"), row("2026-09-25", 4_000, category = "Groceries"),
+        row("2026-09-24", 6_000, category = "Dining"), row("2026-09-20", 5_000, category = "Transport"),
+        row("2026-09-10", 3_000, category = "Groceries"), row("2026-09-02", 2_000, category = "Dining"),
+    )
+
+    @Test fun parentRollsUpItsSubsAcrossRangeMonthAndYear() {
+        val parentOf = tree.parentOf
+        assertEquals(mapOf("Groceries" to "Food", "Dining" to "Food"), parentOf)
+        val range = rangeInsights(nested, LocalDate(2026, 9, 20), today, zone, parentOf = parentOf)
+        assertEquals(listOf("Food" to 20_000L, "Transport" to 5_000L), range.categories.map { it.category to it.spent })
+        assertEquals(range.current.spent, range.categories.sumOf { it.spent })
+        assertEquals(mapOf("Food" to 25_000L, "Transport" to 5_000L), monthInsights(nested, today, zone, parentOf).categories)
+        val year = yearInsights(nested, 2026, today, zone, parentOf)
+        assertEquals(listOf("Food" to 25_000L, "Transport" to 5_000L), year.categories.map { it.category to it.spent })
+        // Without the map nothing changes.
+        assertEquals(4, rangeInsights(nested, LocalDate(2026, 9, 1), today, zone).categories.size)
+    }
+
+    @Test fun aSubOfOneTypeDoesNotRollUpTheSameNameInTheOther() {
+        val mixed = categoryTree(listOf(
+            Category(1, "Housing", TransactionType.EXPENSE), Category(2, "Bills", TransactionType.EXPENSE, parentId = 1),
+            Category(3, "Bills", TransactionType.INCOME)))
+        assertEquals(mapOf("Bills" to "Housing"), mixed.parentOf)
+        assertEquals(emptyMap(), mixed.incomeParentOf)
+        val rows = listOf(row("2026-09-25", 4_000, category = "Bills"), row("2026-09-25", 9_000, TransactionType.INCOME, "Bills"))
+        val w = rangeInsights(rows, LocalDate(2026, 9, 20), today, zone, parentOf = mixed.parentOf, incomeParentOf = mixed.incomeParentOf)
+        assertEquals(listOf("Housing"), w.categories.map { it.category })
+        assertEquals(listOf("Bills"), w.incomeCategories.map { it.category })
+    }
+
+    @Test fun breakdownSharesSumToTheParentTotalAndLeaveTransferFeesAlone() {
+        val fee = Transaction(title = "[TEST] Move", amountMinor = 50_000, type = TransactionType.TRANSFER, status = TransactionStatus.CONFIRMED,
+            category = "Transfer", feeMinor = 1_500, occurredAt = LocalDate.parse("2026-09-25").atTime(LocalTime(12, 0)).toInstant(zone),
+            sourceApp = null, captureId = null, accountId = 1, toAccountId = 2)
+        val all = nested + fee
+        val start = LocalDate(2026, 9, 20)
+        val shares = subcategoryBreakdown(all, "Food", tree.subsOf.getValue(1), start, today, zone)
+        assertEquals(listOf("Food" to 10_000L, "Dining" to 6_000L, "Groceries" to 4_000L), shares.map { it.category to it.spent })
+        val rolled = rangeInsights(all, start, today, zone, parentOf = tree.parentOf)
+        assertEquals(rolled.categories.first { it.category == "Food" }.spent, shares.sumOf { it.spent })
+        assertEquals(1_500L, rolled.categories.first { it.category == TRANSFER_FEES }.spent)
+        assertEquals(null, shares.find { it.category == TRANSFER_FEES })
     }
 
     @Test fun percentChangeNeedsABaseline() {

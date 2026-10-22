@@ -1,0 +1,320 @@
+package ph.notifly.ui
+
+import android.os.Bundle
+import android.os.Parcel
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import ph.notifly.domain.model.TransactionType
+import kotlin.test.*
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+class SavedDraftRestoreTest {
+    /** What the framework does at process death: serialize the handle's state, then rebuild a handle from the bytes. */
+    private fun SavedStateHandle.afterProcessDeath(): SavedStateHandle {
+        val bundle = savedStateProvider().saveState()
+        val parcel = Parcel.obtain()
+        try {
+            parcel.writeBundle(bundle)
+            parcel.setDataPosition(0)
+            return SavedStateHandle.createHandle(parcel.readBundle(Bundle::class.java.classLoader), null)
+        } finally { parcel.recycle() }
+    }
+
+    @Test fun anUnsavedTransactionFormComesBackAfterProcessDeathWithTheSameDirtyBaseline() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val transactions = DemoTransactions()
+        val handle = SavedStateHandle()
+        val editor = EditorModel(transactions, 0L, ledger = DemoLedger(transactions), apps = DemoAllowList(), savedState = handle)
+        try {
+            runCurrent()
+            val loadedDate = editor.state.value.date
+            val loadedTime = editor.state.value.time
+            assertTrue(editor.state.value.loaded)
+            assertFalse(editor.state.value.dirty)
+            assertFalse(handle.contains("editor-draft"), "an untouched form leaves nothing behind")
+
+            // Changing the date resets the time, so the time is set as its own edit.
+            editor.edit(date = "2026-03-04")
+            editor.edit(title = "[TEST] lunch", amount = "123.45", type = TransactionType.EXPENSE, accountId = 1, time = "12:30")
+            runCurrent()
+            assertTrue(editor.state.value.dirty)
+
+            val restoredHandle = handle.afterProcessDeath()
+            val restored = EditorModel(transactions, 0L, ledger = DemoLedger(transactions), apps = DemoAllowList(), savedState = restoredHandle)
+            try {
+                runCurrent()
+                val s = restored.state.value
+                assertEquals("[TEST] lunch", s.title)
+                assertEquals("123.45", s.amount)
+                assertEquals(1L, s.accountId)
+                assertEquals("2026-03-04", s.date)
+                assertEquals("12:30", s.time)
+                assertTrue(s.dirty, "the restored form is still unsaved work")
+                assertTrue(s.loaded)
+                // Nothing was written to the ledger to make that happen.
+                assertTrue(transactions.observeAll().first().none { it.title == "[TEST] lunch" })
+                // Reverting every field to what was loaded makes it clean again, so the discard prompt stays honest.
+                restored.edit(date = loadedDate)
+                restored.edit(title = "", amount = "", accountId = null, time = loadedTime)
+                assertFalse(restored.state.value.dirty)
+            } finally { restored.viewModelScope.cancel() }
+        } finally { editor.viewModelScope.cancel(); Dispatchers.resetMain() }
+    }
+
+    @Test fun anEditedExistingTransactionRestoresOverTheStoredRowAndNeverKeepsRawNotificationText() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val transactions = DemoTransactions()
+        val captures = DemoCaptures()
+        val body = captures.observeLog().first().first { it.id == 1L }.body
+        val rowId = transactions.upsert(transactions.byId(2)!!.copy(id = 0, title = "[TEST] captured", captureId = 1L))
+        val row = transactions.byId(rowId)!!
+        val handle = SavedStateHandle()
+        val editor = EditorModel(transactions, row.id, captures, ledger = DemoLedger(transactions), apps = DemoAllowList(), savedState = handle)
+        try {
+            runCurrent()
+            editor.startEditing()
+            editor.edit(title = "[TEST] renamed")
+            runCurrent()
+            val saved = handle.afterProcessDeath()
+            val draft = saved.get<androidx.savedstate.SavedState>("editor-draft")!!
+            assertTrue(draft.toEditorDraft()!!.title == "[TEST] renamed")
+            assertNotNull(body)
+            (draft as Bundle).keySet().forEach { key -> assertFalse(draft.getString(key)?.contains(body!!) == true, "raw text must not reach saved state") }
+
+            val restored = EditorModel(transactions, row.id, captures, ledger = DemoLedger(transactions), apps = DemoAllowList(), savedState = saved)
+            try {
+                runCurrent()
+                assertEquals("[TEST] renamed", restored.state.value.title)
+                assertFalse(restored.state.value.viewing, "unsaved edits reopen in the editor, not the read-only view")
+                assertEquals(row.title, restored.state.value.original?.title)
+                assertTrue(restored.state.value.dirty)
+                assertEquals(body, restored.state.value.sourceText, "the notification text reloads from its capture instead")
+            } finally { restored.viewModelScope.cancel() }
+        } finally { editor.viewModelScope.cancel(); Dispatchers.resetMain() }
+    }
+
+    @Test fun aSavedFormDoesNotComeBackOnceItsRowIsGone() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val transactions = DemoTransactions()
+        val handle = SavedStateHandle()
+        handle.storeEditorDraft("editor-draft", EditorDraft("stale", "1.00", "Other", TransactionType.EXPENSE, "2026-03-04", "10:00", 1, null, null, null, "", null))
+        val missing = EditorModel(transactions, 987_654L, ledger = DemoLedger(transactions), apps = DemoAllowList(), savedState = handle)
+        try {
+            runCurrent()
+            assertEquals("Transaction no longer exists.", missing.state.value.error)
+            assertEquals("", missing.state.value.title)
+            assertFalse(handle.contains("editor-draft"))
+        } finally { missing.viewModelScope.cancel(); Dispatchers.resetMain() }
+    }
+
+    @Test fun validationOnAnUntouchedFormSurvivesProcessDeath() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val transactions = DemoTransactions()
+        val handle = SavedStateHandle()
+        val editor = EditorModel(transactions, 0L, ledger = DemoLedger(transactions), apps = DemoAllowList(), savedState = handle)
+        try {
+            runCurrent()
+            editor.save()
+            runCurrent()
+            assertFalse(editor.state.value.dirty)
+            assertNotNull(editor.state.value.titleError)
+            assertNotNull(editor.state.value.amountError)
+
+            val restored = EditorModel(transactions, 0L, ledger = DemoLedger(transactions), apps = DemoAllowList(), savedState = handle.afterProcessDeath())
+            try {
+                runCurrent()
+                assertEquals(editor.state.value.error, restored.state.value.error)
+                assertEquals(editor.state.value.titleError, restored.state.value.titleError)
+                assertEquals(editor.state.value.amountError, restored.state.value.amountError)
+                assertFalse(restored.state.value.dirty)
+            } finally { restored.viewModelScope.cancel() }
+        } finally { editor.viewModelScope.cancel(); Dispatchers.resetMain() }
+    }
+
+    @Test fun budgetEditsComeBackAfterProcessDeathAndSavedBudgetsAreUntouched() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val transactions = DemoTransactions()
+        val ledger = DemoLedger(transactions)
+        val handle = SavedStateHandle()
+        val model = BudgetsModel(ledger, handle)
+        try {
+            runCurrent()
+            model.monthlyDraft = "25000"
+            model.plannedIncomeDraft = "40000"
+            model.categoryDrafts[3L] = "1500"
+            model.addGroup()
+            model.updateGroup(model.groupDrafts!!.single().copy(name = "Needs", amount = "20", percent = true, categoryIds = setOf(3L, 4L)))
+            Snapshot.sendApplyNotifications()
+            runCurrent()
+
+            val restored = BudgetsModel(ledger, handle.afterProcessDeath())
+            try {
+                assertEquals("25000", restored.monthlyDraft)
+                assertEquals("40000", restored.plannedIncomeDraft)
+                assertEquals(mapOf(3L to "1500"), restored.categoryDrafts.toMap())
+                val group = restored.groupDrafts!!.single()
+                assertEquals(BudgetGroupDraft(group.id, "Needs", "20", true, setOf(3L, 4L)), group)
+                // A group added after restoring still gets its own temporary ID.
+                restored.addGroup()
+                assertEquals(2, restored.groupDrafts!!.map { it.id }.distinct().size)
+                // Discarding clears the saved copy too.
+                restored.discardDrafts()
+                Snapshot.sendApplyNotifications()
+                runCurrent()
+            } finally { restored.viewModelScope.cancel() }
+
+            model.discardDrafts()
+            Snapshot.sendApplyNotifications()
+            runCurrent()
+            assertFalse(handle.contains("budgets-draft"))
+        } finally { model.viewModelScope.cancel(); Dispatchers.resetMain() }
+    }
+
+    @Test fun billDraftsRestoreFieldsAndValidationWithoutChangingStoredBills() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val transactions = DemoTransactions()
+        val bills = DemoBills()
+        val ledger = DemoLedger(transactions)
+        try {
+            for (id in listOf(0L, 1L)) {
+                val before = bills.observeBills().first()
+                val handle = SavedStateHandle()
+                val editor = BillEditorModel(bills, ledger, id, savedState = handle)
+                try {
+                    runCurrent()
+                    editor.edit(name = "[TEST] unfinished", amount = "0.009", due = kotlinx.datetime.LocalDate(2027, 2, 3),
+                        repeat = ph.notifly.domain.model.BillRepeat.WEEKLY, category = "Other", accountId = null)
+                    editor.save()
+                    runCurrent()
+                    assertNotNull(editor.state.value.amountError)
+                    val restored = BillEditorModel(bills, ledger, id, savedState = handle.afterProcessDeath())
+                    try {
+                        runCurrent()
+                        assertEquals(editor.state.value, restored.state.value)
+                        assertEquals(before, bills.observeBills().first(), "restoration never writes a bill")
+                    } finally { restored.viewModelScope.cancel() }
+                } finally { editor.viewModelScope.cancel(); runCurrent() }
+            }
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun debtDraftsRestoreFieldsAndValidationWithoutChangingStoredDebts() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val transactions = DemoTransactions()
+        val debts = DemoDebts()
+        try {
+            val existing = debts.observeDebts().first().first().id
+            for (id in listOf(0L, existing)) {
+                val before = debts.observeDebts().first()
+                val handle = SavedStateHandle()
+                val editor = DebtEditorModel(debts, transactions, id, savedState = handle)
+                try {
+                    runCurrent()
+                    editor.edit(name = "[TEST] unfinished", counterparty = "[TEST] person", principal = "100.01", total = "90.02",
+                        installment = "25.33", count = "3", paidBefore = "1.23", fee = "2.21", feeUpfront = true,
+                        direction = ph.notifly.domain.model.DebtDirection.OWED_TO_ME, kind = ph.notifly.domain.model.DebtKind.INSTALLMENT,
+                        repeat = ph.notifly.domain.model.BillRepeat.WEEKLY, firstDue = kotlinx.datetime.LocalDate(2027, 2, 3), note = "[TEST] draft")
+                    editor.save()
+                    runCurrent()
+                    assertNotNull(editor.state.value.totalError)
+                    val restored = DebtEditorModel(debts, transactions, id, savedState = handle.afterProcessDeath())
+                    try {
+                        runCurrent()
+                        assertEquals(editor.state.value, restored.state.value)
+                        assertEquals(before, debts.observeDebts().first(), "restoration never writes a debt")
+                    } finally { restored.viewModelScope.cancel() }
+                } finally { editor.viewModelScope.cancel(); runCurrent() }
+            }
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun successfulBillAndDebtSavesClearPersistedDrafts() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val transactions = DemoTransactions()
+        val billHandle = SavedStateHandle()
+        val debtHandle = SavedStateHandle()
+        val bill = BillEditorModel(DemoBills(), DemoLedger(transactions), 0, savedState = billHandle)
+        val debt = DebtEditorModel(DemoDebts(), transactions, 0, savedState = debtHandle)
+        try {
+            runCurrent()
+            bill.edit(name = "[TEST] bill", amount = "123.45")
+            debt.edit(name = "[TEST] debt", kind = ph.notifly.domain.model.DebtKind.OPEN, principal = "100", total = "125")
+            runCurrent()
+            assertTrue(billHandle.contains("bill-draft:0"))
+            assertTrue(debtHandle.contains("debt-draft:0"))
+            bill.save(); debt.save()
+            runCurrent()
+            assertFalse(billHandle.afterProcessDeath().contains("bill-draft:0"))
+            assertFalse(debtHandle.afterProcessDeath().contains("debt-draft:0"))
+        } finally { bill.viewModelScope.cancel(); debt.viewModelScope.cancel(); runCurrent(); Dispatchers.resetMain() }
+    }
+
+    @Test fun goalDraftsRestoreFieldsAndValidationWithoutRepositoryWrites() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val goals = DemoGoals()
+        val ledger = DemoLedger(DemoTransactions())
+        val preferences = ph.notifly.data.local.AppPreferences(object : androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> {
+            private val values = kotlinx.coroutines.flow.MutableStateFlow(androidx.datastore.preferences.core.emptyPreferences())
+            override val data = values
+            override suspend fun updateData(transform: suspend (androidx.datastore.preferences.core.Preferences) -> androidx.datastore.preferences.core.Preferences) =
+                transform(values.value).also { values.value = it }
+        })
+        try {
+            preferences.setPaySchedule(ph.notifly.domain.model.PaySchedule.MonthDays(listOf(15, 30), ph.notifly.domain.model.WeekendRule.AS_SCHEDULED))
+            for (id in listOf(0L, 1L)) {
+                val before = goals.observeGoals().first()
+                val entries = goals.observeEntries().first()
+                val handle = SavedStateHandle()
+                val editor = GoalEditorModel(goals, ledger, preferences, id, savedState = handle)
+                try {
+                    runCurrent()
+                    editor.edit { copy(name = "[TEST] unfinished", target = "0.009", plan = ph.notifly.domain.model.GoalPlan.BY_CONTRIBUTION,
+                        deadline = kotlinx.datetime.LocalDate(2027, 2, 3), perCadence = "bad", cadence = ph.notifly.domain.model.GoalCadence.MONTHLY,
+                        accountId = 2L, remind = false, alreadySaved = "bad") }
+                    editor.save()
+                    runCurrent()
+                    assertNotNull(editor.state.value.targetError)
+                    assertNotNull(editor.state.value.perCadenceError)
+                    assertNotNull(editor.state.value.savedError)
+                    val restored = GoalEditorModel(goals, ledger, preferences, id, savedState = handle.afterProcessDeath())
+                    try {
+                        runCurrent()
+                        assertEquals(editor.state.value, restored.state.value)
+                        assertEquals(before, goals.observeGoals().first(), "restoration never writes a goal")
+                        assertEquals(entries, goals.observeEntries().first(), "restoration never writes an entry")
+                    } finally { restored.viewModelScope.cancel() }
+                    editor.edit { copy(name = "", target = "100.01", plan = ph.notifly.domain.model.GoalPlan.BY_DATE,
+                        deadline = null, perCadence = "25.33", accountId = null, alreadySaved = "1.23") }
+                    editor.save()
+                    runCurrent()
+                    assertNotNull(editor.state.value.nameError)
+                    assertNotNull(editor.state.value.deadlineError)
+                    val dated = GoalEditorModel(goals, ledger, preferences, id, savedState = handle.afterProcessDeath())
+                    try {
+                        runCurrent()
+                        assertEquals(editor.state.value, dated.state.value)
+                    } finally { dated.viewModelScope.cancel() }
+                    editor.edit { copy(name = "[TEST] saved", plan = ph.notifly.domain.model.GoalPlan.BY_CONTRIBUTION, remind = false) }
+                    editor.save()
+                    runCurrent()
+                    assertFalse(handle.afterProcessDeath().contains("goal-draft:$id"), "successful saves clear the draft")
+                } finally { editor.viewModelScope.cancel(); runCurrent() }
+            }
+        } finally { Dispatchers.resetMain() }
+    }
+
+}

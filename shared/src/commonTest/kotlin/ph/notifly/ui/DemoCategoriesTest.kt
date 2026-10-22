@@ -50,6 +50,24 @@ class DemoCategoriesTest {
         assertEquals("fOOD", transactions.byId(incomeId)!!.category)
     }
 
+    @Test fun subCategoryRulesAndPromotionOnDelete() = runTest {
+        val ledger = DemoLedger(DemoTransactions(emptyList()), DemoBills())
+        val all = ledger.observeCategories().first()
+        val food = all.first { it.type == TransactionType.EXPENSE && it.name == "Food" }
+        val bills = all.first { it.type == TransactionType.EXPENSE && it.name == "Bills" }
+        val income = all.first { it.type == TransactionType.INCOME }
+        val groceries = ledger.saveCategory(Category(name = "Groceries", type = TransactionType.EXPENSE, budgetMinor = 500, parentId = food.id))
+        // A sub keeps no budget of its own.
+        assertNull(ledger.observeCategories().first().first { it.id == groceries }.budgetMinor)
+        assertFailsWith<IllegalArgumentException> { ledger.saveCategory(Category(name = "Cafe", type = TransactionType.EXPENSE, parentId = groceries)) }
+        assertFailsWith<IllegalArgumentException> { ledger.saveCategory(Category(name = "Pay", type = TransactionType.EXPENSE, parentId = income.id)) }
+        assertFailsWith<IllegalArgumentException> { ledger.saveCategory(food.copy(parentId = food.id)) }
+        assertFailsWith<IllegalArgumentException> { ledger.saveCategory(food.copy(parentId = bills.id)) }
+        assertFailsWith<IllegalArgumentException> { ledger.saveCategory(Category(name = "Groceries", type = TransactionType.EXPENSE, parentId = bills.id)) }
+        ledger.deleteCategory(food.id, null)
+        assertNull(ledger.observeCategories().first().first { it.id == groceries }.parentId)
+    }
+
     private fun legacyTransaction(category: String, type: TransactionType) = Transaction(
         title = "[TEST] Legacy category", amountMinor = 100, type = type, status = TransactionStatus.CONFIRMED,
         category = category, occurredAt = Clock.System.now(), sourceApp = null, captureId = null, accountId = 1,

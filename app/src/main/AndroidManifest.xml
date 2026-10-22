@@ -6,6 +6,7 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Needed to list installed apps for the allow-list picker. Play Store
          requires a declared justification for this one. -->
     <uses-permission
@@ -167,10 +168,73 @@
             </intent-filter>
         </service>
 
+        <receiver android:name=".widget.CapturesWidgetReceiver" android:exported="false"
+            android:label="@string/widget_captures_label">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_captures" />
+        </receiver>
+        <receiver android:name=".widget.BillsWidgetReceiver" android:exported="false"
+            android:label="@string/widget_bills_label">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_bills" />
+        </receiver>
+        <receiver android:name=".widget.BudgetWidgetReceiver" android:exported="false"
+            android:label="@string/widget_budget_label">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_budget" />
+        </receiver>
+        <receiver android:name=".widget.GoalWidgetReceiver" android:exported="false"
+            android:label="@string/widget_goal_label">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_goal" />
+        </receiver>
+        <receiver android:name=".widget.GoalsWidgetReceiver" android:exported="false"
+            android:label="@string/widget_goals_label">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_goals" />
+        </receiver>
+        <!-- Rolls widget dates over at midnight and after clock or time-zone changes. -->
+        <receiver android:name=".widget.WidgetClockReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+        <!-- Goal reminder actions; only this app's immutable PendingIntents reach it. -->
+        <receiver android:name=".service.GoalReminderReceiver" android:exported="false" />
+        <!-- Fires the 9:00 bill reminder check; reboot and clock changes re-arm its alarm. -->
+        <receiver android:name=".service.BillReminderReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+        <!-- The launcher starts this when a budget widget is placed, so it must be exported. -->
+        <activity
+            android:name=".widget.BudgetWidgetSetupActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" /></intent-filter>
+        </activity>
+
+        <!-- The launcher starts this when a savings goal widget is placed, so it must be exported. -->
+        <activity
+            android:name=".widget.GoalWidgetSetupActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" /></intent-filter>
+        </activity>
+
         <!-- Bypasses SentryInitProvider's auto-init; CrashReporting.start() gates
              init on the user's opt-in preference instead. -->
         <meta-data android:name="io.sentry.auto-init" android:value="false" />
         <meta-data android:name="io.sentry.environment" android:value="${sentryEnvironment}" />
-        <meta-data android:name="io.sentry.auto-session-tracking.enable" android:value="true" />
+        <meta-data android:name="io.sentry.auto-session-tracking.enable" android:value="false" />
     </application>
 </manifest>

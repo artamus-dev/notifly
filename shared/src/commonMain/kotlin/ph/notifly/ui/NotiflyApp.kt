@@ -1,8 +1,13 @@
 package ph.notifly.ui
 
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.DrawableResource
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -10,6 +15,10 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -17,18 +26,24 @@ import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.*
 
 import androidx.compose.foundation.layout.*
+import kotlinx.datetime.LocalDate
 import androidx.compose.material3.*
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.adaptive.layout.AnimatedPane
+import androidx.compose.material3.adaptive.layout.ThreePaneScaffoldPaneScope
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffold
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldDefaults
+import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
+import androidx.compose.material3.adaptive.layout.ThreePaneScaffoldDestinationItem
 import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
 import androidx.compose.material3.adaptive.layout.calculateThreePaneScaffoldValue
 import androidx.compose.material3.adaptive.navigationsuite.ExperimentalMaterial3AdaptiveNavigationSuiteApi
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.*
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.text.TextAutoSize
@@ -42,36 +57,67 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapConcat
+import kotlinx.coroutines.flow.runningFold
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.billsNeedingAttention
 import ph.notifly.domain.model.debtStatuses
 import ph.notifly.domain.model.debtsNeedingAttention
+import ph.notifly.domain.model.GoalPlan
+import ph.notifly.domain.model.GoalState
+import ph.notifly.domain.model.GoalStatus
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.*
 import androidx.navigation.navArgument
 import androidx.savedstate.read
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
 import org.koin.compose.koinInject
 import ph.notifly.data.local.AppPreferences
+import ph.notifly.data.local.Appearance
+import ph.notifly.data.local.PinState
 import ph.notifly.domain.repository.*
 import ph.notifly.ui.theme.*
+
+internal fun <T> Flow<T>.retryOnReadFailure(): Flow<T> = retryWhen { cause, _ ->
+    if (cause !is Exception || cause is CancellationException) false else { delay(1_000); true }
+}
 
 /** Authentication lives only in this process and survives Activity configuration changes. */
 class AppSessionModel : ViewModel() {
     var unlocked by mutableStateOf(false)
+    // Last preference values seen. They seed the first frame after recreation: NavController.saveState() drops a restored back stack
+    // that a second recreation catches before NavHost sets its graph, and that happens while these are still loading.
+    var appearance: Appearance? = null
+    var onboarded: Boolean? = null
+    var pinState: PinState? = null
 }
 
 /** Demo repositories outlive Activity recreation (theme switch, fold, resize), so confirms aren't reseeded away. */
@@ -82,6 +128,7 @@ class DemoDataModel : ViewModel() {
         val bills = DemoBills(demoRows(kotlin.random.Random(seed)))
         val ledger = DemoLedger(transactions, bills)
         val debts = DemoDebts(demoRows(kotlin.random.Random(seed)))
+        val goals = DemoGoals()
         val apps = DemoAllowList()
     }
     private var data: Data? = null
@@ -116,6 +163,7 @@ fun NotiflyApp(
     buildLabel: String = "unknown",
     isDebugBuild: Boolean = false,
     crashReportingAvailable: Boolean = false,
+    accurateOcr: ph.notifly.data.share.AccurateOcrModel? = null,
     biometricAvailable: Boolean = false,
     authenticateBiometric: (onSuccess: () -> Unit) -> Unit = {},
     launchAnimation: LaunchAnimationState? = null,
@@ -126,11 +174,16 @@ fun NotiflyApp(
     shouldLockOnStop: () -> Boolean = { true },
     notificationsAllowed: Boolean = true,
     requestNotifications: () -> Unit = {},
+    sendTestReminder: () -> Unit = {},
+    sharedLoanDraft: androidx.savedstate.SavedState? = null,
+    onSharedLoanConsumed: (String) -> Unit = {},
     launchRoute: String? = null,
     launchRouteKey: Int = 0,
     onDarkChanged: (Boolean) -> Unit = {},
     messages: kotlinx.coroutines.flow.Flow<String> = kotlinx.coroutines.flow.emptyFlow(),
     onDemoChanged: (Boolean) -> Unit = {},
+    onUnlockedChanged: (Boolean) -> Unit = {},
+    contentOverlay: @Composable () -> Unit = {},
 ) {
     val preferences = koinInject<AppPreferences>()
     val realTransactions = koinInject<TransactionRepository>()
@@ -139,6 +192,8 @@ fun NotiflyApp(
     val realCaptures = koinInject<CaptureRepository>()
     val realBills = koinInject<BillRepository>()
     val realDebts = koinInject<DebtRepository>()
+    val realGoals = koinInject<GoalRepository>()
+    val catalog = koinInject<AppCatalogRepository>()
     var demo by rememberSaveable { mutableStateOf(demo) }
     var barsDarkOverride by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(demo) { onDemoChanged(demo) }
@@ -149,74 +204,39 @@ fun NotiflyApp(
     val ledger = demoData?.ledger ?: realLedger
     val bills = demoData?.bills ?: realBills
     val debts = demoData?.debts ?: realDebts
+    val goals = demoData?.goals ?: realGoals
     val apps = demoData?.apps ?: realApps
     val allowed by apps.observeAll().collectAsState(emptyList())
     val appLabels = remember(allowed) { allowed.associate { it.packageName to it.label } }
-    val appearance by preferences.appearance.collectAsState(null)
-    val onboarded by preferences.onboardingComplete.collectAsState(null)
-    val pinSet by preferences.pinSet.collectAsState(null)
-    val biometricUnlock by preferences.biometricUnlock.collectAsState(false)
     val session = viewModel { AppSessionModel() }
+    val appearance by preferences.appearance.collectAsState(session.appearance)
+    val onboarded by preferences.onboardingComplete.collectAsState(session.onboarded)
+    var lockRetry by remember { mutableIntStateOf(0) }
+    // A fresh Flow per retry: collectAsState only restarts for a different instance, and a failed read completes the old one.
+    val pinState by remember(preferences, lockRetry) { preferences.pinState.map { it } }.collectAsState(session.pinState)
+    val biometricUnlock by preferences.biometricUnlock.collectAsState(false)
+    SideEffect { appearance?.let { session.appearance = it }; onboarded?.let { session.onboarded = it }; pinState?.let { session.pinState = it } }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (shouldLockOnStop()) session.unlocked = false }
-    // A new controller per mode, so no screen keeps a ViewModel bound to the other mode's repositories.
-    val nav = key(demo) { rememberNavController() }
-    val entry by nav.currentBackStackEntryAsState()
-    // Query arguments dropped, so "transactions?filter={filter}" still compares as "transactions".
-    val route = entry?.destination?.route?.substringBefore('?')
-    // Two panes when the window (and any separating hinge) allows; the pane scaffolds below split on the same directive.
     val wide = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo()).maxHorizontalPartitions > 1
-    // Transaction shown beside the list on wide windows; 0 is a new one.
-    var paneId by rememberSaveable(demo) { mutableStateOf<Long?>(null) }
-    var billPane by rememberSaveable(demo) { mutableStateOf<String?>(null) }
-    var settingsPane by rememberSaveable(demo) { mutableStateOf<String?>(null) }
-    val closePane = if (route == "bills" && billPane != null) { { billPane = null } }
-        else if (route == "settings" && settingsPane != null) { { settingsPane = null } } else null
-    NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = closePane != null, onBackCompleted = { closePane?.invoke() })
+    val navigation = rememberAppNavigation(demo, wide)
+    val nav = navigation.controller
+    val entry by nav.currentBackStackEntryAsState()
+    val route = entry?.destination?.route?.substringBefore('?')
+    var paneId by navigation.transactionPane
+    var billPane by navigation.billPane
+    var settingsPane by navigation.settingsPane
+    var debtPane by navigation.debtPane
+    NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = navigation.canClosePane, onBackCompleted = navigation::closePane)
     val snackbar = remember { SnackbarHostState() }
     // Nothing shows before unlock; a PIN setting that has not loaded yet counts as locked.
-    val holdMessages = pinSet != false && !session.unlocked
-    LaunchedEffect(messages, holdMessages) { if (!holdMessages) messages.collect { snackbar.showSnackbar(it, duration = SnackbarDuration.Short) } }
+    val holdMessages = pinState != PinState.None && !session.unlocked
+    // Each message replaces the one showing, so the "Reading image…" progress never delays its result.
+    LaunchedEffect(messages, holdMessages) { if (!holdMessages) messages.collect { snackbar.currentSnackbarData?.dismiss(); launch { snackbar.showSnackbar(it, duration = SnackbarDuration.Short) } } }
     val scope = rememberCoroutineScope()
-    /**
-     * Opens [target], reusing the settings or list entry when returning from an editor.
-     * Account saves return to the previous screen if no account list is on the stack.
-     * Top-level destinations clear the earlier destination stack.
-     */
-    fun navigate(target: String) {
-        if (route == target) return
-        if (target in listOf("accounts", "categories") &&
-            nav.previousBackStackEntry?.destination?.route?.substringBefore('?') == "settings") {
-            nav.popBackStack("settings", inclusive = false)
-            return
-        }
-        // Leaving a debt editor for the debt replaces both, so Back from the debt never reopens the form.
-        if (target.startsWith("debt/") && route in listOf("debt-edit/{id}", "pay-debt/{id}")) {
-            nav.popBackStack()
-            nav.navigate(target) { launchSingleTop = true; popUpTo("debt/{id}") { inclusive = true } }
-            return
-        }
-        if ((target == "accounts" && route == "account/{id}") ||
-            (target == "categories" && route == "category/{id}/{type}")) {
-            if (nav.popBackStack(target, inclusive = false)) return
-            // Home also opens account details; return there after saving if no account list was opened.
-            if (target == "accounts" && nav.popBackStack()) return
-        }
-        nav.navigate(target) {
-            launchSingleTop = true
-            if (target.substringBefore('?') in listOf("home", "transactions", "bills", "insights", "debts")) popUpTo(nav.graph.id) { inclusive = false }
-        }
-    }
     val handle: (UiEvent) -> Unit = { event -> when (event) {
-        is UiEvent.Navigate -> when {
-            wide && route == "transactions" && event.route.startsWith("edit/") -> paneId = event.route.removePrefix("edit/").toLongOrNull()
-            route == "transactions" && event.route == "transactions" -> paneId = null
-            wide && route == "bills" && event.route.startsWith("bill/") -> billPane = event.route
-            route == "bills" && event.route == "bills" -> billPane = null
-            wide && route == "settings" && event.route in settingsPaneRoutes -> settingsPane = event.route
-            route == "settings" && event.route == "settings" -> settingsPane = null
-            else -> navigate(event.route)
-        }
-        is UiEvent.Message -> { if (event.undo != null) { paneId = null; navigate("transactions") }; scope.launch {
+        is UiEvent.Navigate -> navigation.open(event.route)
+        is UiEvent.Message -> { if (event.undo != null) { paneId = null; navigation.navigate("transactions") }; scope.launch {
             val undoable = event.undo != null || event.onUndo != null
             if (snackbar.showSnackbar(event.text, actionLabel = if (undoable) "Undo" else null, duration = if (undoable) SnackbarDuration.Long else SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
                 try { event.undo?.let { transactions.upsert(it) }; event.onUndo?.invoke() }
@@ -225,29 +245,81 @@ fun NotiflyApp(
             }
         }; Unit }
     } }
-    val topLevel = listOf("home", "transactions", "bills", "insights", "debts")
-    val railSecondary = listOf("appearance", "settings", "debt/{id}", "accounts", "categories", "budgets", "pay-schedule", "allow-list", "finance-apps", "licenses", "log")
+    val celebrationFlow = remember(goals, debts, transactions) {
+        combine(
+            combine(goals.observeGoals(), goals.observeEntries(), preferences.paySchedule, localToday()) { goalList, entries, schedule, today ->
+                goalList.map { GoalStatus(it, entries, schedule, today) }
+            },
+            combine(debts.observeDebts(), debts.observePayments(), transactions.observeAll(), localToday()) { debtList, payments, rows, today ->
+                debtStatuses(debtList, payments, rows, today)
+            },
+        ) { goalStatuses, debtStatusList -> celebrationSnapshot(goalStatuses, debtStatusList) }
+            .distinctUntilChanged()
+            .retryOnReadFailure()
+            .runningFold<CelebrationSnapshot, Pair<CelebrationSnapshot?, List<Celebration>>>(null to emptyList()) { (before, _), after ->
+                nextCelebrationState(before, after)
+            }
+            .flatMapConcat { it.second.asFlow() }
+    }
+    val queue = remember(goals, debts) { mutableStateListOf<Celebration>() }
+    LaunchedEffect(celebrationFlow) { celebrationFlow.collect { queue.add(it) } }
+    val hideAmounts by preferences.hideAmounts.collectAsState(true)
+    val goalStatuses by remember(goals) {
+        combine(goals.observeGoals(), goals.observeEntries(), preferences.paySchedule, localToday()) { g, e, s, day ->
+            g.filter { it.archivedAt == null }.map { GoalStatus(it, e, s, day) }.filter { it.state != GoalState.REACHED }
+                .sortedWith(compareBy({ it.goal.plan != GoalPlan.BY_DATE }, { it.goal.deadline }, { it.goal.name }))
+        }
+    }.retryOnReadFailure().collectAsState(emptyList())
+    val setupGuide = viewModel { SetupGuideModel(preferences, realLedger, realApps, realBills, realDebts, realGoals) }
+    Events(setupGuide, handle)
+    val guide by setupGuide.state.collectAsState()
+    // Optional so hosts that never show Settings need not bind a capture source; without one, permission alone counts.
+    val koin = org.koin.compose.getKoin()
+    val captureSource = remember(koin) { koin.getOrNull<ph.notifly.domain.source.TransactionSource>() }
+    val captureConnection = captureSource?.connection?.collectAsState()?.value ?: "Connected"
+    val setupProgress = remember(guide, permissionAvailable, captureConnection, batteryExempt) {
+        guide.progress(permissionAvailable && captureConnection == "Connected", batteryExempt)
+    }
+    val endTour = { demoModel.clear(); demo = false }
+    val railSecondary = listOf("setup-guide", "appearance", "notifications", "settings", "debt/{id}", "goals", "goal/{id}", "accounts", "categories", "budgets", "pay-schedule", "allow-list", "finance-apps", "licenses", "log")
     // No default-palette frame while the persisted theme or security state is still loading.
     val loadedAppearance = appearance ?: return
-    if (onboarded == null || pinSet == null) return
+    if (onboarded == null || pinState == null) return
     CompositionLocalProvider(LocalAppSnackbar provides snackbar, LocalSystemBarsDark provides { barsDarkOverride = it }) {
     NotiflyTheme(loadedAppearance.palette, loadedAppearance.themeMode, { dark -> onDarkChanged(barsDarkOverride ?: dark) }) {
         SideEffect { onReady() }
         val adaptiveType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
         val navigationSuiteType = when {
-            route in topLevel -> adaptiveType
+            route in topLevelRoutes -> adaptiveType
             route?.startsWith("onboarding") == true || route == "choose-apps" -> NavigationSuiteType.None
             // A rail stays put on read-only secondary screens so it can't skip an editor's discard prompt.
             adaptiveType != NavigationSuiteType.NavigationBar && route in railSecondary -> adaptiveType
             else -> NavigationSuiteType.None
         }
         val settingsPaneBodies: Map<String, @Composable (() -> Unit) -> Unit> = mapOf(
+            "bug-report" to { onBack ->
+                val reporter = koinInject<ph.notifly.domain.diagnostics.ErrorReporter>()
+                val m = viewModel(key = "settings-pane-bug-report") { BugReportModel(reporter, createSavedStateHandle()) }
+                val enabled by preferences.crashReporting.collectAsState(false)
+                val leave = { m.finish(); onBack() }
+                AppDestination(stringResource(Res.string.bug_title), snackbar, onBack = leave, sticky = true, maxWidth = FormWidth) {
+                    NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None),
+                        isBackEnabled = true, onBackCompleted = leave)
+                    BugReportScreen(m, crashReportingAvailable, enabled, leave)
+                }
+            },
             "appearance" to { onBack ->
                 val m = viewModel(key = "settings-pane-appearance") { SettingsModel(preferences) }; Events(m, handle)
                 AppDestination("Look & feel", snackbar, onBack = onBack, maxWidth = FormWidth) {
                     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None),
                         isBackEnabled = true, onBackCompleted = onBack)
                     AppearanceScreen(m)
+                }
+            },
+            "notifications" to { onBack ->
+                val m = viewModel(key = "settings-pane-notifications") { SettingsModel(preferences) }; Events(m, handle)
+                AppDestination("Notifications", snackbar, onBack = onBack, maxWidth = FormWidth) {
+                    NotificationSettingsScreen(m, notificationsAllowed, requestNotifications, sendTestReminder)
                 }
             },
             "accounts" to { onBack ->
@@ -259,7 +331,7 @@ fun NotiflyApp(
                 AppDestination("Categories", snackbar, onBack = onBack, maxWidth = FormWidth) { CategoriesScreen(m) }
             },
             "budgets" to { onBack ->
-                val m = viewModel(key = "settings-pane-budgets") { BudgetsModel(ledger) }; Events(m, handle)
+                val m = viewModel(key = "settings-pane-budgets") { BudgetsModel(ledger, createSavedStateHandle(), transactions, debts, preferences) }; Events(m, handle)
                 AppDestination("Budgets", snackbar, onBack = { m.discardDrafts(); onBack() }, sticky = true, maxWidth = FormWidth) { BudgetsScreen(m) }
             },
             "pay-schedule" to { onBack ->
@@ -271,11 +343,11 @@ fun NotiflyApp(
                 AppDestination("Assign accounts", snackbar, onBack = onBack, maxWidth = FormWidth) { AccountReviewScreen(m) }
             },
             "allow-list" to { onBack ->
-                val m = viewModel(key = "settings-pane-allow-list") { AllowListModel(apps) }; Events(m, handle)
+                val m = viewModel(key = "settings-pane-allow-list") { AllowListModel(apps, catalog) }; Events(m, handle)
                 AppDestination("Allowed apps", snackbar, onBack = onBack, maxWidth = FormWidth) { AllowListScreen(m) }
             },
             "finance-apps" to { onBack ->
-                val m = viewModel(key = "settings-pane-finance-apps") { AllowListModel(apps, finance = true) }; Events(m, handle)
+                val m = viewModel(key = "settings-pane-finance-apps") { AllowListModel(apps, catalog, finance = true) }; Events(m, handle)
                 AppDestination("Finance apps", snackbar, onBack = onBack, maxWidth = FormWidth) { AllowListScreen(m) }
             },
             "log" to { onBack ->
@@ -289,183 +361,291 @@ fun NotiflyApp(
                 AppDestination("Open source licenses", snackbar, onBack = onBack, maxWidth = FormWidth) { LicensesScreen() }
             },
         )
+        var navBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
         val destinations: @Composable (Modifier) -> Unit = { navModifier ->
             NavHost(
                 nav, startDestination = if (onboarded == true || demo) "home" else "onboarding/0",
-                modifier = navModifier,
+                modifier = navModifier.onGloballyPositioned { navBounds = it.boundsInWindow() },
+                // Back peels the current screen away over the previous one; predictive Back scrubs the same spec.
+                popEnterTransition = { EnterTransition.None },
+                popExitTransition = {
+                    if (!animationsEnabled) ExitTransition.None
+                    else scaleOut(tween(300, easing = FastOutSlowInEasing), targetScale = 0.9f) + fadeOut(tween(120, delayMillis = 180))
+                },
             ) {
                 // One route per page, so system and predictive Back step back through the flow.
                 composable("onboarding/{page}", arguments = listOf(navArgument("page") { type = NavType.IntType })) {
                     val m = viewModel { OnboardingModel(preferences) }; Events(m, handle)
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { Box(Modifier.widthIn(max = FormWidth).fillMaxSize()) {
-                        OnboardingScreen(m, it.arguments?.read { getInt("page") } ?: 0, requestPermission, permissionAvailable, batteryExempt, requestBatteryExemption)
-                    } }
+                    FoldableRegion(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.TopCenter) {
+                        Box(Modifier.widthIn(max = FormWidth).fillMaxSize()) {
+                            OnboardingScreen(m, it.arguments?.read { getInt("page") } ?: 0, requestPermission, permissionAvailable, batteryExempt, requestBatteryExemption)
+                        }
+                    }
                 }
-                composable("home") { val m = viewModel { HomeModel(transactions, apps, preferences, ledger, bills) }; Events(m, handle); HomeScreen(m, appLabels, snackbar, demo,
-                    allowed.filter { it.listening }.map { it.label }, permissionAvailable, requestPermission) }
-                composable("insights") { val m = viewModel { InsightsModel(transactions, preferences, ledger, debts) }; Events(m, handle)
-                    AppDestination("Insights", snackbar, actions = { SettingsAction() }, flexible = true, subtitle = if (demo) "Demo" else null) { InsightsScreen(m, appLabels) } }
+                composable("home") { val m = viewModel { HomeModel(transactions, apps, preferences, ledger, bills, debts = debts) }; Events(m, handle)
+                    val goalActions = viewModel { GoalsModel(goals, ledger, preferences) }; Events(goalActions, handle)
+                    HomeScreen(m, appLabels, snackbar, demo,
+                    allowed.filter { it.listening }.map { it.label }, permissionAvailable, requestPermission,
+                    settled = transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible, goals = goalStatuses, animated = animationsEnabled,
+                    setupCard = when {
+                        demo && guide.tour -> { { HomeTourCard({ navigation.navigate("setup-guide") }, endTour) } }
+                        !demo && guide.loaded && !guide.dismissed && !setupProgress.settled -> { {
+                            HomeSetupCard(setupProgress, SETUP_TOUR !in guide.read && setupProgress.done < 3, open = { navigation.navigate("setup-guide") },
+                                skip = setupGuide::dismiss, startTour = { demo = true; setupGuide.startTour() })
+                        } }
+                        else -> null
+                    }, goalsModel = goalActions) }
+                composable("setup-guide") {
+                    AppDestination("Setup guide", snackbar, onBack = { if (!nav.popBackStack()) navigation.navigate("home") }, maxWidth = FormWidth) {
+                        SetupGuideScreen(setupGuide, guide, setupProgress, demo, requestPermission, requestBatteryExemption,
+                            startTour = { demo = true; setupGuide.startTour() }, endTour = endTour)
+                    }
+                }
+                composable("insights?start={start}&end={end}", arguments = listOf(
+                    navArgument("start") { type = NavType.StringType; nullable = true; defaultValue = null },
+                    navArgument("end") { type = NavType.StringType; nullable = true; defaultValue = null })) { entry ->
+                    val start = entry.arguments?.read { getStringOrNull("start") }?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                    val end = entry.arguments?.read { getStringOrNull("end") }?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                    val m = viewModel { InsightsModel(transactions, preferences, ledger, debts) }; Events(m, handle)
+                    LaunchedEffect(start, end) { if (start != null && end != null && start <= end) m.select(InsightRange.Custom(start, end)) }
+                    AppDestination("Stats", snackbar, actions = { SettingsAction() }, flexible = true, subtitle = if (demo) "Demo" else null) { InsightsScreen(m, appLabels) } }
+                composable("insights/category/{id}?start={start}&end={end}&prev={prev}", arguments = listOf(
+                    navArgument("id") { type = NavType.LongType },
+                    navArgument("start") { type = NavType.IntType; defaultValue = -1 },
+                    navArgument("end") { type = NavType.IntType; defaultValue = -1 },
+                    navArgument("prev") { type = NavType.IntType; defaultValue = -1 })) {
+                    val id = it.arguments?.read { getLong("id") } ?: 0L
+                    val from = it.arguments?.read { getInt("start") } ?: -1
+                    val to = it.arguments?.read { getInt("end") } ?: -1
+                    val prev = it.arguments?.read { getInt("prev") } ?: -1
+                    val m = viewModel(key = "insights-category-$id") {
+                        CategoryBreakdownModel(transactions, preferences, ledger, debts, id,
+                            from.takeIf { d -> d >= 0 }?.let(LocalDate::fromEpochDays), to.takeIf { d -> d >= 0 }?.let(LocalDate::fromEpochDays),
+                            prev.takeIf { d -> d >= 0 }?.let(LocalDate::fromEpochDays))
+                    }; Events(m, handle)
+                    AppDestination("Breakdown", snackbar, onBack = { if (!nav.popBackStack()) navigation.navigate("insights") }, maxWidth = FormWidth) { CategoryBreakdownScreen(m) }
+                }
                 composable("year/{year}", arguments = listOf(navArgument("year") { type = NavType.IntType })) {
                     val year = it.arguments?.read { getInt("year") } ?: 0
-                    val m = viewModel(key = "year-$year") { YearModel(transactions, preferences, debts, year) }; Events(m, handle)
-                    YearReviewScreen(m, animationsEnabled) { if (!nav.popBackStack()) navigate("insights") }
+                    val m = viewModel(key = "year-$year") { YearModel(transactions, preferences, debts, year, ledger, goals) }; Events(m, handle)
+                    YearReviewScreen(m, animationsEnabled, onBudgets = { navigation.navigate("budgets") }) { if (!nav.popBackStack()) navigation.navigate("insights") }
                 }
                 composable("debts") { val m = viewModel { DebtsModel(debts, transactions, ledger, preferences) }; Events(m, handle)
-                    DebtsScreen(m, snackbar, demo) }
+                    val listHolder = rememberSaveableStateHolder()
+                    val s by m.state.collectAsState()
+                    // Keep pane composition stable across widths; compact windows show the selected pane.
+                    val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
+                    ListDetailPaneScaffold(directive,
+                        calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(),
+                            ThreePaneScaffoldDestinationItem(if (debtPane == null) ListDetailPaneScaffoldRole.List else ListDetailPaneScaffoldRole.Detail, debtPane)),
+                        listPane = { TouchSafePane { listHolder.SaveableStateProvider("list") { DebtsScreen(m, if (debtPane == null) snackbar else null, demo, animationsEnabled) } } },
+                        detailPane = { TouchSafePane {
+                            val selectedDebt = debtPane
+                            if (selectedDebt != null) key(selectedDebt) {
+                                val status = s.statuses.find { it.debt.id == selectedDebt }
+                                AppDestination(status?.debt?.name ?: "Debt", snackbar, onBack = { debtPane = null }, maxWidth = FormWidth,
+                                    actions = { status?.let { DebtDetailActions(m, it) } }) { DebtDetailScreen(m, s, selectedDebt, animationsEnabled) }
+                            }
+                            else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text("Select a debt", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        } }) }
                 composable("debt/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
                     val m = viewModel { DebtsModel(debts, transactions, ledger, preferences) }; Events(m, handle)
                     val s by m.state.collectAsState()
                     val status = s.statuses.find { row -> row.debt.id == id }
-                    AppDestination(status?.debt?.name ?: "Debt", snackbar, onBack = { if (!nav.popBackStack()) navigate("debts") }, maxWidth = FormWidth,
-                        actions = { status?.let { DebtDetailActions(m, it) } }) { DebtDetailScreen(m, s, id) } }
+                    AppDestination(status?.debt?.name ?: "Debt", snackbar, onBack = { if (!nav.popBackStack()) navigation.navigate("debts") }, maxWidth = FormWidth,
+                        actions = { status?.let { DebtDetailActions(m, it) } }) { DebtDetailScreen(m, s, id, animationsEnabled) } }
+                composable("debt-review/{token}", arguments = listOf(navArgument("token") { type = NavType.StringType })) {
+                    val token = it.arguments?.read { getString("token") }.orEmpty()
+                    val draft = sharedLoanDraft?.takeIf { value -> value.read { getStringOrNull("loanToken") } == token }
+                    val m = viewModel(key = "loan-review-$token") { DebtEditorModel(debts, transactions, 0, savedState = createSavedStateHandle(), initialDraft = draft, ledger = ledger) }; Events(m, handle)
+                    val state by m.state.collectAsState()
+                    LaunchedEffect(state.ready) { if (state.ready) onSharedLoanConsumed(token) }
+                    AppDestination("Review loan", snackbar, maxWidth = FormWidth, sticky = true,
+                        onBack = { if (!nav.popBackStack()) navigation.navigate("debts") }) { DebtEditorScreen(m) }
+                }
                 composable("debt-edit/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
-                    val m = viewModel { DebtEditorModel(debts, transactions, id) }; Events(m, handle)
+                    val m = viewModel { DebtEditorModel(debts, transactions, id, savedState = createSavedStateHandle(), ledger = ledger) }; Events(m, handle)
                     AppDestination(if (id == 0L) "New debt" else "Edit debt", snackbar, maxWidth = FormWidth, sticky = true,
-                        onBack = { if (!nav.popBackStack()) navigate("debts") }) { DebtEditorScreen(m) } }
+                        onBack = { if (!nav.popBackStack()) navigation.navigate("debts") }) { DebtEditorScreen(m) } }
+                composable("goals") { val m = viewModel { GoalsModel(goals, ledger, preferences) }; Events(m, handle)
+                    GoalsScreen(m, animationsEnabled) }
+                composable("goal/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
+                    val id = it.arguments?.read { getLong("id") } ?: 0L
+                    val m = viewModel { GoalsModel(goals, ledger, preferences) }; Events(m, handle)
+                    val s by m.state.collectAsState()
+                    val status = s.status(id)
+                    AppDestination(status?.goal?.name ?: "Goal", snackbar, onBack = { if (!nav.popBackStack()) navigation.navigate("goals") }, maxWidth = FormWidth,
+                        actions = { status?.let { GoalDetailActions(m, it) } }) { GoalDetailScreen(m, s, id, animationsEnabled) } }
+                composable("goal-edit/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
+                    val id = it.arguments?.read { getLong("id") } ?: 0L
+                    val m = viewModel { GoalEditorModel(goals, ledger, preferences, id, savedState = createSavedStateHandle()) }; Events(m, handle)
+                    LaunchedEffect(m) { m.requestNotifications.collect {
+                        scope.launch { preferences.setGoalReminders(true) }
+                        if (!notificationsAllowed) requestNotifications()
+                    } }
+                    AppDestination(if (id == 0L) "New goal" else "Edit goal", snackbar, maxWidth = FormWidth, sticky = true,
+                        onBack = { if (!nav.popBackStack()) navigation.navigate("goals") }) { GoalEditorScreen(m) } }
                 composable("pay-debt/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
-                    val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, debts = debts, payingDebtId = id) }; Events(m, handle)
-                    EditorDestination("Record payment", snackbar, m, appLabels) { if (!nav.popBackStack()) navigate("debts") } }
+                    val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, debts = debts, payingDebtId = id, savedState = createSavedStateHandle()) }; Events(m, handle)
+                    EditorDestination("Record payment", snackbar, m, appLabels) { if (!nav.popBackStack()) navigation.navigate("debts") } }
                 composable("bills") { val m = viewModel { BillsModel(bills, transactions, ledger, preferences, debts) }; Events(m, handle)
-                    val editors = viewModel(key = "bill-editors") { PaneEditors() }
+                    val editors = viewModel(key = "bill-editors") { PaneEditors(createSavedStateHandle()) }
+                    val listHolder = rememberSaveableStateHolder()
                     val paneEditor: @Composable (String) -> Unit = { args -> key(args) {
                         val id = args.substringBefore('?').removePrefix("bill/").toLongOrNull() ?: 0L
                         val due = args.substringAfter("?due=", "").takeIf { it.isNotEmpty() }
                             ?.let { runCatching { kotlinx.datetime.LocalDate.parse(it) }.getOrNull() }
-                        val editor = viewModel(viewModelStoreOwner = editors.owner(args)) { BillEditorModel(bills, ledger, id, due) }; Events(editor, handle)
+                        val editor = viewModel(viewModelStoreOwner = editors.owner(args)) { BillEditorModel(bills, ledger, id, due, savedState = editors.saved, savedKey = args) }; Events(editor, handle)
                         // Released once this pane is gone and no longer selected; a one/two-pane switch disposes it too but keeps it.
                         DisposableEffect(args) { onDispose { if (billPane != args) editors.release(args) } }
                         val detected = editor.state.collectAsState().value.reviewing
                         AppDestination(if (detected) "Review bill" else if (id == 0L) "Add bill" else "Edit bill", snackbar,
                             maxWidth = FormWidth, sticky = true, onBack = { billPane = null }) { BillEditorScreen(editor, appLabels) }
                     } }
-                    when {
-                        !wide && billPane != null -> paneEditor(billPane!!)
-                        wide -> {
-                            val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
-                            ListDetailPaneScaffold(directive,
-                                calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(), null),
-                                listPane = { AnimatedPane { BillsScreen(m, appLabels, if (billPane == null) snackbar else null, demo, notificationsAllowed, requestNotifications) } },
-                                detailPane = { AnimatedPane {
-                                    val selectedBill = billPane
-                                    if (selectedBill != null) paneEditor(selectedBill) else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                        Text("Select a bill", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                } })
-                        }
-                        else -> BillsScreen(m, appLabels, snackbar, demo, notificationsAllowed, requestNotifications)
-                    } }
+                    val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
+                    ListDetailPaneScaffold(directive,
+                        calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(),
+                            ThreePaneScaffoldDestinationItem(if (billPane == null) ListDetailPaneScaffoldRole.List else ListDetailPaneScaffoldRole.Detail, billPane)),
+                        listPane = { TouchSafePane { listHolder.SaveableStateProvider("list") { BillsScreen(m, appLabels, if (billPane == null) snackbar else null, demo, notificationsAllowed, requestNotifications) } } },
+                        detailPane = { TouchSafePane {
+                            val selectedBill = billPane
+                            if (selectedBill != null) paneEditor(selectedBill) else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text("Select a bill", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        } }) }
                 composable("bill/{id}?due={due}", arguments = listOf(navArgument("id") { type = NavType.LongType },
                     navArgument("due") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
                     val due = it.arguments?.read { if (contains("due")) getStringOrNull("due") else null }?.let { d -> runCatching { kotlinx.datetime.LocalDate.parse(d) }.getOrNull() }
-                    val m = viewModel { BillEditorModel(bills, ledger, id, due) }; Events(m, handle)
+                    val m = viewModel { BillEditorModel(bills, ledger, id, due, savedState = createSavedStateHandle()) }; Events(m, handle)
                     val detected = m.state.collectAsState().value.reviewing
                     AppDestination(if (detected) "Review bill" else if (id == 0L) "Add bill" else "Edit bill", snackbar, maxWidth = FormWidth, sticky = true,
-                        onBack = { if (!nav.popBackStack()) navigate("bills") }) { BillEditorScreen(m, appLabels) } }
+                        onBack = { if (!nav.popBackStack()) navigation.navigate("bills") }) { BillEditorScreen(m, appLabels) } }
                 composable("pay-bill/{id}?due={due}", arguments = listOf(navArgument("id") { type = NavType.LongType },
                     navArgument("due") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
                     val due = it.arguments?.read { if (contains("due")) getStringOrNull("due") else null }?.let { date -> runCatching { kotlinx.datetime.LocalDate.parse(date) }.getOrNull() }
-                    val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, bills = bills, billId = id, billDueOn = due, debts = debts) }; Events(m, handle)
-                    EditorDestination("Record payment", snackbar, m, appLabels) { if (!nav.popBackStack()) navigate("bills") } }
+                    val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, bills = bills, billId = id, billDueOn = due, debts = debts, savedState = createSavedStateHandle()) }; Events(m, handle)
+                    EditorDestination("Record payment", snackbar, m, appLabels) { if (!nav.popBackStack()) navigation.navigate("bills") } }
                 composable("transactions?filter={filter}", arguments = listOf(navArgument("filter") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                     val filter = if (it.arguments?.read { if (contains("filter")) getStringOrNull("filter") else null } == "review") TransactionFilters(needsReview = true) else TransactionFilters()
-                    val m = viewModel { TransactionsModel(transactions, ledger, bills, filter, debts) }; Events(m, handle)
-                    val editors = viewModel(key = "transaction-editors") { PaneEditors() }
+                    val m = viewModel { TransactionsModel(transactions, ledger, bills, filter, debts, preferences = if (demo) null else preferences) }; Events(m, handle)
+                    val editors = viewModel(key = "transaction-editors") { PaneEditors(createSavedStateHandle()) }
+                    // One composition and provider key across widths preserve scroll, selection and search.
+                    val listHolder = rememberSaveableStateHolder()
                     val paneEditor: @Composable (Long) -> Unit = { id -> key(id) {
-                        val em = viewModel(viewModelStoreOwner = editors.owner("pane-$id")) { EditorModel(transactions, id, captures, ledger = ledger, apps = apps, debts = debts) }; Events(em, handle)
+                        val em = viewModel(viewModelStoreOwner = editors.owner("pane-$id")) { EditorModel(transactions, id, captures, ledger = ledger, apps = apps, debts = debts, savedState = editors.saved, savedKey = "pane-$id") }; Events(em, handle)
                         DisposableEffect(id) { onDispose { if (paneId != id) editors.release("pane-$id") } }
                         EditorDestination(if (id == 0L) "Add transaction" else "Edit transaction", snackbar, em, appLabels, paneBack = true) { paneId = null }
                     } }
-                    // Folding to one pane keeps an open draft on screen rather than hiding it behind the list.
-                    if (!wide) paneId?.let { paneEditor(it) } ?: TransactionsScreen(m, appLabels, snackbar, demo)
-                    else {
-                        val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
-                        ListDetailPaneScaffold(directive,
-                            calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(), null),
-                            listPane = { AnimatedPane { TransactionsScreen(m, appLabels, if (paneId == null) snackbar else null, demo) } },
-                            detailPane = { AnimatedPane {
-                                paneId?.let { paneEditor(it) } ?: Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text("Select a transaction", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            } })
-                    }
+                    val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
+                    ListDetailPaneScaffold(directive,
+                        calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(),
+                            ThreePaneScaffoldDestinationItem(if (paneId == null) ListDetailPaneScaffoldRole.List else ListDetailPaneScaffoldRole.Detail, paneId)),
+                        listPane = { TouchSafePane { listHolder.SaveableStateProvider("list") { TransactionsScreen(m, appLabels, if (paneId == null) snackbar else null, demo) } } },
+                        detailPane = { TouchSafePane {
+                            paneId?.let { paneEditor(it) } ?: Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text("Select a transaction", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        } })
                 }
-                composable("settings") { val m = viewModel { SettingsModel(preferences) }; Events(m, handle)
+                composable("settings") { val m = viewModel { SettingsModel(preferences, accurateOcr) }; Events(m, handle)
                     // Drafts live in the retained model, so any way of leaving Budgets (system Back included) must discard them.
-                    val budgets = viewModel(key = "settings-pane-budgets") { BudgetsModel(ledger) }
+                    val budgets = viewModel(key = "settings-pane-budgets") { BudgetsModel(ledger, createSavedStateHandle(), transactions, debts, preferences) }
                     LaunchedEffect(settingsPane) { if (settingsPane != "budgets") budgets.discardDrafts() }
-                    val leave = { if (!nav.popBackStack()) navigate("home") }
+                    val leave = { if (!nav.popBackStack()) navigation.navigate("home") }
+                    val listHolder = rememberSaveableStateHolder()
                     val settingsList: @Composable () -> Unit = {
                         SettingsScreen(m, permissionAvailable, requestPermission, versionName, isDebugBuild, biometricAvailable, authenticateBiometric,
                             buildLabel = buildLabel, crashReportingAvailable = crashReportingAvailable, ledger = ledger, demo = demo, onDemo = { if (!it) demoModel.clear(); demo = it }, transactions = transactions, allowDataTransfer = !demo, notificationsAllowed = notificationsAllowed, requestNotifications = requestNotifications,
-                            onDataMessage = { snackbar.showSnackbar(it) })
+                            onDataMessage = { snackbar.showSnackbar(it) }, setupSummary = if (guide.loaded) setupSummary(setupProgress) else null)
                     }
-                    if (!wide) settingsPane?.let { settingsPaneBodies[it] }?.invoke { settingsPane = null }
-                        ?: AppDestination("Settings", snackbar, onBack = leave, maxWidth = FormWidth, content = settingsList)
-                    else {
-                        val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
-                        ListDetailPaneScaffold(directive,
-                            calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(), null),
-                            listPane = { AnimatedPane { AppDestination("Settings", if (settingsPane == null) snackbar else null, onBack = leave, maxWidth = FormWidth, content = settingsList) } },
-                            detailPane = { AnimatedPane {
-                                val selectedSetting = settingsPane
-                                if (selectedSetting == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text("Choose a setting", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                } else settingsPaneBodies[selectedSetting]?.invoke { settingsPane = null }
-                            } })
-                    } }
-                composable("appearance") { settingsPaneBodies.getValue("appearance").invoke { if (!nav.popBackStack()) navigate("settings") } }
-                composable("budgets") { settingsPaneBodies.getValue("budgets").invoke { if (!nav.popBackStack()) navigate("home") } }
-                composable("pay-schedule") { settingsPaneBodies.getValue("pay-schedule").invoke { if (!nav.popBackStack()) navigate("settings") } }
-                composable("allow-list") { settingsPaneBodies.getValue("allow-list").invoke { if (!nav.popBackStack()) navigate("home") } }
-                composable("choose-apps") { val m = viewModel { AllowListModel(apps) }; Events(m, handle)
+                    val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
+                    ListDetailPaneScaffold(directive,
+                        calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(),
+                            ThreePaneScaffoldDestinationItem(if (settingsPane == null) ListDetailPaneScaffoldRole.List else ListDetailPaneScaffoldRole.Detail, settingsPane)),
+                        listPane = { TouchSafePane { listHolder.SaveableStateProvider("list") { AppDestination("Settings", if (settingsPane == null) snackbar else null, onBack = leave, maxWidth = FormWidth, content = settingsList) } } },
+                        detailPane = { TouchSafePane {
+                            val selectedSetting = settingsPane
+                            if (selectedSetting == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text("Choose a setting", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else settingsPaneBodies[selectedSetting]?.invoke { settingsPane = null }
+                        } }) }
+                composable("appearance") { settingsPaneBodies.getValue("appearance").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
+                composable("notifications") { settingsPaneBodies.getValue("notifications").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
+                composable("bug-report") { settingsPaneBodies.getValue("bug-report").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
+                composable("budgets") { settingsPaneBodies.getValue("budgets").invoke { if (!nav.popBackStack()) navigation.navigate("home") } }
+                composable("pay-schedule") { settingsPaneBodies.getValue("pay-schedule").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
+                composable("allow-list") { settingsPaneBodies.getValue("allow-list").invoke { if (!nav.popBackStack()) navigation.navigate("home") } }
+                composable("choose-apps") { val m = viewModel { AllowListModel(apps, catalog) }; Events(m, handle)
                     val finish = viewModel { OnboardingModel(preferences) }; Events(finish, handle)
-                    Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) { Box(Modifier.widthIn(max = FormWidth).fillMaxSize()) {
-                        AllowListScreen(m, onFinish = finish::finish)
-                    } } }
-                composable("finance-apps") { settingsPaneBodies.getValue("finance-apps").invoke { if (!nav.popBackStack()) navigate("home") } }
+                    val setup = viewModel(key = "choose-apps-setup") { AccountSetupModel(catalog, ledger, apps, null) }
+                    val setupState by setup.state.collectAsState()
+                    FoldableRegion(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+                        Box(Modifier.widthIn(max = FormWidth).fillMaxSize()) {
+                            AllowListScreen(m, onFinish = { if (setupState.pending) navigation.navigate("setup-accounts?onboarding=true") else finish.finish() })
+                        }
+                    } }
+                composable("setup-accounts?apps={apps}&onboarding={onboarding}", arguments = listOf(
+                    navArgument("apps") { type = NavType.StringType; nullable = true; defaultValue = null },
+                    navArgument("onboarding") { type = NavType.BoolType; defaultValue = false })) { entry ->
+                    val targets = entry.arguments?.read { if (contains("apps")) getStringOrNull("apps") else null }?.split(',')?.toSet()
+                    val onboarding = entry.arguments?.read { getBoolean("onboarding") } ?: false
+                    val m = viewModel { AccountSetupModel(catalog, ledger, apps, targets, createSavedStateHandle()) }; Events(m, handle)
+                    val finish = viewModel { OnboardingModel(preferences) }; Events(finish, handle)
+                    val done: () -> Unit = { if (onboarding) finish.finish() else if (!nav.popBackStack()) navigation.navigate("home") }
+                    if (onboarding) FoldableRegion(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+                        Box(Modifier.widthIn(max = FormWidth).fillMaxSize()) { AccountSetupScreen(m, done) }
+                    } else AppDestination("Set up accounts", snackbar, onBack = done, maxWidth = FormWidth, sticky = true) { AccountSetupScreen(m, done) } }
+                composable("finance-apps") { settingsPaneBodies.getValue("finance-apps").invoke { if (!nav.popBackStack()) navigation.navigate("home") } }
                 composable("edit/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
-                    val m = viewModel { EditorModel(transactions, id, captures, ledger = ledger, apps = apps, debts = debts) }; Events(m, handle)
-                    EditorDestination(if (id == 0L) "Add transaction" else "Edit transaction", snackbar, m, appLabels) { if (!nav.popBackStack()) navigate("home") }
+                    val m = viewModel { EditorModel(transactions, id, captures, ledger = ledger, apps = apps, debts = debts, savedState = createSavedStateHandle()) }; Events(m, handle)
+                    EditorDestination(if (id == 0L) "Add transaction" else "Edit transaction", snackbar, m, appLabels) { if (!nav.popBackStack()) navigation.navigate("home") }
                 }
                 composable("import") {
                     val m = viewModel { TransactionImportModel(transactions, ledger) }
-                    ImportDestination(m, snackbar, demo, onReview = { navigate("transactions") }) {
-                        if (!nav.popBackStack()) navigate("settings")
+                    ImportDestination(m, snackbar, demo, onReview = { navigation.navigate("transactions") }) {
+                        if (!nav.popBackStack()) navigation.navigate("settings")
                     }
                 }
-                composable("accounts") { settingsPaneBodies.getValue("accounts").invoke { if (!nav.popBackStack()) navigate("settings") } }
+                composable("accounts") { settingsPaneBodies.getValue("accounts").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
                 composable("account/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val m = viewModel { LedgerSettingsModel(ledger, apps) }; Events(m, handle)
                     AppDestination("Account details", snackbar, maxWidth = FormWidth, sticky = true, onBack = { nav.popBackStack() }) { AccountEditorScreen(m, it.arguments?.read { getLong("id") } ?: 0L) } }
-                composable("categories") { settingsPaneBodies.getValue("categories").invoke { if (!nav.popBackStack()) navigate("settings") } }
+                composable("categories") { settingsPaneBodies.getValue("categories").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
                 composable("category/{id}/{type}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val m = viewModel { LedgerSettingsModel(ledger, apps) }; Events(m, handle)
                     AppDestination("Category details", snackbar, maxWidth = FormWidth, sticky = true, onBack = { nav.popBackStack() }) {
                         CategoryEditorScreen(m, it.arguments?.read { getLong("id") } ?: 0L,
                             ph.notifly.domain.model.TransactionType.valueOf(it.arguments?.read { getString("type") } ?: "EXPENSE")) } }
-                composable("account-review") { settingsPaneBodies.getValue("account-review").invoke { if (!nav.popBackStack()) navigate("settings") } }
+                composable("account-review") { settingsPaneBodies.getValue("account-review").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
                 composable("draft/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
-                    val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, draftId = it.arguments?.read { getLong("id") }, debts = debts) }; Events(m, handle)
+                    val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, draftId = it.arguments?.read { getLong("id") }, debts = debts, savedState = createSavedStateHandle()) }; Events(m, handle)
                     EditorDestination("Review transaction", snackbar, m, appLabels) { nav.popBackStack() } }
-                composable("log") { settingsPaneBodies.getValue("log").invoke { if (!nav.popBackStack()) navigate("home") } }
-                composable("licenses") { settingsPaneBodies.getValue("licenses").invoke { if (!nav.popBackStack()) navigate("settings") } }
+                composable("log") { settingsPaneBodies.getValue("log").invoke { if (!nav.popBackStack()) navigation.navigate("home") } }
+                composable("licenses") { settingsPaneBodies.getValue("licenses").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
                 composable("from-log/{captureId}", arguments = listOf(navArgument("captureId") { type = NavType.LongType })) {
-                    val m = viewModel { EditorModel(transactions, 0L, captures, it.arguments?.read { getLong("captureId") }, ledger, apps, debts = debts) }; Events(m, handle)
-                    EditorDestination("Add transaction", snackbar, m, appLabels) { if (!nav.popBackStack()) navigate("home") }
+                    val m = viewModel { EditorModel(transactions, 0L, captures, it.arguments?.read { getLong("captureId") }, ledger, apps, debts = debts, savedState = createSavedStateHandle()) }; Events(m, handle)
+                    EditorDestination("Add transaction", snackbar, m, appLabels) { if (!nav.popBackStack()) navigation.navigate("home") }
                 }
             }
         }
-        LaunchedEffect(launchRoute, launchRouteKey) { if (launchRoute != null && onboarded == true) navigate(launchRoute) }
-        val locked = pinSet == true && !session.unlocked
+        LaunchedEffect(launchRoute, launchRouteKey) { if (launchRoute != null && onboarded == true) navigation.navigate(launchRoute) }
+        // Any way out of a demo the guide started (its button, the Settings switch, or the process ending) lands back on the guide.
+        LaunchedEffect(navigation, demo, guide.tour) {
+            if (!demo && guide.tour && onboarded == true) { setupGuide.endTour(); navigation.navigate("setup-guide") }
+        }
+        val locked = pinState.let { it != null && it != PinState.None } && !session.unlocked
+        SideEffect { onUnlockedChanged(!locked && pinState != null) }
         val navItems = listOf(
             Triple("home", "Home", Res.drawable.symbol_home to Res.drawable.symbol_home_filled),
-            Triple("insights", "Insights", Res.drawable.symbol_pie_chart to Res.drawable.symbol_pie_chart_filled),
+            Triple("insights", "Stats", Res.drawable.symbol_insert_chart to Res.drawable.symbol_insert_chart_filled),
             Triple("transactions", "Transactions", Res.drawable.symbol_receipt_long to Res.drawable.symbol_receipt_long_filled),
             Triple("bills", "Bills", Res.drawable.symbol_event_upcoming to Res.drawable.symbol_event_upcoming_filled),
             Triple("debts", "Debts", Res.drawable.symbol_handshake to Res.drawable.symbol_handshake_filled),
@@ -479,11 +659,11 @@ fun NotiflyApp(
         val fabInRail = showRail && route in listOf("transactions", "bills")
         val reviewCount by remember(transactions) { transactions.observeByStatus(TransactionStatus.NEEDS_REVIEW).map { it.size } }.collectAsState(0)
         val draftCount by remember(ledger) { ledger.observeDrafts().map { it.size } }.collectAsState(0)
-        val billCount by remember(bills) { bills.observeBills().combine(localToday(), ::billsNeedingAttention) }.collectAsState(0)
+        val billCount by remember(bills) { bills.observeBills().combine(localToday(), ::billsNeedingAttention).flowOn(Dispatchers.Default) }.collectAsState(0)
         val debtCount by remember(debts, transactions) {
             combine(debts.observeDebts(), debts.observePayments(), transactions.observeAll(), localToday()) { d, p, t, today ->
-                debtsNeedingAttention(debtStatuses(d, p, t), today)
-            }
+                debtsNeedingAttention(debtStatuses(d, p, t, today), today)
+            }.flowOn(Dispatchers.Default)
         }.collectAsState(0)
         // Each tab flags only its own work, so one pending item never badges two tabs.
         /**
@@ -523,7 +703,7 @@ fun NotiflyApp(
                 }
             }) {
                 navItems.forEach { (target, label, icon) ->
-                    WideNavigationRailItem(selected = route == target, onClick = { scope.launch { railState.collapse() }; navigate(target) }, railExpanded = railExpanded,
+                    WideNavigationRailItem(selected = route == target, onClick = { scope.launch { railState.collapse() }; navigation.navigate(target) }, railExpanded = railExpanded,
                         // The visible label names the item, so the icon stays silent.
                         icon = { BadgedBox(badge = { attention(target)?.let { NavBadge(it) } }) { Icon(painterResource(if (route == target) icon.second else icon.first), null) } },
                         // One line that shrinks at large font scales, instead of breaking "Transactions" mid-word.
@@ -532,12 +712,13 @@ fun NotiflyApp(
             }
             Box(Modifier.weight(1f).then(if (showRail) Modifier.consumeWindowInsets(WideNavigationRailDefaults.windowInsets.only(WindowInsetsSides.Start)) else Modifier)) {
               CompositionLocalProvider(LocalFabInRail provides fabInRail, LocalAppLocked provides locked,
+                  LocalEntranceHeld provides (locked || launchAnimation?.complete == false),
                   LocalBottomNavigationClearance provides if (compact) 88.dp else 0.dp,
-                  LocalOpenSettings provides { navigate("settings") }) {
+                  LocalOpenSettings provides { navigation.navigate("settings") }) {
                 Box(Modifier.fillMaxSize()) {
                     destinations(Modifier.fillMaxSize())
                     if (compact) Box(Modifier.align(Alignment.BottomCenter).zIndex(1f)) {
-                        FloatingNavigationBar(navItems, route, animationsEnabled, { target -> navigate(target) }) { target ->
+                        FloatingNavigationBar(navItems, route, animationsEnabled, { target -> navigation.navigate(target) }) { target ->
                             attention(target)?.let { NavBadge(it, selected = route == target) }
                         }
                     }
@@ -546,10 +727,21 @@ fun NotiflyApp(
             }
           } }
             // Overlay rather than replace, so the NavHost and its back stack survive a lock.
-            if (locked) LockScreen({ preferences.verifyPin(it) }, { preferences.lockoutSeconds() }, onUnlock = { session.unlocked = true },
+            if (locked && pinState == PinState.Unreadable) LockUnavailableScreen { lockRetry++ }
+            else if (locked) LockScreen({ preferences.verifyPin(it) }, { preferences.lockoutSeconds() }, onUnlock = {
+                session.unlocked = true
+                scope.launch { try { preferences.resetPinFailures() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) {} }
+            },
                 biometric = biometricAvailable && biometricUnlock, authenticateBiometric = authenticateBiometric)
+            if (!locked && launchAnimation?.complete != false) contentOverlay()
             if (launchAnimation != null && !launchAnimation.complete) {
                 LaunchSplash(launchAnimation, startLaunchAnimation, animationsEnabled, onLaunchComplete)
+            }
+            // Celebrations sit above every screen, so on a split foldable they take the destinations' half, not the rail's.
+            if (!locked && launchAnimation?.complete != false) CompositionLocalProvider(LocalFoldAnchor provides navBounds) {
+                CelebrationHost(queue.firstOrNull(), animationsEnabled, hideAmounts,
+                    onDismiss = { if (queue.isNotEmpty()) queue.removeAt(0) }, onOpen = { navigation.open(it) },
+                    showSnackbar = { snackbar.showSnackbar(it, duration = SnackbarDuration.Short) })
             }
         }
     }
@@ -583,25 +775,33 @@ internal fun FloatingNavigationBar(
                         items.forEach { (target, label, icon) ->
                             val selected = target == route
                             val width by animateDpAsState(if (selected) selectedWidth else 48.dp, motion)
-                            ShortNavigationBarItem(
-                                selected = selected, onClick = { onNavigate(target) },
-                                modifier = Modifier.width(width).height(48.dp).semantics { contentDescription = label },
-                                iconPosition = NavigationItemIconPosition.Start,
-                                icon = { BadgedBox(badge = { badge(target) }) { Icon(painterResource(if (selected) icon.second else icon.first), null) } },
-                                label = {
-                                    AnimatedVisibility(selected,
-                                        enter = expandHorizontally(tween(duration), expandFrom = Alignment.Start) + fadeIn(tween(duration)),
-                                        exit = shrinkHorizontally(tween(duration), shrinkTowards = Alignment.Start) + fadeOut(tween(duration)),
-                                    ) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                                },
-                                colors = ShortNavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                                    selectedTextColorStartIconPosition = MaterialTheme.colorScheme.onPrimary,
-                                    selectedIndicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0f),
-                                    unselectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                ),
-                            )
+                            val interactions = remember { MutableInteractionSource() }
+                            val rippleColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer
+                            // The item clips its own ripple to its icon-sized indicator; draw it across the whole pill instead.
+                            Box(Modifier.width(width).height(48.dp).clip(RoundedCornerShape(50)).indication(interactions, ripple(color = rippleColor))) {
+                                CompositionLocalProvider(LocalRippleConfiguration provides null) {
+                                    ShortNavigationBarItem(
+                                        selected = selected, onClick = { onNavigate(target) },
+                                        interactionSource = interactions,
+                                        modifier = Modifier.fillMaxSize().semantics { contentDescription = label },
+                                        iconPosition = NavigationItemIconPosition.Start,
+                                        icon = { BadgedBox(badge = { badge(target) }) { Icon(painterResource(if (selected) icon.second else icon.first), null) } },
+                                        label = {
+                                            this@Row.AnimatedVisibility(selected,
+                                                enter = expandHorizontally(tween(duration), expandFrom = Alignment.Start) + fadeIn(tween(duration)),
+                                                exit = shrinkHorizontally(tween(duration), shrinkTowards = Alignment.Start) + fadeOut(tween(duration)),
+                                            ) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                        },
+                                        colors = ShortNavigationBarItemDefaults.colors(
+                                            selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                            selectedTextColorStartIconPosition = MaterialTheme.colorScheme.onPrimary,
+                                            selectedIndicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0f),
+                                            unselectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            unselectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        ),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -623,21 +823,22 @@ private fun NavBadge(attention: NavAttention, selected: Boolean = false) {
 
 private val FormWidth = 600.dp
 /** Per-pane editor stores owned by their destination: released on close, retained across layout switches and child screens. */
-private class PaneEditors : ViewModel() {
+private class PaneEditors(val saved: SavedStateHandle? = null) : ViewModel() {
     private val owners = mutableMapOf<String, ViewModelStoreOwner>()
     fun owner(key: String): ViewModelStoreOwner = owners.getOrPut(key) {
         object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
     }
-    fun release(key: String) { owners.remove(key)?.viewModelStore?.clear() }
+    fun release(key: String) { owners.remove(key)?.viewModelStore?.clear(); saved?.remove<androidx.savedstate.SavedState>(key) }
     override fun onCleared() { owners.values.forEach { it.viewModelStore.clear() }; owners.clear() }
 }
-private val settingsPaneRoutes = setOf("appearance", "accounts", "categories", "budgets", "pay-schedule", "account-review", "allow-list", "finance-apps", "log", "licenses")
 /** True while the navigation rail shows the add-transaction action, so screens hide their own FAB. */
 internal val LocalFabInRail = staticCompositionLocalOf { false }
 /** Scroll endings, FABs and snackbars clear the overlaid compact capsule; system insets stay with each screen. */
 internal val LocalBottomNavigationClearance = staticCompositionLocalOf { 0.dp }
 /** Expanded search lives in its own window above the lock overlay, so screens must drop it while locked. */
 internal val LocalAppLocked = staticCompositionLocalOf { false }
+/** True while the launch splash or lock screen covers the screens, so entrance animations wait until they can be seen. */
+internal val LocalEntranceHeld = compositionLocalOf { false }
 /** Settings left the navigation bar; every tab's top bar opens it through this. */
 internal val LocalOpenSettings = staticCompositionLocalOf<(() -> Unit)?> { null }
 
@@ -647,6 +848,23 @@ internal fun SettingsAction() {
     IconTooltip("Settings") { IconButton(onClick = open) { Icon(painterResource(Res.drawable.symbol_settings), "Settings") } }
 }
 internal val WideWidth = 840.dp
+
+/**
+ * [AnimatedPane] whose content ignores the scaffold's automatic pane focus in touch mode.
+ * ThreePaneScaffold focuses the destination pane on every value change; focus then enters the
+ * pane's first focusable, which expanded Transactions search and opened the keyboard on each visit.
+ * Keyboard and D-pad users keep the pane focus.
+ */
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@Composable
+internal fun ThreePaneScaffoldPaneScope.TouchSafePane(content: @Composable () -> Unit) = AnimatedPane {
+    val input = LocalInputModeManager.current
+    var bounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    Box(Modifier.focusProperties { onEnter = { if (input.inputMode == InputMode.Touch) cancelFocusChange() } }.focusGroup()
+        .onGloballyPositioned { bounds = it.boundsInWindow() }) {
+        CompositionLocalProvider(LocalFoldAnchor provides bounds) { content() }
+    }
+}
 
 /**
  * Wraps centered, width-limited content with a top bar and destination actions.
@@ -669,7 +887,7 @@ private fun AppDestination(
 ) {
     val actionSlot = remember { DestinationActionSlot() }
     val scrollBehavior = if (flexible) TopAppBarDefaults.exitUntilCollapsedScrollBehavior() else null
-    CompositionLocalProvider(LocalDestinationActionSlot provides actionSlot) {
+    val destination: @Composable () -> Unit = { CompositionLocalProvider(LocalDestinationActionSlot provides actionSlot) {
         Scaffold(
             modifier = if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier,
             topBar = {
@@ -688,7 +906,10 @@ private fun AppDestination(
                 Box(Modifier.widthIn(max = maxWidth).fillMaxSize()) { content() }
             }
         }
-    }
+    } }
+    // Full-bleed destinations handle their own panes; other destinations keep their bar and body together.
+    if (maxWidth == Dp.Infinity) destination()
+    else FoldableRegion(Modifier.fillMaxSize()) { destination() }
 }
 
 /** Both the top-bar arrow and system Back ask before throwing away edits. */

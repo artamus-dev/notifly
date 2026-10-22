@@ -35,7 +35,7 @@ interface TransactionDao {
         onProgress(0)
         fun TransactionEntity.draft() = copy(id = 0, captureId = null, status = "NEEDS_REVIEW")
         // ponytail: dedupe loads the ledger into memory; persist import fingerprints if large ledgers make this costly.
-        val known = all().map { it.draft() }.toMutableSet()
+        val known = all().map { it.draft().copy(identifiers = null) }.toMutableSet()
         var inserted = 0
         entities.forEachIndexed { index, entity ->
             val draft = try {
@@ -47,7 +47,11 @@ interface TransactionDao {
                 val reason = e.message?.takeIf { it != "Failed requirement." } ?: "Check its fields."
                 throw IllegalArgumentException("Transaction ${index + 1} of ${entities.size} can't be imported. $reason", e)
             }
-            if (known.add(draft)) { upsert(draft); inserted++ }
+            if (known.add(draft.draft().copy(identifiers = null))) {
+                val id = upsert(draft)
+                if (draft.status == "CONFIRMED") enqueue(PendingChangeEntity(transactionId = id, operation = "UPSERT"))
+                inserted++
+            }
             onProgress(index + 1)
         }
         return inserted
@@ -89,7 +93,8 @@ interface TransactionDao {
             val to = requireNotNull(entity.toAccountId?.let { accountById(it) }) { "Choose a destination account." }
             require(to.id != account.id) { "From and To accounts must differ." }
             require(!to.archived || previous?.toAccountId == to.id)
-            return entity.copy(category = "Transfer", categoryId = null)
+            // A transfer between the user's own accounts is already processed, so it is never awaiting review.
+            return entity.copy(category = "Transfer", categoryId = null, status = "CONFIRMED")
         }
         require(entity.toAccountId == null)
         val category = if (entity.categoryId != null) requireNotNull(categoryById(entity.categoryId)) { "Choose an existing category." }
@@ -126,9 +131,10 @@ interface TransactionDao {
     suspend fun saveLocally(entity: TransactionEntity): Long {
         require(entity.title.isNotBlank() && entity.amountMinor > 0)
         val previous = if (entity.id != 0L) byId(entity.id) else null
-        val inserted = upsert(validated(entity))
+        val valid = validated(entity)
+        val inserted = upsert(valid)
         val id = if (entity.id == 0L) inserted else entity.id
-        if (entity.status == "CONFIRMED") enqueue(PendingChangeEntity(transactionId = id, operation = "UPSERT"))
+        if (valid.status == "CONFIRMED") enqueue(PendingChangeEntity(transactionId = id, operation = "UPSERT"))
         else if (previous?.status == "CONFIRMED") enqueue(PendingChangeEntity(transactionId = id, operation = "DELETE"))
         return id
     }

@@ -4,18 +4,31 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.savedstate.SavedState
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineDispatcher
+import ph.notifly.data.share.AccurateOcrModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.data.local.PinResult
 import ph.notifly.domain.diagnostics.ErrorReporter
 import ph.notifly.domain.diagnostics.ErrorSite
+import ph.notifly.domain.diagnostics.TransactionMetricEvent
+import ph.notifly.domain.diagnostics.TransactionMetricReason
+import ph.notifly.domain.diagnostics.TransactionMetrics
 import ph.notifly.domain.model.*
 import ph.notifly.domain.repository.*
 import ph.notifly.ui.theme.NotiflyPalette
@@ -29,6 +42,7 @@ import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.atTime
+import kotlinx.datetime.daysUntil
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.toInstant
@@ -41,10 +55,44 @@ sealed interface UiEvent {
     data class Message(val text: String, val undo: Transaction? = null, val onUndo: (suspend () -> Unit)? = null) : UiEvent
 }
 
+/** Whether a model's observation broke ([failed]) and whether it ever delivered data ([loaded]); an empty ledger is loaded, not failed. */
+data class ReadState(val failed: Boolean = false, val loaded: Boolean = false)
+
 open class ScreenModel : ViewModel() {
     protected val mutableEvents = MutableSharedFlow<UiEvent>()
     val events = mutableEvents.asSharedFlow()
-    private val reporter by lazy { KoinPlatformTools.defaultContext().getOrNull()?.get<ErrorReporter>() ?: ErrorReporter.None }
+    private val reporter by lazy { KoinPlatformTools.defaultContext().getOrNull()?.getOrNull<ErrorReporter>() ?: ErrorReporter.None }
+    private val readTrigger = MutableStateFlow(0)
+    private val mutableReadState = MutableStateFlow(ReadState())
+    /** Drives the loading, error-with-retry and stale-data states of every observation wrapped in [guarded]. */
+    val readState = mutableReadState.asStateFlow()
+    /** Restarts the observations wrapped in [guarded], e.g. after a storage error. */
+    fun retryRead() {
+        mutableReadState.update { it.copy(failed = false) }
+        readTrigger.update { it + 1 }
+    }
+    /**
+     * Keeps a storage or conversion failure in the upstream from escaping to the model's scope: it is reported and
+     * shown through [readState], the last good value stays, and [retryRead] collects the upstream again. Cancellation passes through.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    protected fun <T> Flow<T>.guarded(): Flow<T> {
+        val upstream = this
+        return readTrigger.flatMapLatest {
+            upstream.onEach { mutableReadState.value = ReadState(failed = false, loaded = true) }.catch { e ->
+                if (e !is Exception || e is CancellationException) throw e
+                reporter.report(e, ErrorSite.SCREEN_MODEL)
+                mutableReadState.update { it.copy(failed = true) }
+            }
+        }
+    }
+    protected val metrics by lazy { KoinPlatformTools.defaultContext().getOrNull()?.getOrNull<TransactionMetrics>() ?: TransactionMetrics.None }
+    protected fun recordConfirmation(sourceApp: String?, type: TransactionType) {
+        metrics.record(TransactionMetricEvent.KEPT, sourceApp, type, TransactionMetricReason.USER_CONFIRMED)
+        metrics.record(TransactionMetricEvent.CONFIRMED, sourceApp, type, TransactionMetricReason.USER_CONFIRMED)
+    }
+    protected fun recordDiscard(sourceApp: String?, type: TransactionType) =
+        metrics.record(TransactionMetricEvent.DISCARDED, sourceApp, type, TransactionMetricReason.USER_DISCARDED)
     /** Runs UI work in this model's scope, preserving cancellation and reporting other failures to the user. */
     protected fun work(block: suspend () -> Unit) = viewModelScope.launch {
         try { block() } catch (e: CancellationException) { throw e }
@@ -67,18 +115,21 @@ data class LedgerState(val rows: List<Transaction> = emptyList(), val net: Long 
     /** Net of locked accounts; not part of [net]. */
     val locked: Long = 0L,
     val lockedAccounts: Int = 0,
+    /** Per card account ID: installments billed to it that no statement has asked for yet. */
+    val unbilled: Map<Long, Long> = emptyMap(),
 )
 /** [days] is negative once the bill is overdue. */
 data class NextBill(val name: String, val amountMinor: Long, val days: Int)
-/** What Insights describes: the last [Rolling.days] days, the current pay period, or a picked start..end. */
+/** The calendar month to date, last [Rolling.days] days, current pay period, or a picked start..end. */
 sealed interface InsightRange {
+    data object CalendarMonth : InsightRange
     data class Rolling(val days: Int) : InsightRange
     data object PayCycle : InsightRange
     data class Custom(val start: LocalDate, val end: LocalDate) : InsightRange
 }
 
 data class InsightsState(
-    val range: InsightRange = InsightRange.Rolling(INSIGHT_WINDOWS.first()),
+    val range: InsightRange = InsightRange.CalendarMonth,
     /** [range] against its comparison span; null when a pay period is requested but no schedule resolves it. */
     val selected: WindowInsights? = null,
     val windows: List<WindowInsights> = emptyList(),
@@ -92,6 +143,9 @@ data class InsightsState(
     val pending: Int = 0,
     val categoryBudgets: Map<String, Long> = emptyMap(),
     val groupBudgets: List<GroupBudgetInsight> = emptyList(),
+    /** Parent category name to id, for the parents that have sub-categories; their rows open a breakdown. */
+    val parentIds: Map<String, Long> = emptyMap(),
+    val incomeParentIds: Map<String, Long> = emptyMap(),
     val accounts: List<AccountBalance> = emptyList(),
     /** True until the first real emission so the placeholder frame never shows figures. */
     val hideAmounts: Boolean = true,
@@ -103,7 +157,15 @@ class HomeModel(
     private val preferences: AppPreferences,
     private val ledger: LedgerRepository,
     bills: BillRepository? = null,
+    private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    debts: DebtRepository? = null,
 ) : ScreenModel() {
+    private val unbilled = debts?.let { repo ->
+        combine(repo.observeDebts(), localToday()) { all, today ->
+            // Card plans take no payment links, so their status needs no links or transactions.
+            unbilledByCard(debtStatuses(all.filter { it.billedToCard }, emptyList(), emptyList(), today))
+        }
+    } ?: flowOf(emptyMap())
     private val billLine = (bills?.observeBills() ?: flowOf(emptyList())).combine(localToday()) { all, today ->
         val next = upcoming(all, today).all.firstOrNull()?.let { NextBill(it.bill.name, it.bill.amountMinor, (it.dueOn.toEpochDays() - today.toEpochDays()).toInt()) }
         next to all.count { it.status == TransactionStatus.NEEDS_REVIEW }
@@ -115,11 +177,12 @@ class HomeModel(
         val balances = homeAccountOrder(accountBalances(accounts, rows), order)
         LedgerState(rows, balances.countedNet(), balances, drafts.size, hide, loaded = true,
             locked = balances.lockedNet(), lockedAccounts = balances.count { it.account.excludedFromBalance })
-    }
+    }.flowOn(computeDispatcher)
     val state = combine(savedState, pendingOrder) { saved, pending ->
         if (pending == null) saved else saved.copy(accounts = homeAccountOrder(saved.accounts, pending))
     }.combine(billLine) { s, (next, detected) -> s.copy(nextBill = next, detectedBills = detected)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LedgerState())
+    }.combine(unbilled) { s, cards -> s.copy(unbilled = cards)
+    }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LedgerState())
 
     fun reorderAccounts(ids: List<Long>) {
         if (pendingOrder.value != null || ids == state.value.accounts.map { it.account.id }) return
@@ -163,11 +226,13 @@ class HomeModel(
     }
     fun confirm(t: Transaction) = work {
         repository.upsert(t.copy(status = TransactionStatus.CONFIRMED))
+        if (t.status == TransactionStatus.NEEDS_REVIEW) recordConfirmation(t.sourceApp, t.type)
         mutableEvents.emit(UiEvent.Message("Transaction confirmed", undo = t))
     }
     /** Like [confirm], but Undo restores the row without leaving Home, so an open account sheet stays put. */
     fun confirmInPlace(t: Transaction) = work {
         repository.upsert(t.copy(status = TransactionStatus.CONFIRMED))
+        if (t.status == TransactionStatus.NEEDS_REVIEW) recordConfirmation(t.sourceApp, t.type)
         mutableEvents.emit(UiEvent.Message("Transaction confirmed", onUndo = { repository.upsert(t) }))
     }
 }
@@ -193,40 +258,43 @@ internal fun groupBudgetInsights(groups: List<BudgetGroup>, categories: List<Cat
 }
 
 class InsightsModel(repository: TransactionRepository, private val preferences: AppPreferences, ledger: LedgerRepository,
-                    debts: DebtRepository? = null) : ScreenModel() {
+                    debts: DebtRepository? = null,
+                    computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
     private val disbursements = disbursementIds(debts)
-    /** Null follows the pay schedule: the pay period once one is set, otherwise the last 7 days. */
-    private val requested = MutableStateFlow<InsightRange?>(null)
+    private val requested = MutableStateFlow<InsightRange>(InsightRange.CalendarMonth)
     private val budgetData = combine(ledger.observeBudgetGroups(), ledger.observeCategories(), ledger.observeFinancialConfiguration()) { groups, categories, config ->
         groupBudgetInsights(groups, categories, config.plannedIncomeMinor)
     }
     val categoriesWithBudgets = ledger.observeCategories().map { categories -> categories.filter { it.type == TransactionType.EXPENSE && it.budgetMinor != null }.associate { it.name to it.budgetMinor!! } }
+    private val tree = ledger.observeCategories().map(::categoryTree)
     val state = combine(combine(repository.observeAll(), ledger.observeAccounts(), disbursements, ::Triple), requested,
-        ledger.observeFinancialConfiguration().combine(preferences.hideAmounts, ::Pair), categoriesWithBudgets.combine(budgetData, ::Pair),
-        localToday().combine(preferences.paySchedule, ::Pair)) { (rows, accounts, excluded), request, (config, hide), (categoryBudgets, groupBudgets), (today, schedule) ->
+        ledger.observeFinancialConfiguration().combine(preferences.hideAmounts, ::Pair),
+        combine(categoriesWithBudgets, budgetData, tree, ::Triple),
+        localToday().combine(preferences.paySchedule, ::Pair)) { (rows, accounts, excluded), request, (config, hide), (categoryBudgets, groupBudgets, tree), (today, schedule) ->
+        val parentOf = tree.parentOf
         val zone = TimeZone.currentSystemDefault()
         val counted = rows.filter { it.id !in excluded }
         val payPeriod = schedule?.periodOn(today)
         val range = when {
-            request == null -> if (payPeriod != null) InsightRange.PayCycle else InsightRange.Rolling(INSIGHT_WINDOWS.first())
-            request == InsightRange.PayCycle && payPeriod == null -> InsightRange.Rolling(INSIGHT_WINDOWS.first())
+            request == InsightRange.PayCycle && payPeriod == null -> InsightRange.CalendarMonth
             else -> request
         }
         val selected = when (range) {
-            is InsightRange.Rolling -> rangeInsights(counted, today.minus(range.days - 1, DateTimeUnit.DAY), today, zone)
-            InsightRange.PayCycle -> payPeriod?.let { rangeInsights(counted, it.start, today, zone, it.previousStart) }
-            is InsightRange.Custom -> rangeInsights(counted, range.start, range.end, zone)
+            InsightRange.CalendarMonth -> monthWindowInsights(counted, today, zone, parentOf, tree.incomeParentOf)
+            is InsightRange.Rolling -> rangeInsights(counted, today.minus(range.days - 1, DateTimeUnit.DAY), today, zone, parentOf = parentOf, incomeParentOf = tree.incomeParentOf)
+            InsightRange.PayCycle -> payPeriod?.let { rangeInsights(counted, it.start, today, zone, it.previousStart, parentOf, tree.incomeParentOf) }
+            is InsightRange.Custom -> rangeInsights(counted, range.start, range.end, zone, parentOf = parentOf, incomeParentOf = tree.incomeParentOf)
         }
         val years = insightYears(counted, zone)
         InsightsState(
-            range = range, selected = selected, windows = INSIGHT_WINDOWS.map { windowInsights(counted, today, it, zone) },
+            range = range, selected = selected, windows = INSIGHT_WINDOWS.map { windowInsights(counted, today, it, zone, parentOf, tree.incomeParentOf) },
             payPeriod = payPeriod, hasPaySchedule = schedule != null, years = years,
-            yearConfirmed = years.firstOrNull()?.let { yearInsights(counted, it, today, zone).confirmed } ?: 0,
-            month = monthInsights(counted, today, zone), budget = config.monthlyCapMinor,
-            pending = rows.count { it.status == TransactionStatus.NEEDS_REVIEW }, categoryBudgets = categoryBudgets, groupBudgets = groupBudgets,
+            yearConfirmed = years.firstOrNull()?.let { yearInsights(counted, it, today, zone, parentOf).confirmed } ?: 0,
+            month = monthInsights(counted, today, zone, parentOf), budget = config.monthlyCapMinor,
+            pending = rows.count { it.status == TransactionStatus.NEEDS_REVIEW }, categoryBudgets = categoryBudgets, groupBudgets = groupBudgets, parentIds = tree.parentIds, incomeParentIds = tree.incomeParentIds,
             accounts = accountBalances(accounts, rows), hideAmounts = hide, loaded = true,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), InsightsState())
+    }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), InsightsState())
     fun select(range: InsightRange) { requested.value = range }
     fun days(value: Int) = select(InsightRange.Rolling(value))
 }
@@ -235,13 +303,68 @@ class InsightsModel(repository: TransactionRepository, private val preferences: 
 internal fun disbursementIds(debts: DebtRepository?): Flow<Set<Long>> =
     debts?.observeDebts()?.map { list -> list.mapNotNull { it.disbursementTransactionId }.toSet() } ?: flowOf(emptySet())
 
-data class YearState(val insights: YearInsights? = null, val hideAmounts: Boolean = true, val loaded: Boolean = false)
+data class YearState(val insights: YearInsights? = null, val hideAmounts: Boolean = true, val loaded: Boolean = false,
+    val progress: YearProgress = YearProgress(emptyList(), emptyList()))
 
-/** The year review deck for [year]; rows match Insights: confirmed only, disbursements excluded. */
-class YearModel(repository: TransactionRepository, preferences: AppPreferences, debts: DebtRepository?, year: Int) : ScreenModel() {
-    val state = combine(repository.observeAll(), disbursementIds(debts), preferences.hideAmounts, localToday()) { rows, excluded, hide, today ->
-        YearState(yearInsights(rows.filter { it.id !in excluded }, year, today, TimeZone.currentSystemDefault()), hide, loaded = true)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), YearState())
+/** The year review deck uses confirmed rows and the same disbursement exclusions as Insights. */
+class YearModel(repository: TransactionRepository, preferences: AppPreferences, debts: DebtRepository?, year: Int,
+    ledger: LedgerRepository, goals: GoalRepository? = null,
+    computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
+    private val debtData = if (debts == null) flowOf(emptyList<Debt>() to emptyList<DebtPayment>())
+        else combine(debts.observeDebts(), debts.observePayments()) { records, links -> records to links }
+    private val goalData = if (goals == null) flowOf(emptyList<Goal>() to emptyList<GoalEntry>())
+        else combine(goals.observeGoals(), goals.observeEntries(), ::Pair)
+    val state = combine(repository.observeAll(), debtData, preferences.hideAmounts, localToday(),
+        ledger.observeFinancialConfiguration().combine(ledger.observeCategories(), ::Pair).combine(goalData, ::Pair)) { rows, debt, hide, today, (ledgerPair, goalPair) ->
+        val (config, categories) = ledgerPair
+        val (goalList, goalEntries) = goalPair
+        val zone = TimeZone.currentSystemDefault()
+        val excluded = debt.first.mapNotNull { it.disbursementTransactionId }.toSet()
+        val cashRows = rows.filter { it.id !in excluded }
+        val insights = yearInsights(cashRows, year, today, zone, categoryTree(categories).parentOf)
+        YearState(insights, hide, loaded = true, progress = yearProgress(cashRows, insights, today, zone,
+            config.monthlyCapMinor, debtStatuses(debt.first, debt.second, rows, today), goalList, goalEntries))
+    }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), YearState())
+}
+
+data class CategoryBreakdownState(
+    val parent: String = "",
+    val income: Boolean = false,
+    val start: LocalDate? = null,
+    val end: LocalDate? = null,
+    val today: LocalDate? = null,
+    val previousStart: LocalDate? = null,
+    /** The parent's own share first, then each sub, as [CategorySpend] named for display. */
+    val shares: List<CategorySpend> = emptyList(),
+    val total: Long = 0L,
+    val hideAmounts: Boolean = true,
+    val loaded: Boolean = false,
+)
+
+/** Splits one parent category's total across itself and its sub-categories over a window that starts as the one Insights showed. */
+class CategoryBreakdownModel(repository: TransactionRepository, preferences: AppPreferences, ledger: LedgerRepository,
+                             debts: DebtRepository?, private val categoryId: Long, start: LocalDate?, end: LocalDate?,
+                             previousStart: LocalDate? = null,
+                             computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
+    private val disbursements = disbursementIds(debts)
+    private val window = MutableStateFlow(if (start != null && end != null) Triple(start, end, previousStart) else null)
+    val state = combine(combine(repository.observeAll(), disbursements, ::Pair), ledger.observeCategories(), window,
+        preferences.hideAmounts, localToday()) { (rows, excluded), categories, requested, hide, today ->
+        val parent = categories.find { it.id == categoryId } ?: return@combine CategoryBreakdownState(hideAmounts = hide, loaded = true)
+        val (from, to, prev) = requested ?: Triple(today.minus(INSIGHT_WINDOWS.first() - 1, DateTimeUnit.DAY), today, null)
+        val subs = categoryTree(categories).subsOf[parent.id].orEmpty()
+        val zone = TimeZone.currentSystemDefault()
+        val income = parent.type == TransactionType.INCOME
+        val shares = subcategoryBreakdown(rows.filter { it.id !in excluded }, parent.name, subs, from, to, zone, income,
+            prev ?: from.minus(from.daysUntil(to) + 1, DateTimeUnit.DAY))
+        CategoryBreakdownState(parent.name, income, from, to, today, prev,
+            shares.map { if (it.category == parent.name) it.copy(category = "${parent.name} (unassigned)") else it },
+            shares.sumOf { it.spent }, hide, loaded = true)
+    }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CategoryBreakdownState())
+    fun days(value: Int) {
+        val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+        window.value = Triple(today.minus(value - 1, DateTimeUnit.DAY), today, null)
+    }
 }
 
 enum class PayCadence { WEEKLY, BIWEEKLY, MONTHLY }
@@ -291,7 +414,21 @@ class PayScheduleModel(private val preferences: AppPreferences) : ScreenModel() 
 /** The monthly cap and expense categories; null until both have loaded. */
 data class BudgetGroupDraft(val id: Long, val name: String, val amount: String, val percent: Boolean, val categoryIds: Set<Long>)
 data class BudgetsState(val monthly: Long?, val plannedIncome: Long?, val categories: List<Category>, val groups: List<BudgetGroup>)
-class BudgetsModel(private val ledger: LedgerRepository) : ScreenModel() {
+/** Confirmed spending in the previous calendar month: [total] and per top-level expense category name, in centavos. */
+data class LastMonthSpend(val total: Long, val categories: Map<String, Long>)
+class BudgetsModel(private val ledger: LedgerRepository, savedState: SavedStateHandle? = null,
+                   transactions: TransactionRepository? = null, debts: DebtRepository? = null, preferences: AppPreferences? = null,
+                   computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
+    /** A reference while setting limits, counted like Stats; null without transactions or while amounts are hidden. */
+    val lastMonth: StateFlow<LastMonthSpend?> = if (transactions == null) MutableStateFlow(null) else
+        combine(combine(transactions.observeAll(), disbursementIds(debts), ::Pair), ledger.observeCategories(),
+            preferences?.hideAmounts ?: flowOf(false), localToday()) { (rows, excluded), categories, hidden, today ->
+            if (hidden) null else {
+                val lastDay = LocalDate(today.year, today.month, 1).minus(1, DateTimeUnit.DAY)
+                val month = monthInsights(rows.filter { it.id !in excluded }, lastDay, TimeZone.currentSystemDefault(), categoryTree(categories).parentOf)
+                LastMonthSpend(month.flow.spent, month.categories)
+            }
+        }.flowOn(computeDispatcher).catch { emit(null) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     private val mutableBusy = MutableStateFlow(false)
     val busy = mutableBusy.asStateFlow()
     /** Edits live here rather than in the screen so folding between one and two panes keeps them; saved values stay until the pane closes. */
@@ -301,6 +438,17 @@ class BudgetsModel(private val ledger: LedgerRepository) : ScreenModel() {
     val categoryDrafts = mutableStateMapOf<Long, String>()
     fun discardDrafts() { monthlyDraft = null; plannedIncomeDraft = null; groupDrafts = null; categoryDrafts.clear() }
     private var nextDraftId = -1L
+    init {
+        // Unsaved allocations survive process death; saved budgets are never touched to make that work.
+        savedState?.loadBudgetsDraft("budgets-draft")?.let { d ->
+            monthlyDraft = d.monthly; plannedIncomeDraft = d.plannedIncome; groupDrafts = d.groups; categoryDrafts.putAll(d.categories)
+            nextDraftId = (d.groups?.minOfOrNull { it.id } ?: 0L).coerceAtMost(0L) - 1
+        }
+        if (savedState != null) viewModelScope.launch {
+            snapshotFlow { BudgetsDraft(monthlyDraft, plannedIncomeDraft, groupDrafts, categoryDrafts.toMap()) }
+                .collect { savedState.storeBudgetsDraft("budgets-draft", it) }
+        }
+    }
     fun updateGroup(draft: BudgetGroupDraft) { groupDrafts = groupDrafts.orEmpty().map { if (it.id == draft.id) draft else it } }
     fun addGroup() { groupDrafts = groupDrafts.orEmpty() + BudgetGroupDraft(nextDraftId--, "", "", false, emptySet()) }
     fun removeGroup(id: Long) { groupDrafts = groupDrafts.orEmpty().filterNot { it.id == id } }
@@ -310,7 +458,7 @@ class BudgetsModel(private val ledger: LedgerRepository) : ScreenModel() {
     } }
     val state = combine(ledger.observeFinancialConfiguration(), ledger.observeCategories(), ledger.observeBudgetGroups()) { config, categories, groups ->
         BudgetsState(config.monthlyCapMinor, config.plannedIncomeMinor, categories.filter { it.type == TransactionType.EXPENSE }, groups)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    }.guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     /** Writes the cap and every category whose budget changed; the caller has already checked the cap. */
     fun save(monthly: Long?, plannedIncome: Long?, budgets: Map<Long, Long?>, groups: List<BudgetGroup>): kotlinx.coroutines.Job {
         if (mutableBusy.value) return work {}
@@ -347,52 +495,95 @@ data class TransactionFilters(
     val needsReview: Boolean = false, val types: Set<TransactionType> = emptySet(),
     val accountIds: Set<Long> = emptySet(), val categories: Set<String> = emptySet(),
     val sourceApps: Set<String?> = emptySet(), val dates: ClosedRange<LocalDate>? = null,
+    /** Hides income categorised as interest or cashback; pending rows stay visible while [needsReview] is on. */
+    val hideRewards: Boolean = false,
 ) {
-    /** Dimensions set from the search view; status and type live on the list's own chip row. */
+    /** Counts the date, account, category and source-app filter dimensions. */
     val searchCount get() = listOf(accountIds.isNotEmpty(), categories.isNotEmpty(), sourceApps.isNotEmpty(), dates != null).count { it }
     fun clearSearch() = copy(accountIds = emptySet(), categories = emptySet(), sourceApps = emptySet(), dates = null)
     fun matches(t: Transaction, zone: TimeZone) =
         (!needsReview || t.status == TransactionStatus.NEEDS_REVIEW) && (types.isEmpty() || t.type in types) &&
+            (!hideRewards || needsReview || !t.isReward()) &&
             (accountIds.isEmpty() || t.accountId in accountIds || t.toAccountId in accountIds) &&
             (categories.isEmpty() || t.category in categories) && (sourceApps.isEmpty() || t.sourceApp in sourceApps) &&
             (dates == null || t.occurredAt.toLocalDateTime(zone).date in dates)
 }
+private val REWARD_CATEGORIES = listOf(INTEREST_CATEGORY, CASHBACK_CATEGORY)
+private fun Transaction.isReward() = type == TransactionType.INCOME && category.trim().let { c -> REWARD_CATEGORIES.any { it.equals(c, ignoreCase = true) } }
+/** Shares ledger search semantics with bill and debt payment pickers. */
+internal fun transactionSearch(query: String, names: Map<Long, String>, labels: Map<String, String> = emptyMap()): (Transaction) -> Boolean {
+    val needle = query.trim()
+    if (needle.isEmpty()) return { true }
+    // Accept displayed money and plain pesos; parse once per query, keeping centavos exact.
+    val amountNeedle = needle.filterNot { it in "₱,+-−" || it.isWhitespace() }
+    val amount = parseAmountMinor(amountNeedle) ?: 0L.takeIf { amountNeedle.isNotEmpty() && amountNeedle.all { it == '0' } }
+    val exactCents = '.' in amountNeedle
+    return { t ->
+        amount != null && (if (exactCents) t.amountMinor == amount else t.amountMinor / 100 == amount / 100) ||
+            listOfNotNull(t.title, t.category, names[t.accountId], t.toAccountId?.let(names::get),
+                t.sourceApp, t.sourceApp?.let(labels::get)).plus(t.identifiers.orEmpty().map { it.value })
+                .any { it.contains(needle, ignoreCase = true) }
+    }
+}
+
 /** Filter options come from every row, so narrowing one dimension never hides another's choices. */
 data class TransactionsState(val rows: List<Transaction> = emptyList(), val filters: TransactionFilters = TransactionFilters(),
     val accountNames: Map<Long, String> = emptyMap(), val query: String = "", val accountIcons: Map<Long, String> = emptyMap(),
     val accountOptions: List<Long> = emptyList(), val categoryOptions: List<String> = emptyList(), val appOptions: List<String?> = emptyList())
 class TransactionsModel(private val repository: TransactionRepository, ledger: LedgerRepository,
                         private val bills: BillRepository? = null, initialFilters: TransactionFilters = TransactionFilters(),
-                        private val debts: DebtRepository? = null, private val zone: TimeZone = TimeZone.currentSystemDefault()) : ScreenModel() {
+                        private val debts: DebtRepository? = null, private val zone: TimeZone = TimeZone.currentSystemDefault(),
+                        private val preferences: AppPreferences? = null,
+                        computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
+    private val sessionSearches = MutableStateFlow<List<String>>(emptyList())
+    val recentSearches = preferences?.recentSearches?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()) ?: sessionSearches
+    fun rememberSearch(value: String) = work {
+        val term = value.trim()
+        if (term.isNotEmpty()) {
+            if (preferences != null) preferences.rememberSearch(term)
+            else sessionSearches.value = (listOf(term) + sessionSearches.value.filterNot { it.equals(term, ignoreCase = true) }).take(10)
+        }
+    }
+    fun clearRecentSearch(value: String? = null) = work {
+        if (preferences != null) preferences.clearRecentSearch(value)
+        else sessionSearches.value = if (value == null) emptyList() else sessionSearches.value - value
+    }
     private val filters = MutableStateFlow(initialFilters)
+    // Hide interest & cashback outlives the screen; the other filters reset with it.
+    private val sessionHideRewards = MutableStateFlow(initialFilters.hideRewards)
+    private val hideRewards = preferences?.hideRewards ?: sessionHideRewards
     private val query = MutableStateFlow("")
     private val appLabels = MutableStateFlow(emptyMap<String, String>())
-    val state = combine(repository.observeAll(), filters, ledger.observeAccounts(), query, appLabels) { rows, f, accounts, q, labels ->
+    // These choices depend on the ledger and app names, not the query or active filters.
+    private val catalog = combine(repository.observeAll(), ledger.observeAccounts(), appLabels) { rows, accounts, labels ->
         val names = accounts.associate { it.id to it.name }
-        val needle = q.trim()
-        // Accepts what a row shows, e.g. "−₱1,529.00"; without cents it matches the whole peso, so "1529" finds ₱1,529.50.
-        val amountNeedle = needle.filterNot { it in "₱,+-−" || it.isWhitespace() }
-        val amount = parseAmountMinor(amountNeedle) ?: 0L.takeIf { amountNeedle.isNotEmpty() && amountNeedle.all { it == '0' } }
-        val exactCents = '.' in amountNeedle
-        TransactionsState(rows.filter { f.matches(it, zone) && (needle.isEmpty() || amount != null && (if (exactCents) it.amountMinor == amount else it.amountMinor / 100 == amount / 100) || listOfNotNull(it.title, it.category, names[it.accountId], it.toAccountId?.let(names::get),
-            it.sourceApp, it.sourceApp?.let(labels::get)).any { field -> field.contains(needle, ignoreCase = true) }) },
-            f, names, q, accountIcons(accounts),
+        TransactionsState(rows = rows, accountNames = names, accountIcons = accountIcons(accounts),
             accountOptions = rows.flatMap { listOfNotNull(it.accountId, it.toAccountId) }.distinct().sortedBy { names[it]?.lowercase() },
             categoryOptions = rows.map { it.category }.distinct().sortedBy { it.lowercase() },
-            appOptions = rows.map { it.sourceApp }.distinct().sortedWith(compareBy(nullsLast()) { app -> app?.let { labels[it] ?: it }?.lowercase() }))
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TransactionsState())
+            appOptions = rows.map { it.sourceApp }.distinct().sortedWith(compareBy(nullsLast()) { app -> app?.let { labels[it] ?: it }?.lowercase() })) to labels
+    }
+    val state = combine(catalog, filters, query, hideRewards) { (all, labels), chosen, q, hide ->
+        val f = chosen.copy(hideRewards = hide)
+        val matches = transactionSearch(q, all.accountNames, labels)
+        all.copy(rows = all.rows.filter { f.matches(it, zone) && matches(it) }, filters = f, query = q)
+    }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TransactionsState())
     fun search(value: String) { query.value = value }
     /** Lets search match a source app by the name the user sees. */
     fun appLabels(value: Map<String, String>) { appLabels.value = value }
-    fun filter(value: TransactionFilters) { filters.value = value }
+    fun filter(value: TransactionFilters) {
+        filters.value = value
+        if (preferences != null) work { preferences.setHideRewards(value.hideRewards) } else sessionHideRewards.value = value.hideRewards
+    }
     fun confirm(t: Transaction) = work {
         repository.upsert(t.copy(status = TransactionStatus.CONFIRMED))
+        if (t.status == TransactionStatus.NEEDS_REVIEW) recordConfirmation(t.sourceApp, t.type)
         mutableEvents.emit(UiEvent.Message("Transaction confirmed", undo = t))
     }
     fun delete(t: Transaction) = work {
         val linkedPayments = bills?.observePayments()?.first().orEmpty().filter { it.transactionId == t.id }
         val restoreDebt = debtLinkRestorer(debts, t.id)
         repository.delete(t.id)
+        if (t.status == TransactionStatus.NEEDS_REVIEW) recordDiscard(t.sourceApp, t.type)
         val restorePayments: (suspend () -> Unit)? = if (linkedPayments.isEmpty() && restoreDebt == null) null else ({
             linkedPayments.forEach { payment ->
                 check((bills?.settle(payment.billId, payment.dueOn, t.id) ?: -1L) > 0L) { "The bill payment could not be restored." }
@@ -401,23 +592,39 @@ class TransactionsModel(private val repository: TransactionRepository, ledger: L
         })
         mutableEvents.emit(UiEvent.Message("Transaction deleted", undo = t, onUndo = restorePayments))
     }
+    private val mutableBatchBusy = MutableStateFlow(false)
+    /** True while a bulk confirm or delete runs, so the screen can disable its actions and a second tap can't start a duplicate. */
+    val batchBusy = mutableBatchBusy.asStateFlow()
     /**
-     * Confirms supplied review rows asynchronously, leaving other statuses unchanged.
-     * Non-cancellation failures stop the batch and emit an error message; earlier saves remain committed.
+     * Confirms the review rows among [rows] in one unit, leaving other statuses unchanged: either every row is
+     * confirmed or none is. [onDone] runs only after the commit, so the caller keeps its selection when this fails.
+     * A failure emits an error message and nothing else; cancellation is rethrown. Ignored while a batch is running.
      */
-    fun confirmAll(rows: List<Transaction>) = work {
+    fun confirmAll(rows: List<Transaction>, onDone: () -> Unit = {}): kotlinx.coroutines.Job {
         val pending = rows.filter { it.status == TransactionStatus.NEEDS_REVIEW }
-        pending.forEach { repository.upsert(it.copy(status = TransactionStatus.CONFIRMED)) }
-        if (pending.isNotEmpty()) mutableEvents.emit(UiEvent.Message("${pending.size} transactions confirmed"))
+        if (pending.isEmpty() || !mutableBatchBusy.compareAndSet(false, true)) return work {}
+        return work {
+            repository.atomically { pending.forEach { repository.upsert(it.copy(status = TransactionStatus.CONFIRMED)) } }
+            pending.forEach { recordConfirmation(it.sourceApp, it.type) }
+            onDone()
+            mutableEvents.emit(UiEvent.Message("${pending.size} transactions confirmed"))
+        }.releasingBatch()
     }
     /**
-     * Deletes supplied rows asynchronously without an undo payload.
-     * Non-cancellation failures stop the batch and emit an error message; earlier deletions remain committed.
+     * Deletes [rows] in one unit, without an undo payload: either every row goes (with its bill settlements and
+     * debt links) or none does. [onDone] runs only after the commit. Failures and cancellation behave as in [confirmAll].
      */
-    fun deleteAll(rows: List<Transaction>) = work {
-        rows.forEach { repository.delete(it.id) }
-        if (rows.isNotEmpty()) mutableEvents.emit(UiEvent.Message("${rows.size} transactions deleted"))
+    fun deleteAll(rows: List<Transaction>, onDone: () -> Unit = {}): kotlinx.coroutines.Job {
+        if (rows.isEmpty() || !mutableBatchBusy.compareAndSet(false, true)) return work {}
+        return work {
+            repository.atomically { rows.forEach { repository.delete(it.id) } }
+            rows.filter { it.status == TransactionStatus.NEEDS_REVIEW }.forEach { recordDiscard(it.sourceApp, it.type) }
+            onDone()
+            mutableEvents.emit(UiEvent.Message("${rows.size} transactions deleted"))
+        }.releasingBatch()
     }
+    /** Clears [batchBusy] only once the job completes, so [work]'s failure message is emitted before the batch reads as idle. */
+    private fun kotlinx.coroutines.Job.releasingBatch() = apply { invokeOnCompletion { mutableBatchBusy.value = false } }
 }
 
 data class EditorState(
@@ -427,6 +634,7 @@ data class EditorState(
     val titleError: String? = null, val amountError: String? = null,
     val dateError: String? = null, val timeError: String? = null,
     val sourceText: String? = null, val sourceApp: String? = null, val captureId: Long? = null,
+    val identifiers: List<NotificationIdentifier>? = null,
     val date: String = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date.toString(),
     val time: String = "00:00",
     /** When a new entry's editor opened; null when editing or reviewing an existing one. */
@@ -439,8 +647,11 @@ data class EditorState(
     val debtId: Long? = null, val debts: List<Debt> = emptyList(),
     /** A confirmed transaction opens read-only until the user chooses Edit. */
     val viewing: Boolean = false,
+    val frequentAccountIds: List<Long> = emptyList(), val suggestedAccountIds: Set<Long> = emptySet(),
+    val accountGuess: AccountGuess? = null, val guessedAccountId: Long? = null,
     /** Field values as loaded; null until loading finishes. */
     private val baseline: List<Any?>? = null,
+    val sourceReason: String? = null,
 ) {
     private fun fields() = listOf(title, amount, category, type, date, time, accountId, toAccountId, sourceApp, fee, debtId)
     val loaded get() = baseline != null
@@ -462,6 +673,8 @@ data class EditorState(
         val at = occurredAt() ?: return false
         return asOf.toEpochMilliseconds() != Long.MIN_VALUE && at <= asOf
     }
+    /** Income falls back to its category and a transfer to its accounts, so only an expense needs a description. */
+    val titleRequired: Boolean get() = type == TransactionType.EXPENSE
     val feeRequired: Boolean get() = type == TransactionType.TRANSFER && accounts.find { it.id == accountId }?.let {
         !it.freeTransfer || (original?.accountId == it.id && original.feeMinor > 0)
     } == true
@@ -472,7 +685,9 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                   private val ledger: LedgerRepository, apps: AllowListRepository, private val draftId: Long? = null,
                   private val bills: BillRepository? = null, private val billId: Long? = null,
                   private val billDueOn: LocalDate? = null,
-                  private val debts: DebtRepository? = null, private val payingDebtId: Long? = null) : ScreenModel() {
+                  private val debts: DebtRepository? = null, private val payingDebtId: Long? = null,
+                  /** Where unsaved fields survive process death; [savedKey] names this editor's slot when several share one handle. */
+                  private val savedState: SavedStateHandle? = null, private val savedKey: String = "editor-draft") : ScreenModel() {
     // Existing rows start read-only so the form doesn't flash, or grab focus, before a confirmed row loads.
     private val mutableState = MutableStateFlow(EditorState(viewing = id != 0L))
     val state = mutableState.asStateFlow()
@@ -481,81 +696,119 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
     private var billName: String = ""
     /** The debt the transaction was linked to when loaded, so saving knows what to unlink. */
     private var linkedDebtId: Long? = null
-    init { work {
-        ledger.initialize()
-        val t = if (id == 0L) null else repository.byId(id)
-        mutableState.value = if (id != 0L && t == null) EditorState(error = "Transaction no longer exists.")
-        else {
-            val now = Clock.System.now()
-            val local = (t?.occurredAt ?: now).toLocalDateTime(TimeZone.currentSystemDefault())
-            EditorState(t, t?.title.orEmpty(), t?.let { amountText(it.amountMinor) }.orEmpty(),
-                t?.category ?: "Other", t?.type ?: TransactionType.EXPENSE,
-                accountId = t?.accountId, toAccountId = t?.toAccountId, categoryId = t?.categoryId, sourceApp = t?.sourceApp,
-                fee = t?.takeIf { it.type == TransactionType.TRANSFER }?.let { amountText(it.feeMinor) }.orEmpty(),
-                date = local.date.toString(),
-                opened = now.takeIf { t == null }, viewing = t?.status == TransactionStatus.CONFIRMED,
-                time = local.hour.toString().padStart(2, '0') + ":" + local.minute.toString().padStart(2, '0'))
-        }
-        val draft = draftId?.let { value -> ledger.observeDrafts().first().find { it.id == value } }
-        if (draftId != null && draft == null) { mutableState.value = state.value.copy(ready = false, error = "Draft no longer exists."); return@work }
-        if (draft != null) {
-            val local = draft.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault())
-            mutableState.value = state.value.copy(fromDraft = true, opened = null, title = draft.title, amount = amountText(draft.amountMinor),
-                type = draft.type, category = if (draft.type == TransactionType.TRANSFER) "Transfer" else "Other",
-                accountId = if (draft.type == TransactionType.TRANSFER && draft.inbound == true) null else draft.accountId,
-                toAccountId = if (draft.type == TransactionType.TRANSFER && draft.inbound == true) draft.accountId else draft.toAccountId,
-                sourceApp = draft.sourceApp, captureId = draft.captureId, date = local.date.toString(),
-                fee = if (draft.type == TransactionType.TRANSFER && draft.feeMinor > 0) amountText(draft.feeMinor) else state.value.fee,
-                time = local.hour.toString().padStart(2, '0') + ":" + local.minute.toString().padStart(2, '0'))
-        }
-        if (billId != null) {
-            val bill = bills?.byId(billId)
-            val due = billDueOn ?: bill?.nextDue
-            if (bill == null || due == null) { mutableState.value = state.value.copy(ready = false, error = "Bill no longer exists."); return@work }
-            billDue = due
-            billName = bill.name
-            val categoryId = ledger.observeCategories().first().find { it.type == TransactionType.EXPENSE && it.name == bill.category }?.id
-            mutableState.value = state.value.copy(type = TransactionType.EXPENSE, title = bill.name, amount = amountText(bill.amountMinor),
-                category = bill.category, categoryId = categoryId, accountId = bill.accountId)
-        }
-        if (debts != null) {
-            val links = debts.observePayments().first()
-            linkedDebtId = t?.let { tx -> links.find { it.transactionId == tx.id }?.debtId }
-            mutableState.value = state.value.copy(debtId = linkedDebtId)
-        }
-        if (payingDebtId != null) {
-            val debt = debts?.byId(payingDebtId)
-            if (debt == null) { mutableState.value = state.value.copy(ready = false, error = "Debt no longer exists."); return@work }
-            val status = debtStatuses(listOf(debt), debts.observePayments().first(), repository.observeAll().first()).single()
-            val amount = status.nextDue?.amountMinor ?: debt.installmentMinor?.coerceAtMost(status.remainingMinor)
-            val type = debt.direction.paymentType
-            val categoryId = ledger.observeCategories().first().find { it.type == type && it.name == DEBT_PAYMENTS_CATEGORY }?.id
-            mutableState.value = state.value.copy(type = type, title = debt.name, amount = amount?.takeIf { it > 0 }?.let(::amountText).orEmpty(),
-                category = DEBT_PAYMENTS_CATEGORY, categoryId = categoryId, debtId = debt.id)
-        }
-        val linkedCaptureId = captureId ?: draft?.captureId ?: t?.captureId
-        if (linkedCaptureId != null) {
-            val capture = captures?.observeLog()?.first()?.find { it.id == linkedCaptureId }
-            mutableState.value = state.value.copy(sourceText = capture?.body, sourceApp = state.value.sourceApp ?: apps.observeAll().first().find { it.packageName == capture?.sourceApp || it.label == capture?.sourceApp }?.packageName, captureId = capture?.id ?: state.value.captureId)
-        }
-        mutableState.value = state.value.withBaseline()
-        val found = id == 0L || t != null
+    /** That link's partial credit, so a failed save can restore it as it was. */
+    private var linkedCreditMinor: Long? = null
+    /** Off once the editor's work is committed or deleted, so a leftover draft can't come back. */
+    private var keepDraft = true
+    private fun discardSavedDraft() { keepDraft = false; savedState?.storeEditorDraft(savedKey, null) }
+    private var initialized = false
+    init {
         var known: Set<Long>? = null
+        var found = false
         viewModelScope.launch {
-            combine(ledger.observeAccounts(), ledger.observeCategories(), apps.observeAll()) { accounts, categories, allowed ->
-                Triple(accounts, categories, allowed)
-            }.collect { (accounts, categories, allowed) ->
-                // Saving waits for accounts, since validation and the transfer fee depend on them.
-                var next = state.value.copy(accounts = accounts, categories = categories, apps = allowed, ready = found)
-                // An account created from this editor's "Create an account" link is picked for it.
-                val added = known?.let { ids -> accounts.filter { it.id !in ids && !it.archived } }.orEmpty()
-                known = accounts.map { it.id }.toSet()
-                if (next.accountId == null && added.size == 1) next = next.copy(accountId = added.single().id, accountError = null)
-                mutableState.value = next
-            }
+            flow {
+                if (!initialized) {
+                    ledger.initialize()
+                    val transactions = repository.observeAll().first()
+                    val t = if (id == 0L) null else repository.byId(id)
+                    mutableState.value = if (id != 0L && t == null) EditorState(error = "Transaction no longer exists.")
+                    else {
+                        val now = Clock.System.now()
+                        val local = (t?.occurredAt ?: now).toLocalDateTime(TimeZone.currentSystemDefault())
+                        EditorState(t, t?.title.orEmpty(), t?.let { amountText(it.amountMinor) }.orEmpty(),
+                            t?.category ?: "Other", t?.type ?: TransactionType.EXPENSE,
+                            accountId = t?.accountId, toAccountId = t?.toAccountId, categoryId = t?.categoryId, sourceApp = t?.sourceApp,
+                            fee = t?.takeIf { it.type == TransactionType.TRANSFER }?.let { amountText(it.feeMinor) }.orEmpty(),
+                            date = local.date.toString(),
+                            opened = now.takeIf { t == null }, viewing = t?.status == TransactionStatus.CONFIRMED,
+                            frequentAccountIds = frequentAccountIds(transactions, now),
+                            time = local.hour.toString().padStart(2, '0') + ":" + local.minute.toString().padStart(2, '0'))
+                    }
+                    val draft = draftId?.let { value -> ledger.observeDrafts().first().find { it.id == value } }
+                    if (draftId != null && draft == null) { mutableState.value = state.value.copy(ready = false, error = "Draft no longer exists."); emit(Unit); return@flow }
+                    if (draft != null) {
+                        val local = draft.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault())
+                        mutableState.value = state.value.copy(fromDraft = true, opened = null, title = draft.title, amount = amountText(draft.amountMinor),
+                            type = draft.type, category = if (draft.type == TransactionType.TRANSFER) "Transfer" else "Other",
+                            accountId = if (draft.type == TransactionType.TRANSFER && draft.inbound == true) null else draft.accountId,
+                            toAccountId = if (draft.type == TransactionType.TRANSFER && draft.inbound == true) draft.accountId else draft.toAccountId,
+                            sourceApp = draft.sourceApp, captureId = draft.captureId, date = local.date.toString(),
+                            fee = if (draft.type == TransactionType.TRANSFER && draft.feeMinor > 0) amountText(draft.feeMinor) else state.value.fee,
+                            time = local.hour.toString().padStart(2, '0') + ":" + local.minute.toString().padStart(2, '0'))
+                        val accounts = ledger.observeAccounts().first()
+                        val inbound = draft.type == TransactionType.TRANSFER && draft.inbound == true
+                        val assignedId = if (inbound) state.value.toAccountId else state.value.accountId
+                        val assigned = accounts.find { it.id == assignedId }
+                        val history = if (assignedId == null && draft.accountHint == null) historyGuess(accounts, transactions, draft.sourceApp, draft.title, inbound) else null
+                        val guessedId = assigned?.id ?: history?.id
+                        mutableState.value = state.value.copy(
+                            accountId = if (!inbound && history != null) history.id else state.value.accountId,
+                            toAccountId = if (inbound && history != null) history.id else state.value.toAccountId,
+                            accountGuess = assigned?.let { explainGuess(it, accounts, draft.sourceApp, draft.accountHint) } ?: history?.let { AccountGuess.HISTORY },
+                            guessedAccountId = guessedId,
+                            suggestedAccountIds = if (guessedId == null) accounts.filter { !it.archived && draft.sourceApp in it.linkedApps }.map { it.id }.toSet() else emptySet(),
+                        )
+                    }
+                    if (billId != null) {
+                        val bill = bills?.byId(billId)
+                        val due = billDueOn ?: bill?.nextDue
+                        if (bill == null || due == null) { mutableState.value = state.value.copy(ready = false, error = "Bill no longer exists."); emit(Unit); return@flow }
+                        billDue = due
+                        billName = bill.name
+                        val categoryId = ledger.observeCategories().first().find { it.type == TransactionType.EXPENSE && it.name == bill.category }?.id
+                        mutableState.value = state.value.copy(type = TransactionType.EXPENSE, title = bill.name, amount = amountText(bill.amountMinor),
+                            category = bill.category, categoryId = categoryId, accountId = bill.accountId)
+                    }
+                    if (debts != null) {
+                        val links = debts.observePayments().first()
+                        val link = t?.let { tx -> links.find { it.transactionId == tx.id } }
+                        linkedDebtId = link?.debtId
+                        linkedCreditMinor = link?.creditedMinor
+                        mutableState.value = state.value.copy(debtId = linkedDebtId)
+                    }
+                    if (payingDebtId != null) {
+                        val debt = debts?.byId(payingDebtId)
+                        if (debt == null) { mutableState.value = state.value.copy(ready = false, error = "Debt no longer exists."); emit(Unit); return@flow }
+                        val status = debtStatuses(listOf(debt), debts.observePayments().first(), transactions, localToday().first()).single()
+                        val amount = status.nextDue?.amountMinor ?: debt.installmentMinor?.coerceAtMost(status.remainingMinor) ?: status.remainingMinor
+                        val type = debt.direction.paymentType
+                        val categoryId = ledger.observeCategories().first().find { it.type == type && it.name == DEBT_PAYMENTS_CATEGORY }?.id
+                        mutableState.value = state.value.copy(type = type, title = debt.name, amount = amount?.takeIf { it > 0 }?.let(::amountText).orEmpty(),
+                            category = DEBT_PAYMENTS_CATEGORY, categoryId = categoryId, debtId = debt.id)
+                    }
+                    mutableState.value = state.value.copy(identifiers = t?.identifiers ?: draft?.identifiers)
+                    val linkedCaptureId = captureId ?: draft?.captureId ?: t?.captureId
+                    if (linkedCaptureId != null) {
+                        val capture = captures?.observeLog()?.first()?.find { it.id == linkedCaptureId }
+                        mutableState.value = state.value.copy(sourceReason = capture?.reason, sourceText = capture?.body, identifiers = state.value.identifiers ?: capture?.identifiers, sourceApp = state.value.sourceApp ?: apps.observeAll().first().find { it.packageName == capture?.sourceApp || it.label == capture?.sourceApp }?.packageName, captureId = capture?.id ?: state.value.captureId)
+                    }
+                    mutableState.value = state.value.withBaseline()
+                    found = id == 0L || t != null
+                    // Fields typed before the process died go back over the freshly loaded row; the loaded values stay the dirty baseline.
+                    if (found && state.value.error == null) savedState?.loadEditorDraft(savedKey)?.let { mutableState.value = state.value.withDraft(it) }
+                    if (savedState != null) viewModelScope.launch {
+                        state.filter { it.loaded }.map { s -> s.toDraft().takeIf { found && (s.dirty || it.errors.isNotEmpty()) } }.distinctUntilChanged()
+                            .collect { if (keepDraft) savedState.storeEditorDraft(savedKey, it) }
+                    }
+                    initialized = true
+                }
+                combine(ledger.observeAccounts(), ledger.observeCategories(), apps.observeAll()) { accounts, categories, allowed ->
+                    Triple(accounts, categories, allowed)
+                }.combine(debts?.observeDebts() ?: flowOf(emptyList())) { lookups, debtRows -> lookups to debtRows }
+                    .collect { (lookups, debtRows) ->
+                        val (accounts, categories, allowed) = lookups
+                        // Saving waits for accounts, since validation and the transfer fee depend on them.
+                        var next = state.value.copy(accounts = accounts, categories = categories, apps = allowed, debts = debtRows, ready = found)
+                        // An account created from this editor's "Create an account" link is picked for it.
+                        val added = known?.let { ids -> accounts.filter { it.id !in ids && !it.archived } }.orEmpty()
+                        known = accounts.map { it.id }.toSet()
+                        if (next.accountId == null && added.size == 1) next = next.copy(accountId = added.single().id, accountError = null)
+                        mutableState.value = next
+                        emit(Unit)
+                    }
+            }.guarded().collect()
         }
-        if (debts != null) viewModelScope.launch { debts.observeDebts().collect { mutableState.value = state.value.copy(debts = it) } }
-    } }
+    }
     fun edit(title: String = state.value.title, amount: String = state.value.amount,
              category: String = state.value.category, type: TransactionType = state.value.type,
              date: String = state.value.date, time: String = state.value.time,
@@ -568,7 +821,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
             else debtId.takeIf { id -> state.value.debts.find { it.id == id }?.direction?.paymentType == type }
         val chosen = state.value.categories.find { it.name == category && it.type == type }
         val suggestion = if (sourceApp != state.value.sourceApp && accountId == null)
-            state.value.accounts.filter { !it.archived && sourceApp in it.linkedApps }.singleOrNull()?.id else accountId
+            sourceApp?.let { state.value.accounts.defaultFor(it) }?.id else accountId
         mutableState.value = state.value.copy(title = title, amount = amount,
             category = if (type == TransactionType.TRANSFER) "Transfer" else if (type != state.value.type && chosen == null) "Other" else category,
             categoryId = if (type == TransactionType.TRANSFER) null else chosen?.id, type = type, date = date,
@@ -581,8 +834,9 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
     /**
      * Validates the editor fields and asynchronously saves a confirmed transaction, then navigates
      * to Transactions, or to Bills after linking a bill payment. Bill payments offer Undo that removes
-     * the settlement and saved transaction. A rejected settlement removes a newly created transaction
-     * and shows an error. Other save failures attempt to remove a newly inserted manual transaction.
+     * the settlement and saved transaction. The row, its consumed draft, debt link changes and bill
+     * settlement commit as one unit: any failure, including a rejected settlement, leaves storage
+     * as it was and shows an error. Metrics and navigation follow only a committed save.
      * Calls before loading or during a save are ignored. Invalid fields and save failures are exposed
      * in [state]; coroutine cancellation is rethrown.
      */
@@ -592,7 +846,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         val amount = parseAmountMinor(s.amount)
         val date = runCatching { LocalDate.parse(s.date) }.getOrNull()
         val time = runCatching { LocalTime.parse(s.time) }.getOrNull()
-        val titleMissing = s.title.isBlank() && s.type != TransactionType.TRANSFER
+        val titleMissing = s.title.isBlank() && s.titleRequired
         if (date == null || time == null || titleMissing || amount == null) {
             mutableState.value = s.copy(
                 error = "Correct the highlighted fields.",
@@ -619,17 +873,17 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         }
         mutableState.value = s.copy(saving = true)
         val occurredAt = s.occurredAt()!!
-        val title = s.title.trim().ifBlank { "${account.name} → ${destination?.name}" }
+        val title = s.title.trim().ifBlank {
+            when (s.type) {
+                TransactionType.INCOME -> s.category.trim().ifBlank { s.type.filterLabel() }
+                TransactionType.TRANSFER -> "${account.name} → ${destination?.name}"
+                TransactionType.EXPENSE -> s.title.trim() // unreachable: titleMissing rejected it
+            }
+        }
         work {
-            var createdId: Long? = null
-            var unlinkedFrom: Long? = null
             try {
                 val previousDebt = linkedDebtId
                 val nextDebt = s.debtId.takeIf { s.type != TransactionType.TRANSFER }
-                // Unlink first: a linked row can't change type, and a type change is what usually drops the link.
-                if (debts != null && s.original != null && previousDebt != null && previousDebt != nextDebt) {
-                    debts.unlink(s.original.id); unlinkedFrom = previousDebt
-                }
                 val transaction = s.original?.copy(title = title, amountMinor = amount,
                     category = s.category, categoryId = s.categoryId, type = s.type, status = TransactionStatus.CONFIRMED,
                     occurredAt = occurredAt, accountId = account.id, toAccountId = s.toAccountId,
@@ -637,21 +891,29 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     ?: Transaction(title = title, amountMinor = amount, type = s.type,
                         status = TransactionStatus.CONFIRMED, category = s.category, categoryId = s.categoryId,
                         occurredAt = occurredAt, createdAt = Clock.System.now(), sourceApp = s.sourceApp,
-                        captureId = s.captureId, accountId = account.id, toAccountId = s.toAccountId, feeMinor = fee)
-                val savedId = if (draftId != null) ledger.confirmDraft(draftId, transaction) else repository.upsert(transaction)
-                if (s.original == null && draftId == null) createdId = savedId
-                if (debts != null && nextDebt != null && nextDebt != previousDebt) debts.link(nextDebt, savedId)
+                        captureId = s.captureId, accountId = account.id, toAccountId = s.toAccountId, feeMinor = fee, identifiers = s.identifiers)
                 val due = billDue
-                val paymentId = if (billId != null && due != null && bills != null) bills.settle(billId, due, savedId) else -1L
-                if (billId != null && paymentId < 0) {
-                    if (s.original == null) repository.delete(savedId)
-                    mutableState.value = state.value.copy(error = "This bill occurrence changed. No payment was recorded; please try again.")
-                    return@work
+                // One commit: the row, its consumed draft, the debt link and the bill settlement stand or fall together.
+                val (savedId, paymentId) = repository.atomically {
+                    // Unlink first: a linked row can't change type, and a type change is what usually drops the link.
+                    if (debts != null && s.original != null && previousDebt != null && previousDebt != nextDebt) debts.unlink(s.original.id)
+                    val savedId = if (draftId != null) ledger.confirmDraft(draftId, transaction) else repository.upsert(transaction)
+                    if (debts != null && nextDebt != null && nextDebt != previousDebt) debts.link(nextDebt, savedId)
+                    val paymentId = if (billId != null && due != null && bills != null) bills.settle(billId, due, savedId) else -1L
+                    require(billId == null || paymentId >= 0) { "This bill occurrence changed. No payment was recorded; please try again." }
+                    savedId to paymentId
+                }
+                discardSavedDraft()
+                if (s.original?.status == TransactionStatus.NEEDS_REVIEW || draftId != null) {
+                    recordConfirmation(transaction.sourceApp, transaction.type)
+                }
+                if (s.original == null && (draftId != null || s.captureId != null)) {
+                    metrics.record(TransactionMetricEvent.MANUAL_CONVERSION, transaction.sourceApp, transaction.type, TransactionMetricReason.CAPTURE_TO_MANUAL)
                 }
                 if (paymentId > 0) {
                     mutableEvents.emit(UiEvent.Navigate("bills"))
                     mutableEvents.emit(UiEvent.Message("$billName marked paid", onUndo = { bills?.unsettle(paymentId); repository.delete(savedId) }))
-                } else if (payingDebtId != null && createdId != null) {
+                } else if (payingDebtId != null && s.original == null && draftId == null) {
                     mutableEvents.emit(UiEvent.Navigate("debt/$payingDebtId"))
                     // Deleting the transaction also removes its link, so Undo needs nothing else.
                     mutableEvents.emit(UiEvent.Message("Payment recorded", onUndo = { repository.delete(savedId) }))
@@ -659,8 +921,6 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                createdId?.let { runCatching { repository.delete(it) } }
-                if (createdId == null) unlinkedFrom?.let { debt -> s.original?.let { runCatching { debts?.link(debt, it.id) } } }
                 val reason = (e as? IllegalArgumentException)?.message?.takeIf { it != "Failed requirement." }
                 mutableState.value = state.value.copy(error = reason ?: "Couldn't save the transaction. Please try again.")
             } finally { mutableState.value = state.value.copy(saving = false) }
@@ -671,34 +931,89 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         val t = state.value.original ?: return@work
         val restoreDebt = debtLinkRestorer(debts, t.id)
         repository.delete(t.id)
+        discardSavedDraft()
+        if (t.status == TransactionStatus.NEEDS_REVIEW) recordDiscard(t.sourceApp, t.type)
         mutableEvents.emit(UiEvent.Message("Transaction deleted", t, onUndo = restoreDebt))
     }
 }
 
 data class SettingsState(val palette: NotiflyPalette = NotiflyPalette.Ube, val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val crashReporting: Boolean = false,
-    val pinSet: Boolean = false, val biometric: Boolean = false, val billReminderDays: Int? = null, val paySchedule: PaySchedule? = null)
-class SettingsModel(private val preferences: AppPreferences) : ScreenModel() {
+    val crashReporting: Boolean = false, val usageStatistics: Boolean = false,
+    /** Download percent while the accurate model is being fetched, else null. */
+    val ocrProgress: Int? = null, val ocrFailed: Boolean = false, val accurateOcr: Boolean = false,
+    val pinSet: Boolean = false, val biometric: Boolean = false, val billReminderDays: Int? = null, val paySchedule: PaySchedule? = null,
+    val notifications: ph.notifly.domain.model.NotificationSettings = ph.notifly.domain.model.NotificationSettings())
+class SettingsModel(private val preferences: AppPreferences, private val accurateModel: AccurateOcrModel? = null) : ScreenModel() {
+    val accurateOcrAvailable = accurateModel != null
+    private val ocrProgress = MutableStateFlow<Int?>(null)
+    private val ocrFailed = MutableStateFlow(false)
+    private val ocrOperations = Mutex()
+    private var ocrJob: Job? = null
+    private var ocrRequestId = 0L
     val state = combine(preferences.palette, preferences.themeMode, preferences.crashReporting) { palette, mode, crash ->
         SettingsState(palette, mode, crashReporting = crash)
     }
+        .combine(preferences.usageStatistics) { s, usage -> s.copy(usageStatistics = usage) }
         .combine(preferences.pinSet) { s, pin -> s.copy(pinSet = pin) }
         .combine(preferences.biometricUnlock) { s, bio -> s.copy(biometric = bio) }
         .combine(preferences.billReminderDays) { s, days -> s.copy(billReminderDays = days) }
+        .combine(preferences.notificationSettings) { s, settings -> s.copy(notifications = settings) }
         .combine(preferences.paySchedule) { s, schedule -> s.copy(paySchedule = schedule) }
+        .combine(preferences.accurateOcr) { s, on -> s.copy(accurateOcr = on) }
+        .combine(ocrProgress) { s, progress -> s.copy(ocrProgress = progress) }
+        .combine(ocrFailed) { s, failed -> s.copy(ocrFailed = failed) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SettingsState())
     /** Asynchronously stores the reminder lead time in days, or disables reminders for null; non-cancellation failures become UI messages. */
     fun billReminders(days: Int?) = work { preferences.setBillReminderDays(days) }
+    fun reviewReminders(value: Boolean) = work { preferences.setReviewReminders(value) }
+    fun goalReminders(value: Boolean) = work { preferences.setGoalReminders(value) }
+    fun captureAlerts(value: Boolean) = work { preferences.setCaptureAlerts(value) }
+    fun budgetAlerts(value: Boolean) = work { preferences.setBudgetAlerts(value) }
+    fun weeklySummary(value: Boolean) = work { preferences.setWeeklySummary(value) }
+    fun notificationTime(value: Int) = work { preferences.setNotificationTime(value) }
+    fun budgetAlertPercent(value: Int) = work { preferences.setBudgetAlertPercent(value) }
+    fun summaryDay(value: Int) = work { preferences.setSummaryDay(value) }
     fun palette(value: NotiflyPalette) = work { preferences.setPalette(value) }
     fun themeMode(value: ThemeMode) = work { preferences.setThemeMode(value) }
     fun crashReporting(value: Boolean) = work { preferences.setCrashReporting(value) }
+    fun usageStatistics(value: Boolean) = work { preferences.setUsageStatistics(value) }
+    /** Turning on downloads the model and stores the choice only once it is verified; off removes it. Never retries by itself. */
+    fun accurateOcr(value: Boolean) {
+        val model = accurateModel ?: return
+        val requestId = ++ocrRequestId
+        ocrJob?.cancel()
+        ocrProgress.value = null
+        ocrFailed.value = false
+        ocrJob = work {
+            ocrOperations.withLock {
+                if (requestId != ocrRequestId) return@withLock
+                if (value) {
+                    ocrProgress.value = 0
+                    try {
+                        val downloaded = model.download { progress ->
+                            if (requestId == ocrRequestId) ocrProgress.value = progress
+                        }
+                        if (requestId == ocrRequestId) {
+                            if (downloaded) preferences.setAccurateOcr(true) else ocrFailed.value = true
+                        }
+                    } finally {
+                        if (requestId == ocrRequestId) ocrProgress.value = null
+                    }
+                } else {
+                    model.delete()
+                    if (requestId == ocrRequestId) preferences.setAccurateOcr(false)
+                }
+            }
+        }
+    }
     fun setPin(pin: String) = work { preferences.setPin(pin); mutableEvents.emit(UiEvent.Message("App PIN set.")) }
     /** Verifies [current] before removing the PIN; wrong attempts and lockout are reported as UI messages. */
     fun clearPin(current: String) = work {
         when (val result = preferences.verifyPin(current)) {
             PinResult.Ok -> { preferences.clearPin(); mutableEvents.emit(UiEvent.Message("App PIN removed.")) }
             PinResult.Wrong -> mutableEvents.emit(UiEvent.Message("Wrong PIN."))
-            is PinResult.LockedFor -> mutableEvents.emit(UiEvent.Message("Too many attempts. Try again in ${result.seconds}s."))
+            is PinResult.LockedFor -> mutableEvents.emit(UiEvent.Message(tooManyAttempts(result.seconds)))
+            PinResult.Unavailable -> mutableEvents.emit(UiEvent.Message("Couldn't check your PIN. Try again."))
         }
     }
     fun biometric(value: Boolean) = work { preferences.setBiometricUnlock(value) }
@@ -731,10 +1046,11 @@ data class BillsState(
 }
 
 class BillsModel(private val bills: BillRepository, private val transactions: TransactionRepository,
-                 ledger: LedgerRepository, private val preferences: AppPreferences, debts: DebtRepository? = null) : ScreenModel() {
+                 ledger: LedgerRepository, private val preferences: AppPreferences, debts: DebtRepository? = null,
+                 computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
     private val debtDues = debts?.let { repo ->
-        combine(repo.observeDebts(), repo.observePayments(), transactions.observeAll()) { d, p, t ->
-            debtPaymentsDue(debtStatuses(d, p, t))
+        combine(repo.observeDebts(), repo.observePayments(), transactions.observeAll(), localToday()) { d, p, t, today ->
+            debtPaymentsDue(debtStatuses(d, p, t, today))
         }
     } ?: flowOf(emptyList())
     val state = combine(bills.observeBills(), bills.observePayments(), transactions.observeAll(), ledger.observeAccounts()) { b, p, t, a ->
@@ -744,7 +1060,7 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
         .combine(preferences.billReminderDays) { s, days -> s.copy(reminderDays = days) }
         .combine(preferences.billPromptDismissed) { s, dismissed -> s.copy(promptDismissed = dismissed) }
         .combine(localToday()) { s, day -> s.copy(today = day) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BillsState())
+        .flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BillsState())
 
     /** Asynchronously confirms or merges the bill and emits a success message; non-cancellation failures become UI messages. */
     fun confirm(bill: Bill) = work {
@@ -763,6 +1079,7 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
         if (paymentId < 0) return@work
         try {
             if (review) transactions.upsert(transaction.copy(status = TransactionStatus.CONFIRMED))
+            if (review) recordConfirmation(transaction.sourceApp, transaction.type)
         } catch (e: Exception) {
             withContext(NonCancellable) { bills.unsettle(paymentId) }
             throw e
@@ -800,24 +1117,38 @@ data class BillEditorState(
     val reviewing get() = original?.status == TransactionStatus.NEEDS_REVIEW
 }
 
-class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepository, id: Long, prefillDue: LocalDate? = null) : ScreenModel() {
+class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepository, id: Long, prefillDue: LocalDate? = null,
+                      private val savedState: SavedStateHandle? = null, private val savedKey: String = "bill-draft:$id") : ScreenModel() {
     private val mutableState = MutableStateFlow(BillEditorState())
     val state = mutableState.asStateFlow()
-    init { work {
-        ledger.initialize()
-        val bill = if (id == 0L) null else bills.byId(id)
-        if (id != 0L && bill == null) { mutableState.value = BillEditorState(error = "Bill no longer exists."); return@work }
-        mutableState.value = BillEditorState(bill, bill?.name.orEmpty(), bill?.let { amountText(it.amountMinor) }.orEmpty(),
-            due = bill?.let { it.nextDue ?: it.startsOn } ?: prefillDue ?: today(), repeat = bill?.repeat ?: BillRepeat.MONTHLY,
-            category = bill?.category ?: "Bills", accountId = bill?.accountId, ready = true)
+    private var keepDraft = true
+    private fun discardSavedDraft() { keepDraft = false; savedState?.remove<SavedState>(savedKey) }
+    private var initialized = false
+    init {
         viewModelScope.launch {
-            combine(ledger.observeCategories(), ledger.observeAccounts()) { categories, accounts ->
-                categories.filter { it.type == TransactionType.EXPENSE && !it.archived }.map { it.name } to accounts
-            }.collect { (categories, accounts) ->
-                mutableState.value = state.value.copy(categories = categories, accounts = accounts.filter { !it.archived || it.id == state.value.accountId })
-            }
+            flow {
+                if (!initialized) {
+                    ledger.initialize()
+                    val bill = if (id == 0L) null else bills.byId(id)
+                    if (id != 0L && bill == null) { mutableState.value = BillEditorState(error = "Bill no longer exists."); emit(Unit); return@flow }
+                    mutableState.value = BillEditorState(bill, bill?.name.orEmpty(), bill?.let { amountText(it.amountMinor) }.orEmpty(),
+                        due = bill?.let { it.nextDue ?: it.startsOn } ?: prefillDue ?: today(), repeat = bill?.repeat ?: BillRepeat.MONTHLY,
+                        category = bill?.category ?: "Bills", accountId = bill?.accountId, ready = true)
+                    savedState?.get<SavedState>(savedKey)?.let { mutableState.value = state.value.withSavedDraft(it) }
+                    if (savedState != null) viewModelScope.launch {
+                        state.filter { it.ready }.collect { if (keepDraft) savedState[savedKey] = it.toSavedDraft() }
+                    }
+                    initialized = true
+                }
+                combine(ledger.observeCategories(), ledger.observeAccounts()) { categories, accounts ->
+                    categories.filter { it.type == TransactionType.EXPENSE && !it.archived }.map { it.name } to accounts
+                }.collect { (categories, accounts) ->
+                    mutableState.value = state.value.copy(categories = categories, accounts = accounts.filter { !it.archived || it.id == state.value.accountId })
+                    emit(Unit)
+                }
+            }.guarded().collect()
         }
-    } }
+    }
     /** Updates bill editor fields and clears inline errors without saving. */
     fun edit(name: String = state.value.name, amount: String = state.value.amount, due: LocalDate = state.value.due,
              repeat: BillRepeat = state.value.repeat, category: String = state.value.category, accountId: Long? = state.value.accountId) {
@@ -857,6 +1188,7 @@ class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepositor
         work {
             try {
                 val text = action(bill)
+                discardSavedDraft()
                 mutableEvents.emit(UiEvent.Navigate("bills"))
                 mutableEvents.emit(UiEvent.Message(text))
             } finally { mutableState.value = state.value.copy(saving = false) }
@@ -869,12 +1201,14 @@ class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepositor
     fun dismiss() = work {
         val bill = state.value.original ?: return@work
         bills.delete(bill.id)
+        discardSavedDraft()
         mutableEvents.emit(UiEvent.Navigate("bills"))
         mutableEvents.emit(UiEvent.Message("${bill.name} bill dismissed", onUndo = { bills.save(bill) }))
     }
     fun delete() = work {
         val bill = state.value.original ?: return@work
         bills.delete(bill.id)
+        discardSavedDraft()
         mutableEvents.emit(UiEvent.Navigate("bills"))
         mutableEvents.emit(UiEvent.Message("${bill.name} deleted"))
     }
@@ -884,16 +1218,19 @@ class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepositor
 data class AllowListState(
     val apps: List<AllowedApp> = emptyList(), val query: String = "", val finance: Boolean = false,
     val checked: Int = 0, val suggestions: List<AllowedApp> = emptyList(), val selectedPackage: String? = null,
+    /** Installed apps the catalog knows, with their catalog entry. */
+    val suggested: Map<String, CatalogApp> = emptyMap(),
 )
 private data class AppSearch(val query: String = "", val selectedPackage: String? = null)
 /** In finance mode, only allowed apps are eligible, including search suggestions. */
 @OptIn(kotlinx.coroutines.FlowPreview::class)
-class AllowListModel(private val repository: AllowListRepository, private val finance: Boolean = false) : ScreenModel() {
+class AllowListModel(private val repository: AllowListRepository, private val catalog: AppCatalogRepository,
+    private val finance: Boolean = false) : ScreenModel() {
     private val search = MutableStateFlow(AppSearch())
     // Keep initial enabled packages pinned until this model is recreated.
     private var pinned: Set<String>? = null
     val state = combine(repository.observeAll(), search,
-        search.debounce { if (it.query.isBlank() || it.selectedPackage != null) 0L else 150L }) { all, current, settled ->
+        search.debounce { if (it.query.isBlank() || it.selectedPackage != null) 0L else 150L }, catalog.observe()) { all, current, settled, known ->
         val apps = if (finance) all.filter { it.listening } else all
         val p = pinned ?: apps.filter { it.isChecked() }.map { it.packageName }.toSet().also { pinned = it }
         val q = settled.query.trim()
@@ -902,13 +1239,25 @@ class AllowListModel(private val repository: AllowListRepository, private val fi
         val suggestions = if (current == settled && q.isNotBlank() && settled.selectedPackage == null)
             matching.sortedWith(compareBy<AllowedApp> { !it.label.startsWith(q, true) }
                 .thenBy { it.label.lowercase() }.thenBy { it.packageName }).take(5) else emptyList()
-        AllowListState(visible.sortedBy { it.packageName !in p }, settled.query, finance,
-            apps.count { it.isChecked() }, suggestions, current.selectedPackage)
+        val byPackage = known.associateBy { it.packageName }
+        val suggested = apps.mapNotNull { a -> byPackage[a.packageName]?.let { a.packageName to it } }.toMap()
+        AllowListState(visible.sortedWith(compareBy({ it.packageName !in p }, { it.packageName !in suggested })), settled.query, finance,
+            apps.count { it.isChecked() }, suggestions, current.selectedPackage, suggested)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AllowListState(finance = finance))
     fun AllowedApp.isChecked() = if (this@AllowListModel.finance) finance else listening
     fun toggle(app: AllowedApp) = work {
-        if (finance) repository.setFinance(app.packageName, !app.finance)
-        else repository.setListening(app.packageName, !app.listening)
+        val known = catalog.observe().value.find { it.packageName == app.packageName }?.takeIf { it.finance }
+        if (finance) {
+            repository.setFinance(app.packageName, !app.finance)
+            // This model has no ledger, so the setup screen decides what is already present.
+            if (!app.finance && known != null) mutableEvents.emit(UiEvent.Navigate("setup-accounts?apps=${app.packageName}"))
+        } else {
+            repository.setListening(app.packageName, !app.listening)
+            if (!app.listening && known != null) {
+                repository.setFinance(app.packageName, true)
+                mutableEvents.emit(UiEvent.Navigate("setup-accounts?apps=${app.packageName}"))
+            }
+        }
     }
     fun search(value: String) { search.value = AppSearch(value) }
     fun selectSuggestion(packageName: String) {
@@ -916,14 +1265,14 @@ class AllowListModel(private val repository: AllowListRepository, private val fi
             search.value = search.value.copy(selectedPackage = packageName)
     }
 }
-/** First run finishes directly into the local ledger. */
+/** First run finishes in the ledger, or account creation for manual entry. */
 class OnboardingModel(private val preferences: AppPreferences) : ScreenModel() {
     /**
-     * Returns a job that persists onboarding completion, then emits navigation to Home.
+     * Persists onboarding completion, then opens Home or manual account setup.
      * Save failures become UI messages through [work]; cancellation is preserved.
      */
-    fun finish() = work {
+    fun finish(manual: Boolean = false) = work {
         preferences.completeOnboarding()
-        mutableEvents.emit(UiEvent.Navigate("home"))
+        mutableEvents.emit(UiEvent.Navigate(if (manual) "account/0" else "home"))
     }
 }

@@ -14,16 +14,17 @@ data class AccountEntity(
     val balanceMinor: Long, val balanceAsOfMillis: Long, val dueDate: Int?, val statementDate: Int?,
     val archived: Boolean = false, val legacyPackage: String? = null, val preferencesImported: Boolean = false,
     val creditLimitMinor: Long? = null, val excludedFromBalance: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val pinned: Boolean = false,
 )
 
 @Entity(tableName = "account_apps", primaryKeys = ["accountId", "packageName"], foreignKeys = [
     ForeignKey(entity = AccountEntity::class, parentColumns = ["id"], childColumns = ["accountId"], onDelete = ForeignKey.CASCADE)])
-data class AccountAppEntity(val accountId: Long, val packageName: String)
+data class AccountAppEntity(val accountId: Long, val packageName: String, @ColumnInfo(defaultValue = "0") val isPrimary: Boolean = false)
 
 @Entity(tableName = "categories", indices = [Index(value = ["type", "nameKey"], unique = true)])
 data class CategoryEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String, val nameKey: String, val type: String, val archived: Boolean = false,
-    val budgetMinor: Long? = null, val preferencesImported: Boolean = false)
+    val budgetMinor: Long? = null, val preferencesImported: Boolean = false, val parentId: Long? = null)
 
 @Entity(tableName = "budget_groups")
 data class BudgetGroupEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val name: String,
@@ -42,13 +43,13 @@ data class FinancialConfigEntity(@PrimaryKey val id: Int = 1, val monthlyCapMino
 @Entity(tableName = "record_identity_aliases", primaryKeys = ["entityType", "recordId", "originId"])
 data class RecordIdentityAliasEntity(val entityType: String, val recordId: Long, val originId: String)
 
-// Structured drafts deliberately outlive the optional 24-hour raw capture log.
+// Structured drafts deliberately outlive the optional raw capture log.
 @Entity(tableName = "captured_drafts")
 data class CapturedDraftEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0,
     val captureId: Long?, val title: String, val amountMinor: Long, val type: String,
     val inbound: Boolean?, val occurredAtMillis: Long, val sourceApp: String,
     val accountId: Long?, val toAccountId: Long?, val accountHint: String?,
-    @androidx.room.ColumnInfo(defaultValue = "0") val feeMinor: Long = 0)
+    @androidx.room.ColumnInfo(defaultValue = "0") val feeMinor: Long = 0, val identifiers: String? = null)
 
 /**
  * Restores an account using only [links] with its ID, collapsing duplicate package names.
@@ -56,16 +57,17 @@ data class CapturedDraftEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0
  */
 fun AccountEntity.toDomain(links: List<AccountAppEntity>) = Account(id, name, AccountType.valueOf(type),
     cardType, lastFour, freeTransfer, balanceMinor, Instant.fromEpochMilliseconds(balanceAsOfMillis),
-    dueDate, statementDate, archived, links.filter { it.accountId == id }.map { it.packageName }.toSet(), creditLimitMinor,
-    excludedFromBalance)
-fun CategoryEntity.toDomain() = Category(id, name, TransactionType.valueOf(type), archived, budgetMinor)
+    dueDate, statementDate, archived, links.filter { it.accountId == id }.map { it.packageName }.toSet(),
+    primaryApps = links.filter { it.accountId == id && it.isPrimary }.map { it.packageName }.toSet(),
+    creditLimitMinor = creditLimitMinor, excludedFromBalance = excludedFromBalance, pinned = pinned)
+fun CategoryEntity.toDomain() = Category(id, name, TransactionType.valueOf(type), archived, budgetMinor, parentId)
 fun BudgetGroupEntity.toDomain(members: List<BudgetGroupCategoryEntity>) = BudgetGroup(id, name, fixedLimitMinor,
     incomeBasisPoints, members.map { it.categoryId }.toSet())
 fun CapturedDraftEntity.toDomain() = CapturedDraft(id, captureId, title, amountMinor,
     TransactionType.valueOf(type), inbound, Instant.fromEpochMilliseconds(occurredAtMillis), sourceApp,
-    accountId, toAccountId, accountHint, feeMinor)
+    accountId, toAccountId, accountHint, feeMinor, decodeIdentifiers(identifiers))
 fun CapturedDraft.toEntity() = CapturedDraftEntity(id, captureId, title, amountMinor, type.name,
-    inbound, occurredAt.toEpochMilliseconds(), sourceApp, accountId, toAccountId, accountHint, feeMinor)
+    inbound, occurredAt.toEpochMilliseconds(), sourceApp, accountId, toAccountId, accountHint, feeMinor, encodeIdentifiers(identifiers))
 
 @Dao
 interface LedgerDao : TransactionDao {
@@ -85,13 +87,17 @@ interface LedgerDao : TransactionDao {
     suspend fun moveCategoryTransactions(id: Long, sourceName: String, type: String, destinationId: Long, destinationName: String)
     @Query("UPDATE bills SET category = :destinationName WHERE category = :sourceName COLLATE NOCASE") suspend fun moveCategoryBills(sourceName: String, destinationName: String)
     @Query("DELETE FROM categories WHERE id = :id") suspend fun removeCategory(id: Long)
+    @Query("UPDATE categories SET parentId = NULL WHERE parentId = :id") suspend fun promoteSubcategories(id: Long)
     @Query("SELECT * FROM budget_groups ORDER BY id") fun observeBudgetGroups(): Flow<List<BudgetGroupEntity>>
     @Query("SELECT * FROM budget_group_categories") fun observeBudgetGroupCategories(): Flow<List<BudgetGroupCategoryEntity>>
+    @Query("SELECT * FROM budget_groups ORDER BY id") suspend fun budgetGroups(): List<BudgetGroupEntity>
+    @Query("SELECT * FROM budget_group_categories") suspend fun budgetGroupCategories(): List<BudgetGroupCategoryEntity>
     @Query("SELECT * FROM financial_config WHERE id = 1") fun observeFinancialConfig(): Flow<FinancialConfigEntity?>
     @Query("SELECT * FROM financial_config WHERE id = 1") suspend fun financialConfig(): FinancialConfigEntity?
     @Upsert suspend fun saveBudgetGroup(group: BudgetGroupEntity): Long
     @Upsert suspend fun saveFinancialConfig(config: FinancialConfigEntity)
     @Query("DELETE FROM budget_group_categories WHERE groupId = :groupId") suspend fun clearGroupCategories(groupId: Long)
+    @Query("DELETE FROM budget_group_categories WHERE categoryId = :categoryId") suspend fun removeFromGroups(categoryId: Long)
     @Insert suspend fun insertGroupCategories(members: List<BudgetGroupCategoryEntity>)
     @Query("DELETE FROM budget_groups WHERE id = :id") suspend fun deleteBudgetGroup(id: Long)
     @Query("SELECT * FROM budget_group_categories WHERE categoryId = :categoryId") suspend fun categoryGroup(categoryId: Long): BudgetGroupCategoryEntity?
@@ -107,6 +113,7 @@ interface LedgerDao : TransactionDao {
         group.validate()
         val categories = categories().filter { it.type == "EXPENSE" }.associateBy { it.id }
         require(group.categoryIds.all { it in categories }) { "Choose existing expense categories." }
+        require(group.categoryIds.none { categories.getValue(it).parentId != null }) { "Sub-categories spend against their parent's budget." }
         group.categoryIds.forEach { id ->
             val existing = categoryGroup(id)
             require(existing == null || existing.groupId == group.id) { "A category can belong to one budget group." }
@@ -134,10 +141,11 @@ interface LedgerDao : TransactionDao {
         budgets.forEach { (id, amount) ->
             val category = currentCategories.getValue(id)
             require(category.type == "EXPENSE" && (amount == null || amount > 0))
+            require(amount == null || category.parentId == null) { "Sub-categories spend against their parent's budget." }
             upsertCategory(category.copy(budgetMinor = amount, preferencesImported = true))
         }
         val groupIds = groups.mapNotNull { it.id.takeIf { id -> id > 0 } }.toSet()
-        val existingGroups = observeBudgetGroups().first()
+        val existingGroups = budgetGroups()
         existingGroups.filter { it.id !in groupIds }.forEach { deleteBudgetGroup(it.id) }
         existingGroups.filter { it.id in groupIds }.forEach { clearGroupCategories(it.id) }
         groups.forEach { saveGroup(it) }
@@ -146,8 +154,8 @@ interface LedgerDao : TransactionDao {
     @androidx.room.Transaction
     suspend fun saveFinancialConfiguration(config: FinancialConfiguration) {
         config.validate()
-        val groups = observeBudgetGroups().first()
-        val memberships = observeBudgetGroupCategories().first().groupBy { it.groupId }
+        val groups = budgetGroups()
+        val memberships = budgetGroupCategories().groupBy { it.groupId }
         val grouped = memberships.values.flatten().map { it.categoryId }.toSet()
         var allocated = 0L
         categories().filter { it.type == "EXPENSE" && it.id !in grouped }.forEach { category ->
@@ -174,9 +182,11 @@ interface LedgerDao : TransactionDao {
     @Upsert suspend fun upsertCategory(category: CategoryEntity): Long
     @Insert suspend fun insertLinks(links: List<AccountAppEntity>)
     @Query("DELETE FROM account_apps WHERE accountId = :id") suspend fun clearLinks(id: Long)
+    @Query("UPDATE account_apps SET isPrimary = 0 WHERE packageName = :pkg AND accountId != :id") suspend fun clearPrimary(pkg: String, id: Long)
     @Query("SELECT EXISTS(SELECT 1 FROM allowed_apps WHERE packageName = :pkg AND finance = 1)") suspend fun financeApp(pkg: String): Boolean
     @Query("SELECT COUNT(*) FROM transactions WHERE accountId = :id OR toAccountId = :id") suspend fun references(id: Long): Int
     @Query("DELETE FROM accounts WHERE id = :id") suspend fun removeAccount(id: Long)
+    @Query("SELECT COUNT(*) FROM debts WHERE cardAccountId = :id") suspend fun cardPlans(id: Long): Int
     @Query("DELETE FROM captured_drafts WHERE id = :id") suspend fun deleteDraft(id: Long)
     @Insert suspend fun insertDraft(draft: CapturedDraftEntity): Long
     @Query("UPDATE transactions SET category = :name WHERE categoryId = :id") suspend fun renameTransactions(id: Long, name: String)
@@ -197,6 +207,8 @@ interface LedgerDao : TransactionDao {
         val previous = accountById(account.id)
         require(previous == null || references(account.id) == 0 ||
             (previous.type == "CARD") == (account.type == AccountType.CARD)) { "An account with transactions cannot change between assets and card debt." }
+        require(previous?.type != "CARD" || account.type == AccountType.CARD || cardPlans(account.id) == 0) {
+            "Installment plans are billed to this card. Move or delete them before changing its type." }
         account.linkedApps.forEach { pkg ->
             require(financeApp(pkg) || links().any { it.accountId == account.id && it.packageName == pkg }) { "Choose a finance app to link." }
         }
@@ -204,16 +216,18 @@ interface LedgerDao : TransactionDao {
             account.type.name, account.cardType?.trim()?.takeIf { it.isNotEmpty() }, account.lastFour,
             account.freeTransfer, account.balanceMinor, account.balanceAsOf.toEpochMilliseconds(), account.dueDate,
             account.statementDate, account.archived, previous?.legacyPackage, previous?.preferencesImported ?: true,
-            account.creditLimitMinor, account.excludedFromBalance))
+            account.creditLimitMinor, account.excludedFromBalance, account.pinned))
         val id = account.id.takeIf { it != 0L } ?: inserted
         clearLinks(id)
-        insertLinks(account.linkedApps.map { AccountAppEntity(id, it) })
+        insertLinks(account.linkedApps.map { AccountAppEntity(id, it, it in account.primaryApps) })
+        account.primaryApps.forEach { clearPrimary(it, id) }
         return id
     }
 
     @androidx.room.Transaction
     suspend fun deleteAccount(id: Long) {
         require(references(id) == 0 && drafts().none { it.accountId == id || it.toAccountId == id }) { "Archive accounts that have transactions or drafts." }
+        require(cardPlans(id) == 0) { "Archive cards that have installment plans billed to them." }
         clearLinks(id)
         removeAccount(id)
     }
@@ -229,9 +243,19 @@ interface LedgerDao : TransactionDao {
         require(categories().none { it.id != category.id && it.type == category.type.name && it.nameKey.equals(name, true) }) {
             "A ${category.type.name.lowercase()} category with that name already exists. Choose another name."
         }
+        val parentId = category.parentId
+        if (parentId != null) {
+            val parent = categoryById(parentId)
+            require(parent != null && parent.id != category.id && parent.type == category.type.name && parent.parentId == null) {
+                "Choose a top-level ${category.type.name.lowercase()} category as the parent."
+            }
+            require(categories().none { it.parentId == category.id }) { "A category with sub-categories can't become a sub-category." }
+        }
         val inserted = upsertCategory(CategoryEntity(category.id, name, name.lowercase(), category.type.name,
-            category.archived, category.budgetMinor, previous?.preferencesImported ?: true))
+            category.archived, category.budgetMinor.takeIf { parentId == null }, previous?.preferencesImported ?: true, parentId))
         val id = category.id.takeIf { it != 0L } ?: inserted
+        // A sub spends against its parent's budget, so it leaves any budget group.
+        if (parentId != null) removeFromGroups(id)
         if (previous != null && previous.name != name) {
             moveCategoryTransactions(id, previous.name, previous.type, id, name)
             if (previous.type == "EXPENSE") moveCategoryBills(previous.name, name)
@@ -265,6 +289,7 @@ interface LedgerDao : TransactionDao {
             affected.filter { it.status == "CONFIRMED" && it.currency == "PHP" }
                 .forEach { enqueue(PendingChangeEntity(transactionId = it.id, operation = "UPSERT")) }
         }
+        promoteSubcategories(id)
         removeCategory(id)
     }
 
@@ -272,7 +297,7 @@ interface LedgerDao : TransactionDao {
     suspend fun confirmDraft(id: Long, entity: TransactionEntity): Long {
         val draft = draft(id) ?: error("Draft no longer exists.")
         require(entity.id == 0L && entity.status == "CONFIRMED")
-        val saved = saveLocally(entity.copy(captureId = draft.captureId))
+        val saved = saveLocally(entity.copy(captureId = draft.captureId, identifiers = entity.identifiers ?: draft.identifiers))
         deleteDraft(id)
         return saved
     }
@@ -295,7 +320,7 @@ interface LedgerDao : TransactionDao {
         }
         budgets.forEach { (name, budget) ->
             val category = categoryForName(name, "EXPENSE")
-            if (!category.preferencesImported) upsertCategory(category.copy(budgetMinor = budget, preferencesImported = true))
+            if (!category.preferencesImported) upsertCategory(category.copy(budgetMinor = budget.takeIf { category.parentId == null }, preferencesImported = true))
         }
         seedCategories()
     }

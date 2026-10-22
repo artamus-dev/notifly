@@ -93,11 +93,11 @@ private val UbeLightAccents = NotiflyAccents(
     Color(0xFF110D17),
     Color(0xFF7443E6),
     Color(0xFFF4F0F8),
-    Color(0xFF6B38DD),
-    Color(0xFF6B38DD),
-    Color(0xFF6B38DD),
+    Color(0xFF836000),
+    Color(0xFFAB4700),
+    Color(0xFFBA333F),
     listOf(Color(0xFF3A0093), Color(0xFF5310C5), Color(0xFF6B38DD), Color(0xFF8556F8), Color(0xFF9D79FF)),
-    listOf(Color(0xFF8E72DB), Color(0xFFC561A1), Color(0xFFD36245), Color(0xFFA97C23), Color(0xFF6E8E25), Color(0xFF349378), Color(0xFF378EA7), Color(0xFF5281DF)),
+    listOf(Color(0xFF8167C7), Color(0xFF6F7E00), Color(0xFFC05745), Color(0xFF008491), Color(0xFFB25795), Color(0xFF00885C), Color(0xFFA46B00), Color(0xFF207AC6), Color(0xFF7D4094), Color(0xFF266619), Color(0xFF904400), Color(0xFF006180), Color(0xFF983852), Color(0xFF00655C), Color(0xFF6A5800), Color(0xFF3C53AD)),
 )
 
 private val UbeDark = darkColorScheme(
@@ -160,11 +160,11 @@ private val UbeDarkAccents = NotiflyAccents(
     Color(0xFFF4F0F8),
     Color(0xFF7443E6),
     Color(0xFFF4F0F8),
-    Color(0xFFCFBDFF),
-    Color(0xFFCFBDFF),
-    Color(0xFFCFBDFF),
+    Color(0xFFD0A548),
+    Color(0xFFFF8D4E),
+    Color(0xFFFF888A),
     listOf(Color(0xFFD0BCFF), Color(0xFFB4A0E7), Color(0xFF9986CB), Color(0xFF7F6CAF), Color(0xFF665495)),
-    listOf(Color(0xFFCAB6FF), Color(0xFFFFA5DA), Color(0xFFFFAC98), Color(0xFFEDB85B), Color(0xFFAACE5D), Color(0xFF77D2B4), Color(0xFF7BCCE7), Color(0xFFA6C0FF)),
+    listOf(Color(0xFFC5AFFF), Color(0xFFB3C54C), Color(0xFFFFA493), Color(0xFF0ECEE2), Color(0xFFFF9BDC), Color(0xFF57D19A), Color(0xFFF8AC35), Color(0xFF88BFFF), Color(0xFFB372CA), Color(0xFF599B47), Color(0xFFD2722C), Color(0xFF0096C5), Color(0xFFD66883), Color(0xFF009D8F), Color(0xFFA58900), Color(0xFF7086E3)),
 )
 
 private val EvergreenLight = lightColorScheme(
@@ -227,11 +227,11 @@ private val EvergreenLightAccents = NotiflyAccents(
     Color(0xFF002114),
     Color(0xFF226A4D),
     Color(0xFFFFFFFF),
-    Color(0xFF256A4D),
-    Color(0xFF256A4D),
-    Color(0xFF256A4D),
+    Color(0xFF756C12),
+    Color(0xFF985D12),
+    Color(0xFFB94410),
     listOf(Color(0xFF003825), Color(0xFF005137), Color(0xFF226A4D), Color(0xFF3E8465), Color(0xFF599E7E)),
-    listOf(Color(0xFF469270), Color(0xFF408E9C), Color(0xFF5F85BB), Color(0xFF9178B8), Color(0xFFB66D8E), Color(0xFFBE6F50), Color(0xFFA07F2B), Color(0xFF6C8E4C)),
+    listOf(Color(0xFF00885E), Color(0xFFB25793), Color(0xFF257AC6), Color(0xFFA26C00), Color(0xFF008392), Color(0xFFBF5743), Color(0xFF8266C6), Color(0xFF6D7F04), Color(0xFF00655D), Color(0xFF983850), Color(0xFF3F52AD), Color(0xFF695800), Color(0xFF006181), Color(0xFF8F4500), Color(0xFF7E3F92), Color(0xFF23671B)),
 )
 
 private val EvergreenDark = darkColorScheme(
@@ -294,11 +294,11 @@ private val EvergreenDarkAccents = NotiflyAccents(
     Color(0xFFABF2CC),
     Color(0xFF226A4D),
     Color(0xFFFFFFFF),
-    Color(0xFF90D5B1),
-    Color(0xFF90D5B1),
-    Color(0xFF90D5B1),
+    Color(0xFFB8AD4F),
+    Color(0xFFE49C4E),
+    Color(0xFFFF8C60),
     listOf(Color(0xFF8ED5B1), Color(0xFF73B997), Color(0xFF599E7D), Color(0xFF3E8465), Color(0xFF226A4D)),
-    listOf(Color(0xFF84D1AB), Color(0xFF81CCDB), Color(0xFF9DC3FC), Color(0xFFD0B5F9), Color(0xFFFBA9CC), Color(0xFFFFAD8E), Color(0xFFE3BC62), Color(0xFFA8CC83)),
+    listOf(Color(0xFF54D19C), Color(0xFFFF9BD9), Color(0xFF8ABFFF), Color(0xFFF7AD34), Color(0xFF11CEE4), Color(0xFFFFA491), Color(0xFFC6AFFF), Color(0xFFB1C54E), Color(0xFF009C91), Color(0xFFD76880), Color(0xFF7285E3), Color(0xFFA38A00), Color(0xFF0096C6), Color(0xFFD17329), Color(0xFFB572C9), Color(0xFF569B49)),
 )
 
 private val SlateLight = lightColorScheme(
@@ -361,11 +361,11 @@ private val SlateLightAccents = NotiflyAccents(
     Color(0xFF001E2F),
     Color(0xFF276389),
     Color(0xFFFFFFFF),
-    Color(0xFF41627A),
-    Color(0xFF41627A),
-    Color(0xFF41627A),
+    Color(0xFF746C1B),
+    Color(0xFFAB5119),
+    Color(0xFFC13745),
     listOf(Color(0xFF00344E), Color(0xFF004B70), Color(0xFF276389), Color(0xFF447CA4), Color(0xFF5F96BF)),
-    listOf(Color(0xFF4C8AB4), Color(0xFF807DBD), Color(0xFFAB71A2), Color(0xFFBF6D68), Color(0xFFB07832), Color(0xFF81893B), Color(0xFF48926E), Color(0xFF488D9A)),
+    listOf(Color(0xFF007EB7), Color(0xFFB06400), Color(0xFFA85AA7), Color(0xFF278846), Color(0xFF6E6CCC), Color(0xFF817900), Color(0xFFC0555B), Color(0xFF008585), Color(0xFF1A58AB), Color(0xFF745400), Color(0xFF943865), Color(0xFF006651), Color(0xFF70449F), Color(0xFF426300), Color(0xFF973E17), Color(0xFF006276)),
 )
 
 private val SlateDark = darkColorScheme(
@@ -428,11 +428,11 @@ private val SlateDarkAccents = NotiflyAccents(
     Color(0xFFCAE6FF),
     Color(0xFF276389),
     Color(0xFFFFFFFF),
-    Color(0xFFA9CBE7),
-    Color(0xFFA9CBE7),
-    Color(0xFFA9CBE7),
+    Color(0xFFB7AD56),
+    Color(0xFFFB8F53),
+    Color(0xFFFF888C),
     listOf(Color(0xFF95CDF8), Color(0xFF79B1DB), Color(0xFF5E97BF), Color(0xFF437DA4), Color(0xFF266489)),
-    listOf(Color(0xFF8BC8F5), Color(0xFFBEBAFE), Color(0xFFEDACE2), Color(0xFFFFABA6), Color(0xFFF5B468), Color(0xFFBFC772), Color(0xFF85D1A8), Color(0xFF88CCD9)),
+    listOf(Color(0xFF6EC4FF), Color(0xFFFFA851), Color(0xFFF49EF0), Color(0xFF71CF85), Color(0xFFB6B4FF), Color(0xFFC8BF3B), Color(0xFFFFA2A4), Color(0xFF05D0D1), Color(0xFF588BE1), Color(0xFFB38400), Color(0xFFD16999), Color(0xFF009E7F), Color(0xFFA577D6), Color(0xFF719732), Color(0xFFD76E43), Color(0xFF0098B5)),
 )
 
 private val ClayLight = lightColorScheme(
@@ -495,11 +495,11 @@ private val ClayLightAccents = NotiflyAccents(
     Color(0xFF3A0B01),
     Color(0xFF8F4C37),
     Color(0xFFFFFFFF),
-    Color(0xFF8F4C38),
-    Color(0xFF8F4C38),
-    Color(0xFF8F4C38),
+    Color(0xFF87650F),
+    Color(0xFFAF4D0E),
+    Color(0xFFC03C21),
     listOf(Color(0xFF55200E), Color(0xFF723522), Color(0xFF8F4C37), Color(0xFFAC644D), Color(0xFFCB7D64)),
-    listOf(Color(0xFFBE6E56), Color(0xFFA47E2B), Color(0xFF728C47), Color(0xFF3C927B), Color(0xFF3F8DA6), Color(0xFF6C82BD), Color(0xFF9C75B1), Color(0xFFBB6C81)),
+    listOf(Color(0xFFBF593A), Color(0xFF008397), Color(0xFF658114), Color(0xFF8964C3), Color(0xFF9E6E00), Color(0xFF3578C9), Color(0xFF008865), Color(0xFFB6568C), Color(0xFF8A4800), Color(0xFF006086), Color(0xFF0F6824), Color(0xFF823E8D), Color(0xFF655A00), Color(0xFF4850AC), Color(0xFF006561), Color(0xFF993848)),
 )
 
 private val ClayDark = darkColorScheme(
@@ -562,14 +562,14 @@ private val ClayDarkAccents = NotiflyAccents(
     Color(0xFFFFDBD1),
     Color(0xFF8F4C37),
     Color(0xFFFFFFFF),
-    Color(0xFFFFB59F),
-    Color(0xFFFFB59F),
-    Color(0xFFFFB59F),
+    Color(0xFFCEA64D),
+    Color(0xFFFF8D4F),
+    Color(0xFFFF8A71),
     listOf(Color(0xFFFFB59F), Color(0xFFE09A85), Color(0xFFC2806D), Color(0xFFA56755), Color(0xFF88503E)),
-    listOf(Color(0xFFFFAD94), Color(0xFFE7BA62), Color(0xFFAECB7E), Color(0xFF7CD1B7), Color(0xFF81CBE6), Color(0xFFA9C0FF), Color(0xFFDDB1F2), Color(0xFFFFA9BE)),
+    listOf(Color(0xFFFFA58A), Color(0xFF1ECDEA), Color(0xFFA8C756), Color(0xFFCDADFF), Color(0xFFF1B030), Color(0xFF92BDFF), Color(0xFF4AD1A4), Color(0xFFFF9DD0), Color(0xFFCE751F), Color(0xFF0095CD), Color(0xFF4B9C51), Color(0xFFBA70C3), Color(0xFF9D8C00), Color(0xFF7B83E3), Color(0xFF009C96), Color(0xFFD86877)),
 )
 
-internal fun schemeFor(palette: NotiflyPalette, dark: Boolean = false): ColorScheme =
+fun schemeFor(palette: NotiflyPalette, dark: Boolean = false): ColorScheme =
     when (palette) {
         NotiflyPalette.Ube -> if (dark) UbeDark else UbeLight
         NotiflyPalette.Evergreen -> if (dark) EvergreenDark else EvergreenLight

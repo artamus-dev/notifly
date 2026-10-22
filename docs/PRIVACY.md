@@ -1,56 +1,279 @@
-# Notifly privacy policy
+# Notifly Privacy Policy
 
-Draft for the current offline Android build. Before publishing, the operator must
-add a contact address and effective date and publish this document at a public URL.
+**Effective date:** [DATE OF PUBLICATION]
 
-Notifly tracks financial transactions locally. Notification access is optional;
-manual entry works without it. You choose which installed apps Notifly may read.
-The installed-app list is used on your device for this selection and is not uploaded.
-For other apps, Notifly records only the app identifier, time, ignored result,
-reason, and non-reversible fingerprint;
-it does not read their notification text.
+**Last updated:** 20 October 2026
 
-Payment notifications are parsed on your device. Parsed transactions always need
-your review before they affect the balance. Raw notification text is never sent
-to a server or written to diagnostic logs. Raw text retention is off by default.
-If enabled, text is stored locally for troubleshooting. Turning retention off
-erases stored bodies. Expired captures are removed during maintenance and when
-capture or log viewing resumes; operating-system scheduling may delay maintenance.
-You can clear the notification log separately from your transactions.
+**Operator:** [DEVELOPER'S LEGAL NAME], an independent app developer
 
-You can also share one screenshot or receipt image to Notifly. Its text is read on
-your device with Google ML Kit's bundled recognizer; the image is held in memory
-only, is never saved by Notifly, and neither it nor the recognised text is sent
-anywhere. The recognised text follows the same raw-text rules as notifications.
-ML Kit itself sends Google usage metrics and may download updates; this cannot
-be turned off, and it is separate from the opt-in crash reporter below.
+**Privacy contact:** [PRIVACY EMAIL ADDRESS]
 
-Non-reversible notification fingerprints are retained locally to prevent duplicate
-transactions after the log is cleared. They contain no raw text and are removed
-when app data is cleared or the app is uninstalled.
+> Publication draft: complete the bracketed fields and the release checks in
+> [Store submission notes](PLAY_STORE.md) before publishing. This policy describes
+> the current Android implementation. It is not a statement of store approval.
+> Remove this draft notice only after those checks are complete.
 
-The current build does not authenticate to or upload to a cloud service for
-transaction sync. Confirmed transaction changes are queued locally for a future
-opt-in sync connection. That connection must send only reviewed transaction
-fields, never notification bodies, source capture identifiers, or device-only
-notes. This policy must be updated with the chosen service, storage region,
-retention, and account-deletion procedure before cloud sync is enabled.
+## 1. About this policy
 
-Notifly includes an opt-in crash reporter (Sentry), off by default. It does not
-initialize until you turn on "Send crash reports" in Settings, and stops
-transmitting immediately if you turn it back off. Builds without a Sentry
-project configured show the setting as "Not available in this build" and never
-send reports. When enabled, a crash or
-error report sent to Sentry contains: the exception type, a stack trace, device
-model, and OS/app version. It never contains: notification bodies, exception
-messages (stripped before sending, since a message can quote parsed
-notification text), screenshots, view hierarchies, or transaction data.
-Performance tracing, structured logs, and metrics are enabled only while the
-setting is on; session replay remains disabled. Two accepted limitations of this
-model: a crash in the first moments of app startup, before your
-preference loads, is not captured; and a report already queued on the device
-before you turn reporting off may still be delivered once you turn it back on.
+Notifly is a personal finance tracker operated by the developer identified above
+("I", "me", or "the developer"). This policy explains how Notifly handles your
+information and how you can control it.
 
-There are no advertising SDKs. Android backup is disabled. Uninstalling
-the app removes its local data. You can revoke notification access in Android
-Settings and disable individual apps in Notifly's allow-list at any time.
+Notifly stores your financial records on your device. You do not need to create
+a Notifly login account or provide bank login credentials. Financial "accounts"
+within the app are records you manage, not accounts with an online Notifly service.
+The current build does not provide cloud authentication or transaction sync.
+
+Notification capture is an Android feature. iOS does not allow Notifly to read
+other apps' notifications. There is currently no released iOS app; any future
+iOS release will require an updated policy describing its actual features and
+data handling.
+
+## 2. Financial records and preferences
+
+Notifly processes the information you enter, import, or choose to capture:
+accounts and balances; transaction amounts, dates, merchants, categories, notes,
+payment references and account identifiers where present; budgets; bills;
+debts and repayments; savings goals, their set-asides and optional cover photos;
+pay schedules; and app preferences and recent searches.
+
+These records are used on your device to maintain your ledger, calculate
+balances, display spending insights, manage budgets and debts, and provide
+reminders and widgets. Capture and import generally create items requiring your
+review before they affect the headline balance; transfers between your own
+accounts are an exception.
+
+The current build may keep a local queue of confirmed transaction changes,
+including deletion records, but does not deliver that queue to a cloud service.
+Any future cloud connection will require a new disclosure and opt-in before
+financial records are uploaded.
+
+## 3. Android notification access and installed apps
+
+Notification access is optional and may operate in the background after you
+enable it. Notifly explains this access before directing you to Android's
+permission settings. You choose which apps may supply payment notifications.
+Manual entry remains available if you decline or revoke access.
+
+Notifly reads installed-app names and package identifiers on your device to
+display the app picker and suggest supported finance apps. The installed-app
+inventory is not uploaded. If you separately enable usage statistics, the source
+app identifier associated with a capture may be sent as described in section 5.
+
+For apps you allow, Notifly processes notification text on your device to
+identify transaction details. For other apps, it does not read notification
+text; it may record local metadata such as the app identifier, time, ignored
+result, reason and a hashed fingerprint.
+
+The capture feature does not upload raw notification bodies or write them to
+diagnostic logs. Keeping raw text is off by default. If you turn it on, raw text
+is stored locally for troubleshooting. Turning it off erases retained bodies.
+The notification log can be cleared separately from your transactions.
+
+## 4. Shared images, file imports and downloads
+
+When you explicitly share a receipt or screenshot with Notifly, Tesseract reads
+its text on your device. Notifly holds the image in memory for processing and
+does not save or upload it. The original image remains wherever you stored it.
+Recognised text follows the raw-text retention rules; extracted financial fields
+may become ledger records.
+
+The standard recognition model is bundled with the app. If you enable the
+optional accurate model, Notifly downloads it from GitHub. Disabling that option
+deletes the downloaded model. No receipt image, recognised text or ledger data
+is included in the download request.
+
+Notifly also requests an updated catalog of supported apps from GitHub at most
+once a day. Matching the catalog to installed apps happens locally. These
+requests do not upload your installed-app inventory or financial records.
+GitHub and its delivery infrastructure receive ordinary connection information,
+such as your IP address, requested resource and request time. See the
+[GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+
+If you choose a cover photo for a savings goal, Notifly re-encodes the picked
+image on your device as a smaller JPEG, which removes location and other
+metadata, and stores it in the app's local database. It is not uploaded. The
+original photo remains wherever you stored it, and deleting the goal or the
+photo removes Notifly's copy.
+
+CSV and backup files you choose to import are processed on your device.
+Notifly does not upload their contents to an import service.
+
+## 5. Optional diagnostics and bug reports
+
+Notifly uses Sentry to help the developer investigate errors and improve
+reliability. Two independent settings are off by default:
+
+- **Send crash reports:** sends exception types, stack traces, an error-location
+  category, device and operating-system information, and app version information.
+  Exception messages, event messages and breadcrumbs are removed before sending.
+- **Send usage statistics:** sends a fixed diagnostic log
+  message ("Error reported"), error counts and counts of capture/review actions.
+  Custom count attributes are limited to a reason category, transaction direction
+  and source app package identifier. These custom counts exclude amounts,
+  merchants, account details and notification text.
+
+Performance tracing is disabled, and performance trace payloads are dropped
+before sending.
+
+Sentry's diagnostic records include technical event or trace identifiers and
+SDK context. Receiving servers also see connection information such as your IP
+address. These reports should not be assumed to be anonymous. Screenshots,
+view-hierarchy attachments and session replay are disabled.
+
+Sentry starts only after at least one setting is enabled. Each setting controls
+new data of its corresponding type. Turning both off closes the SDK. Data
+already queued may still be delivered after a setting is disabled or when
+reporting is enabled again; withdrawing consent does not delete previously
+received reports. Crashes before preferences load may not be reported.
+Builds without Sentry configured show these settings as unavailable.
+
+If you choose **Report a bug**, your typed description is sent to Sentry as
+feedback linked to a diagnostic event. This requires crash-report consent.
+The form does not attach your ledger or images, but anything you type is
+transmitted: do not include bank credentials, payment details or private
+notification text.
+
+Sentry processes diagnostic data for the developer under the applicable service
+agreement. See [Sentry's data processing terms](https://sentry.io/legal/dpa/).
+Its general [Privacy Policy](https://sentry.io/privacy/) separately describes
+Sentry's own privacy practices.
+
+## 6. Exports, backups and information you choose to share
+
+You can export transaction CSV files or use **Settings > Your data > Back up
+all data**. Backup files contain financial records, savings goals and their cover
+photos, supported preferences and capture metadata, including app identifiers and duplicate-detection fingerprints.
+They exclude raw notification bodies and the app PIN. Usage-statistics consent
+is not backed up; the crash-report preference is included.
+
+New backup files use authenticated AES-256-GCM encryption with a separate
+password of at least 12 characters. Keep this password separately; it cannot be
+recovered. Older unencrypted backups require an explicit legacy-restore choice.
+**CSV exports are not encrypted** and are labelled as readable files. Exports and
+restores require a fresh app PIN check when a PIN is set. Files are saved to the
+location you choose. If you select cloud storage or share a file with another app or
+person, that recipient receives it under its own privacy practices. Android's
+automatic app backup and device-transfer backup are disabled.
+
+If you contact the developer, your message, email address and any information
+you choose to provide are used to respond to your request. Avoid sending
+sensitive financial records. Public issue trackers are public; do not post
+private records there.
+
+## 7. Recipients and purposes
+
+The developer receives only information transmitted through the optional
+reporting features or communications you initiate, not remote access to your
+local ledger. Sentry provides diagnostics processing; GitHub delivers the app
+catalog and optional recognition model. Your selected file destinations and
+communication providers process information you send through them.
+
+Notifly has no advertising SDKs. The developer does not sell personal data or
+use it for targeted advertising or tracking you across other companies' apps
+and websites.
+
+Information held by the developer may be disclosed when legally required,
+to respond to a valid legal request, or to protect legal rights or security,
+limited to what is necessary. This does not give the developer access to
+information that exists only on your device.
+
+## 8. Retention and deletion
+
+- **Local financial records and settings:** remain until you remove them or
+  clear the app's storage. Deleting a transaction removes its ledger row, but
+  related capture logs, duplicate-detection fingerprints or local deletion
+  records may remain separately.
+- **Capture logs and retained raw text:** have a seven-day retention window.
+  Expired entries are removed during maintenance and when capture or log viewing
+  resumes; Android scheduling or an inactive app can delay removal. You can
+  clear the log sooner. Disabling raw-text retention erases stored bodies.
+- **Duplicate-detection fingerprints:** contain no raw text and remain after
+  clearing the log or deleting a transaction to prevent duplicate captures.
+  Clear app storage or uninstall to remove the app's copies.
+- **Sentry diagnostic logs and application metrics:** retained for 30 days under
+  [Sentry's standard retention periods](https://docs.sentry.io/security-legal-pii/security/data-retention-periods/).
+  This applies to optional remote diagnostics, separately from the seven-day
+  on-device capture log.
+- **Sentry crash events, performance traces and feedback:** retained for
+  [CONFIRMED RETENTION PERIODS FOR CRASH EVENTS, TRACES AND FEEDBACK].
+  Any additional provider backup/deletion delay is [CONFIRMED DELETION DELAY].
+  Contact the privacy address to request deletion of identifiable diagnostic
+  records or feedback before expiry.
+- **Direct support and privacy correspondence:** retained for [SUPPORT RETENTION
+  PERIOD OR SPECIFIC DELETION CRITERIA], unless a legal obligation requires
+  longer retention. Any applicable exception will be explained when relevant.
+- **Exported files and original images:** remain in their chosen locations until
+  you delete them. Clearing Notifly does not delete these copies or information
+  already received by Sentry, the developer or another recipient.
+
+To remove all app-local information, use Android **Settings > Apps > Notifly >
+Storage > Clear storage** (wording varies by device), or uninstall Notifly.
+This removes your local ledger and preferences; restoring a saved backup can
+bring backed-up information back. Delete unwanted backups separately.
+The developer cannot remotely erase records held only on your phone.
+
+## 9. Your choices and privacy rights
+
+You can revoke notification access in Android Settings, remove individual apps
+from Notifly's allowed list, disable raw-text retention, clear the notification
+log, edit or delete ledger records, export records, and switch off each
+diagnostic setting. You can also control reminders through Notifly and Android
+notification settings. Declining optional diagnostics does not prevent use of
+the local finance features.
+
+Depending on applicable law, you may have rights to access, correct, delete or
+receive a copy of personal information, restrict or object to processing,
+withdraw consent, and complain to your local data protection authority.
+Withdrawing consent does not affect processing already lawfully performed.
+
+Send requests to the privacy contact above. Include only information reasonably
+needed to locate the relevant correspondence or report, such as its approximate
+date. The developer may need to verify your request and may be unable to link
+a diagnostic record to you. Do not send your PIN, bank password or full ledger
+for verification. Requests will be handled within applicable legal deadlines.
+
+## 10. Security and international processing
+
+Notifly uses app-private storage and offers an optional PIN and platform
+biometric unlock. The PIN is stored as a salted hash, not readable text.
+Biometric checks are handled by Android; Notifly does not receive or store your
+fingerprint or facial template. On Android, SQLCipher encrypts the local database, and Keystore-backed AES-GCM
+encrypts app preferences and saved budget-widget settings. Storage encryption
+does not require app unlock, so notification capture continues in the
+background. It protects stored files, not data already available to a
+compromised running app. Uninstalling or clearing app data removes access to
+the device-bound keys; use an encrypted backup and its password to recover on
+another installation.
+
+Screenshots and non-secure screen sharing are blocked for app windows. Private
+widgets show only a generic prompt when the PIN or hidden amounts are enabled.
+These protections cannot prevent someone photographing the screen or every
+action by a privileged accessibility service. Protect your device and CSV exports.
+No storage or transmission method can guarantee absolute security.
+
+Catalog/model downloads and configured Sentry transmissions use HTTPS.
+Remote providers may process information outside your country.
+The developer's Sentry service region is [CONFIRMED REGION]; applicable
+international-transfer safeguards are [CONFIRMED ARRANGEMENTS, WHERE REQUIRED].
+Provider arrangements must protect data consistently with this policy and
+applicable law.
+
+## 11. Children
+
+Notifly is a general personal-finance tool and is not directed to children
+under 13. The developer does not knowingly solicit their personal information
+through reporting or support. If you believe a child has submitted personal
+information, contact the privacy address so the developer can investigate
+and delete information under their control as required by law.
+
+## 12. Changes and contact
+
+Updates will appear at the
+[Notifly privacy-policy address](https://notifly.bsumatra.dev/privacy)
+with a revised date. Material changes will be brought to your attention in the
+app or through another appropriate notice. New optional data uses requiring
+consent will not begin merely because this policy changes.
+
+For privacy questions or requests, contact **[DEVELOPER'S LEGAL NAME]** at
+**[PRIVACY EMAIL ADDRESS]**.

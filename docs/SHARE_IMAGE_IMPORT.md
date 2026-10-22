@@ -14,30 +14,38 @@ transaction awaiting review through the same path notification captures use.
 Rules in `CLAUDE.md` apply in full. This plan only adds what is specific to
 images.
 
+Loan statements: [Loan image import](LOAN_IMAGE_IMPORT.md) describes SLoan/GLoan
+field meanings, debt review, the loan-specific OCR pass and reference verification.
+
 ## Decisions
 
 | Topic | Decision |
 |---|---|
 | Images per share | One. Register `ACTION_SEND` with `image/*` only; no `SEND_MULTIPLE`. |
-| OCR engine | ML Kit Text Recognition v2 with the **bundled** model (`com.google.mlkit:text-recognition`, 16.0.1 when researched). Not the Play Services variant: it downloads its model and needs Google Play services. |
-| Engine boundary | OCR sits behind a `TextRecognizer` interface so Tesseract can replace ML Kit later. See [Switching to Tesseract](#switching-to-tesseract). |
+| OCR engine | Tesseract (Tesseract4Android 4.9.0, JitPack, restricted to that group). The English `tessdata_fast` model ships in the APK; an opt-in Settings switch ("Accurate text recognition") downloads `tessdata_best` (about 15 MB) from GitHub, pinned by commit and verified by SHA-256. No network traffic happens unless the user turns that switch on. |
+| Engine boundary | OCR sits behind a `TextRecognizer` interface; rows, source rules, dates, parsing and recording work on `OcrLine` and know nothing of the engine. |
 | What the parser sees | OCR text, rebuilt into visual rows, passed to the existing `ModelNotificationParser`. No language model; every amount must be traceable to text in the image. |
 | Source app | Derived from several signals and taken only when they agree. Unknown is better than wrong. |
 | Transaction date | From the text in the image. File timestamps are an upper bound, never the value when the image shows a date. |
 | Share target | `MainActivity`, so the existing PIN/biometric lock and onboarding gate apply. No separate share activity. |
 
-### Why ML Kit now, and the cost
+### Why Tesseract
 
-ML Kit's bundled model works offline from install, is fast (a few hundred ms),
-reads coloured and dark-mode bank screens well and returns lines with positions
-and confidence. It adds about 4 MB per CPU architecture; Play delivers one.
+ML Kit sent Google usage metrics that could not be turned off. That was the app's
+only network traffic that was not opt-in, and it added about 11 MB of native
+library per ABI. Tesseract runs fully offline, sends nothing, and reads lines
+fast enough (see [Measurements](#measurements)).
 
-The cost: per the [ML Kit terms](https://developers.google.com/ml-kit/terms),
-images and recognised text never leave the device, but ML Kit sends Google
-usage metrics and may download updates, with no opt-out. This is the app's
-first network traffic that is not opt-in (Sentry is opt-in). It must be
-disclosed in `docs/PRIVACY.md` and the Play data-safety form. If that becomes
-unacceptable, switch to Tesseract.
+Costs: it is slower than ML Kit (a few hundred ms per screenshot on the emulator,
+more on slow phones, so a "Reading image…" snackbar shows meanwhile) and
+Tesseract4Android comes from JitPack, which `settings.gradle.kts` restricts to
+that one group.
+
+Tesseract reads from a file path, so `OcrModels` copies the bundled model to
+`noBackupFilesDir/ocr/fast/` (size-checked) and the downloaded one lives in
+`ocr/best/`. `TessBaseAPI` is not thread-safe, so each call makes its own
+engine and recycles it. The app module needs `androidResources.noCompress` for
+`traineddata` too, or `openFd` fails in the packaged app.
 
 ## Rules this feature must keep
 
@@ -61,7 +69,7 @@ unacceptable, switch to Tesseract.
 ```
 Share sheet ─▶ MainActivity (ACTION_SEND, image/*)
   ─▶ SharedImageReader      validate URI, read metadata, decode downsampled bitmap
-  ─▶ TextRecognizer         ML Kit today, Tesseract later → List<OcrLine>
+  ─▶ TextRecognizer         Tesseract → List<OcrLine>
   ─▶ OcrRows                group lines into visual rows → text
   ─▶ ShareSourceRules       provider / sender / filename / text → package or unknown
   ─▶ ReceiptDates           date from text, bounded by file time
@@ -81,12 +89,13 @@ Share sheet ─▶ MainActivity (ACTION_SEND, image/*)
 | `shared/.../data/share/ShareSourceRules.kt` | commonMain | Source-app signal rules as data, plus the decision rule |
 | `shared/.../data/share/ReceiptDates.kt` | commonMain | Date extraction with the upper bound |
 | `shared/.../data/share/SharedImageReader.kt` | androidMain | URI checks, metadata, bitmap decode |
-| `shared/.../data/share/TextRecognizer.kt` | androidMain | Interface and `MlKitTextRecognizer` |
+| `shared/.../data/share/TextRecognizer.kt` | androidMain | Interface, `TesseractTextRecognizer`, `OcrModels` (bundled copy, accurate download) |
+| `shared/.../data/share/AccurateOcrModel.kt` | commonMain | Download/delete seam the Settings switch uses |
 | `shared/.../domain/source/AndroidSharedImageSource.kt` | androidMain | Mirrors `NotificationTransactionSource.capture` (`NotificationTransactionSource.kt:49`) |
 | `shared/.../di/Modules.android.kt` | androidMain | Register reader, recognizer and source |
-| `gradle/libs.versions.toml`, `shared/build.gradle.kts` | build | ML Kit in `androidMain` only |
+| `gradle/libs.versions.toml`, `settings.gradle.kts`, `shared/build.gradle.kts`, `app/build.gradle.kts`, `app/proguard-rules.pro` | build | Tesseract4Android in `androidMain`, JitPack for its group only, uncompressed `traineddata`, R8 keep rules |
 | `CLAUDE.md` | docs | Platform boundary names `SharedImageSource` as the second capture seam |
-| `docs/PRIVACY.md`, `docs/PLAY_STORE.md` | docs | ML Kit metrics and image handling |
+| `docs/PRIVACY.md`, `docs/PLAY_STORE.md` | docs | Image handling and the optional model download |
 
 iOS registers nothing for `SharedImageSource` until `iosApp/` exists. Keeping
 rows, rules and dates in `commonMain` leaves room for an iOS Share Extension
@@ -126,12 +135,11 @@ with Apple's on-device Vision OCR later; that is not part of this plan.
 
 ## Phase B — OCR
 
-- [x] Add `com.google.mlkit:text-recognition` to the version catalog and
-      `androidMain`. Confirm the version resolves (catalog versions are unverified).
+- [x] Add Tesseract4Android to the version catalog and `androidMain` (replaced ML Kit).
 - [x] `TextRecognizer` interface: `suspend fun recognize(bitmap: Bitmap): List<OcrLine>`.
       Coordinates in bitmap pixels, confidence normalised to 0–1. Nothing
       engine-specific leaves the implementation.
-- [x] `MlKitTextRecognizer` using `TextRecognizerOptions.DEFAULT_OPTIONS`; close the client.
+- [x] `TesseractTextRecognizer`: line-level results, new engine per call, recycled in `finally`.
 - [x] `OcrRows`: group lines whose vertical extents overlap, sort left to right,
       and join each group into one line. `AmountContext` links direction words
       to an amount only within 10 words and 2 lines (`AmountContext.kt:3`), so
@@ -247,8 +255,8 @@ Expect confident "other" or low confidence.
 
 ## Phase G — Docs and ship
 
-- [x] `docs/PRIVACY.md`: shared images processed on-device and never stored; ML Kit usage metrics.
-- [x] `docs/PLAY_STORE.md`: data-safety entry for ML Kit metrics.
+- [x] `docs/PRIVACY.md`: shared images processed on-device and never stored; optional model download.
+- [x] `docs/PLAY_STORE.md`: the model download sends no user data.
 - [x] `CLAUDE.md` platform boundary: `SharedImageSource` is the second capture seam.
 - [x] `KNOWN_ISSUES.md`: shipped limitations, e.g. apps whose shares give no source signal.
 - [x] ~~`docs/IMPLEMENTATION_STATUS.md` row; tick the PLAN.md phase.~~ Both were
@@ -256,42 +264,50 @@ Expect confident "other" or low confidence.
 
 ## Switching to Tesseract
 
-Planned as a possible later swap, not a second engine shipped alongside ML Kit.
+Done. ML Kit was removed; this records what the switch involved.
 
-**Reasons to switch:**
-- No network traffic that isn't opt-in becomes a hard rule.
-- Distribution where proprietary Google libraries are not accepted (e.g. F-Droid).
-- ML Kit terms, availability or the bundled model change.
-- ML Kit fails on devices without Google Play services that matter to users.
+- [x] Compare on the same inputs: `TesseractReceiptTest` (shared `androidInstrumentedTest`) draws
+      synthetic `[TEST]` receipts (light, dark, coloured banner, small text), reads them with
+      `TesseractTextRecognizer`, then runs `OcrRows` and `parseShared`. The light case is asserted.
+      ML Kit was not run side by side; it is gone from the build.
+- [x] Replace the implementation in `Modules.android.kt`; remove the ML Kit dependency.
+- [x] Remove the ML Kit metrics text from `PRIVACY.md` and `PLAY_STORE.md`.
+- [x] Record the APK size change and the comparison (below).
 
-**What changes:** only the `TextRecognizer` implementation, its dependency and
-assets, and the privacy docs. Rows, source rules, dates, parsing and recording
-work on `OcrLine` and stay untouched. Keep that boundary clean in Phase B.
+### Measurements
 
-**Tesseract notes** (Tesseract4Android, 4.9.0 when researched):
-- Dependency from JitPack: add the repository in `settings.gradle.kts` and
-  confirm the current version at the time.
-- English language data in assets: `tessdata_fast` (about 4 MB) or
-  `tessdata_best` (about 15 MB), copied to `filesDir/tessdata` on first use.
-  Adds native libraries per CPU architecture.
-- Preprocess: grayscale, upscale small text, invert dark-mode screens.
-  Coloured banners hurt accuracy more than with ML Kit.
-- Pick a page segmentation mode; "single uniform block" reads across rows and
-  may make `OcrRows` grouping simpler. Keep `OcrRows` anyway.
-- Map word boxes from its result iterator to `OcrLine`. Normalise confidence
-  from 0–100 to 0–1.
-- Slower (roughly 1–3 s per screenshot on mid-range phones): run on
-  `Dispatchers.Default` and show progress.
-- Release the native engine after each image.
+API 37 x86_64 emulator, five synthetic receipt layouts per style, PSM_AUTO, no preprocessing.
 
-**How to switch:**
-- [ ] Compare both engines on the same inputs before switching.
-      An `androidInstrumentedTest` that draws synthetic `[TEST]` receipts onto a
-      bitmap (light, dark, coloured banner, small text) and runs each engine
-      needs no real data. Compare parse rate and time.
-- [ ] Replace the implementation in `Modules.android.kt`; remove the ML Kit dependency.
-- [ ] Remove the ML Kit metrics text from `PRIVACY.md` and `PLAY_STORE.md`.
-- [ ] Record the APK size change and the comparison here.
+| Style | fast: parsed, ms each | best: parsed, ms each |
+|---|---|---|
+| light | 5/5, 154 | 5/5, 340 |
+| dark | 5/5, 137 | 5/5, 559 |
+| banner | 5/5, 141 | 5/5, 502 |
+| small (24 px) | 5/5, 112 | 5/5, 309 |
+
+No preprocessing or `PSM_SPARSE_TEXT` was needed, so neither was added. These are
+clean synthetic images; real screenshots with gradients or compression may do worse.
+
+Release APK (R8, universal, all four ABIs) against `master` at `f2d5de9`:
+
+| Build | Size |
+|---|---|
+| `master` (ML Kit) | 56,274,242 bytes |
+| this branch (Tesseract, fast model bundled) | 46,535,248 bytes (−9.7 MB) |
+
+The project has no ABI splits. Counting only `lib/arm64-v8a` native code, the
+estimated arm64 APK is 20.2 MB on `master` and 19.2 MB here (−1.0 MB).
+
+### Verified on the emulator
+
+- Release (R8) build, airplane mode on, shared from the Files app: "Reading image…"
+  appeared, then "Draft added from image…" replaced it. This proves minified, offline
+  OCR with the bundled model; `app/proguard-rules.pro` keeps the JNI classes because the AAR ships no rules.
+- Switch on while offline: "Download failed · try again", switch back off.
+  Online: download reached "On · uses the accurate model" and the 15,400,601-byte
+  file was in `no_backup/ocr/best`. Switch off removed it.
+- Not checked: that the next share after the download used the accurate model on the
+  release build (`TesseractReceiptTest.downloadedAccurateModel` covers it in-process).
 
 ## Open questions
 

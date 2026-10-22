@@ -4,11 +4,13 @@ import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.*
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -33,7 +35,7 @@ import ph.notifly.ui.theme.Space
 import kotlin.time.Clock
 import kotlin.time.Instant
 
-private enum class FilterSheet { DATE, ACCOUNT, CATEGORY, APP }
+private enum class FilterSheet { MAIN, DATE, ACCOUNT, CATEGORY, APP }
 
 internal fun TransactionType.filterLabel() = when (this) {
     TransactionType.INCOME -> "Income"
@@ -75,37 +77,52 @@ private fun datePresets(today: LocalDate): List<Pair<String, ClosedRange<LocalDa
 }
 
 /**
- * Dropdown chips for the expanded search view: date, account, category and source app.
- * Each opens a sheet whose choices apply immediately; they keep filtering the list after search collapses.
+ * One filter entry point for the ledger and expanded search; selections apply immediately and combine.
  */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-internal fun TransactionSearchFilters(s: TransactionsState, appLabels: Map<String, String>, onChange: (TransactionFilters) -> Unit) {
+internal fun TransactionFiltersBar(s: TransactionsState, appLabels: Map<String, String>, onChange: (TransactionFilters) -> Unit,
+                                  modifier: Modifier = Modifier) {
     val f = s.filters
     var sheet by rememberSaveable { mutableStateOf<FilterSheet?>(null) }
     val focus = LocalFocusManager.current
     val accountName = { id: Long -> s.accountNames[id] ?: "Deleted account" }
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Space.lg, vertical = Space.sm),
-        horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-        @Composable
-        fun DropdownChip(kind: FilterSheet, name: String, active: Boolean, label: String, icon: DrawableResource) = FilterChip(
-            selected = active,
-            // Clearing focus drops the keyboard so the sheet is not covered by it.
-            onClick = { focus.clearFocus(); sheet = kind },
-            // A chosen value replaces the visible name, so TalkBack still announces which filter this is.
-            label = { Text(label, Modifier.semantics { contentDescription = if (active) "$name filter, $label" else "$name filter" }, maxLines = 1) },
-            leadingIcon = { Icon(painterResource(icon), null, Modifier.size(FilterChipDefaults.IconSize)) },
-            trailingIcon = { Icon(painterResource(Res.drawable.symbol_expand_more), null, Modifier.size(FilterChipDefaults.IconSize)) },
-        )
-        DropdownChip(FilterSheet.DATE, "Date", f.dates != null, f.dates?.let { dateRangeLabel(it) } ?: "Date", Res.drawable.symbol_calendar_today)
-        DropdownChip(FilterSheet.ACCOUNT, "Account", f.accountIds.isNotEmpty(), summary(f.accountIds, "Account", "accounts", accountName),
-            Res.drawable.symbol_account_balance_wallet)
-        DropdownChip(FilterSheet.CATEGORY, "Category", f.categories.isNotEmpty(), summary(f.categories, "Category", "categories") { it },
-            Res.drawable.symbol_pie_chart)
-        DropdownChip(FilterSheet.APP, "App", f.sourceApps.isNotEmpty(), summary(f.sourceApps, "App", "apps") { appLabel(it, appLabels) },
-            Res.drawable.symbol_notifications)
+    val activeCount = f.searchCount + f.types.size + (if (f.needsReview) 1 else 0) + (if (f.hideRewards) 1 else 0)
+    FlowRow(modifier.fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.sm),
+        horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        FilterChip(selected = f == TransactionFilters(), onClick = { onChange(TransactionFilters()) },
+            label = { Text("All") }, leadingIcon = { Icon(painterResource(Res.drawable.symbol_list), null, Modifier.size(FilterChipDefaults.IconSize)) })
+        FilterChip(selected = f.needsReview, onClick = { onChange(f.copy(needsReview = !f.needsReview)) },
+            label = { Text("Needs review") }, leadingIcon = { Icon(painterResource(Res.drawable.symbol_pending_actions), null, Modifier.size(FilterChipDefaults.IconSize)) })
+        FilterChip(selected = sheet != null, onClick = { focus.clearFocus(); sheet = FilterSheet.MAIN },
+            label = { Text(if (activeCount == 0) "Filters" else "Filters · $activeCount") },
+            modifier = Modifier.semantics { contentDescription = if (activeCount == 0) "Filters" else "Filters, $activeCount active" })
     }
     val dismiss = { sheet = null }
     when (sheet) {
+        FilterSheet.MAIN -> FoldAwareBottomSheet(onDismissRequest = dismiss,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            SheetHeader("Filters", activeCount > 0) { onChange(TransactionFilters()) }
+            LazyColumn(Modifier.padding(bottom = Space.xxl)) {
+                item { Text("Transaction type", Modifier.padding(start = Space.xxl, top = Space.sm, bottom = Space.xs),
+                    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                item { FlowRow(Modifier.fillMaxWidth().padding(horizontal = Space.xxl), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    TransactionType.entries.forEach { type ->
+                        FilterChip(type in f.types, { onChange(f.copy(types = if (type in f.types) f.types - type else f.types + type)) },
+                            label = { Text(type.filterLabel()) }, leadingIcon = { Icon(painterResource(type.filterIcon()), null, Modifier.size(FilterChipDefaults.IconSize)) })
+                    }
+                } }
+                item { ListItem(headlineContent = { Text("Hide interest & cashback") },
+                    supportingContent = { Text("Exclude reward and interest transactions from results.") },
+                    trailingContent = { Switch(f.hideRewards, { onChange(f.copy(hideRewards = it)) }, modifier = Modifier.semantics { contentDescription = "Hide interest and cashback" }) }) }
+                item { Text("Other filters", Modifier.padding(start = Space.xxl, top = Space.md, bottom = Space.xs),
+                    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                item { FilterOption("Date", f.dates?.let(::dateRangeLabel), Res.drawable.symbol_calendar_today) { sheet = FilterSheet.DATE } }
+                item { FilterOption("Account", summary(f.accountIds, "Any account", "accounts", accountName), Res.drawable.symbol_account_balance_wallet) { sheet = FilterSheet.ACCOUNT } }
+                item { FilterOption("Category", summary(f.categories, "Any category", "categories") { it }, Res.drawable.symbol_pie_chart) { sheet = FilterSheet.CATEGORY } }
+                item { FilterOption("App", summary(f.sourceApps, "Any app", "apps") { appLabel(it, appLabels) }, Res.drawable.symbol_notifications) { sheet = FilterSheet.APP } }
+            }
+        }
         FilterSheet.DATE -> DateSheet(f.dates, { onChange(f.copy(dates = it)) }, dismiss)
         FilterSheet.ACCOUNT -> MultiSelectSheet("Accounts", s.accountOptions, f.accountIds, accountName,
             { onChange(f.copy(accountIds = it)) }, dismiss)
@@ -116,6 +133,13 @@ internal fun TransactionSearchFilters(s: TransactionsState, appLabels: Map<Strin
         null -> Unit
     }
 }
+
+@Composable
+private fun FilterOption(name: String, value: String?, icon: DrawableResource, onClick: () -> Unit) = ListItem(
+    headlineContent = { Text(name) }, supportingContent = value?.let { { Text(it) } },
+    leadingContent = { Icon(painterResource(icon), null) }, trailingContent = { Icon(painterResource(Res.drawable.symbol_chevron_right), null) },
+    modifier = Modifier.clickable(onClick = onClick),
+)
 
 @Composable
 private fun SheetHeader(title: String, canClear: Boolean, clear: () -> Unit) {
@@ -129,7 +153,7 @@ private fun SheetHeader(title: String, canClear: Boolean, clear: () -> Unit) {
 @Composable
 private fun <T> MultiSelectSheet(title: String, options: List<T>, selected: Set<T>, label: (T) -> String,
                                  onChange: (Set<T>) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    FoldAwareBottomSheet(onDismissRequest = onDismiss) {
         SheetHeader(title, selected.isNotEmpty()) { onChange(emptySet()) }
         // A choice that no longer has rows (e.g. its last transaction was deleted) stays listed so it can be cleared.
         val shown = options + selected.filterNot { it in options }
@@ -155,9 +179,9 @@ private fun DateSheet(current: ClosedRange<LocalDate>?, onChange: (ClosedRange<L
     val today = remember { today() }
     val presets = remember(today) { datePresets(today) }
     var custom by rememberSaveable { mutableStateOf(false) }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    FoldAwareBottomSheet(onDismissRequest = onDismiss) {
         SheetHeader("Date", current != null) { onChange(null) }
-        Column(Modifier.selectableGroup().padding(bottom = Space.xxl)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup().padding(bottom = Space.xxl)) {
             @Composable
             fun Option(label: String, supporting: String?, chosen: Boolean, onClick: () -> Unit) = ListItem(
                 headlineContent = { Text(label) },

@@ -128,8 +128,8 @@ class DemoTransactions(initial: List<Transaction> = listOf(
     override suspend fun byId(id: Long) = rows.value.find { it.id == id }
     override suspend fun importTransactions(transactions: List<Transaction>, onProgress: suspend (Int) -> Unit): Int {
         onProgress(0)
-        val known = rows.value.map { it.copy(id = 0, captureId = null, status = TransactionStatus.NEEDS_REVIEW) }.toMutableSet()
-        val added = transactions.map { it.copy(id = 0, captureId = null, status = TransactionStatus.NEEDS_REVIEW) }.filter { known.add(it) }
+        val known = rows.value.map { it.copy(id = 0, captureId = null, status = TransactionStatus.NEEDS_REVIEW, identifiers = null) }.toMutableSet()
+        val added = transactions.map { it.copy(id = 0, captureId = null, status = TransactionStatus.NEEDS_REVIEW) }.filter { known.add(it.copy(identifiers = null)) }
         added.forEach { upsert(it) }
         transactions.indices.forEach { onProgress(it + 1) }
         return added.size
@@ -140,7 +140,8 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         require(transaction.feeMinor >= 0 && transaction.amountMinor <= Long.MAX_VALUE - transaction.feeMinor)
         require(transaction.type == TransactionType.TRANSFER || transaction.feeMinor == 0L)
         val id = transaction.id.takeIf { it != 0L } ?: nextId++
-        rows.value = (rows.value.filterNot { it.id == id } + transaction.copy(id = id))
+        val status = if (transaction.type == TransactionType.TRANSFER) TransactionStatus.CONFIRMED else transaction.status
+        rows.value = (rows.value.filterNot { it.id == id } + transaction.copy(id = id, status = status))
             .sortedWith(compareByDescending<Transaction> { it.occurredAt }.thenByDescending { it.createdAt })
         return id
     }
@@ -174,6 +175,7 @@ class DemoAllowList : AllowListRepository {
 class DemoCaptures : CaptureRepository {
     private val transactions = DemoTransactions()
     override suspend fun recordDraft(capture: RawCapture, draft: CapturedDraft): Long = record(capture)
+    override suspend fun recordBill(capture: RawCapture, bill: Bill): Long = record(capture)
     override suspend fun recordParsed(capture: RawCapture, transaction: Transaction): Long {
         val id = record(capture)
         transactions.upsert(transaction.copy(captureId = id))
@@ -222,7 +224,7 @@ class DemoLedger(private val transactions: TransactionRepository, private val bi
             transactions.observeAll().first().none { it.accountId == account.id || it.toAccountId == account.id })
         require(accounts.value.none { it.id != account.id && it.name.equals(account.name, true) })
         val id = account.id.takeIf { it > 0 } ?: (accounts.value.maxOfOrNull { it.id } ?: 0) + 1
-        accounts.value = accounts.value.filterNot { it.id == id } + account.copy(id = id)
+        accounts.value = accounts.value.filterNot { it.id == id }.map { it.copy(primaryApps = it.primaryApps - account.primaryApps) } + account.copy(id = id)
         return id
     }
     override suspend fun deleteAccount(id: Long) {
@@ -238,7 +240,16 @@ class DemoLedger(private val transactions: TransactionRepository, private val bi
             "A ${category.type.name.lowercase()} category with that name already exists. Choose another name."
         }
         val id = category.id.takeIf { it > 0 } ?: (categories.value.maxOfOrNull { it.id } ?: 0) + 1
-        categories.value = categories.value.filterNot { it.id == id } + category.copy(id = id, name = name)
+        category.parentId?.let { parentId ->
+            val parent = categories.value.find { it.id == parentId }
+            require(parent != null && parent.id != id && parent.type == category.type && parent.parentId == null) {
+                "Choose a top-level ${category.type.name.lowercase()} category as the parent."
+            }
+            require(categories.value.none { it.parentId == id }) { "A category with sub-categories can't become a sub-category." }
+        }
+        categories.value = categories.value.filterNot { it.id == id } +
+            category.copy(id = id, name = name, budgetMinor = category.budgetMinor.takeIf { category.parentId == null })
+        if (category.parentId != null) budgetGroups.value = budgetGroups.value.map { it.copy(categoryIds = it.categoryIds - id) }
         transactions.observeAll().first().filter { it.categoryId == id || (it.categoryId == null && it.category.equals(old?.name, true) && it.type == category.type) }
             .forEach { transactions.upsert(it.copy(categoryId = id, category = name)) }
         if (old != null && old.type == TransactionType.EXPENSE && old.name != name) bills.moveCategory(old.name, name)
@@ -268,7 +279,7 @@ class DemoLedger(private val transactions: TransactionRepository, private val bi
                 .forEach { transactions.upsert(it.copy(categoryId = destination.id, category = destination.name)) }
             if (source.type == TransactionType.EXPENSE) bills.moveCategory(source.name, destination.name)
         }
-        categories.value = categories.value.filterNot { it.id == id }
+        categories.value = categories.value.filterNot { it.id == id }.map { if (it.parentId == id) it.copy(parentId = null) else it }
         budgetGroups.value = budgetGroups.value.map { it.copy(categoryIds = it.categoryIds - id) }
     }
     override suspend fun saveBudgetGroup(group: BudgetGroup): Long {
@@ -304,8 +315,9 @@ class DemoLedger(private val transactions: TransactionRepository, private val bi
     }
     override suspend fun deleteDraft(id: Long) { drafts.value = drafts.value.filterNot { it.id == id } }
     override suspend fun confirmDraft(id: Long, transaction: Transaction): Long {
-        require(drafts.value.any { it.id == id })
-        val saved = transactions.upsert(transaction); deleteDraft(id); return saved
+        val draft = requireNotNull(drafts.value.find { it.id == id })
+        val saved = transactions.upsert(transaction.copy(identifiers = transaction.identifiers ?: draft.identifiers))
+        deleteDraft(id); return saved
     }
 }
 
@@ -434,6 +446,7 @@ class DemoDebts(private val rows: List<Transaction> = emptyList()) : DebtReposit
         debt.validate()
         val id = debt.id.takeIf { it > 0 } ?: nextDebtId++
         debt.disbursementTransactionId?.let { require(!tied(it, id)) { "That transaction is already tied to a debt." } }
+        require(debt.cardAccountId == null || payments.value.none { it.debtId == id }) { "Unlink this debt's payments before billing it to a card." }
         debts.value = debts.value.filterNot { it.id == id } + debt.copy(id = id)
         return id
     }
@@ -441,13 +454,103 @@ class DemoDebts(private val rows: List<Transaction> = emptyList()) : DebtReposit
         debts.value = debts.value.filterNot { it.id == id }
         payments.value = payments.value.filterNot { it.debtId == id }
     }
-    override suspend fun link(debtId: Long, transactionId: Long): Long {
-        requireNotNull(byId(debtId)) { "That debt no longer exists." }
+    override suspend fun link(debtId: Long, transactionId: Long, creditedMinor: Long?): Long {
+        val debt = requireNotNull(byId(debtId)) { "That debt no longer exists." }
+        require(debt.cardAccountId == null) { "This plan is billed to a card. Pay the card instead of linking payments." }
         require(!tied(transactionId)) { "That transaction is already tied to a debt." }
+        val amount = rows.find { it.id == transactionId }?.amountMinor
+        require(creditedMinor == null || (creditedMinor > 0 && (amount == null || creditedMinor <= amount))) {
+            "Enter an amount above zero, up to the transaction amount." }
         val id = nextPaymentId++
-        payments.value = payments.value + DebtPayment(id, debtId, transactionId, Clock.System.now())
+        payments.value = payments.value + DebtPayment(id, debtId, transactionId, Clock.System.now(), creditedMinor?.takeIf { it != amount })
         return id
+    }
+    override suspend fun setCredit(transactionId: Long, creditedMinor: Long?) {
+        require(payments.value.any { it.transactionId == transactionId }) { "That payment is no longer linked." }
+        val amount = rows.find { it.id == transactionId }?.amountMinor
+        require(creditedMinor == null || (creditedMinor > 0 && (amount == null || creditedMinor <= amount))) {
+            "Enter an amount above zero, up to the transaction amount." }
+        payments.value = payments.value.map {
+            if (it.transactionId == transactionId) it.copy(creditedMinor = creditedMinor?.takeIf { c -> c != amount }) else it
+        }
     }
     override suspend fun unlink(transactionId: Long) { payments.value = payments.value.filterNot { it.transactionId == transactionId } }
     override suspend fun markReminded(id: Long, due: LocalDate) { byId(id)?.let { save(it.copy(remindedFor = due)) } }
+}
+
+/**
+ * Isolated demo goals relative to today: a dated trip part-way there, an emergency fund with a withdrawal,
+ * and a contribution goal already reached. [entries] are seeded against the goals they belong to.
+ */
+class DemoGoals : GoalRepository {
+    private val now = Clock.System.now()
+    private val today = now.toLocalDateTime(TimeZone.currentSystemDefault()).date
+    private val japanStart = today.plus(-4, DateTimeUnit.MONTH)
+    private val laptopDays = List(11) { today.plus(-(5 + 15 * it), DateTimeUnit.DAY) }
+    private fun seeded(goalId: Long, kind: GoalEntryKind, amountMinor: Long, on: LocalDate) =
+        GoalEntry(goalId = goalId, kind = kind, amountMinor = amountMinor, on = on, createdAt = now)
+    private val goals = MutableStateFlow(listOf(
+        Goal(1, "Japan trip", 15_000_000, GoalPlan.BY_DATE, deadline = today.plus(8, DateTimeUnit.MONTH), startedOn = japanStart, createdAt = now),
+        Goal(2, "Emergency fund", 6_000_000, GoalPlan.BY_CONTRIBUTION, perCadenceMinor = 250_000, startedOn = today.plus(-6, DateTimeUnit.MONTH), createdAt = now),
+        Goal(3, "New laptop", 5_500_000, GoalPlan.BY_CONTRIBUTION, perCadenceMinor = 500_000, startedOn = laptopDays.last(), createdAt = now),
+    ))
+    private val entries = MutableStateFlow((
+        listOf(seeded(1, GoalEntryKind.SET_ASIDE, 2_000_000, japanStart)) +
+            listOf(-3, -2, -1).map { seeded(1, GoalEntryKind.SET_ASIDE, 750_000, today.plus(it, DateTimeUnit.MONTH)) } +
+            (-5..-2).map { seeded(2, GoalEntryKind.SET_ASIDE, 250_000, today.plus(it, DateTimeUnit.MONTH)) } +
+            listOf(seeded(2, GoalEntryKind.WITHDRAWAL, 300_000, today.plus(-1, DateTimeUnit.MONTH))) +
+            laptopDays.map { seeded(3, GoalEntryKind.SET_ASIDE, 500_000, it) }
+    ).mapIndexed { i, e -> e.copy(id = i + 1L) })
+    private var nextGoalId = goals.value.size + 1L
+    private var nextEntryId = entries.value.size + 1L
+    private val images = MutableStateFlow<Map<Long, ByteArray>>(emptyMap())
+    private fun netOf(goalId: Long, excluding: Long = 0) = entries.value.filter { it.goalId == goalId && it.id != excluding }
+        .sumOf { if (it.kind == GoalEntryKind.SET_ASIDE) it.amountMinor else -it.amountMinor }
+    private fun checkWithdrawal(entry: GoalEntry, excluding: Long = 0) =
+        require(entry.kind == GoalEntryKind.SET_ASIDE || entry.amountMinor <= netOf(entry.goalId, excluding)) {
+            "You can't take out more than is set aside." }
+    override fun observeGoals() = goals
+    override fun observeEntries() = entries
+    override suspend fun byId(id: Long) = goals.value.find { it.id == id }
+    override suspend fun save(goal: Goal): Long {
+        goal.validate()
+        val id = goal.id.takeIf { it > 0 } ?: nextGoalId++
+        goals.value = goals.value.filterNot { it.id == id } + goal.copy(id = id)
+        return id
+    }
+    override suspend fun create(goal: Goal, entries: List<GoalEntry>, cover: ByteArray?): Long {
+        require(entries.sumOf { if (it.kind == GoalEntryKind.SET_ASIDE) it.amountMinor else -it.amountMinor } >= 0) {
+            "Removing this would leave the goal below zero." }
+        val id = save(goal)
+        this.entries.value = this.entries.value.filterNot { it.goalId == id } + entries.map { it.copy(id = nextEntryId++, goalId = id) }
+        cover?.let { setImage(id, it) }
+        return id
+    }
+    override suspend fun delete(id: Long) {
+        goals.value = goals.value.filterNot { it.id == id }
+        entries.value = entries.value.filterNot { it.goalId == id }
+        images.value = images.value - id
+    }
+    override suspend fun addEntry(entry: GoalEntry): Long {
+        checkWithdrawal(entry)
+        val id = nextEntryId++
+        entries.value = entries.value + entry.copy(id = id)
+        return id
+    }
+    override suspend fun updateEntry(entry: GoalEntry) {
+        checkWithdrawal(entry, entry.id)
+        entries.value = entries.value.map { if (it.id == entry.id) entry else it }
+    }
+    override suspend fun deleteEntry(entry: GoalEntry) { entries.value = entries.value.filterNot { it.id == entry.id } }
+    override suspend fun setAsideFromReminder(goalId: Long, on: LocalDate, amountMinor: Long): Long? {
+        if (entries.value.any { it.goalId == goalId && it.reminderOn == on }) return null
+        val id = nextEntryId++
+        entries.value = entries.value + GoalEntry(id = id, goalId = goalId, kind = GoalEntryKind.SET_ASIDE, amountMinor = amountMinor,
+            on = on, createdAt = Clock.System.now(), reminderOn = on)
+        return id
+    }
+    override suspend fun markReminded(id: Long, on: LocalDate) { goals.value = goals.value.map { if (it.id == id) it.copy(remindedFor = on) else it } }
+    override fun observeImage(goalId: Long) = images.map { it[goalId] }
+    override suspend fun setImage(goalId: Long, jpeg: ByteArray) { images.value = images.value + (goalId to jpeg) }
+    override suspend fun clearImage(goalId: Long) { images.value = images.value - goalId }
 }

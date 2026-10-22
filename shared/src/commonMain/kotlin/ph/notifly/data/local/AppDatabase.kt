@@ -8,9 +8,11 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 
+const val DATABASE_VERSION = 27
+
 @Database(
-    entities = [TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class, BudgetGroupEntity::class, BudgetGroupCategoryEntity::class, FinancialConfigEntity::class, RecordIdentityAliasEntity::class, DebtEntity::class, DebtPaymentEntity::class],
-    version = 18,
+    entities = [TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class, BudgetGroupEntity::class, BudgetGroupCategoryEntity::class, FinancialConfigEntity::class, RecordIdentityAliasEntity::class, DebtEntity::class, DebtPaymentEntity::class, GoalEntity::class, GoalEntryEntity::class, GoalImageEntity::class],
+    version = DATABASE_VERSION,
 )
 @ConstructedBy(AppDatabaseConstructor::class)
 abstract class AppDatabase : RoomDatabase() {
@@ -20,6 +22,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun allowedAppDao(): AllowedAppDao
     abstract fun billDao(): BillDao
     abstract fun debtDao(): DebtDao
+    abstract fun goalDao(): GoalDao
 }
 
 // The Room compiler generates the `actual` implementation for each platform target.
@@ -29,6 +32,67 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
 }
 
 val databaseMigrations = arrayOf(
+    object : androidx.room.migration.Migration(26, 27) {
+        /** Lets an installment plan be billed to a card; existing debts stay unbilled to any card. */
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            connection.prepare("ALTER TABLE debts ADD COLUMN cardAccountId INTEGER").use { it.step() }
+        }
+    },
+    object : androidx.room.migration.Migration(25, 26) {
+        /** Adds goal cover photos; existing data is untouched. Database errors propagate. */
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            connection.prepare("CREATE TABLE IF NOT EXISTS goal_images (goalId INTEGER NOT NULL, bytes BLOB NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(goalId), FOREIGN KEY(goalId) REFERENCES goals(id) ON UPDATE NO ACTION ON DELETE CASCADE )").use { it.step() }
+        }
+    },
+    object : androidx.room.migration.Migration(24, 25) {
+        /** Adds savings goals and their set-asides; existing data is untouched. Database errors propagate. */
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            connection.prepare("CREATE TABLE IF NOT EXISTS goals (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, targetMinor INTEGER NOT NULL, plan TEXT NOT NULL, deadlineDay INTEGER, perCadenceMinor INTEGER, cadence TEXT NOT NULL, accountId INTEGER, remind INTEGER NOT NULL, paused INTEGER NOT NULL, remindedForDay INTEGER, archivedAtMillis INTEGER, createdAtMillis INTEGER NOT NULL, startedOnDay INTEGER NOT NULL)").use { it.step() }
+            connection.prepare("CREATE TABLE IF NOT EXISTS goal_entries (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, goalId INTEGER NOT NULL, kind TEXT NOT NULL, amountMinor INTEGER NOT NULL, onDay INTEGER NOT NULL, reminderDay INTEGER, createdAtMillis INTEGER NOT NULL, FOREIGN KEY(goalId) REFERENCES goals(id) ON UPDATE NO ACTION ON DELETE CASCADE )").use { it.step() }
+            connection.prepare("CREATE INDEX IF NOT EXISTS index_goal_entries_goalId ON goal_entries(goalId)").use { it.step() }
+            connection.prepare("CREATE UNIQUE INDEX IF NOT EXISTS index_goal_entries_goalId_reminderDay ON goal_entries(goalId, reminderDay)").use { it.step() }
+        }
+    },
+    object : androidx.room.migration.Migration(23, 24) {
+        /** Adds missing account flags from either pre-merge version-23 schema. */
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            fun hasColumn(table: String, column: String) = connection.prepare("PRAGMA table_info($table)").use { statement ->
+                var found = false
+                while (statement.step()) if (statement.getText(1) == column) found = true
+                found
+            }
+            if (!hasColumn("accounts", "pinned"))
+                connection.prepare("ALTER TABLE accounts ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0").use { it.step() }
+            if (!hasColumn("account_apps", "isPrimary"))
+                connection.prepare("ALTER TABLE account_apps ADD COLUMN isPrimary INTEGER NOT NULL DEFAULT 0").use { it.step() }
+        }
+    },
+    object : androidx.room.migration.Migration(20, 21) {
+        /** Confirms transfers still awaiting review and queues them for sync like any confirmed row. Database errors propagate. */
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            connection.prepare("INSERT OR REPLACE INTO pending_changes(transactionId, operation) SELECT id, 'UPSERT' FROM transactions WHERE type = 'TRANSFER' AND status = 'NEEDS_REVIEW' AND currency = 'PHP'").use { it.step() }
+            connection.prepare("UPDATE transactions SET status = 'CONFIRMED' WHERE type = 'TRANSFER' AND status = 'NEEDS_REVIEW'").use { it.step() }
+        }
+    },
+    object : androidx.room.migration.Migration(21, 22) {
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            for (table in listOf("transactions", "raw_captures", "captured_drafts")) {
+                connection.prepare("ALTER TABLE $table ADD COLUMN identifiers TEXT").use { it.step() }
+            }
+        }
+    },
+    object : androidx.room.migration.Migration(19, 20) {
+        /** Adds the optional parent category; every existing category stays top-level. Database errors propagate. */
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            connection.prepare("ALTER TABLE categories ADD COLUMN parentId INTEGER").use { it.step() }
+        }
+    },
+    object : androidx.room.migration.Migration(18, 19) {
+        /** Adds the partial debt credit; existing links keep counting their whole transaction. Database errors propagate. */
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            connection.prepare("ALTER TABLE debt_payments ADD COLUMN creditedMinor INTEGER").use { it.step() }
+        }
+    },
     object : androidx.room.migration.Migration(17, 18) {
         /** Adds the debt fee; existing debts have no fee. Database errors propagate. */
         override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
@@ -133,12 +197,17 @@ val databaseMigrations = arrayOf(
                 connection.prepare("INSERT INTO pending_changes(transactionId, operation) SELECT id, 'UPSERT' FROM transactions WHERE status = 'CONFIRMED' AND currency = 'PHP'").use { it.step() }
             }
         },
+    object : androidx.room.migration.Migration(22, 23) {
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            connection.prepare("ALTER TABLE accounts ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0").use { it.step() }
+        }
+    },
 )
 
-fun getRoomDatabase(builder: RoomDatabase.Builder<AppDatabase>): AppDatabase =
+fun getRoomDatabase(builder: RoomDatabase.Builder<AppDatabase>, driver: androidx.sqlite.SQLiteDriver = BundledSQLiteDriver()): AppDatabase =
     builder
         .addMigrations(*databaseMigrations)
         .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
-        .setDriver(BundledSQLiteDriver())
+        .setDriver(driver)
         .setQueryCoroutineContext(Dispatchers.IO)
         .build()

@@ -25,7 +25,64 @@ private fun tx(id: Long, amountMinor: Long, on: String = "2026-07-12", status: T
     Transaction(id = id, title = title, amountMinor = amountMinor, type = type, status = status, category = "Debt payments",
         occurredAt = day(on).atStartOfDayIn(ZONE), sourceApp = null, captureId = null, accountId = 1)
 
+// A ₱36,000 phone at 0% for 12 months, billed to card 7 from Nov 5.
+private fun cardPlan(total: Long = 3_600_000) = Debt(id = 9, name = "Phone", direction = DebtDirection.I_OWE, kind = DebtKind.INSTALLMENT,
+    principalMinor = 3_600_000, totalPayableMinor = total, installmentMinor = 300_000, installmentCount = 12,
+    repeat = BillRepeat.MONTHLY, firstDueOn = day("2026-11-05"), createdAt = Instant.fromEpochMilliseconds(0), cardAccountId = 7)
+
 class DebtsTest {
+    @Test fun `a card plan counts installments billed by date, not payments`() {
+        val before = DebtStatus(cardPlan(), emptyList(), today = day("2026-11-04"))
+        assertEquals(0, before.billedMinor)
+        assertEquals(3_600_000, before.unbilledMinor)
+        assertEquals(InstallmentDue(0, day("2026-11-05"), 300_000), before.nextDue)
+        val third = DebtStatus(cardPlan(), emptyList(), today = day("2027-01-05"))
+        assertEquals(900_000, third.billedMinor)
+        assertEquals(2_700_000, third.unbilledMinor)
+        assertEquals(day("2027-02-05"), third.nextDue?.dueOn)
+        assertTrue(third.installmentCovered(2))
+        assertFalse(third.installmentCovered(3))
+    }
+
+    @Test fun `a card plan's last installment takes the rounding and then it is fully billed`() {
+        // ₱36,000.11 over 12: the last installment is ₱3,000.11.
+        val last = DebtStatus(cardPlan(total = 3_600_011), emptyList(), today = day("2027-09-05"))
+        assertEquals(3_300_000, last.billedMinor)
+        assertEquals(InstallmentDue(11, day("2027-10-05"), 300_011), last.nextDue)
+        val done = DebtStatus(cardPlan(total = 3_600_011), emptyList(), today = day("2027-10-05"))
+        assertEquals(3_600_011, done.billedMinor)
+        assertTrue(done.paidOff)
+        assertEquals(0, done.unbilledMinor)
+        assertNull(done.nextDue)
+    }
+
+    @Test fun `a card plan is never due, overdue or on the bills tab`() {
+        val s = DebtStatus(cardPlan(), emptyList(), today = day("2026-12-01"))
+        assertFalse(s.needsAttention(day("2026-12-01")))
+        assertEquals(0, s.overdueDays(day("2026-12-01")))
+        assertEquals(listOf(1L), debtPaymentsDue(listOf(s, DebtStatus(loan(), emptyList()))).map { it.first.debt.id })
+    }
+
+    @Test fun `closing a card plan early leaves nothing unbilled`() {
+        val s = DebtStatus(cardPlan().copy(paidOffAt = Instant.fromEpochMilliseconds(1)), emptyList(), today = day("2026-12-01"))
+        assertEquals(0, s.unbilledMinor)
+    }
+
+    @Test fun `unbilled amounts add up per card`() {
+        val today = day("2026-12-05")
+        val statuses = debtStatuses(listOf(cardPlan(), cardPlan().copy(id = 10), cardPlan().copy(id = 11, cardAccountId = 8), loan()),
+            emptyList(), emptyList(), today)
+        assertEquals(mapOf(7L to 6_000_000L, 8L to 3_000_000L), unbilledByCard(statuses))
+    }
+
+    @Test fun `only installments you owe can be billed to a card, without paid-before or money received`() {
+        cardPlan().validate()
+        assertFailsWith<IllegalArgumentException> { cardPlan().copy(direction = DebtDirection.OWED_TO_ME).validate() }
+        assertFailsWith<IllegalArgumentException> { cardPlan().copy(kind = DebtKind.OPEN).validate() }
+        assertFailsWith<IllegalArgumentException> { cardPlan().copy(paidBeforeMinor = 300_000).validate() }
+        assertFailsWith<IllegalArgumentException> { cardPlan().copy(disbursementTransactionId = 1).validate() }
+    }
+
     @Test fun `only confirmed payments reduce what is left`() {
         val s = DebtStatus(loan(), listOf(tx(1, 185_000), tx(2, 185_000, status = TransactionStatus.NEEDS_REVIEW)))
         assertEquals(2_035_000, s.remainingMinor)
@@ -116,8 +173,24 @@ class DebtsTest {
 
     @Test fun `statuses join links and skip vanished transactions`() {
         val links = listOf(DebtPayment(1, 1, 10, Instant.fromEpochMilliseconds(0)), DebtPayment(2, 1, 99, Instant.fromEpochMilliseconds(0)))
-        val s = debtStatuses(listOf(loan()), links, listOf(tx(10, 185_000))).single()
+        val s = debtStatuses(listOf(loan()), links, listOf(tx(10, 185_000)), day("2026-06-01")).single()
         assertEquals(listOf(10L), s.payments.map { it.id })
+    }
+
+    @Test fun `a partial credit counts only the agreed part, confirmed or pending`() {
+        // ₱5,000 of a ₱6,000 dinner counted toward the loan; ₱500 of a ₱1,000 pending one.
+        val links = listOf(DebtPayment(1, 1, 10, Instant.fromEpochMilliseconds(0), creditedMinor = 500_000),
+            DebtPayment(2, 1, 11, Instant.fromEpochMilliseconds(0), creditedMinor = 50_000))
+        val s = debtStatuses(listOf(loan()), links, listOf(tx(10, 600_000), tx(11, 100_000, status = TransactionStatus.NEEDS_REVIEW)), day("2026-06-01")).single()
+        assertEquals(500_000, s.confirmedMinor)
+        assertEquals(50_000, s.pendingMinor)
+        assertEquals(2_220_000 - 500_000, s.remainingMinor)
+    }
+
+    @Test fun `a credit never counts more than its transaction after the amount is edited down`() {
+        val s = DebtStatus(loan(), listOf(tx(10, 400_000)), credits = mapOf(10L to 500_000))
+        assertEquals(400_000, s.counted(s.payments.single()))
+        assertEquals(400_000, s.confirmedMinor)
     }
 
     @Test fun `candidates exclude linked and wrong type, ranking exact amount then name then newest`() {
@@ -132,6 +205,16 @@ class DebtsTest {
         )
         val ids = debtLinkCandidates(TransactionType.EXPENSE, 185_000, "SLoan", rows, setOf(5L), day("2026-10-01"), ZONE).map { it.id }
         assertEquals(listOf(3L, 1L, 2L, 6L), ids)
+    }
+
+    @Test fun `search history keeps older matching type rows and excludes linked rows`() {
+        val rows = listOf(
+            tx(1, 185_000, on = "2020-06-01", title = "Old SLoan"),
+            tx(2, 50_000, on = "2026-09-30", title = "Coffee"),
+            tx(3, 185_000, on = "2026-09-25", title = "Linked SLoan"),
+            tx(4, 185_000, on = "2026-09-15", type = TransactionType.INCOME),
+        )
+        assertEquals(listOf(1L, 2L), debtLinkHistory(TransactionType.EXPENSE, 185_000, "SLoan", rows, setOf(3L)).map { it.id })
     }
 
     @Test fun `payment and disbursement types follow direction`() {

@@ -8,7 +8,9 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -17,12 +19,14 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import okio.IOException
 import ph.notifly.domain.model.PaySchedule
+import ph.notifly.domain.model.NotificationSettings
 import ph.notifly.domain.model.WeekendRule
 import ph.notifly.ui.theme.NotiflyPalette
 import ph.notifly.ui.theme.ThemeMode
 import kotlin.io.encoding.Base64
 import kotlin.random.Random
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
@@ -30,10 +34,17 @@ sealed interface PinResult {
     data object Ok : PinResult
     data object Wrong : PinResult
     data class LockedFor(val seconds: Long) : PinResult
+    /** Lock settings could not be read; the caller must stay locked and offer a retry. */
+    data object Unavailable : PinResult
 }
+
+/** [Unreadable] covers a failed read and a half-written or undecodable PIN; neither may unlock the app. */
+enum class PinState { None, Set, Unreadable }
 
 private const val MAX_PIN_FAILURES = 5
 private val PIN_LOCKOUT = 30.seconds
+/** Doubling stops at 2^7 x 30 s = 64 min. */
+private const val MAX_LOCKOUT_DOUBLINGS = 7
 private const val CATEGORY_BUDGET_PREFIX = "category_budget_minor:"
 private const val ACCOUNT_BALANCE_PREFIX = "account_balance:"
 
@@ -59,25 +70,75 @@ internal fun decodePaySchedule(text: String): PaySchedule? = runCatching {
 }.getOrNull()
 
 class AppPreferences(private val store: DataStore<Preferences>) {
+    private val recentSearchesKey = stringPreferencesKey("recent_transaction_searches")
+    private fun readSearches(prefs: Preferences): List<String> = prefs[recentSearchesKey]?.split(',')?.mapNotNull {
+        runCatching { Base64.decode(it).decodeToString() }.getOrNull()?.takeIf(String::isNotBlank)
+    }.orEmpty()
+    suspend fun rememberSearch(query: String) {
+        val term = query.trim()
+        if (term.isEmpty()) return
+        store.edit { prefs ->
+            val searches = (listOf(term) + readSearches(prefs).filterNot { it.equals(term, ignoreCase = true) }).take(10)
+            prefs[recentSearchesKey] = searches.joinToString(",") { Base64.encode(it.encodeToByteArray()) }
+        }
+    }
+    suspend fun clearRecentSearch(query: String? = null) {
+        store.edit { prefs ->
+            if (query == null) prefs.remove(recentSearchesKey)
+            else prefs[recentSearchesKey] = readSearches(prefs).filterNot { it == query }
+                .joinToString(",") { Base64.encode(it.encodeToByteArray()) }
+        }
+    }
     private val paletteKey = stringPreferencesKey("palette")
     private val themeModeKey = stringPreferencesKey("theme_mode")
     private val onboardingKey = booleanPreferencesKey("onboarding_complete")
     private val hideAmountsKey = booleanPreferencesKey("hide_amounts")
+    private val hideRewardsKey = booleanPreferencesKey("hide_rewards")
     private val homeAccountOrderKey = stringPreferencesKey("home_account_order")
     private val retentionKey =booleanPreferencesKey("keep_raw_text")
     private val crashReportingKey = booleanPreferencesKey("crash_reporting")
+    private val accurateOcrKey = booleanPreferencesKey("accurate_ocr")
+    private val usageStatisticsKey = booleanPreferencesKey("usage_statistics")
     private val pinHashKey = stringPreferencesKey("pin_hash")
     private val pinSaltKey = stringPreferencesKey("pin_salt")
     private val biometricKey = booleanPreferencesKey("biometric_unlock")
     private val pinFailuresKey = intPreferencesKey("pin_failures")
     private val pinLockedUntilKey = longPreferencesKey("pin_locked_until")
+    private val pinLockoutsKey = intPreferencesKey("pin_lockouts")
     private val monthlyBudgetKey = longPreferencesKey("monthly_budget_minor")
     private val billReminderDaysKey = intPreferencesKey("bill_reminder_days")
     private val billPromptDismissedKey = booleanPreferencesKey("bill_reminder_prompt_dismissed")
+    private val reviewRemindersKey = booleanPreferencesKey("review_reminders")
+    private val goalRemindersKey = booleanPreferencesKey("goal_reminders")
+    private val captureAlertsKey = booleanPreferencesKey("capture_alerts")
+    private val budgetAlertsKey = booleanPreferencesKey("budget_alerts")
+    private val weeklySummaryKey = booleanPreferencesKey("weekly_summary")
+    private val notificationTimeKey = intPreferencesKey("notification_minute_of_day")
+    private val budgetAlertPercentKey = intPreferencesKey("budget_alert_percent")
+    private val summaryDayKey = intPreferencesKey("summary_day")
+    private val routineSentKey = stringPreferencesKey("notification_routine_sent")
+    private val summarySentKey = stringPreferencesKey("notification_summary_sent")
+    private val budgetSentKey = stringPreferencesKey("notification_budgets_sent")
+    private val captureAlertSentKey = booleanPreferencesKey("notification_capture_alert_sent")
     private val payScheduleKey = stringPreferencesKey("pay_schedule")
+    private val setupGuideDismissedKey = booleanPreferencesKey("setup_guide_dismissed")
+    private val setupGuideSkippedKey = stringPreferencesKey("setup_guide_skipped")
+    private val setupGuideReadKey = stringPreferencesKey("setup_guide_read")
+    private val setupGuideTourKey = booleanPreferencesKey("setup_guide_tour")
+    private fun pinStateOf(prefs: Preferences): PinState {
+        val hash = prefs[pinHashKey]
+        val salt = prefs[pinSaltKey]
+        return when {
+            hash == null && salt == null -> PinState.None
+            hash == null || salt == null -> PinState.Unreadable
+            runCatching { Base64.decode(hash); Base64.decode(salt) }.isSuccess -> PinState.Set
+            else -> PinState.Unreadable
+        }
+    }
     private val data = store.data.catch { exception ->
         if (exception is IOException) emit(emptyPreferences()) else throw exception
     }
+    val recentSearches = data.map(::readSearches).distinctUntilChanged()
     val appearance = data.map { prefs -> Appearance(
         NotiflyPalette.entries.firstOrNull { it.name == prefs[paletteKey] } ?: NotiflyPalette.Ube,
         ThemeMode.entries.firstOrNull { it.name == prefs[themeModeKey] } ?: ThemeMode.SYSTEM,
@@ -86,20 +147,52 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     val themeMode = appearance.map { it.themeMode }.distinctUntilChanged()
     val onboardingComplete = data.map { it[onboardingKey] ?: false }
     val hideAmounts = data.map { it[hideAmountsKey] ?: false }
+    /** The Transactions "Hide interest & cashback" filter. */
+    val hideRewards = data.map { it[hideRewardsKey] ?: false }.distinctUntilChanged()
     /** Device-local Home order; an empty list preserves repository ordering. */
     val homeAccountOrder = data.map { prefs ->
         prefs[homeAccountOrderKey]?.split(',')?.mapNotNull(String::toLongOrNull)?.distinct().orEmpty()
     }
     val keepRawText = data.map { it[retentionKey] ?: false }
     val crashReporting = data.map { it[crashReportingKey] ?: false }
-    val pinSet = data.map { it[pinHashKey] != null }
+    /** The user chose the downloaded accurate text recognition model. Not backed up: the file stays on this device. */
+    val accurateOcr = data.map { it[accurateOcrKey] ?: false }
+    val usageStatistics = data.map { it[usageStatisticsKey] ?: false }
+    /** Reads the lock settings without the cosmetic fallback: any failure is [PinState.Unreadable], never "no PIN". */
+    val pinState: Flow<PinState> = store.data.map(::pinStateOf)
+        .catch { if (it is CancellationException) throw it else emit(PinState.Unreadable) }
+        .distinctUntilChanged()
+    /** True for [PinState.Unreadable] too, so quiet-mode surfaces (widgets, reminders) hide amounts when the lock is unknown. */
+    val pinSet = pinState.map { it != PinState.None }.distinctUntilChanged()
     val biometricUnlock = data.map { it[pinHashKey] != null && (it[biometricKey] ?: false) }
     val monthlyBudget = data.map { it[monthlyBudgetKey] }
     /** Days before a bill's due date to remind (0 = the day itself), or null when reminders are off. */
     val billReminderDays = data.map { it[billReminderDaysKey] }
     val billPromptDismissed = data.map { it[billPromptDismissedKey] ?: false }
+    val notificationSettings = data.map { prefs -> NotificationSettings(
+        reviewReminders = prefs[reviewRemindersKey] ?: false,
+        goalReminders = prefs[goalRemindersKey] ?: false,
+        captureAlerts = prefs[captureAlertsKey] ?: false,
+        budgetAlerts = prefs[budgetAlertsKey] ?: false,
+        weeklySummary = prefs[weeklySummaryKey] ?: false,
+        minuteOfDay = prefs[notificationTimeKey]?.takeIf { it in 0..1439 } ?: 18 * 60,
+        budgetPercent = prefs[budgetAlertPercentKey]?.takeIf { it in 1..100 } ?: 80,
+        summaryDay = prefs[summaryDayKey]?.takeIf { it in 1..7 } ?: 1,
+    ) }.distinctUntilChanged()
+    val goalReminders: Flow<Boolean> = data.map { it[goalRemindersKey] ?: false }
+    // Delivery history stays on this device and is deliberately excluded from backups.
+    val routineNotificationSent = data.map { it[routineSentKey] }
+    val weeklySummarySent = data.map { it[summarySentKey] }
+    val budgetAlertsSent = data.map { it[budgetSentKey]?.split('|')?.filter(String::isNotEmpty)?.toSet().orEmpty() }
+    val captureAlertSent = data.map { it[captureAlertSentKey] ?: false }
     /** Null until the user sets a pay schedule, or when the stored value cannot be read. */
     val paySchedule = data.map { prefs -> prefs[payScheduleKey]?.let(::decodePaySchedule) }
+    // Setup guide progress is per device and deliberately left out of backups: a restored phone re-derives it from real state.
+    val setupGuideDismissed = data.map { it[setupGuideDismissedKey] ?: false }.distinctUntilChanged()
+    val setupGuideSkipped = data.map { it[setupGuideSkippedKey].idSet() }.distinctUntilChanged()
+    val setupGuideRead = data.map { it[setupGuideReadKey].idSet() }.distinctUntilChanged()
+    /** True while a demo the setup guide started is running, so any way out of it returns to the guide. */
+    val setupGuideTour = data.map { it[setupGuideTourKey] ?: false }.distinctUntilChanged()
     /** Monthly limit per spending category, keyed by category name. */
     val categoryBudgets = data.map { prefs ->
         prefs.asMap().entries.filter { it.key.name.startsWith(CATEGORY_BUDGET_PREFIX) }
@@ -122,13 +215,49 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     }
 
     suspend fun setPalette(value: NotiflyPalette) { store.edit { it[paletteKey] = value.name } }
+
+    // App lock state stays on this device: a backup must never set or clear the PIN.
+    private val backupStrings = listOf(recentSearchesKey, paletteKey, themeModeKey, homeAccountOrderKey, payScheduleKey)
+    private val backupBooleans = listOf(onboardingKey, hideAmountsKey, hideRewardsKey, retentionKey, crashReportingKey, billPromptDismissedKey,
+        reviewRemindersKey, captureAlertsKey, budgetAlertsKey, weeklySummaryKey, goalRemindersKey)
+    private val backupLongs = listOf(monthlyBudgetKey)
+    private val backupInts = listOf(billReminderDaysKey, notificationTimeKey, budgetAlertPercentKey, summaryDayKey)
+
+    /** One `name=base64(value)` line per set backup key. */
+    suspend fun backup(): String {
+        val prefs = data.first()
+        return (backupStrings + backupBooleans + backupLongs + backupInts).mapNotNull { key ->
+            prefs[key]?.let { "${key.name}=${Base64.encode(it.toString().encodeToByteArray())}" }
+        }.joinToString("\n")
+    }
+
+    /** Replaces every backup key; unknown and app-lock keys in [backup] are ignored. Throws before writing if malformed. */
+    suspend fun restore(backup: String) {
+        val values = backup.lines().filter(String::isNotBlank).associate { line ->
+            val parts = line.split('=', limit = 2)
+            require(parts.size == 2) { "Malformed preference line" }
+            parts[0] to Base64.decode(parts[1]).decodeToString()
+        }
+        val booleans = backupBooleans.associateWith { values[it.name]?.toBooleanStrict() }
+        val longs = backupLongs.associateWith { values[it.name]?.toLong() }
+        val ints = backupInts.associateWith { values[it.name]?.toInt() }
+        store.edit { prefs ->
+            backupStrings.forEach { key -> values[key.name]?.let { prefs[key] = it } ?: prefs.remove(key) }
+            booleans.forEach { (key, value) -> if (value != null) prefs[key] = value else prefs.remove(key) }
+            longs.forEach { (key, value) -> if (value != null) prefs[key] = value else prefs.remove(key) }
+            ints.forEach { (key, value) -> if (value != null) prefs[key] = value else prefs.remove(key) }
+        }
+    }
     suspend fun setThemeMode(value: ThemeMode) { store.edit { it[themeModeKey] = value.name } }
     suspend fun completeOnboarding() { store.edit { it[onboardingKey] = true } }
     suspend fun resetOnboarding() { store.edit { it[onboardingKey] = false } }
     suspend fun setHideAmounts(value: Boolean) { store.edit { it[hideAmountsKey] = value } }
+    suspend fun setHideRewards(value: Boolean) { store.edit { it[hideRewardsKey] = value } }
     suspend fun setHomeAccountOrder(ids: List<Long>) { store.edit { it[homeAccountOrderKey] = ids.distinct().joinToString(",") } }
     suspend fun setKeepRawText(value: Boolean) { store.edit { it[retentionKey] = value } }
     suspend fun setCrashReporting(value: Boolean) { store.edit { it[crashReportingKey] = value } }
+    suspend fun setAccurateOcr(value: Boolean) { store.edit { it[accurateOcrKey] = value } }
+    suspend fun setUsageStatistics(value: Boolean) { store.edit { it[usageStatisticsKey] = value } }
     /**
      * Stores the reminder lead time in days (zero means due day); null disables reminders.
      * Values are stored without range validation. Preference-write failures propagate.
@@ -136,6 +265,36 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     suspend fun setBillReminderDays(days: Int?) { store.edit { if (days == null) it.remove(billReminderDaysKey) else it[billReminderDaysKey] = days } }
     /** Persists whether the Bills reminder prompt is dismissed; preference-write failures propagate. */
     suspend fun setBillPromptDismissed(value: Boolean) { store.edit { it[billPromptDismissedKey] = value } }
+    suspend fun setReviewReminders(value: Boolean) { store.edit { it[reviewRemindersKey] = value } }
+    suspend fun setGoalReminders(value: Boolean) { store.edit { it[goalRemindersKey] = value } }
+    suspend fun setCaptureAlerts(value: Boolean) { store.edit { it[captureAlertsKey] = value } }
+    suspend fun setBudgetAlerts(value: Boolean) { store.edit { it[budgetAlertsKey] = value } }
+    suspend fun setWeeklySummary(value: Boolean) { store.edit { it[weeklySummaryKey] = value } }
+    suspend fun setNotificationTime(minuteOfDay: Int) {
+        require(minuteOfDay in 0..1439)
+        store.edit { it[notificationTimeKey] = minuteOfDay }
+    }
+    suspend fun setBudgetAlertPercent(percent: Int) {
+        require(percent in 1..100)
+        store.edit { it[budgetAlertPercentKey] = percent }
+    }
+    suspend fun setSummaryDay(day: Int) {
+        require(day in 1..7)
+        store.edit { it[summaryDayKey] = day }
+    }
+    suspend fun markRoutineNotificationSent(today: String, summaryWeek: String? = null, budgetKeys: Set<String>? = null) {
+        store.edit {
+            it[routineSentKey] = today
+            if (summaryWeek != null) it[summarySentKey] = summaryWeek
+            if (budgetKeys != null) it[budgetSentKey] = budgetKeys.joinToString("|")
+        }
+    }
+    suspend fun setCaptureAlertSent(value: Boolean) { store.edit { it[captureAlertSentKey] = value } }
+    suspend fun setSetupGuideDismissed(value: Boolean) { store.edit { it[setupGuideDismissedKey] = value } }
+    suspend fun setSetupStepSkipped(id: String, skipped: Boolean) { store.edit { it[setupGuideSkippedKey] = it[setupGuideSkippedKey].idSet().let { s -> if (skipped) s + id else s - id }.joinToString("|") } }
+    suspend fun markSetupStepRead(id: String) { store.edit { it[setupGuideReadKey] = (it[setupGuideReadKey].idSet() + id).joinToString("|") } }
+    suspend fun setSetupGuideTour(value: Boolean) { store.edit { it[setupGuideTourKey] = value } }
+    private fun String?.idSet() = this?.split('|')?.filter(String::isNotEmpty)?.toSet().orEmpty()
     suspend fun setPaySchedule(value: PaySchedule?) { store.edit { if (value == null) it.remove(payScheduleKey) else it[payScheduleKey] = value.encode() } }
     /** Stores the monthly limit in minor units, or removes it when [minor] is null. */
     suspend fun setMonthlyBudget(minor: Long?) { store.edit { if (minor == null) it.remove(monthlyBudgetKey) else it[monthlyBudgetKey] = minor } }
@@ -165,6 +324,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
             it[pinHashKey] = Base64.encode(hash)
             it.remove(pinFailuresKey)
             it.remove(pinLockedUntilKey)
+            it.remove(pinLockoutsKey)
         }
     }
     /** Removes the PIN, biometric opt-in, failed attempts, and lockout; storage failures propagate. */
@@ -175,43 +335,54 @@ class AppPreferences(private val store: DataStore<Preferences>) {
             it.remove(biometricKey)
             it.remove(pinFailuresKey)
             it.remove(pinLockedUntilKey)
+            it.remove(pinLockoutsKey)
         }
     }
     /** Stores the biometric opt-in; [biometricUnlock] remains false until a PIN hash is present. */
     suspend fun setBiometricUnlock(value: Boolean) { store.edit { it[biometricKey] = value } }
-    /** Seconds left on a PIN lockout, rounded up, or 0. Biometric unlock must honour it too. */
+    /** After a biometric unlock, restarts lockout doubling like a correct PIN does. An active lockout is left as is. */
+    suspend fun resetPinFailures() { store.edit { it.remove(pinFailuresKey); it.remove(pinLockoutsKey) } }
+    /** Seconds left on a PIN lockout, rounded up, or 0. Biometric unlock must honour it too. Read failures propagate: an unreadable lockout is not "no lockout". */
     suspend fun lockoutSeconds(now: Instant = Clock.System.now()): Long {
-        val left = (data.first()[pinLockedUntilKey] ?: 0L) - now.toEpochMilliseconds()
+        val left = (store.data.first()[pinLockedUntilKey] ?: 0L) - now.toEpochMilliseconds()
         return if (left > 0) (left + 999) / 1000 else 0L
     }
     /**
-     * Checks [pin]; every [MAX_PIN_FAILURES] consecutive misses locks entry for [PIN_LOCKOUT].
+     * Checks [pin]; every [MAX_PIN_FAILURES] consecutive misses locks entry for [PIN_LOCKOUT], doubling with each
+     * lockout since the last match up to [MAX_LOCKOUT_DOUBLINGS].
      * [now] determines lockout expiry; remaining seconds are rounded up. A match clears failures.
-     * Without an active lockout, returns [PinResult.Ok] if the hash or salt is absent.
-     * A caught read [IOException] uses empty preferences and also returns Ok.
-     * Other read failures, hashing failures, and preference-write failures propagate.
-     *
-     * @throws IllegalArgumentException if a stored hash or salt cannot be decoded from Base64.
+     * Without an active lockout, returns [PinResult.Ok] only when neither hash nor salt is stored.
+     * A read [IOException], or a hash and salt that are half-present or undecodable, returns [PinResult.Unavailable].
+     * Hashing failures and preference-write failures propagate.
      */
     suspend fun verifyPin(pin: String, now: Instant = Clock.System.now()): PinResult {
-        lockoutSeconds(now).takeIf { it > 0 }?.let { return PinResult.LockedFor(it) }
-        val prefs = data.first()
+        val prefs = try { store.data.first() } catch (_: IOException) { return PinResult.Unavailable }
+        val lockLeft = ((prefs[pinLockedUntilKey] ?: 0L) - now.toEpochMilliseconds()).let { if (it > 0) (it + 999) / 1000 else 0L }
+        if (lockLeft > 0) return PinResult.LockedFor(lockLeft)
         val nowMillis = now.toEpochMilliseconds()
-        val hash = prefs[pinHashKey]?.let { Base64.decode(it) } ?: return PinResult.Ok
-        val salt = Base64.decode(prefs[pinSaltKey] ?: return PinResult.Ok)
+        when (pinStateOf(prefs)) {
+            PinState.None -> return PinResult.Ok
+            PinState.Unreadable -> return PinResult.Unavailable
+            PinState.Set -> Unit
+        }
+        val hash = Base64.decode(prefs[pinHashKey]!!)
+        val salt = Base64.decode(prefs[pinSaltKey]!!)
         val matches = withContext(Dispatchers.Default) { constantTimeEquals(pbkdf2(pin, salt), hash) }
-        var locked = false
+        var lockout: Duration? = null
         store.edit {
-            if (matches) { it.remove(pinFailuresKey); it.remove(pinLockedUntilKey); return@edit }
+            if (matches) { it.remove(pinFailuresKey); it.remove(pinLockedUntilKey); it.remove(pinLockoutsKey); return@edit }
             val failures = (it[pinFailuresKey] ?: 0) + 1
-            locked = failures >= MAX_PIN_FAILURES
-            if (locked) { it.remove(pinFailuresKey); it[pinLockedUntilKey] = nowMillis + PIN_LOCKOUT.inWholeMilliseconds }
-            else it[pinFailuresKey] = failures
+            if (failures < MAX_PIN_FAILURES) { it[pinFailuresKey] = failures; return@edit }
+            val lockouts = (it[pinLockoutsKey] ?: 0) + 1
+            val duration = PIN_LOCKOUT * (1 shl (lockouts - 1).coerceAtMost(MAX_LOCKOUT_DOUBLINGS))
+            it.remove(pinFailuresKey)
+            it[pinLockoutsKey] = lockouts
+            it[pinLockedUntilKey] = nowMillis + duration.inWholeMilliseconds
+            lockout = duration
         }
         return when {
             matches -> PinResult.Ok
-            locked -> PinResult.LockedFor(PIN_LOCKOUT.inWholeSeconds)
-            else -> PinResult.Wrong
+            else -> lockout?.let { PinResult.LockedFor(it.inWholeSeconds) } ?: PinResult.Wrong
         }
     }
 }

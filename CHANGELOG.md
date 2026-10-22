@@ -2,6 +2,142 @@
 
 Generated from published GitHub releases. Do not edit by hand.
 
+## [v0.10.0](https://github.com/kryoware/notifly/releases/tag/v0.10.0) — 2026-10-21
+
+<!-- Release notes generated using configuration in .github/release.yml at v0.10.0 -->
+
+## What's Changed
+### ✨ Features
+* feat: hide interest/cashback toggle and optional income description by @kryoware in https://github.com/kryoware/notifly/pull/106
+* feat: add configurable notification types by @kryoware in https://github.com/kryoware/notifly/pull/107
+* feat(accounts): add favorite account suggestions by @kryoware in https://github.com/kryoware/notifly/pull/112
+* feat: separate crash reporting and usage statistics consent by @kryoware in https://github.com/kryoware/notifly/pull/108
+* feat: curated app catalog and auto-created accounts by @kryoware in https://github.com/kryoware/notifly/pull/109
+* feat(loan-import): detect and review loans from shared images by @kryoware in https://github.com/kryoware/notifly/pull/110
+
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.9.0...v0.10.0
+
+## [v0.9.0](https://github.com/kryoware/notifly/releases/tag/v0.9.0) — 2026-10-20
+
+<!-- Release notes generated using configuration in .github/release.yml at v0.9.0 -->
+
+## What's Changed
+### ✨ Features
+* feat: expand insights and harden Android capture and state recovery by @kryoware in https://github.com/kryoware/notifly/pull/103
+
+### 🛠️ Other Changes
+* ci: ignore VERSION changes and extend adb install timeout by @kryoware in https://github.com/kryoware/notifly/pull/98
+* ci: stabilise HomeAccountsTest move helper and ignore .test compose versions by @kryoware in https://github.com/kryoware/notifly/pull/99
+* chore(deps): bump the gradle-minor group with 6 updates by @dependabot[bot] in https://github.com/kryoware/notifly/pull/101
+* chore(deps): bump actions/setup-java from 6.0.1 to 6.1.0 in the actions group by @dependabot[bot] in https://github.com/kryoware/notifly/pull/100
+* ci: run bash workflow steps with bash on self-hosted runner by @kryoware in https://github.com/kryoware/notifly/pull/104
+* ci: run bash steps with Git Bash, not WSL, on self-hosted runner by @kryoware in https://github.com/kryoware/notifly/pull/105
+
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.8.4...v0.9.0
+
+## [v0.8.4](https://github.com/kryoware/notifly/releases/tag/v0.8.4) — 2026-10-17
+
+<!-- Release notes generated using configuration in .github/release.yml at v0.8.4 -->
+
+## What's Changed
+### 🐛 Fixes
+* fix(parser): recognise loan bills, paid loans and rejected-payment refunds by @kryoware in https://github.com/kryoware/notifly/pull/95
+* fix(ui): prevent automatic pane field focus in touch mode by @kryoware in https://github.com/kryoware/notifly/pull/97
+### 🛠️ Other Changes
+* chore: add agent verification and recovery guardrails by @kryoware in https://github.com/kryoware/notifly/pull/93
+* ci: fix android-37 emulator system image package name by @kryoware in https://github.com/kryoware/notifly/pull/94
+
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.8.3...v0.8.4
+
+## [v0.8.3](https://github.com/kryoware/notifly/releases/tag/v0.8.3) — 2026-10-16
+
+<!-- Release notes generated using configuration in .github/release.yml at v0.8.3 -->
+
+## What's Changed
+### 🐛 Fixes
+* fix: harden ledger writes, lock recovery, and money presentation by @kryoware in https://github.com/kryoware/notifly/pull/92
+
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.8.2...v0.8.3
+
+## [v0.8.2](https://github.com/kryoware/notifly/releases/tag/v0.8.2) — 2026-10-15
+
+<!-- Release notes generated using configuration in .github/release.yml at v0.8.2 -->
+
+## What's Changed
+### ✨ Features
+* feat: polish balance count-up, account cards, reminders, setup and add sub-categories by @kryoware in https://github.com/kryoware/notifly/pull/89
+### 🐛 Fixes
+* fix(ui): Adapt to folds and preserve unfinished work by @kryoware in https://github.com/kryoware/notifly/pull/87
+### 🛠️ Other Changes
+* ci: collapse Android CI into one job and skip docs-only runs by @kryoware in https://github.com/kryoware/notifly/pull/90
+
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.8.1...v0.8.2
+
+## [v0.8.1](https://github.com/kryoware/notifly/releases/tag/v0.8.1) — 2026-10-15
+
+<!-- Release notes generated using configuration in .github/release.yml at v0.8.1 -->
+
+## What's Changed
+### ✨ Features
+* feat: add Android app backup and restore by @kryoware in https://github.com/kryoware/notifly/pull/85
+* feat(widgets): Add loading animation and picker previews by @kryoware in https://github.com/kryoware/notifly/pull/86
+### 🐛 Fixes
+* fix(ui): Refine category lists and budget controls by @kryoware in https://github.com/kryoware/notifly/pull/84
+### 🛠️ Other Changes
+* chore(deps): bump the actions group with 2 updates by @dependabot[bot] in https://github.com/kryoware/notifly/pull/80
+* chore(deps): bump the gradle-minor group with 4 updates by @dependabot[bot] in https://github.com/kryoware/notifly/pull/81
+* chore(deps): bump androidx.compose.ui:ui-test-junit4 from 1.13.0-alpha02 to 1.13.0-beta01 by @dependabot[bot] in https://github.com/kryoware/notifly/pull/82
+* chore(deps): bump androidx.compose.ui:ui-test-manifest from 1.13.0-alpha02 to 1.13.0-beta01 by @dependabot[bot] in https://github.com/kryoware/notifly/pull/83
+
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.8.0...v0.8.1
+
+## [v0.7.0](https://github.com/kryoware/notifly/releases/tag/v0.7.0) — 2026-10-10
+
+<!-- Release notes generated using configuration in .github/release.yml at v0.7.0 -->
+
+## What's Changed
+### ✨ Features
+* feat: add combinable filters to Transactions by @kryoware in https://github.com/kryoware/notifly/pull/62
+* feat(debts): add fee, extra-cost estimate, and debt dues on Bills tab by @kryoware in https://github.com/kryoware/notifly/pull/64
+* feat(categories): sort by name and use M3 list for delete destinations by @kryoware in https://github.com/kryoware/notifly/pull/65
+* feat(insights): add pay-period range, custom range and year review by @kryoware in https://github.com/kryoware/notifly/pull/66
+* feat(ui): standardize app controls and expand the Home add menu by @kryoware in https://github.com/kryoware/notifly/pull/68
+* feat: add Look & feel with live theme previews by @kryoware in https://github.com/kryoware/notifly/pull/67
+### 🐛 Fixes
+* fix: resolve open known issues KI-008, KI-009 and KI-011 by @kryoware in https://github.com/kryoware/notifly/pull/69
+* fix(build): order exportLibraryDefinitions before copyNonXmlValueResources by @kryoware in https://github.com/kryoware/notifly/pull/70
+### 🛠️ Other Changes
+* perf(ci): parallelise jobs and cut Gradle overhead by @kryoware in https://github.com/kryoware/notifly/pull/63
+
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.6.0...v0.7.0
+
+## [v0.8.0](https://github.com/kryoware/notifly/releases/tag/v0.8.0) — 2026-10-10
+
+<!-- Release notes generated using configuration in .github/release.yml at v0.8.0 -->
+
+## What's Changed
+### ✨ Features
+* feat(ui): peel the screen away on Back by @kryoware in https://github.com/kryoware/notifly/pull/72
+* feat: add small wins and next steps to year in review by @kryoware in https://github.com/kryoware/notifly/pull/76
+* feat(diagnostics): add opt-in transaction lifecycle metrics by @kryoware in https://github.com/kryoware/notifly/pull/77
+* feat: add transaction search history and refine selection by @kryoware in https://github.com/kryoware/notifly/pull/79
+* feat: add themed home screen widgets by @kryoware in https://github.com/kryoware/notifly/pull/78
+### 🐛 Fixes
+* fix(debts): allow partial and editable payment credits by @kryoware in https://github.com/kryoware/notifly/pull/71
+* fix(ui): make the balance count-up visible and longer by @kryoware in https://github.com/kryoware/notifly/pull/74
+* fix(home): keep account sheet from stealing the back gesture by @kryoware in https://github.com/kryoware/notifly/pull/73
+* fix(ui): span the bottom nav press ripple across the full pill by @kryoware in https://github.com/kryoware/notifly/pull/75
+
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.7.0...v0.8.0
+
 ## [v0.6.0](https://github.com/kryoware/notifly/releases/tag/v0.6.0) — 2026-10-09
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.6.0 -->

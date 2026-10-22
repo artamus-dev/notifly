@@ -36,6 +36,7 @@ kotlin {
             implementation(compose.components.resources)
             implementation(libs.aboutlibraries.compose.m3)
             implementation(libs.koalaplot.core)
+            implementation(libs.drafter)
 
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.datetime)
@@ -53,11 +54,12 @@ kotlin {
             implementation(libs.kotlinx.coroutines.test)
         }
         androidMain.dependencies {
+            implementation(libs.sqlcipher)
             implementation(libs.androidx.activity.compose)
             implementation(compose.preview)
             implementation(libs.koin.android)
             implementation(libs.sentry.android)
-            implementation(libs.mlkit.text.recognition)
+            implementation(libs.tesseract4android)
         }
         androidUnitTest.dependencies {
             implementation(libs.robolectric)
@@ -65,7 +67,8 @@ kotlin {
             implementation(libs.sqlite.framework)
         }
         androidInstrumentedTest.dependencies {
-            implementation("androidx.compose.ui:ui-test-junit4:1.13.0-alpha02")
+            implementation(kotlin("test"))
+            implementation("androidx.compose.ui:ui-test-junit4:1.13.0-beta01")
             implementation("androidx.test.ext:junit:1.3.0")
         }
     }
@@ -76,6 +79,8 @@ room {
 }
 
 aboutLibraries {
+    // Tesseract4Android's POM declares no license; the custom definition supplies it.
+    collect { configPath = file("aboutlibraries") }
     export {
         outputFile = file("src/commonMain/composeResources/files/aboutlibraries.json")
         variant = "release"
@@ -90,7 +95,7 @@ tasks.configureEach {
 }
 
 dependencies {
-    add("debugImplementation", "androidx.compose.ui:ui-test-manifest:1.13.0-alpha02")
+    add("debugImplementation", "androidx.compose.ui:ui-test-manifest:1.13.0-beta01")
     // Room's KSP processor must be added for every target that uses the DB.
     add("kspAndroid", libs.room.compiler)
     // add("kspIosX64", libs.room.compiler)
@@ -106,6 +111,8 @@ android {
         minSdk = libs.versions.minSdk.get().toInt()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    // openFd (used to size-check the bundled model copy) fails on compressed assets.
+    androidResources { noCompress += "traineddata" }
     testOptions {
         targetSdk = libs.versions.targetSdk.get().toInt()
         unitTests.isIncludeAndroidResources = true

@@ -54,4 +54,13 @@ class ImportAccountTest {
         assertNull(suggestedImportAccount(entry, false, linked))
         assertEquals(1L, suggestedImportAccount(entry, false, linked.take(1)))
     }
+
+    @Test fun ambiguousImportsDoNotFallBackToThePrimaryAccount() {
+        val entry = TransactionCsv.Entry(transaction.copy(sourceApp = "bank.app"))
+        val linked = accounts.mapIndexed { i, account ->
+            account.copy(linkedApps = setOf("bank.app"), primaryApps = if (i == 0) setOf("bank.app") else emptySet())
+        }
+        assertNull(suggestedImportAccount(entry, false, linked))
+        assertEquals(1L, suggestedImportAccount(entry, false, linked.take(1)))
+    }
 }

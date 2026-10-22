@@ -7,7 +7,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.merge
 import org.koin.android.ext.android.inject
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.component.KoinComponent
@@ -16,9 +19,21 @@ import ph.notifly.data.diagnostics.CrashReporting
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.di.androidModule
 import ph.notifly.di.sharedModule
+import ph.notifly.android.widget.publishWidgetPreviews
+import ph.notifly.android.widget.refreshWidgets
+import ph.notifly.domain.repository.BillRepository
+import ph.notifly.domain.repository.DebtRepository
+import ph.notifly.domain.repository.GoalRepository
+import ph.notifly.domain.repository.LedgerRepository
+import ph.notifly.domain.repository.TransactionRepository
 
 class NotiflyApplication : Application(), KoinComponent {
     private val preferences: AppPreferences by inject()
+    private val transactions: TransactionRepository by inject()
+    private val ledger: LedgerRepository by inject()
+    private val bills: BillRepository by inject()
+    private val debts: DebtRepository by inject()
+    private val goals: GoalRepository by inject()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val launches = MutableStateFlow(0L)
 
@@ -38,17 +53,28 @@ class NotiflyApplication : Application(), KoinComponent {
             .setPeriodic(java.util.concurrent.TimeUnit.HOURS.toMillis(6))
             .setPersisted(true)
             .build())
-        // ponytail: JobScheduler can't fire at a fixed hour. Switch to AlarmManager inexact at 9am if users want a fixed time.
-        scheduler.schedule(android.app.job.JobInfo.Builder(2,
-            android.content.ComponentName(this, ph.notifly.android.service.BillReminderService::class.java))
-            .setPeriodic(java.util.concurrent.TimeUnit.HOURS.toMillis(12))
-            .setPersisted(true)
-            .build())
+        ph.notifly.android.service.createNotificationChannels(this)
+        scope.launch {
+            preferences.notificationSettings.combine(preferences.billReminderDays, ::Pair).collect { (settings, lead) ->
+                val enabled = setOfNotNull(
+                    ph.notifly.android.service.NotificationChannelType.DUE.takeIf { lead != null },
+                    ph.notifly.android.service.NotificationChannelType.REVIEW.takeIf { settings.reviewReminders },
+                    ph.notifly.android.service.NotificationChannelType.GOAL.takeIf { settings.goalReminders },
+                    ph.notifly.android.service.NotificationChannelType.CAPTURE.takeIf { settings.captureAlerts },
+                    ph.notifly.android.service.NotificationChannelType.BUDGET.takeIf { settings.budgetAlerts },
+                    ph.notifly.android.service.NotificationChannelType.SUMMARY.takeIf { settings.weeklySummary },
+                ).map { it.id }.toSet()
+                val manager = getSystemService(android.app.NotificationManager::class.java)
+                manager.activeNotifications.filter { it.notification.channelId !in enabled }.forEach { manager.cancel(it.tag, it.id) }
+                ph.notifly.android.service.checkAndRescheduleBillReminders(this@NotiflyApplication, settings.minuteOfDay)
+            }
+        }
 
         scope.launch {
-            preferences.crashReporting.collect { enabled ->
-                CrashReporting.setEnabled(enabled, this@NotiflyApplication, BuildConfig.SENTRY_DSN)
-            }
+            preferences.crashReporting.combine(preferences.usageStatistics) { crash, usage -> crash to usage }
+                .distinctUntilChanged().collect { (crash, usage) ->
+                    CrashReporting.setEnabled(crash, this@NotiflyApplication, BuildConfig.SENTRY_DSN, usage)
+                }
         }
         scope.launch {
             preferences.hideAmounts.combine(preferences.pinSet) { hidden, pin -> hidden || pin }
@@ -57,11 +83,19 @@ class NotiflyApplication : Application(), KoinComponent {
                     if (quiet) {
                         val manager = getSystemService(android.app.NotificationManager::class.java)
                         manager.activeNotifications
-                            .filter { it.notification.channelId == ph.notifly.android.service.BillReminderService.CHANNEL }
-                            .forEach { manager.cancel(it.id) }
+                            .filter { active -> ph.notifly.android.service.NotificationChannelType.entries.any { it.id == active.notification.channelId } }
+                            .forEach { manager.cancel(it.tag, it.id) }
                     }
                 }
         }
+        scope.launch {
+            // Live widget sessions collect these themselves; this covers the ones that have gone idle.
+            merge(transactions.observeAll(), ledger.observeDrafts(), ledger.observeAccounts(), bills.observeBills(),
+                bills.observePayments(), debts.observeDebts(), debts.observePayments(), goals.observeGoals(), goals.observeEntries(), preferences.appearance,
+                preferences.hideAmounts, preferences.pinSet, preferences.paySchedule)
+                .collectLatest { delay(500); refreshWidgets(this@NotiflyApplication) }
+        }
+        scope.launch { publishWidgetPreviews(this@NotiflyApplication) }
         scope.launch {
             val launcher = LauncherIcons(packageManager, packageName)
             preferences.appearance.combine(launches) { appearance, _ -> appearance }

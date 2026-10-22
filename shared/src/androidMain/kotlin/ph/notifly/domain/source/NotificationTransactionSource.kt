@@ -13,6 +13,10 @@ import ph.notifly.domain.model.RawCapture
 import ph.notifly.domain.model.Transaction
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.TransactionType
+import ph.notifly.domain.diagnostics.TransactionMetricEvent
+import ph.notifly.domain.diagnostics.TransactionMetricReason
+import ph.notifly.domain.diagnostics.TransactionMetrics
+import ph.notifly.domain.diagnostics.parseMetricReason
 import kotlin.time.Clock
 import kotlinx.datetime.toLocalDateTime
 import java.security.MessageDigest
@@ -25,8 +29,8 @@ class NotificationTransactionSource(
     private val allowList: ph.notifly.domain.repository.AllowListRepository,
     private val parser: ModelNotificationParser,
     private val ledger: ph.notifly.domain.repository.LedgerRepository,
-    private val bills: ph.notifly.domain.repository.BillRepository,
     private val billParser: ph.notifly.data.parser.BillReminderParser,
+    private val metrics: TransactionMetrics = TransactionMetrics.None,
 ) : TransactionSource {
     override val id = "android.notification-listener"
     private val mutableConnection = MutableStateFlow("Disconnected")
@@ -60,25 +64,27 @@ class NotificationTransactionSource(
         val content = event.readContent()
         val body = listOf(content.title, content.text).filter { it.isNotBlank() }.joinToString(" — ")
         if (body.isBlank()) return
+        val identifiers = ph.notifly.data.parser.NotificationIdentifiers.extract(body)
         val now = Clock.System.now()
+        // A replay on reconnect re-delivers old notifications; they happened when they were posted, and are captured now.
+        val occurredAt = event.occurredAt(now)
         val fingerprint = digest("${event.key}\u0000$body")
-        // Before the model parser: it would class a due notice as "other" and drop it.
-        val today = kotlinx.datetime.TimeZone.currentSystemDefault().let { now.toLocalDateTime(it).date }
+        // Before the model parser: it would class a due notice as "other" and drop it. Relative to when it was posted.
+        val today = kotlinx.datetime.TimeZone.currentSystemDefault().let { occurredAt.toLocalDateTime(it).date }
         billParser.parse(sourceAppLabel, body, today)?.let { found ->
             val due = found.dueOn.month.name.lowercase().replaceFirstChar { it.uppercase() } + " " + found.dueOn.day
-            val captured = captures.record(RawCapture(sourceApp = sourceAppLabel, capturedAt = now, body = body, extras = content.extras,
-                result = CaptureResult.BILL, reason = "Bill reminder: due $due. Review it in Bills.", fingerprint = fingerprint))
-            if (captured != -1L) {
-                bills.recordDetected(ph.notifly.domain.model.Bill(name = found.name, amountMinor = found.amountMinor, startsOn = found.dueOn,
+            // The capture and its bill commit together, so a crash between them can't leave a receipt that hides the bill forever.
+            val captured = captures.recordBill(RawCapture(sourceApp = sourceAppLabel, capturedAt = now, body = body, extras = content.extras, identifiers = identifiers,
+                result = CaptureResult.BILL, reason = "Bill reminder: due $due. Review it in Bills.", fingerprint = fingerprint),
+                ph.notifly.domain.model.Bill(name = found.name, amountMinor = found.amountMinor, startsOn = found.dueOn,
                     repeat = ph.notifly.domain.model.BillRepeat.ONCE, status = TransactionStatus.NEEDS_REVIEW, detected = true,
                     sourceApp = event.sourceApp, createdAt = now))
-                allowList.incrementCapturedCount(event.sourceApp)
-            }
+            if (captured != -1L) allowList.incrementCapturedCount(event.sourceApp)
             return
         }
         val otherFinanceApps = allowList.observeAll().first().filter { it.finance && it.packageName != event.sourceApp }.map { it.label }
         val id = when (val result = parser.parse(sourceAppLabel, body, otherFinanceApps)) {
-            is ParseOutcome.Unrecognized -> captures.record(RawCapture(sourceApp = sourceAppLabel, capturedAt = now, body = body, extras = content.extras,
+            is ParseOutcome.Unrecognized -> captures.record(RawCapture(sourceApp = sourceAppLabel, capturedAt = now, body = body, extras = content.extras, identifiers = identifiers,
                 result = CaptureResult.UNRECOGNIZED, reason = result.reason, fingerprint = fingerprint))
             is ParseOutcome.Parsed -> {
                 val draft = result.draft
@@ -86,16 +92,22 @@ class NotificationTransactionSource(
                 val (from, to) = ph.notifly.domain.model.resolveTransactionAccounts(accounts, event.sourceApp, body, draft.type, draft.inbound)
                 val account = if (draft.type == TransactionType.TRANSFER && draft.inbound == true) to else from
                 val reason = if (account == null) "Choose an account before creating this transaction. ${result.reason}" else result.reason
-                captures.recordDraft(RawCapture(sourceApp = sourceAppLabel, capturedAt = now, body = body, extras = content.extras,
+                val captured = captures.recordDraft(RawCapture(sourceApp = sourceAppLabel, capturedAt = now, body = body, extras = content.extras, identifiers = identifiers,
                     result = CaptureResult.NEEDS_REVIEW, matchedAmount = draft.matchedAmount,
                     matchedDirection = draft.matchedDirection, reason = reason, fingerprint = fingerprint),
                     ph.notifly.domain.model.CapturedDraft(title = draft.merchant ?: "Payment from $sourceAppLabel",
                         amountMinor = draft.amountMinor, type = draft.type, inbound = draft.inbound,
-                        occurredAt = now, sourceApp = event.sourceApp,
+                        occurredAt = occurredAt, sourceApp = event.sourceApp, identifiers = identifiers,
                         accountId = if (draft.type == TransactionType.TRANSFER && from != null && to != null) from.id else account?.id,
                         toAccountId = to?.id.takeIf { draft.type == TransactionType.TRANSFER && from != null && to != null },
                         accountHint = Regex("(?i)(?:ending(?: in)?|card|account)\\s*[:#*xX. -]*([0-9]{4,})")
                             .find(body)?.groupValues?.get(1)?.takeLast(4)))
+                if (captured != -1L) {
+                    val metricReason = parseMetricReason(result.reason)
+                    metrics.record(TransactionMetricEvent.PARSED, event.sourceApp, draft.type, metricReason)
+                    metrics.record(TransactionMetricEvent.NEEDS_REVIEW, event.sourceApp, draft.type, metricReason)
+                }
+                captured
             }
         }
         if (id != -1L) allowList.incrementCapturedCount(event.sourceApp)

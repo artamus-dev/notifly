@@ -4,9 +4,35 @@ on:
   pull_request:
     branches:
       - master
+    # Include everything, subtract what cannot affect the Android build, then add ci.yml back (order matters).
+    paths:
+      - '**'
+      - '!**.md'
+      - '!docs/**'
+      - '!.serena/**'
+      - '!.codex/**'
+      - '!.claude/**'
+      - '!.mcp.json'
+      - '!.impeccable/**'
+      - '!.github/**'
+      - '!VERSION'
+      - '.github/workflows/ci.yml'
   push:
     branches:
       - master
+    # Release Metadata commits only CHANGELOG.md and VERSION after the release already shipped.
+    paths:
+      - '**'
+      - '!**.md'
+      - '!docs/**'
+      - '!.serena/**'
+      - '!.codex/**'
+      - '!.claude/**'
+      - '!.mcp.json'
+      - '!.impeccable/**'
+      - '!.github/**'
+      - '!VERSION'
+      - '.github/workflows/ci.yml'
 
 env:
   NOTIFLY_SOURCE_REF: ${{ github.head_ref || github.ref_name }}
@@ -19,10 +45,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  setup:
-    name: Setup & License Catalog
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+  test:
+    name: Test, Build & Lint
+    runs-on: self-hosted
+    timeout-minutes: 30
     env:
       HAS_MODEL: ${{ secrets.NOTIFLY_MODEL_TOKEN != '' }}
       # Tame heap on 7 GB CI runners to avoid OOM.
@@ -36,127 +62,63 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Agent tooling and exact-money guard
+        run: |
+          python tools/check_money.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest discover -s tools -p 'test_*.py'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # Key on the script so a VERSION/SHA256 bump refetches; saved copies passed its checksum.
+      - name: Cache classifier model
+        id: model-cache
+        if: env.HAS_MODEL == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: shared/src/main/assets/notification_model.json
+          key: notifly-model-${{ runner.os }}-${{ hashFiles('tools/fetch_model.sh') }}
+
       # Fork and Dependabot runs have no secret; model tests skip and the build uses rules only.
       - name: Fetch classifier model
-        if: env.HAS_MODEL == 'true'
+        if: env.HAS_MODEL == 'true' && steps.model-cache.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ secrets.NOTIFLY_MODEL_TOKEN }}
-        run: bash tools/fetch_model.sh
+        run: '& "C:/Program Files/Git/bin/bash.exe" tools/fetch_model.sh'
 
       - name: Set up JDK
-        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
           java-version: '17'
 
+      # Validates the Gradle wrapper by default. The self-hosted runner keeps ~/.gradle between runs,
+      # so restoring and saving the Actions cache only adds transfer time.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
-
-      - name: Validate Gradle wrapper
-        uses: gradle/actions/wrapper-validation@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+        with:
+          cache-disabled: true
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: platform-tools
 
-      - name: Regenerate license catalog
-        run: ./gradlew :shared:exportLibraryDefinitions
+      - name: Unit tests and debug APK
+        run: ./gradlew :shared:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug
 
-  lint:
-    name: Lint
-    needs: setup
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      HAS_MODEL: ${{ secrets.NOTIFLY_MODEL_TOKEN != '' }}
-      GRADLE_OPTS: >-
-        -Dorg.gradle.jvmargs=-Xmx2560M
-        -Dkotlin.daemon.jvmargs=-Xmx2048M
+      # The build regenerates this file from resolved dependencies; a diff means it was committed stale.
+      - name: Library definitions current
+        run: git diff --exit-code -- shared/src/commonMain/composeResources/files/aboutlibraries.json
 
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Fetch classifier model
-        if: env.HAS_MODEL == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.NOTIFLY_MODEL_TOKEN }}
-        run: bash tools/fetch_model.sh
-
-      - name: Set up JDK
-        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        with:
-          packages: platform-tools
-
-      - name: Run lint
+      # Separate invocation so lint still reports when tests fail. Running lint and Robolectric
+      # workers in one build risks OOM on the 7 GB runner.
+      - name: Lint
+        if: ${{ !cancelled() }}
         run: ./gradlew :app:lintDebug :shared:lintDebug
-
-      - name: Upload lint reports
-        if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: lint-reports
-          path: |
-            */build/reports/lint-results*.html
-            */build/reports/lint-results*.xml
-          retention-days: 7
-          if-no-files-found: ignore
-
-  test:
-    name: Unit Tests
-    needs: setup
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      HAS_MODEL: ${{ secrets.NOTIFLY_MODEL_TOKEN != '' }}
-      GRADLE_OPTS: >-
-        -Dorg.gradle.jvmargs=-Xmx2560M
-        -Dkotlin.daemon.jvmargs=-Xmx2048M
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Fetch classifier model
-        if: env.HAS_MODEL == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.NOTIFLY_MODEL_TOKEN }}
-        run: bash tools/fetch_model.sh
-
-      - name: Set up JDK
-        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        with:
-          packages: platform-tools
-
-      - name: Run unit tests
-        run: ./gradlew :shared:testDebugUnitTest :app:testDebugUnitTest
 
       - name: Upload test reports
         if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-reports
           path: |
@@ -165,42 +127,139 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  build:
-    name: Build Debug APK
-    needs: setup
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      HAS_MODEL: ${{ secrets.NOTIFLY_MODEL_TOKEN != '' }}
-      GRADLE_OPTS: >-
-        -Dorg.gradle.jvmargs=-Xmx2560M
-        -Dkotlin.daemon.jvmargs=-Xmx2048M
+      - name: Upload lint reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lint-reports
+          path: |
+            */build/reports/lint-results*.html
+            */build/reports/lint-results*.xml
+          retention-days: 7
+          if-no-files-found: ignore
 
+  ui:
+    name: Exact money and UI evidence
+    needs: test
+    runs-on: self-hosted
+    timeout-minutes: 30
+    env:
+      GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx2560M -Dkotlin.daemon.jvmargs=-Xmx2048M
+      # API 37+ images are published with a minor version (android-37.0), not android-37.
+      SYSTEM_IMAGE: system-images;android-37.0;google_apis;x86_64
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Fetch classifier model
-        if: env.HAS_MODEL == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.NOTIFLY_MODEL_TOKEN }}
-        run: bash tools/fetch_model.sh
-
-      - name: Set up JDK
-        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
         with:
-          packages: platform-tools
-
-      - name: Build debug APK
-        run: ./gradlew :app:assembleDebug
+          cache-disabled: true
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools emulator ${{ env.SYSTEM_IMAGE }}
+      - name: Build test APK
+        run: |
+          ./gradlew :shared:assembleDebugAndroidTest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./gradlew --stop
+      # The Windows runner kills a step's child processes when the step ends, so boot and checks share one step.
+      - name: Boot isolated emulator, verify requested tests and collect synthetic captures
+        run: |
+          New-Item -ItemType Directory -Force temp/android-checks | Out-Null
+          Get-PSDrive C | Format-Table | Out-File temp/android-checks/disk.txt
+          # avdmanager cannot read devices.xml from the android-37.0 image, so write the AVD directly.
+          # Private storage prevents concurrent sessions from sharing writable AVD state.
+          $avdHome = Join-Path $env:RUNNER_TEMP "notifly-avd-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          $env:ANDROID_AVD_HOME = $avdHome
+          "NOTIFLY_AVD_HOME=$avdHome" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          $avdDir = "$avdHome/notifly_ci.avd"
+          $config = @"
+          avd.ini.encoding=UTF-8
+          AvdId=notifly_ci
+          avd.ini.displayname=notifly_ci
+          abi.type=x86_64
+          hw.cpu.arch=x86_64
+          hw.cpu.ncore=2
+          hw.ramSize=2048
+          hw.gpu.enabled=yes
+          hw.gpu.mode=software
+          hw.lcd.width=720
+          hw.lcd.height=1600
+          hw.lcd.density=320
+          hw.keyboard=yes
+          hw.mainKeys=no
+          hw.audioInput=no
+          hw.audioOutput=no
+          hw.camera.back=none
+          hw.camera.front=none
+          hw.sdCard=no
+          disk.dataPartition.size=4G
+          image.sysdir.1=system-images/android-37.0/google_apis/x86_64/
+          tag.id=google_apis
+          target=android-37.0
+          skin.name=720x1600
+          showDeviceFrame=no
+          "@
+          $sdk = $env:ANDROID_HOME
+          # Every run cold-boots its own clean AVD.
+          # Emulator uses adjacent console and ADB ports; don't collide with either listener or registered device.
+          $busy = (adb devices) -join ' '
+          $listeners = (Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue).LocalPort
+          $port = (5554..5584 | Where-Object {
+            $_ % 2 -eq 0 -and $busy -notmatch "emulator-$_\b" -and
+            $_ -notin $listeners -and ($_ + 1) -notin $listeners
+          } | Select-Object -First 1)
+          if (-not $port) { throw 'no free emulator port' }
+          $serial = "emulator-$port"
+          "NOTIFLY_EMULATOR=$serial" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          $emulatorArgs = '-avd','notifly_ci','-port',"$port",'-no-window','-no-audio','-no-boot-anim','-no-snapshot-save','-gpu','swiftshader_indirect'
+          New-Item -ItemType Directory -Force $avdDir | Out-Null
+          Set-Content "$avdHome/notifly_ci.ini" "avd.ini.encoding=UTF-8`npath=$avdDir`ntarget=android-37.0"
+          Set-Content "$avdDir/config.ini" $config
+          $emulatorArgs += '-no-snapshot-load'
+          $started = Get-Date
+          $emulator = Start-Process -PassThru -FilePath "$sdk/emulator/emulator.exe" -WindowStyle Hidden `
+            -RedirectStandardOutput temp/android-checks/emulator.log -RedirectStandardError temp/android-checks/emulator.err `
+            -ArgumentList $emulatorArgs
+          "NOTIFLY_EMULATOR_PID=$($emulator.Id)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "NOTIFLY_EMULATOR_START_TICKS=$($emulator.StartTime.ToUniversalTime().Ticks)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          $deadline = (Get-Date).AddSeconds(360)
+          do {
+            Start-Sleep -Seconds 3
+            if ($emulator.HasExited) { throw "emulator process exited with code $($emulator.ExitCode)" }
+            $booted = (adb -s $serial shell getprop sys.boot_completed 2>$null) -join ''
+          } until ($booted.Trim() -eq '1' -or (Get-Date) -gt $deadline)
+          if ($booted.Trim() -ne '1') { throw 'emulator did not boot' }
+          $bootSeconds = [int]((Get-Date) - $started).TotalSeconds
+          "bootSeconds=$bootSeconds" | Tee-Object temp/android-checks/boot.txt
+          adb -s $serial shell input keyevent 82
+          python tools/run_android_checks.py --serial $serial --no-build
+      - name: Upload UI results and screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-evidence
+          path: temp/android-checks/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Stop owned emulator
+        if: always() && env.NOTIFLY_EMULATOR != ''
+        run: |
+          $process = if ($env:NOTIFLY_EMULATOR_PID) { Get-Process -Id $env:NOTIFLY_EMULATOR_PID -ErrorAction SilentlyContinue }
+          if ($process -and $process.ProcessName -eq 'emulator' -and
+              $process.StartTime.ToUniversalTime().Ticks -eq [long]$env:NOTIFLY_EMULATOR_START_TICKS) {
+            adb -s $env:NOTIFLY_EMULATOR emu kill
+            Wait-Process -Id $env:NOTIFLY_EMULATOR_PID -Timeout 30 -ErrorAction SilentlyContinue
+            if (Get-Process -Id $env:NOTIFLY_EMULATOR_PID -ErrorAction SilentlyContinue) {
+              throw 'Owned emulator is still running; retaining its AVD files'
+            }
+          }
+          $expected = [IO.Path]::GetFullPath((Join-Path $env:RUNNER_TEMP "notifly-avd-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"))
+          if ($env:NOTIFLY_AVD_HOME -and [IO.Path]::GetFullPath($env:NOTIFLY_AVD_HOME) -eq $expected) {
+            Remove-Item -LiteralPath $expected -Recurse -Force -ErrorAction Stop
+          }
+          exit 0

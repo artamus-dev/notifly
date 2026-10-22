@@ -56,7 +56,7 @@ internal fun LaunchSplash(state: LaunchAnimationState, start: Boolean, animation
     Surface(Modifier.fillMaxSize().graphicsLayer { alpha = state.opacity.value }.pointerInput(Unit) {
         awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
     }, color = MaterialTheme.colorScheme.surface) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        FoldableRegion(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(96.dp)) {
                 val segment = Path()
                 measure.getSegment(0f, measure.length * state.trace.value, segment)

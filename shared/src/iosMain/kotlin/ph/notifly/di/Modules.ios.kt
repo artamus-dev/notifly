@@ -12,6 +12,7 @@ import ph.notifly.domain.source.TransactionSource
 actual val androidModule: Module = module {
     single { ph.notifly.data.local.appPreferences() }
     single<TransactionSource> { IosTransactionSource() }
+    single<ph.notifly.domain.repository.AppCatalogRepository> { ph.notifly.data.catalog.StaticAppCatalog() }
     single<AppDatabase> { getRoomDatabase(getDatabaseBuilder()) }
     single<ErrorReporter> { ErrorReporter.None }
 }

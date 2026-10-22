@@ -5,19 +5,21 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
-import android.hardware.biometrics.BiometricManager
-import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.Bundle
-import android.os.CancellationSignal
 import android.os.PowerManager
 import android.animation.ValueAnimator
 import android.view.ViewTreeObserver
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.core.view.WindowCompat
@@ -29,22 +31,66 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.receiveAsFlow
 import org.koin.android.ext.android.inject
+import ph.notifly.android.service.BillReminderService
 import ph.notifly.android.service.NotificationCaptureService
 import ph.notifly.domain.source.TransactionSource
 import ph.notifly.ui.NotiflyApp
 import ph.notifly.ui.LaunchAnimationState
+import ph.notifly.ui.toDebtReviewDraft
+import androidx.compose.runtime.collectAsState
+import androidx.savedstate.read
+import androidx.savedstate.write
 
 
-class LaunchViewModel : ViewModel() {
+data class PendingImageShare(val uri: android.net.Uri, val sender: String?, val restored: Boolean = false)
+
+class LaunchViewModel(private val savedState: androidx.lifecycle.SavedStateHandle) : ViewModel() {
+    val loanDraft = savedState.getStateFlow<androidx.savedstate.SavedState?>("shared-loan", null)
+    fun stageLoanDraft(draft: androidx.savedstate.SavedState): String {
+        val token = java.util.UUID.randomUUID().toString()
+        draft.write { putString("loanToken", token) }
+        savedState["shared-loan"] = draft
+        return token
+    }
+    fun clearLoanDraft(token: String) {
+        if (loanDraft.value?.read { getStringOrNull("loanToken") } == token) savedState["shared-loan"] = null
+    }
+    val pendingShare = mutableStateOf<PendingImageShare?>(
+        savedState.get<String>("shared-image-uri")?.let { uri ->
+            PendingImageShare(android.net.Uri.parse(uri), savedState["shared-image-sender"], restored = true)
+        },
+    )
+    val importing = mutableStateOf(false)
+    fun offerShare(request: PendingImageShare): Boolean {
+        if (pendingShare.value != null || importing.value) return false
+        pendingShare.value = request
+        savedState["shared-image-uri"] = request.uri.toString()
+        savedState["shared-image-sender"] = request.sender
+        return true
+    }
+    fun clearPendingShare() {
+        pendingShare.value = null
+        savedState.remove<String>("shared-image-uri")
+        savedState.remove<String>("shared-image-sender")
+    }
+    fun approveShare(unlocked: Boolean): PendingImageShare? {
+        if (!unlocked || importing.value) return null
+        val request = pendingShare.value ?: return null
+        clearPendingShare()
+        importing.value = true
+        return request
+    }
     val animation = LaunchAnimationState()
     /** Shared-image imports run here so rotation neither cancels nor repeats them: (route or null, message). */
     val shareResults = kotlinx.coroutines.channels.Channel<Pair<String?, String>>(kotlinx.coroutines.channels.Channel.BUFFERED)
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private val source: TransactionSource by inject()
     private val installedApps: ph.notifly.data.local.InstalledApps by inject()
+    private val appCatalog: ph.notifly.domain.repository.AppCatalogRepository by inject()
     private val sharedImages: ph.notifly.domain.source.SharedImageSource by inject()
+    private val accurateOcr: ph.notifly.data.share.AccurateOcrModel by inject()
     private val available = mutableStateOf(false)
     private val batteryExempt = mutableStateOf(false)
     private val biometricAvailable = mutableStateOf(false)
@@ -52,6 +98,7 @@ class MainActivity : ComponentActivity() {
     private val nativeSplashReleased = mutableStateOf(false)
     private var ready = false
     private var demoActive = false
+    private var contentUnlocked by mutableStateOf(false)
     private val launchModel by lazy { ViewModelProvider(this)[LaunchViewModel::class.java] }
     private var preDraw: ViewTreeObserver.OnPreDrawListener? = null
     private val launchRoute = mutableStateOf<String?>(null)
@@ -68,21 +115,45 @@ class MainActivity : ComponentActivity() {
             (Build.VERSION.SDK_INT < 33 ||
                 checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED)
     }
-    // ponytail: framework BiometricPrompt needs API 30 for BIOMETRIC_STRONG; API 26–29 get PIN only. androidx.biometric if older devices matter.
     /**
-     * Prompts for strong biometrics on API 30+, calling [onSuccess] only after authentication succeeds.
-     * Earlier APIs do nothing; cancellation and unsuccessful authentication do not invoke the callback.
+     * Prompts for strong biometrics, calling [onSuccess] only after authentication succeeds.
+     * Cancellation and unsuccessful authentication do not invoke the callback.
      */
     private fun authenticate(onSuccess: () -> Unit) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
-        BiometricPrompt.Builder(this)
+        val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle("Unlock Notifly")
             .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-            .setNegativeButton("Use PIN", mainExecutor) { _, _ -> }
+            .setNegativeButtonText("Use PIN")
             .build()
-            .authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = onSuccess()
-            })
+        BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = onSuccess()
+        }).authenticate(info)
+    }
+    /** Opens Notifly's own listener toggle on API 30+, else the list of apps. */
+    private fun openNotificationAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
+                    Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                    ComponentName(this, NotificationCaptureService::class.java).flattenToString()))
+                return
+            } catch (_: ActivityNotFoundException) {}
+        }
+        openSystemSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+    }
+    /** Shows the system "allow Notifly to run in the background" dialog, or the battery settings list if it is missing. */
+    @android.annotation.SuppressLint("BatteryLife")
+    private fun requestBatteryExemption() {
+        try {
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:$packageName")))
+        } catch (_: ActivityNotFoundException) {
+            openSystemSettings(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        }
+    }
+    private fun requestNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        else startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
     }
     private fun openSystemSettings(action: String) {
         try { startActivity(Intent(action)) }
@@ -94,6 +165,7 @@ class MainActivity : ComponentActivity() {
         if (resources.configuration.smallestScreenWidthDp < 600) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        window.protectFinancialData()
         // Keep the task rooted in the enabled activity. Disabling the alias used to launch a
         // task otherwise makes Android finish that task even with DONT_KILL_APP.
         val activity = ComponentName(this, MainActivity::class.java)
@@ -133,12 +205,18 @@ class MainActivity : ComponentActivity() {
                 preDraw?.let { content.viewTreeObserver.removeOnPreDrawListener(it) }
                 preDraw = null
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) nativeSplashReleased.value = true
+                // The system relaunches a visible activity whose process died (e.g. a package update) without a splash,
+                // so the exit listener never fires and LaunchSplash would cover the app forever.
+                // ponytail: fixed delay; if a real splash outlasts it, the mark starts tracing underneath the splash.
+                else content.postDelayed({ nativeSplashReleased.value = true }, 1000)
             }
             ready
         }.also { content.viewTreeObserver.addOnPreDrawListener(it) }
         if (savedInstanceState == null) {
-            launchRoute.value = intent.getStringExtra(EXTRA_ROUTE)
+            launchRoute.value = safeLaunchRoute(intent.getStringExtra(EXTRA_ROUTE))
             importSharedImage(intent)
+            if (intent.getBooleanExtra(ph.notifly.data.local.AppBackup.EXTRA_RESTORE_FAILED, false))
+                messages.trySend("Couldn't restore the backup. Your data was not changed.")
         }
         refreshNotificationsAllowed()
         // Started only, so a result arriving mid-rotation waits in the channel for the new activity.
@@ -154,13 +232,14 @@ class MainActivity : ComponentActivity() {
         setContent {
             NotiflyApp(
                 permissionAvailable = available.value,
-                requestPermission = { openSystemSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) },
+                requestPermission = ::openNotificationAccess,
                 batteryExempt = batteryExempt.value,
-                requestBatteryExemption = { openSystemSettings(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) },
+                requestBatteryExemption = ::requestBatteryExemption,
                 versionName = BuildConfig.VERSION_NAME,
                 buildLabel = "${BuildConfig.BUILD_TYPE}-${BuildConfig.SOURCE_REF}-${BuildConfig.SOURCE_SHA}",
                 isDebugBuild = BuildConfig.DEBUG,
                 crashReportingAvailable = BuildConfig.SENTRY_DSN.isNotBlank(),
+                accurateOcr = accurateOcr,
                 biometricAvailable = biometricAvailable.value,
                 authenticateBiometric = ::authenticate,
                 launchAnimation = launch,
@@ -169,46 +248,83 @@ class MainActivity : ComponentActivity() {
                 onReady = { ready = true },
                 shouldLockOnStop = { !isChangingConfigurations },
                 notificationsAllowed = notificationsAllowed.value,
-                requestNotifications = {
-                    if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
-                        notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                    else startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
-                },
+                requestNotifications = ::requestNotifications,
+                sendTestReminder = { if (!BillReminderService.sendTestReminder(this)) requestNotifications() },
+                sharedLoanDraft = launchModel.loanDraft.collectAsState().value,
+                onSharedLoanConsumed = launchModel::clearLoanDraft,
                 launchRoute = launchRoute.value,
                 launchRouteKey = launchRouteKey.intValue,
                 messages = messageFlow,
+                contentOverlay = {
+            val pending = launchModel.pendingShare.value
+            if (pending != null && contentUnlocked && !demoActive) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = launchModel::clearPendingShare,
+                    title = { androidx.compose.material3.Text("Import this image?") },
+                    text = { ph.notifly.ui.ProtectSensitiveWindow(); androidx.compose.material3.Text("Read the shared image on this device and create a draft for review?") },
+                    confirmButton = { androidx.compose.material3.TextButton(onClick = {
+                        launchModel.approveShare(contentUnlocked)?.let(::processSharedImage)
+                    }) { androidx.compose.material3.Text("Import") } },
+                    dismissButton = { androidx.compose.material3.TextButton(onClick = launchModel::clearPendingShare) { androidx.compose.material3.Text("Cancel") } },
+                )
+            }
+                },
                 onDemoChanged = { demoActive = it },
+                onUnlockedChanged = { contentUnlocked = it },
                 onDarkChanged = { dark -> WindowCompat.getInsetsController(window, window.decorView).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark } },
             )
+
         }
+    }
+    override fun onStop() {
+        contentUnlocked = false
+        super.onStop()
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent) // getReferrer() reads the current intent.
-        launchRoute.value = intent.getStringExtra(EXTRA_ROUTE)
+        launchRoute.value = safeLaunchRoute(intent.getStringExtra(EXTRA_ROUTE))
         launchRouteKey.intValue++
         importSharedImage(intent)
     }
-    /** Reads at once: the share's read grant lasts only while this activity is alive. */
+    /** Accept only one request; no provider access or OCR occurs until the unlocked user confirms. */
     private fun importSharedImage(intent: Intent) {
         if (intent.action != Intent.ACTION_SEND) return
         val uri = androidx.core.content.IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, android.net.Uri::class.java) ?: return
         intent.removeExtra(Intent.EXTRA_STREAM)
         if (demoActive) { messages.trySend("Switch off demo mode to import shared images"); return }
+        if (uri.scheme != "content") { messages.trySend("Only shared content images can be imported."); return }
+        if (launchModel.pendingShare.value != null || launchModel.importing.value) return
         val sender = referrer?.takeIf { it.scheme == "android-app" }?.host
+        launchModel.offerShare(PendingImageShare(uri, sender))
+    }
+    private fun processSharedImage(pending: PendingImageShare) {
         val images = sharedImages
         val results = launchModel.shareResults
+        messages.trySend("Reading image…")
         launchModel.viewModelScope.launch {
             val result = try {
-                when (val result = images.import(uri.toString(), sender)) {
+                when (val result = images.import(pending.uri.toString(), pending.sender)) {
+                    is ph.notifly.domain.source.SharedImageResult.Loan -> {
+                        val token = launchModel.stageLoanDraft(result.draft.toDebtReviewDraft(result.paidPaymentDrafts))
+                        val message = when (result.paidPaymentDrafts) {
+                            0 -> "Loan details read. Review them before saving a debt."
+                            1 -> "Loan details read. One payment draft needs review."
+                            else -> "Loan details read. ${result.paidPaymentDrafts} payment drafts need review."
+                        }
+                        "debt-review/$token" to message
+                    }
                     is ph.notifly.domain.source.SharedImageResult.Drafted -> if (result.needsAccount) "account-review" to "Draft added from image. Choose its account before it counts."
                         else "transactions?filter=review" to "Draft added from image. Review it before it counts."
                     is ph.notifly.domain.source.SharedImageResult.Unrecognized -> "log" to "Couldn't find a transaction in that image."
-                    is ph.notifly.domain.source.SharedImageResult.Rejected -> null to result.message
+                    is ph.notifly.domain.source.SharedImageResult.Rejected -> null to if (pending.restored && result.message == "Couldn't open that image.")
+                        "Image access expired. Share the image to Notifly again to retry." else result.message
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            } catch (e: kotlinx.coroutines.CancellationException) { launchModel.importing.value = false; throw e }
+            catch (_: SecurityException) { null to "Image access expired. Share the image to Notifly again to retry." }
+            catch (_: java.io.FileNotFoundException) { null to "Image access expired. Share the image to Notifly again to retry." }
             catch (_: Exception) { null to "Couldn't import that image." }
-            results.send(result)
+            try { results.send(result) } finally { launchModel.importing.value = false }
         }
     }
     private fun tryRebindNotificationListener() {
@@ -235,14 +351,19 @@ class MainActivity : ComponentActivity() {
         animationsEnabled.value = ValueAnimator.areAnimatorsEnabled()
         refreshNotificationsAllowed()
         available.value = source.isAvailable()
+        ph.notifly.android.service.runBillReminderCheck(this)
         batteryExempt.value = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
-        biometricAvailable.value = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-            getSystemService(BiometricManager::class.java).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
+        biometricAvailable.value = BiometricManager.from(this).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
         tryRebindNotificationListener()
         lifecycleScope.launch {
             try { installedApps.refresh() }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { messages.trySend("Couldn't refresh installed apps. Reopen Settings to retry.") }
+        }
+        lifecycleScope.launch {
+            try { appCatalog.refresh() }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { }
         }
     }
     override fun onDestroy() {

@@ -1,0 +1,131 @@
+package ph.notifly.ui
+
+import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.ViewModelStore
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.ComposeNavigator
+import androidx.navigation.compose.composable
+import androidx.navigation.createGraph
+import androidx.navigation.navArgument
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import kotlin.test.*
+
+@RunWith(RobolectricTestRunner::class)
+class AppNavigationTest {
+    private fun navigation(wide: Boolean = false): AppNavigation {
+        val controller = NavHostController(ApplicationProvider.getApplicationContext())
+        controller.setViewModelStore(ViewModelStore())
+        controller.navigatorProvider.addNavigator(ComposeNavigator())
+        controller.graph = controller.createGraph(startDestination = "home") {
+            listOf("home", "bills", "debts", "goals", "settings", "accounts", "categories", "budgets", "setup-guide").forEach { route -> composable(route) {} }
+            composable("onboarding/{page}") {}
+            composable("transactions?filter={filter}", arguments = listOf(navArgument("filter") { nullable = true; defaultValue = null })) {}
+            listOf("edit/{id}", "bill/{id}", "debt/{id}", "debt-edit/{id}", "pay-debt/{id}", "goal/{id}", "goal-edit/{id}", "account/{id}").forEach { route ->
+                composable(route, arguments = listOf(navArgument("id") { type = NavType.LongType })) {}
+            }
+        }
+        return AppNavigation(controller, wide, mutableStateOf(null), mutableStateOf(null), mutableStateOf(null), mutableStateOf(null))
+    }
+    private val AppNavigation.route get() = controller.currentDestination?.route?.substringBefore('?')
+
+    @Test fun adaptiveSelectionsUsePanesAndReturnToTheirLists() {
+        val nav = navigation(wide = true)
+        nav.navigate("transactions?filter=review")
+        nav.open("edit/7")
+        assertEquals("transactions", nav.route)
+        assertEquals(7L, nav.transactionPane.value)
+        nav.open("transactions")
+        assertNull(nav.transactionPane.value)
+        nav.navigate("bills"); nav.open("bill/0?due=2027-02-03")
+        assertEquals("bill/0?due=2027-02-03", nav.billPane.value)
+        assertTrue(nav.canClosePane)
+        nav.closePane()
+        assertNull(nav.billPane.value)
+        nav.navigate("debts"); nav.open("debt/4")
+        assertEquals(4L, nav.debtPane.value)
+        nav.open("debts")
+        assertNull(nav.debtPane.value)
+        nav.navigate("settings"); nav.open("budgets")
+        assertEquals("settings", nav.route)
+        assertEquals("budgets", nav.settingsPane.value)
+        nav.closePane()
+        assertNull(nav.settingsPane.value)
+    }
+
+    @Test fun compactEditorsNavigateAndTopLevelDestinationsClearEarlierScreens() {
+        val nav = navigation()
+        nav.navigate("transactions")
+        nav.open("edit/7")
+        assertEquals("edit/{id}", nav.route)
+        nav.navigate("bills")
+        assertEquals("bills", nav.route)
+        assertNull(nav.controller.previousBackStackEntry)
+    }
+
+    @Test fun accountSaveReturnsToSettingsOrItsOriginalScreen() {
+        val nav = navigation()
+        nav.navigate("settings"); nav.navigate("account/4"); nav.navigate("accounts")
+        assertEquals("settings", nav.route)
+        nav.navigate("home"); nav.navigate("account/4"); nav.navigate("accounts")
+        assertEquals("home", nav.route)
+        nav.navigate("accounts"); nav.navigate("account/4"); nav.navigate("accounts")
+        assertEquals("accounts", nav.route)
+    }
+
+    @Test fun setupGuideOpenedFromSettingsOpensAccounts() {
+        val nav = navigation()
+        nav.navigate("settings"); nav.navigate("setup-guide"); nav.navigate("accounts")
+        assertEquals("accounts", nav.route)
+    }
+
+    @Test fun manualOnboardingStartsAccountSetupAndNeverReturnsToCaptureSetup() {
+        val nav = navigation()
+        nav.navigate("onboarding/1")
+        nav.open("account/0")
+        assertEquals("account/{id}", nav.route)
+        assertEquals("home", nav.controller.previousBackStackEntry?.destination?.route)
+        nav.navigate("accounts")
+        assertEquals("home", nav.route)
+        assertNull(nav.controller.previousBackStackEntry)
+    }
+
+    @Test fun savedGoalReplacesItsEditorAndOldDetail() {
+        val nav = navigation()
+        nav.navigate("goals"); nav.navigate("goal/4"); nav.navigate("goal-edit/4")
+        nav.open("goal/4")
+        assertEquals("goal/{id}", nav.route)
+        nav.controller.popBackStack()
+        assertEquals("goals", nav.route)
+        nav.navigate("goal-edit/0"); nav.open("goal/9")
+        nav.controller.popBackStack()
+        assertEquals("goals", nav.route)
+    }
+
+    @Test fun savedDebtReplacesItsEditorAndOldDetail() {
+        val nav = navigation()
+        nav.navigate("debts"); nav.navigate("debt/4"); nav.navigate("debt-edit/4")
+        nav.open("debt/4")
+        assertEquals("debt/{id}", nav.route)
+        nav.controller.popBackStack()
+        assertEquals("debts", nav.route)
+    }
+
+    @Test fun deletingGoalReturnsToExistingListOrReplacesDirectDetail() {
+        val fromList = navigation()
+        fromList.navigate("goals"); fromList.navigate("goal/4"); fromList.navigate("goals")
+        assertEquals("goals", fromList.route)
+        fromList.controller.popBackStack()
+        assertEquals("home", fromList.route)
+
+        val direct = navigation()
+        direct.navigate("goal/4"); direct.navigate("goals")
+        assertEquals("goals", direct.route)
+        direct.controller.popBackStack()
+        assertEquals("home", direct.route)
+    }
+
+}

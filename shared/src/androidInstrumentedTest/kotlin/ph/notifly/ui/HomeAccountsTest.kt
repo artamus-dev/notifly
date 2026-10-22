@@ -4,8 +4,10 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
@@ -13,6 +15,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
@@ -52,11 +55,12 @@ class HomeAccountsTest {
     private val prefs = AppPreferences(store)
     private val model = HomeModel(transactions, DemoAllowList(), prefs, ledger)
 
-    private fun start() {
+    // A fixed height keeps the grid overflowing on tall screens, which edge auto-scroll needs.
+    private fun start(height: androidx.compose.ui.unit.Dp? = null) {
         compose.setContent {
             val snackbar = remember { SnackbarHostState() }
             LaunchedEffect(model) { model.events.collect { if (it is UiEvent.Message) snackbar.showSnackbar(it.text) } }
-            NotiflyTheme { HomeScreen(model, snackbar = snackbar) }
+            NotiflyTheme { androidx.compose.foundation.layout.Box(if (height == null) Modifier else Modifier.height(height)) { HomeScreen(model, snackbar = snackbar) } }
         }
         compose.waitUntil { model.state.value.loaded }
         compose.onNodeWithText("Reorder").performScrollTo().performClick()
@@ -81,8 +85,20 @@ class HomeAccountsTest {
         compose.waitForIdle()
     }
     private fun move(name: String, action: String) {
-        val actions = compose.onNodeWithText(name).fetchSemanticsNode().config[SemanticsActions.CustomActions]
-        compose.runOnIdle { Assert.assertTrue(actions.first { it.label == action }.action()) }
+        // The saved order can lead the recomposed semantics, so wait for the action instead of reading it once.
+        fun custom() = compose.onNodeWithText(name).fetchSemanticsNode().config.let {
+            if (SemanticsActions.CustomActions in it) it[SemanticsActions.CustomActions] else emptyList()
+        }
+        // Look up and invoke in one step: a recomposition between a separate wait and lookup drops the action.
+        compose.waitUntil {
+            val target = custom().firstOrNull { it.label == action } ?: return@waitUntil false
+            try {
+                compose.runOnIdle { Assert.assertTrue(target.action()) }
+                true
+            } catch (_: NoSuchElementException) {
+                false
+            }
+        }
         compose.waitForIdle()
     }
     private fun screenshot(name: String) {
@@ -92,7 +108,7 @@ class HomeAccountsTest {
         }
     }
 
-    @Test fun reviewCountsRemainVisibleWhenClearedAndCardsStayUniform() {
+    @Test fun reviewSectionHidesWhenClearedAndAmountsFitAdaptiveCards() {
         accountRows.value = listOf(
             Account(1, "An exceptionally long wallet name that must truncate", AccountType.WALLET, balanceMinor = 9_000_000_000L),
             Account(2, "Card", AccountType.CARD, balanceMinor = 35000, creditLimitMinor = 100000))
@@ -108,11 +124,10 @@ class HomeAccountsTest {
         compose.onNodeWithContentDescription("Transactions, $count to review").assertExists()
         compose.runOnIdle { runBlocking { transactions.observeAll().first().forEach { transactions.delete(it.id) } } }
         compose.waitUntil { model.state.value.rows.isEmpty() }
-        compose.onNodeWithContentDescription("Transactions, 0 to review").assertExists().assertHasClickAction()
+        compose.onNodeWithContentDescription("Transactions, 0 to review").assertDoesNotExist()
+        compose.onNodeWithText("Review").assertDoesNotExist()
         compose.onNodeWithText("Card").performScrollTo()
-        val wallet = compose.onNodeWithText("An exceptionally long wallet name that must truncate").fetchSemanticsNode().boundsInRoot
-        val card = compose.onNodeWithText("Card").fetchSemanticsNode().boundsInRoot
-        Assert.assertEquals(wallet.height, card.height, 1f)
+        show("An exceptionally long wallet name that must truncate")
         var amountLayout: androidx.compose.ui.text.TextLayoutResult? = null
         compose.onNodeWithText(money(9_000_000_000L), useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action ->
@@ -120,12 +135,12 @@ class HomeAccountsTest {
                 Assert.assertTrue(action(layouts))
                 amountLayout = layouts.single()
             }
-        Assert.assertTrue("Large balances must wrap instead of clipping", amountLayout!!.lineCount > 1)
+        // Adaptive columns may fit the amount on one line; every digit must remain visible.
         Assert.assertFalse("All balance digits must remain visible", amountLayout!!.hasVisualOverflow)
-        compose.onNodeWithText("35% of limit used").assertExists()
+        compose.onNodeWithText("35%", useUnmergedTree = true).assertExists()
         compose.runOnIdle { model.hideAmounts(true) }
         compose.waitUntil { model.state.value.hideAmounts }
-        compose.onNodeWithText("35% of limit used").assertDoesNotExist()
+        compose.onNodeWithText("35%", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithText("Utilization hidden").assertExists()
     }
 
@@ -145,7 +160,7 @@ class HomeAccountsTest {
         compose.waitUntil { model.state.value.hideAmounts }
         listOf(false, true).forEach { theme ->
             compose.runOnIdle { dark = theme }
-            listOf(35, 36, 50, 75).forEach { percent ->
+            listOf(29, 30, 50, 75).forEach { percent ->
                 compose.runOnIdle { accountRows.value = listOf(accountRows.value.single().copy(balanceMinor = percent * 1_000L)) }
                 compose.waitUntil { model.state.value.accounts.single().creditUtilizationPercent == percent }
                 compose.onNodeWithText("Utilization hidden", useUnmergedTree = true)
@@ -177,8 +192,16 @@ class HomeAccountsTest {
         compose.onNodeWithText("Adjust balance").assertExists().performClick()
         compose.onNodeWithText("Adjust Account 1").assertExists()
         compose.onNodeWithText("Cancel").performClick()
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.waitUntil { compose.onAllNodesWithText("Adjust balance").fetchSemanticsNodes().isEmpty() }
+        // Back may first hide the cancelled dialog's keyboard (slow emulators), then collapse an
+        // expanded Material sheet, before a Back from its partial anchor dismisses it.
+        val sheetOpen = { compose.onAllNodesWithText("Adjust balance").fetchSemanticsNodes().isNotEmpty() }
+        repeat(3) {
+            if (!sheetOpen()) return@repeat
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                .sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            runCatching { compose.waitUntil(2000) { !sheetOpen() } }
+        }
+        compose.waitUntil(5000) { !sheetOpen() }
         show("Reorder")
         compose.onNodeWithText("Reorder").performClick()
         compose.onNodeWithText("Done").assertExists()
@@ -197,7 +220,7 @@ class HomeAccountsTest {
     }
 
     @Test fun holdingAtBottomAndTopEdgesScrollsAndSaves() {
-        start()
+        start(height = 600.dp)
         grid().performScrollToIndex(2)
         val bounds = grid().fetchSemanticsNode().boundsInRoot
         val start = handle("Account 1") - bounds.topLeft
@@ -247,21 +270,25 @@ class HomeAccountsTest {
         compose.waitUntil { model.state.value.loaded }
         compose.onNodeWithContentDescription("Accounts, 0 to review").assertExists()
         compose.runOnIdle { accountRows.value = listOf(Account(1, "One wallet", AccountType.WALLET)) }
+        compose.waitUntil { model.state.value.accounts.size == 1 }
         compose.onNodeWithText("One wallet").performScrollTo().assertExists()
         compose.onNodeWithText("Reorder").assertDoesNotExist()
         compose.runOnIdle {
             accountRows.value = listOf(
                 Account(1, "A very long account name for everyday spending", AccountType.WALLET,
                     balanceMinor = 9_000_000_000L, balanceAsOf = Clock.System.now()),
-                Account(2, "Travel card", AccountType.CARD, balanceMinor = 345_678L, balanceAsOf = Clock.System.now(), archived = true),
+                Account(2, "Travel card", AccountType.CARD, balanceMinor = 345_678L, balanceAsOf = Clock.System.now()),
                 Account(3, "Negative bank balance", AccountType.BANK, balanceMinor = -987_654L, balanceAsOf = Clock.System.now()))
         }
+        // Model state is computed on Dispatchers.Default, which Compose idling does not track.
+        compose.waitUntil { model.state.value.accounts.size == 3 }
         compose.onNodeWithText("Reorder").performScrollTo()
         screenshot("home-accounts-light.png")
         compose.runOnIdle { dark = true; scale = 1.5f }
-        compose.onNodeWithText("Travel card").performScrollTo().assertExists()
-        compose.onNodeWithText("Add a credit limit").assertExists()
-        compose.onNodeWithText("Archived").assertExists()
+        show("Travel card")
+        compose.onNodeWithText("Travel card").assertExists()
+        compose.onNodeWithText("Add a credit limit").assertDoesNotExist()
+        compose.onNodeWithText("Archived").assertDoesNotExist()
         screenshot("home-accounts-dark-large.png")
         show("Negative bank balance")
         compose.onNodeWithText("Negative bank balance").assertExists()

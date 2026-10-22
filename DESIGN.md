@@ -94,7 +94,7 @@ components:
 
 Every notification becomes a slip that waits. It sits as an open ring, uncounted, until the user stamps it with a check. The whole system is built to make that single transition legible and satisfying: open ring to filled tick, pending line to headline balance. Everything else is quiet so the transition reads.
 
-Ube is a violet-on-night world. The brand is dark-first: deep plum surfaces stepping up in small tonal increments, with Lilac as the one light in the room. The app follows the system light/dark setting by default; light theme is the same hues inverted onto Gata (a warm off-white), a first-class theme rather than a separate identity. Voice lives in Fraunces: italic serif on taglines and empty states against Geist everywhere else. Numbers are Geist with tabular figures, so money columns align and the cents sit dimmer than the pesos.
+Ube is a violet-on-night world. The brand is dark-first: deep plum surfaces stepping up in small tonal increments, with Lilac as the one light in the room. The app follows the system light/dark setting by default; light theme is the same hues inverted onto Gata (a warm off-white), a first-class theme rather than a separate identity. Voice lives in Fraunces: italic serif on taglines and empty states against Geist everywhere else. Numbers are Geist with tabular figures, so money columns align and both pesos and centavos retain full contrast.
 
 The system is Material 3 Expressive in structure (navigation bar, ListItem, Material buttons, snackbars) with the brand expressed through colour roles, type, shape and motion, never through custom controls. Tone: calm, confident, private. It is not loud, glossy, or gamified.
 
@@ -102,7 +102,7 @@ The system is Material 3 Expressive in structure (navigation bar, ListItem, Mate
 - Pending is an outlined ring; confirmed is a filled tick. This pair is the product's core semantic and never changes meaning.
 - Tonal depth, flat at rest. Shadows are rare.
 - Soft, rounded, tactile: pill buttons, 24dp cards, 10dp chips.
-- Money is tabular, signed, and split: pesos at full weight, centavos dimmed.
+- Money is tabular, signed, and split: pesos and centavos at full contrast.
 - Fraunces appears only as brand voice; it is never used for data.
 - Four static palettes ship (Ube, Evergreen, Slate, Clay), alongside an optional Wallpaper palette on Android 12+. Ube is the identity and the only palette used on brand surfaces (launcher icon, splash, store art). The others are user themes: they must satisfy the same roles and pass `ColorContrastTest`, but nothing is specified against them.
 
@@ -114,9 +114,9 @@ The frontmatter and sidecar component examples describe Ube in dark theme unless
 
 ### Theme selection
 
-Settings → Appearance → Look & feel opens a dedicated page with a synthetic transaction and budget preview, followed by a horizontal strip of named palette options: Ube, Evergreen, Slate, Clay, and Wallpaper. Available options show a circle divided into four quarter-circle swatches from primary, secondary, tertiary, and primaryContainer; the selected option has a check and a secondaryContainer tile. The selected palette stays visible, and option widths accommodate the current font scale. System / Light / Dark uses Material segmented buttons, falling back to labelled radio rows when the available width cannot fit them. Changes apply immediately and persist on-device; the default is Ube with System mode. The preview never reads or changes ledger data. Its cents use opaque onSurfaceVariant against the surfaceContainerHigh card, maintaining at least 4.5:1 text contrast in static and Wallpaper themes. Expanded layouts use the existing Settings detail pane. Both the top-bar arrow and system Back return to Settings.
+Settings → Preferences → Look & feel opens a dedicated page with a synthetic transaction and budget preview, followed by a horizontal strip of named palette options: Ube, Evergreen, Slate, Clay, and Wallpaper. Available options show a circle divided into four quarter-circle swatches from primary, secondary, tertiary, and primaryContainer; the selected option has a check and a secondaryContainer tile. The selected palette stays visible, and option widths accommodate the current font scale. System / Light / Dark uses Material segmented buttons, falling back to labelled radio rows when the available width cannot fit them. Changes apply immediately and persist on-device; the default is Ube with System mode. The preview never reads or changes ledger data. Its cents use opaque onSurfaceVariant against the surfaceContainerHigh card, maintaining at least 4.5:1 text contrast in static and Wallpaper themes. Expanded layouts use the existing Settings detail pane. Both the top-bar arrow and system Back return to Settings.
 
-Wallpaper uses the system dynamic colour scheme on Android 12+, respecting the existing theme mode and updating when Android refreshes its wallpaper colour resources. Its supporting text is "Uses your wallpaper colours". When unavailable, the Wallpaper option remains visible but disabled and the page explains "Wallpaper colours require Android 12"; a saved Wallpaper selection falls back to Ube and says "Requires Android 12 · Using Ube". Income uses primary, expense uses onSurface, and confirmed uses the primary/onPrimary pair; their containers and utilization indicators also resolve from the dynamic scheme. Chart colours derive from dynamic roles and blend toward onSurface only as needed to reach 3:1 contrast against surfaceContainerHigh and surfaceContainerHighest. Signed amounts, pending rings, confirmed checks, type, and shape retain their meaning. Wallpaper uses Ube launcher and splash assets; store art retains Ube. Do not assign fixed swatches to Wallpaper. Follow [Material 3 dynamic colour guidance](https://m3.material.io/styles/color/dynamic/user-generated-source) and [Compose's platform implementation](https://developer.android.com/develop/ui/compose/designsystems/material3#dynamic-color-schemes).
+Wallpaper uses the system dynamic colour scheme on Android 12+, respecting the existing theme mode and updating when Android refreshes its wallpaper colour resources. Its supporting text is "Uses your wallpaper colours". When unavailable, the Wallpaper option remains visible but disabled and the page explains "Wallpaper colours require Android 12"; a saved Wallpaper selection falls back to Ube and says "Requires Android 12 · Using Ube". Income uses primary, expense uses onSurface, and confirmed uses the primary/onPrimary pair; their containers and utilization indicators also resolve from the dynamic scheme. Category chart colours derive at runtime from the dynamic primary hue with the same two-band recipe as the generated palettes (`ui/theme/CategoryPalette.kt`), then blend toward onSurface only as needed to reach 3:1 contrast against surfaceContainerHigh and surfaceContainerHighest. Signed amounts, pending rings, confirmed checks, type, and shape retain their meaning. Wallpaper uses Ube launcher and splash assets; store art retains Ube. Do not assign fixed swatches to Wallpaper. Follow [Material 3 dynamic colour guidance](https://m3.material.io/styles/color/dynamic/user-generated-source) and [Compose's platform implementation](https://developer.android.com/develop/ui/compose/designsystems/material3#dynamic-color-schemes).
 
 ### Primary
 - **Ube** (#7443E6): Primary in light theme; the confirmed tick fill in both themes; brand mark swatch. Strong, saturated, used sparingly on a screen.
@@ -131,7 +131,7 @@ Wallpaper uses the system dynamic colour scheme on Android 12+, respecting the e
 - **Plum** (#1A1422), **Plum Raised** (#221A2D), **Plum High** (#2D2439): Dark surface container steps; cards and trays climb this ladder instead of casting shadows.
 - **Gata** (#F4F0F8): Light background and surface; on-surface text in dark.
 - **Mute** (#A39AB6): Secondary text and icons in dark.
-- **Dim** (#6F6683): Outline in dark; de-emphasised cents and tertiary meta.
+- **Dim** (#6F6683): Outline in dark; tertiary metadata. Money keeps the full-opacity foreground specified below.
 - **Line** (#3A2F4C): Outline variant, dividers and chip borders in dark.
 - **Stone Violet** (#5F5675): On-surface-variant in light.
 
@@ -148,6 +148,10 @@ Wallpaper uses the system dynamic colour scheme on Android 12+, respecting the e
 **The Roles-Only Rule.** All colour comes from `MaterialTheme.colorScheme` or `MaterialTheme.accents`. No hex outside `ui/theme/Color.kt`.
 
 **The Category Chart Exception.** Insights category charts may use the distinct categorical hues generated in `accents.categories`, including in Ube. Use the same category mapping for slices and legend meters across time windows, with visible slice gaps and text labels. Other Ube surfaces retain the single-hue rules.
+
+The income-to-spending Sankey reserves green, blue, and purple category hues for income and left over; spending uses the remaining category hues. Its Available node is neutral, and legend markers match their nodes. Other category charts retain the shared category mapping.
+
+**The Sixteen Slots Rule.** Every palette, Wallpaper included, has 16 category colours per mode in two lightness bands. The order puts the eight most distinct first, and neighbouring slots differ in both hue and lightness, so small category sets look as clean as large ones. Each colour meets 3:1 against the chart surfaces. Only a window with more than 16 categories reuses a colour. Change the count or recipe in `tools/generate_colors.py`, never by hand in `Color.kt`.
 
 ## Typography
 
@@ -168,7 +172,7 @@ Wallpaper uses the system dynamic colour scheme on Android 12+, respecting the e
 - **Stamp** (Geist Mono Medium, +0.12em, uppercase): `labelSmall` only; receipt-style metadata and state tags.
 
 ### Named Rules
-**The Tabular Money Rule.** Every peso amount uses `tabular()` (`tnum`) so columns line up. Centavos are dimmed (about 55% content colour) via `splitMoney`.
+**The Tabular Money Rule.** Every peso amount uses `tabular()` (`tnum`) so columns line up. Centavos use the full-opacity theme foreground via `splitMoney`; reducing opacity made small amounts fail text contrast on hero and account surfaces. Exact values appear immediately, with a brief scale settle to acknowledge updates rather than a numeric count-up.
 
 **The Voice-Not-Data Rule.** Fraunces never sets numbers, labels, controls, or screen headings. It is voice only: taglines and empty states.
 
@@ -178,7 +182,16 @@ Single-column phone layout, 16dp side gutters, content in vertical stacks with 1
 
 Padding and gaps use the 4dp `Space` scale: `xs` 4, `sm` 8, `md` 12, `lg` 16, `xl` 20, `xxl` 24. Off-grid values (10, 14, 18, 22) are allowed only where they reproduce a measured brand-sheet value: tray insets, chip padding, hero padding. Component sizes (avatars, icons, touch targets) are sizes, not spacing, and stay literal dp. Navigation is a Material navigation bar on compact width with a single FAB for the primary action; rail or drawer on expanded widths per Material guidance. Edge-to-edge with window insets applied. Touch targets are 48dp minimum (confirm control is a 48dp box around a 22dp ring).
 
-Lists use Material `ListItem` with a 40dp leading avatar, title and supporting line, and trailing signed amount plus status mark. The headline balance sits above the review actions; pending is always its own line, never merged into the total. Compact navigation is the floating capsule described below; expanded windows use the navigation rail. Home supports independently scrolling panes, and Recent stacks amounts below text when its pane is narrower than 420dp.
+All new and modified lists must follow the [Material 3 list specification](https://m3.material.io/components/lists/specs) and the implementation and consistency rules in [MD3_LIST.md](docs/MD3_LIST.md). Transaction lists use Material `ListItem` with a 40dp leading avatar, title and supporting line, and trailing signed amount plus status mark. The headline balance sits above the review actions; pending is always its own line, never merged into the total. Compact navigation is the floating capsule described below; expanded windows use the navigation rail. Home supports independently scrolling panes, and Recent stacks amounts below text when its pane is narrower than 420dp.
+
+Adaptive windows. The layout follows the window, not the device. Compact width keeps the single column and the floating capsule; expanded width (840dp and up) keeps the navigation rail and two-pane destinations — Home with Recent on the right, and Transactions, Bills, Settings and Debts as list with detail — each pane scrolling independently. When the window reports a separating hinge, standalone screens and overlays (onboarding, the choose-apps step, unlock, Year in review, the launch screen, budget-widget setup) take the largest hinge-free region of the window, two-pane destinations keep their panes whole rather than splitting a task, and PIN setup opens in the region of the screen or pane that opened it; with a vertical hinge (book posture) bottom sheets do the same, and with a horizontal hinge (tabletop) they stay in the region below it. Folding, unfolding, rotating, or process recreation does not restart where the user was: form drafts, linked-app selections, validation state, the open tab, list selection, scroll position, and the open detail all save and restore, so the device resumes the same screen with the same unfinished work. The exception is the PIN keypad: digits are memory-only and never stored. Hinge geometry is read from the window posture at runtime. The region math is covered by unit tests; the Android 17 foldable emulator reports its hinge when half opened, as book posture upright and as tabletop when the display rotation is locked to landscape; real hinges still need physical hardware.
+
+### Named Rules
+**The Largest-Region Rule.** One task lives in one hinge-free region: the largest one, ties decided top first, then leading. Separating folds and hinges split the window, including non-occluding folds and flat dual-screen hinges; non-separating creases leave it whole. Content and its actions stay together inside the region, keeping the existing gutters, width limits, and scrolling. Sheets and full-window dialogs open in their own window, so they follow the region of the screen or pane that opened them (`LocalFoldAnchor`), falling back to the largest region; celebrations follow the destinations' region beside the rail. Every bottom sheet uses `FoldAwareBottomSheet` rather than a bare `ModalBottomSheet`; it moves sheets sideways into their half, and under a horizontal hinge moves and caps the sheet's window-filling container so the sheet stays below the hinge; sheet bodies must scroll.
+
+**The Drafts-Survive Rule.** Unfinished work — form drafts, linked-app selections, validation state, list selection, scroll position, the open tab and detail — survives folding, rotation, and Activity recreation, and nothing auto-saves to make it so. PIN digits are the exception: memory-only, cleared when the process recreates.
+
+**The Short-Height Rule.** When a destination's available height drops below 400dp, its sticky save action moves into the top bar if the bar has an action slot; otherwise it stays in the footer. Actions never disappear. PIN setup and unlock scroll vertically at short heights instead of clipping.
 
 ## Elevation & Depth
 
@@ -199,13 +212,13 @@ These map to `MaterialTheme.shapes`: `small` = chip (10), `medium` = card (24), 
 - **Shape:** Pill (fully rounded).
 - **Primary:** Lilac fill with Halaya Deep text in dark; Ube fill with Gata text in light. 16dp horizontal padding minimum.
 - **Tonal / Text:** Plum High or secondary container fill; text buttons in Lilac. Material states and ripple apply.
-- **FAB:** Home uses one Material FAB menu with Transaction, Bill, Debt, Account, Category, and Budget actions. The last two open existing management screens. Other feature FABs keep their single action.
+- **FAB:** Home uses one Material FAB menu with Transaction, Bill, Debt, Savings goal, Account, Category, and Budget actions. The last two open existing management screens. Other feature FABs keep their single action.
 - **Choice groups:** Use connected Material toggle buttons for the existing single-choice selectors; wrap at narrow widths and preserve radio selection semantics.
 - **Destructive actions:** Use error-role text and icons for delete, remove, unlink, reset, dismiss, and discard actions, including confirmation buttons. Filled destructive buttons use error/onError.
 
 ### Chips
 - **Style:** 10dp radius, 1dp Line border at rest; selected fills with Halaya and Lilac text, border removed.
-- **State:** Filter chips (All / Needs review / Income / Expense).
+- **State:** Transactions keeps All and Needs review visible beside one Filters entry with an active count. Type, reward, date, account, category and app choices share the existing filter sheets. "Hide interest & cashback" persists on the device across launches; the other filters reset with the screen.
 
 ### Cards / Containers
 - **Corner Style:** 24dp (cards), 28dp (balance hero).
@@ -217,12 +230,33 @@ These map to `MaterialTheme.shapes`: `small` = chip (10), `medium` = card (24), 
 - **Money:** All monetary inputs use `MoneyField`: ₱ prefix, live thousands commas, and two decimal places on blur. Store plain numeric text and parse exact `Long` centavos; retain each field’s zero and signed-value rules. Percentage fields remain percentages.
 - **Style:** Material 3 defaults, themed through colour roles. Validation rejects empty description (except transfers, which default to 'From → To') and non-positive amount with inline error text.
 
+### Bug report
+A quiet native Material 3 form opened from Settings: a pushed destination on compact windows and the Settings detail pane on expanded windows. Keep the form and its actions together in one hinge-free region, constrained to the existing form width.
+
+- **Description:** A labelled, sentence-capitalised outlined multiline field that grows from four to eight lines, then scrolls internally. Place supporting guidance and a trailing character count against the 4,096-character limit together below the outline, separated by 4dp. Empty or whitespace-only descriptions show inline validation and move focus back to the field. Preserve drafts and validation when the window folds, rotates, or recreates.
+- **Privacy:** A tonal surface-container panel explains what the user sends. Keep it readable in both themes, with the same 16dp gutters and vertical rhythm as the form. Reporting requires the existing crash-report setting; when unavailable or disabled, explain why and provide a route back to Settings.
+- **Actions and state:** Use the existing sticky action surface for Send report, moving the action to the top bar below 400dp available height. Keyboard insets leave the action reachable. While sending, disable repeated submission and show a linear progress indicator. Delivery failures retain the description for retry; SDK acceptance shows the queued state with Done and does not claim server delivery.
+
 ### Validation Rule
 - **Transactions is the reference.** On Save, show an error on each invalid field, style that field as invalid, then scroll to and focus the first invalid field. Account Details, category editing and budget allocation follow the same rule. Do not put form validation only in a snackbar or at the bottom of a long form.
 
+### Read errors
+- **Nothing on screen yet:** the screen's content becomes an empty state ("Couldn't load this") with a tonal "Try again" button. An empty ledger never shows this.
+- **Data already on screen:** a full-width errorContainer banner (chip radius) sits above the data, reading "Couldn't refresh. What you see may be out of date." with a "Try again" text button. It is a polite live region, and the existing figures stay put.
+- **Coverage:** Home, Insights, Transactions, Budgets, Bills, Debts, Year in review, category breakdowns, Notification log, Accounts, Categories, Assign accounts, and transaction, bill, debt, account and category editors use one of the two. New screens that observe stored data follow the same split.
+
 ### Navigation
 - **Style:** On compact screens, a centered floating capsule overlays scrolling content: `primaryContainer` shell, 8dp inner inset, 48dp Material navigation items, and one sliding `primary` pill with `onPrimary` content. Only the active item's label expands horizontally. Motion settles in 280ms and becomes immediate when system animations are off. Keep bottom system insets, lift FABs and snackbars above the capsule, and reserve scroll-end clearance so final items remain reachable. Expanded screens retain the Material navigation rail. Contextual top app bar for selection: close X, count, actions, `surfaceVariant` container.
-- **Tabs:** Home, Insights, Transactions, Bills, Debts (Transactions sits in the middle). Settings is not a tab: a trailing gear (`SettingsAction`) sits on every tab's top bar and opens Settings as a pushed screen with a back arrow. The gear hides with the rest of the bar in selection mode.
+- **Icons:** Every destination uses an outlined icon when inactive and its filled variant when active, in both the bottom navigation bar and navigation rail. The two variants must have visibly different shapes; tint alone is insufficient.
+- **Tabs:** Home, Stats, Transactions, Bills, Debts (Transactions sits in the middle). Settings is not a tab: a trailing gear (`SettingsAction`) sits on every tab's top bar and opens Settings as a pushed screen with a back arrow. The gear hides with the rest of the bar in selection mode.
+
+### Stats
+
+Stats opens on **This month**: confirmed cash flow from the first day through today, compared with the same elapsed portion of the preceding calendar month (capped at its end). Pay period, rolling windows and Custom remain available. Existing `insights` routes stay stable for widgets and notifications; the visible title and navigation label are Stats, with Material Symbols `insert_chart` (outlined when inactive, filled when active).
+
+Rank the page by the monthly check-in: period controls and review exclusion notice; cash-flow summary; current-month budgets; Expenses/Income analysis (categories, daily trend, rolling-only pace, largest transactions); supplementary money flow; today's account balances; Year in review. Pay-period context follows the summary when selected. Full-width section boundaries preserve this hierarchy in the adaptive grid. Budgets remain explicitly labelled as this month and visible in both analysis tabs, even when another date range is selected.
+
+Reuse the existing cards, theme roles, exact money formatting, amount hiding and transaction rows. Keep category/account/budget names above their amounts so large text can wrap. Budget overruns use tertiary with explicit words. Daily charts provide Next/Previous bucket and Show average and peak accessibility actions; hidden amounts remain masked in the chart descriptions. The scope, critique and verification record live in [Stats design audit](docs/design/stats.md).
 
 ### Transaction Row (signature)
 Avatar (40dp, app icon or initial) crossfades to a check-circle when selected. Title in Title style, supporting line "Category · Date · Needs review" with the review words in tertiary. Trailing: signed tabular amount (`accents.income` / `accents.expense`) then the status mark. Selected row tints primaryContainer at about 30% via `animateColorAsState`. Swipe actions via `SwipeToDismissBox` with `customActions`.
@@ -231,7 +265,7 @@ Avatar (40dp, app icon or initial) crossfades to a check-circle when selected. T
 Open ring (tertiary, 2dp stroke, 64% of box) when pending; filled `accents.confirmed` circle with an `accents.onConfirmed` check when confirmed (Ube and Gata in the Ube palette). Decorative; rows announce status in words.
 
 ### Home balance and review row (signature)
-Halaya container with "Confirmed balance" and an animated split-money headline. Pending money has its own "pending · not counted" line. Below it, a "Review" header introduces three equal actions: Transactions, Bills, Accounts. Each shows its existing feature icon and review count, without supporting copy. Active counts use secondaryContainer; zero counts use surfaceContainer. Accessible labels retain the review state. Hiding amounts preserves text and layout slots, including the next-bill preview; masked utilization stays neutral.
+Halaya container with "Confirmed balance" and an animated split-money headline. Pending money has its own "pending · not counted" line, which leaves out review rows on locked accounts just as the headline leaves out their balances. Below it, a "Review" header introduces three equal actions: Transactions, Bills, Accounts. The whole section is hidden while every count is zero; the hero's pending line already says nothing is waiting. Each shows its existing feature icon and review count, without supporting copy. When three side-by-side labels cannot fit at the current width and font scale, the actions stack as full-width rows (icon, count, label) instead of clipping. Active counts use secondaryContainer; zero counts beside an active one use surfaceContainer. Accessible labels retain the review state. Hiding amounts preserves text and layout slots, including the next-bill preview; masked utilization stays neutral.
 
 Account tiles keep the same line slots, ellipsize names to one line, and animate balance changes. Credit cards show confirmed debt as a percentage of an optional credit limit; hiding amounts also hides utilization. When the adaptive window supports two panes, Home uses equal preferred pane widths and independent scrolling, with Recent on the right. Hinge-aware scaffolding keeps content clear of separating folds.
 
@@ -240,14 +274,49 @@ The Debts tab follows the Bills shape: a surface-container summary card ("You ow
 
 Debt detail opens with a primaryContainer hero (28dp): "Left to pay" or "Left to collect" in `typography.balance`, pending line, progress, "Paid X of Y". Facts follow as label/value rows, then Record payment (filled) and Link existing (outlined), then payment rows with the status mark and an unlink action, then the schedule with a ring or tick per installment. Linking never confirms a transaction; a payment in review reads "counts once confirmed".
 
+### Review and setup flows
+
+Review prompts open the filtered review queue. Transaction rows stack amounts at narrow widths, including the main ledger. Payment pickers keep ranked suggestions with an explicit route to search all eligible history; bill linking labels confirmation explicitly, while debt linking leaves review status unchanged. Bills totals and Calendar say that they exclude debt payments.
+
+Skipping notification access for manual entry opens account creation with Home beneath it. Settings opens with a headerless status card (notification access, plus a "Notifications blocked" row only when posting is blocked), then Money (Accounts, Categories, Budgets, Pay schedule, Assign accounts), Capture (allowed apps, log, finance apps, OCR), Preferences, Privacy & security (PIN, biometrics, telemetry, privacy policy), Your data, and Help & about (with Setup guide, Demo mode and a single Version · Build row). Capture distinguishes permission to read apps from transfer classification. Settings is at most one level deep: reminder and alert controls live on a Notifications page reached from one row whose subtitle reports real state (blocked, or how many of six types are on and the daily time); avoid single-row sections. Account setup offers explicit create, link existing and skip choices; the account editor controls each linked app's primary account. Budgets reads top-down: monthly cap with its allocation meter, then the optional planned income and shared groups (income sits inside that section), then categories. The cap, each fixed-limit group and each category show last calendar month's confirmed spending, counted like Stats, as supporting text; the hint disappears while amounts are hidden. Optional budget income and shared-group controls start collapsed when unused and reveal validation errors when needed. Pay schedule uses the shared sticky Save action.
+
+### Setup guide
+After onboarding, the Setup guide is a checklist of setup steps in six groups (Capture, Daily loop, Plan, Protect, Make it yours, Bring history). Each row is a `SettingsRow` with a leading Status Mark, the step name, and "To do", "Done" or "Skipped" in words before a one-line reason; the ring closes into a tick (a crossfade) when real state shows the step in use, never from a manual checkbox. Steps that only explain tick once read. Rows open the screen that sets the step up; review, screenshot capture, debts and backup first open a Material bottom sheet of at most three short paragraphs with one action. An overflow button offers "Not for me"; skipped steps leave the count and collapse under "Skipped (n)", and using the feature later still ticks them. The header states "n of N set up" with a thin `accents.confirmed` bar; when everything is done or skipped it becomes the voice line "Every ping, checked." No celebration burst.
+
+Home shows a compact surfaceContainer card below the review row and next bill ("Finish setting up", count and next step; tapping it opens the guide, with Skip guide and, early on, Look around first) until the guide is settled or skipped; Settings → Help & about keeps a Setup guide row with the count. "Look around with sample data" turns on demo mode: the guide drops its marks and skip controls, rows explain and link only to ledger screens shown with sample data, and a primaryContainer Home card opens the guide and offers "Done exploring, set up mine". Any way out of that demo returns to the guide. Guide state reads the person's own data even during the demo.
+
+### Savings goals
+Goals live behind a Home card (up to three in-progress goals, hidden when there are none) and the FAB menu. Tapping a Home goal row opens a grouped [Material 3 Expressive menu](https://m3.material.io/components/menus/specs) anchored to the row: Open goal; Set aside and Take out; Edit and Pause/Resume reminders. Archive and Delete stay on the detail screen. Rows mirror debts: name, a plan line ("₱2,500 per payday · by Mar 15"), trailing percentage and a Material 3 linear progress indicator: primary active segment, contrasting tonal track, rounded ends, a 4dp gap and a stop marker. Widget goal bars use the same geometry and roles. Detail opens with a primaryContainer hero ("Set aside", split-money headline, "of ₱X", progress, plan line), then Set aside (filled) and Take out (outlined), facts, and history rows signed with `accents.income` / `accents.expense`. Overdue and paused states use banners with one recovery action; tertiary, never error red. Copy says "set aside", never "saved": goal progress is what the person recorded, not an account balance (ADR 0007). A goal takes one optional cover photo: a 16:9 banner on its detail screen and a 48dp rounded thumbnail on list rows, chosen with the system photo picker only. Two Savings goals home-screen widgets use the existing tonal container and progress treatment. Savings goal shows one chosen goal: name, plan line, percentage and bar, with its cover thumbnail and set-aside amount when space permits. Savings goals shows active goals with names, percentages, set-aside/target amounts and bars; visible rows adapt to height and font scale, and compact layouts with large text omit amounts. Both open Goals. With hidden amounts or a PIN, both show only “Notifly / Open app to view” and open Home. Widget-picker previews use synthetic goals, with static preview images for older launchers.
+
+### Backup and restore
+While backup or restore is busy, disable both actions and show the Material 3 Expressive morphing LoadingIndicator (48dp bounds, 38dp shape, primary). Keep the existing restore confirmation and accessible working description.
+
+The Goals destination groups In progress, Reached, and optionally Archived. Stable goal keys preserve continuity when a goal changes groups; list placement and progress animate only when enabled. Detail actions become full-width stacked buttons when the available width is less than 360dp multiplied by font scale; otherwise they share a row. The exact headline uses the existing balance type size, shrinking down to 24sp when needed, so long amounts retain their centavos. History remains editable through its existing amount dialog and destructive confirmation.
+
+### Transactions
+
+The ledger starts with Material search, then All, Needs review, and Filters. Expanded search shows recent searches or live matches; compact windows use the full-screen search surface and wider windows use docked search. A row leads with the account/app avatar, then description and supporting context, with signed exact money, date, and review state. Below 420dp the amount moves beneath the supporting text. Confirmation remains a labelled 48dp action; long press opens contextual selection with count and bulk actions. Swipes and TalkBack custom actions offer the same operations, and deleting one transaction always opens the same confirmation dialog before its undoable deletion.
+
+Preserve selection tint, avatar-to-check crossfade, and keyed row placement rather than adding entrance choreography. Confirmation changes review state immediately; only confirmed transactions count. Search, filters, bulk actions, and empty/read-error recovery keep their existing behavior.
+
+### Debts
+
+Lead with the exact outstanding total, a separate pending/not-counted line, and the next payment. All, You owe, and Owed to you chips wrap when space is constrained. Group rows by direction and disclose Paid off separately. Each row gives the name, schedule/open-balance context, remaining amount, and confirmed-payment progress; below 420dp remaining money joins the supporting content so the name retains room. Linked payment rows use that same amount placement, with their independent overflow action retained.
+
+Detail leads with a primaryContainer hero: Left to pay, Left to collect, or Left to bill; exact remaining money; progress; paid/billed total; and payoff state. The headline reuses Home's exact-money feedback and auto-sizing pattern, capped at the existing balance type size. Progress uses the same low-stiffness spring as goals, or snaps when animations are disabled. Record payment and Link existing stack at the same width/font-scale threshold as goal actions. Pending payments remain visibly separate and count only once confirmed. Card-billed plans explain billing and omit payment-entry actions. Facts, payment history, schedule, edit, payoff/reopen, and delete retain their existing domain behavior.
+
+For the source audit, evidence matrix, and verification limits for these surfaces, see [Money screens audit](docs/MONEY_SCREENS_AUDIT.md).
+
 ### Motion
 Material motion patterns with the system's remove-animations setting honoured. Brand movements are restrained: a pending ring breathes gently, a tick appears only after confirmation, slips settle into the tray with a soft bounce. Never decorative loops on data screens.
+
+**Celebration moments** are the one deliberate exception to restraint, and only at these moments: a savings goal reached, a debt you owe paid off (full burst, a Confirm haptic and a "You did it" sheet), goal milestones at 25/50/75% and a debt owed to you paid back (a small sparkle with a snackbar), and the Year in review Goals and Paid-off slides when they hold a win. The burst is drawn on a Compose Canvas in `colorScheme` and `accents` roles, plays once per moment for about a second, never loops, never replays on recomposition, and is skipped entirely when animations are off (the sheet still shows). Celebrations fire on a change of state wherever it happens; the first state seen after launch, restores and bulk edits that change more than three things at once stay silent. Nothing else may borrow this treatment.
 
 ## Do's and Don'ts
 
 ### Do:
 - **Do** show pending as its own line under the confirmed balance, labelled "not counted".
-- **Do** set all money with tabular figures and dim the centavos.
+- **Do** set all money with tabular figures and fully opaque centavos.
 - **Do** step container tones for depth instead of adding shadows.
 - **Do** pair every status ring or tick with words.
 - **Do** use Material Symbols from `composeResources/drawable/symbol_*.xml`.
@@ -260,3 +329,9 @@ Material motion patterns with the system's remove-animations setting honoured. B
 - **Don't** introduce a second accent hue in Ube; the system has one light.
 - **Don't** use Fraunces for numbers, labels, or buttons.
 - **Don't** wrap an iOS-style control or custom switch/dialog in Material clothing.
+
+### Year in review
+
+Preserve the full-screen, user-paced story. Lead with a cover and small-win cards, then existing cash-flow details, three manageable next steps, and the closing receipt. Wins acknowledge confirmed linked debt payments, completed recorded months within today's monthly limit, positive recorded cash flow, and the act of confirming. Never infer savings from missing transactions or present current budget settings as historical targets. Year-to-date payment comparisons stop at the same calendar date in the preceding year.
+
+Cards use Material surface roles and a brief settling check mark tied to the slide entrance; no loops or autoplay, except the one-shot celebration burst on the Goals and Paid-off slides (see Celebration moments). Goals reached and debts paid off that year also become wins; a debt covered only by its opening "already paid" amount has no payoff date and is left out. Respect the existing animations setting. Previous / Next / Done buttons complement swipes and accessible actions. Slides scroll at large font sizes, constrain reading width on expanded windows, and leave room for navigation. Mask win amounts and supporting financial details with the existing hide-amounts behavior. Recommendations stay gentle and actionable, with a route to Budgets.

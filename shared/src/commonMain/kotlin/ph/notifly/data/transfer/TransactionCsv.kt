@@ -63,7 +63,7 @@ object TransactionCsv {
                 require(Instant.fromEpochMilliseconds(occurred.toEpochMilliseconds()) == occurred)
                 require(Instant.fromEpochMilliseconds(created.toEpochMilliseconds()) == created)
                 val transaction = Transaction(title = f[0], amountMinor = amount, currency = f[2], type = TransactionType.valueOf(f[3]),
-                    status = TransactionStatus.NEEDS_REVIEW, category = f[5], occurredAt = occurred, createdAt = created,
+                    status = if (f[3] == "TRANSFER") TransactionStatus.CONFIRMED else TransactionStatus.NEEDS_REVIEW, category = f[5], occurredAt = occurred, createdAt = created,
                     sourceApp = f[8].ifEmpty { null }, captureId = null, note = f[9],
                     fromApp = f[10].ifEmpty { null }, toApp = f[11].ifEmpty { null }, accountId = 0, feeMinor = fee)
                 if (f.size == columns.size) Entry(transaction) else {
@@ -181,6 +181,7 @@ object TransactionCsv {
                     val t = row.entry.transaction
                     val note = listOf(t.note, other.entry.transaction.note).flatMap { it.split(" · ") }.filter { it.isNotEmpty() }.distinct().joinToString(" · ")
                     Entry(t.copy(title = "Transfer to ${other.entry.accountName}", amountMinor = other.amount(), type = TransactionType.TRANSFER,
+                        status = if (row.paid) TransactionStatus.CONFIRMED else TransactionStatus.NEEDS_REVIEW,
                         feeMinor = row.amount() - other.amount(), note = note),
                         accountName = row.entry.accountName, toAccountName = other.entry.accountName)
                 }

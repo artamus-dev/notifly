@@ -2,6 +2,7 @@ package ph.notifly.data.local
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.useReaderConnection
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.first
@@ -10,10 +11,185 @@ import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 class MigrationTest {
+    @Test fun upgradeFrom24AddsEmptyGoalTablesAndKeepsDebts() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-24-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/24.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO debts(id,name,counterparty,direction,kind,principalMinor,totalPayableMinor,paidBeforeMinor,note,createdAtMillis,feeMinor,feeUpfront) VALUES (1,'[TEST] IOU','','I_OWE','OPEN',1000000,1000000,0,'',0,0,0)")
+            sqlite.version = 24
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            assertEquals("[TEST] IOU", db.debtDao().byId(1)!!.name)
+            assertEquals(emptyList(), db.goalDao().observeGoals().first())
+            val goalId = db.goalDao().upsert(GoalEntity(name = "[TEST] Goal", targetMinor = 100_000, plan = "BY_CONTRIBUTION", deadlineDay = null,
+                perCadenceMinor = 1_000, cadence = "EVERY_PAYDAY", accountId = null, remind = true, paused = false, remindedForDay = null,
+                archivedAtMillis = null, createdAtMillis = 1000, startedOnDay = 20_000))
+            db.goalDao().addEntry(GoalEntryEntity(goalId = goalId, kind = ph.notifly.domain.model.GoalEntryKind.SET_ASIDE.name, amountMinor = 5_000,
+                onDay = 20_000, reminderDay = 20_000, createdAtMillis = 1000))
+            assertEquals(1, db.goalDao().observeEntries().first().size)
+            assertEquals(null, db.goalDao().setAsideOnce(GoalEntryEntity(goalId = goalId, kind = ph.notifly.domain.model.GoalEntryKind.SET_ASIDE.name,
+                amountMinor = 5_000, onDay = 20_000, reminderDay = 20_000, createdAtMillis = 2000)))
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
+    @Test fun upgradeFrom25AddsGoalImagesThatFollowGoalDeletes() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-25-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/25.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.version = 25
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val goalId = db.goalDao().upsert(GoalEntity(name = "[TEST] Goal", targetMinor = 100_000, plan = "BY_CONTRIBUTION", deadlineDay = null,
+                perCadenceMinor = 1_000, cadence = "EVERY_PAYDAY", accountId = null, remind = true, paused = false, remindedForDay = null,
+                archivedAtMillis = null, createdAtMillis = 1000, startedOnDay = 20_000))
+            db.goalDao().upsertImage(GoalImageEntity(goalId = goalId, bytes = byteArrayOf(1, 2, 3), updatedAt = 1000))
+            assertContentEquals(byteArrayOf(1, 2, 3), db.goalDao().observeImage(goalId).first())
+            db.goalDao().delete(goalId)
+            assertEquals(null, db.goalDao().observeImage(goalId).first())
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
+    @Test fun upgradeFromPreMergeVersion23AddsPinnedWithoutLosingPrimaryApps() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-23-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/22.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("$" + "{TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("$" + "{TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("ALTER TABLE account_apps ADD COLUMN isPrimary INTEGER NOT NULL DEFAULT 0")
+            sqlite.execSQL("INSERT INTO accounts(id,name,nameKey,type,freeTransfer,balanceMinor,balanceAsOfMillis,archived,preferencesImported,excludedFromBalance) VALUES (1,'[TEST] Wallet','[test] wallet','WALLET',0,0,0,0,1,0)")
+            sqlite.execSQL("INSERT INTO account_apps(accountId,packageName,isPrimary) VALUES (1,'ph.test.app',1)")
+            sqlite.version = 23
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            assertEquals(0L, db.useReaderConnection { it.usePrepared("SELECT pinned FROM accounts WHERE id = 1") { s -> s.step(); s.getLong(0) } })
+            assertEquals(true, db.ledgerDao().links().single().isPrimary)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
+    @Test fun upgradeFromVersion24KeepsDebtsUnbilledToAnyCard() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-24-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/24.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("$" + "{TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("$" + "{TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO debts(id,name,counterparty,direction,kind,principalMinor,totalPayableMinor,paidBeforeMinor,note,createdAtMillis,feeMinor,feeUpfront) VALUES (1,'[TEST] Loan','','I_OWE','OPEN',500000,500000,100000,'',0,0,0)")
+            sqlite.version = 24
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val debt = db.debtDao().byId(1)!!.toDomain()
+            assertEquals(null, debt.cardAccountId)
+            assertEquals(100_000L, debt.paidBeforeMinor)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
+    @Test fun upgradeFromVersion22KeepsLinksAndAccountDefaults() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-22-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/22.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO accounts(id,name,nameKey,type,freeTransfer,balanceMinor,balanceAsOfMillis,archived,preferencesImported,excludedFromBalance) VALUES (1,'[TEST] Wallet','[test] wallet','WALLET',0,0,0,0,1,0)")
+            sqlite.execSQL("INSERT INTO account_apps(accountId,packageName) VALUES (1,'ph.test.app')")
+            sqlite.version = 22
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val dao = db.ledgerDao()
+            val pinned = db.useReaderConnection { it.usePrepared("SELECT pinned FROM accounts WHERE id = 1") { s -> s.step(); s.getLong(0) } }
+            assertEquals(0L, pinned)
+            assertEquals(listOf(false), dao.links().map { it.isPrimary })
+            db.allowedAppDao().upsert(AllowedAppEntity("ph.test.app", "[TEST] App", "Wallet", true, 0, true))
+            val wallet = dao.accounts().single().toDomain(dao.links())
+            val other = dao.saveAccount(ph.notifly.domain.model.Account(name = "[TEST] Savings", type = ph.notifly.domain.model.AccountType.BANK,
+                linkedApps = setOf("ph.test.app"), primaryApps = setOf("ph.test.app")))
+            dao.saveAccount(wallet.copy(primaryApps = setOf("ph.test.app")))
+            val byId = dao.links().associate { it.accountId to it.isPrimary }
+            assertEquals(mapOf(1L to true, other to false), byId)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
+    @Test fun upgradeFromVersion21PreservesRecordsWithNullIdentifiers() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-21-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/21.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO accounts(id,name,nameKey,type,freeTransfer,balanceMinor,balanceAsOfMillis,archived,preferencesImported,excludedFromBalance) VALUES (1,'Wallet','wallet','WALLET',0,0,0,0,1,0)")
+            sqlite.execSQL("INSERT INTO transactions(id,title,amountMinor,currency,type,status,category,occurredAtMillis,createdAtMillis,note,accountId) VALUES (1,'[TEST] Existing',12345,'PHP','INCOME','CONFIRMED','Other',1000,1000,'',1)")
+            sqlite.execSQL("INSERT INTO raw_captures(id,sourceApp,capturedAtMillis,result,reason) VALUES (1,'[TEST] Shop',1000,'UNRECOGNIZED','No amount')")
+            sqlite.execSQL("INSERT INTO captured_drafts(id,title,amountMinor,type,occurredAtMillis,sourceApp) VALUES (1,'[TEST] Draft',12345,'INCOME',1000,'[TEST] Shop')")
+            sqlite.version = 21
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val transaction = db.transactionDao().byId(1)!!
+            assertEquals(12345L, transaction.amountMinor)
+            assertEquals("CONFIRMED", transaction.status)
+            assertEquals(null, transaction.identifiers)
+            assertEquals(null, db.rawCaptureDao().observeLog(null).first().single().identifiers)
+            assertEquals(null, db.ledgerDao().drafts().single().identifiers)
+            val ids = listOf(ph.notifly.domain.model.NotificationIdentifier(ph.notifly.domain.model.IdentifierType.REFERENCE, "001/AbC"))
+            db.transactionDao().upsert(transaction.copy(identifiers = encodeIdentifiers(ids)))
+            assertEquals(ids, db.transactionDao().byId(1)!!.toDomain().identifiers)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
     @Test fun upgradeFromVersion13PreservesBudgetsAndCreatesFinancialTables() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-13-${System.nanoTime()}.db"
@@ -171,7 +347,8 @@ class MigrationTest {
             db.ledgerDao().importPreferences(mapOf("bank" to balance), mapOf("Coffee" to 1000L))
             assertEquals(9000L, db.ledgerDao().accountById(bank.id)!!.balanceMinor)
             assertEquals(200L, db.ledgerDao().accountById(bank.id)!!.balanceAsOfMillis)
-            assertEquals(10L, db.transactionDao().pendingChanges().single().transactionId)
+            assertEquals(setOf(10L, 12L), db.transactionDao().pendingChanges().map { it.transactionId }.toSet())
+            assertEquals("CONFIRMED", rows.single { it.id == 12L }.status)
             db.ledgerDao().importPreferences(mapOf("bank" to balance), mapOf("Coffee" to 1000L))
             assertEquals(accounts.size, db.ledgerDao().accounts().size)
         } finally { db.close(); context.deleteDatabase(name) }
@@ -211,6 +388,98 @@ class MigrationTest {
             db.transactionDao().deleteLocally(1)
             assertEquals(emptyList(), debts.observePayments().first())
             assertEquals(null, debts.byId(id)!!.disbursementTransactionId)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
+    @Test fun upgradeFromVersion20ConfirmsReviewTransfersAndQueuesThemForSync() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-20-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/20.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO transactions(id,title,amountMinor,currency,type,status,category,occurredAtMillis,createdAtMillis,note,accountId,toAccountId) VALUES (1,'[TEST] Move',500,'PHP','TRANSFER','NEEDS_REVIEW','Transfer',1000,1000,'',1,2), (2,'[TEST] Coffee',200,'PHP','EXPENSE','NEEDS_REVIEW','Food',2000,2000,'',1,NULL)")
+            sqlite.version = 20
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val rows = db.transactionDao().observeAll().first().associateBy { it.id }
+            assertEquals("CONFIRMED", rows.getValue(1).status)
+            assertEquals("NEEDS_REVIEW", rows.getValue(2).status)
+            assertEquals(listOf(1L), db.transactionDao().pendingChanges().map { it.transactionId })
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
+    @Test fun upgradeFromVersion19KeepsCategoriesTopLevel() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-19-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/19.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO categories(id,name,nameKey,type,archived,budgetMinor,preferencesImported) VALUES (1,'Food','food','EXPENSE',0,5000,1), (2,'Pay','pay','INCOME',1,NULL,1)")
+            sqlite.version = 19
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val categories = db.ledgerDao().categories().associateBy { it.id }
+            assertEquals(listOf("Food", "Pay"), categories.values.map { it.name })
+            assertEquals(5000L, categories.getValue(1).budgetMinor)
+            assertTrue(categories.getValue(2).archived)
+            assertTrue(categories.values.all { it.parentId == null })
+            val sub = db.ledgerDao().saveCategory(ph.notifly.domain.model.Category(name = "Groceries", type = ph.notifly.domain.model.TransactionType.EXPENSE, parentId = 1))
+            assertEquals(1L, db.ledgerDao().categoryById(sub)!!.parentId)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
+    @Test fun upgradeFromVersion18KeepsLinksWholeAndChecksPartialCredits() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-18-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/18.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO accounts(id,name,nameKey,type,freeTransfer,balanceMinor,balanceAsOfMillis,archived,preferencesImported,excludedFromBalance) VALUES (1,'Wallet','wallet','WALLET',0,0,0,0,1,0)")
+            sqlite.execSQL("INSERT INTO transactions(id,title,amountMinor,currency,type,status,category,occurredAtMillis,createdAtMillis,note,accountId) VALUES (1,'[TEST] Payment',185000,'PHP','EXPENSE','CONFIRMED','Other',1000,1000,'',1), (2,'[TEST] Dinner',600000,'PHP','EXPENSE','CONFIRMED','Food',2000,2000,'',1), (3,'[TEST] Groceries',300000,'PHP','EXPENSE','CONFIRMED','Food',3000,3000,'',1)")
+            sqlite.execSQL("INSERT INTO debts(id,name,counterparty,direction,kind,principalMinor,totalPayableMinor,paidBeforeMinor,note,createdAtMillis,feeMinor,feeUpfront) VALUES (1,'[TEST] IOU','','I_OWE','OPEN',1000000,1000000,0,'',0,0,0)")
+            sqlite.execSQL("INSERT INTO debt_payments(id,debtId,transactionId,linkedAtMillis) VALUES (1,1,1,0)")
+            sqlite.version = 18
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val debts = db.debtDao()
+            assertEquals(null, debts.observePayments().first().single().creditedMinor)
+            // A credit must be above zero and within the transaction; all of it is stored as a whole link.
+            kotlin.test.assertFailsWith<IllegalArgumentException> { debts.link(1, 2, 0, creditedMinor = 0) }
+            kotlin.test.assertFailsWith<IllegalArgumentException> { debts.link(1, 2, 0, creditedMinor = 600_001) }
+            debts.link(1, 2, 0, creditedMinor = 500_000)
+            debts.link(1, 3, 0, creditedMinor = 300_000)
+            assertEquals(mapOf(1L to null, 2L to 500_000L, 3L to null), debts.observePayments().first().associate { it.transactionId to it.creditedMinor })
+            // Changing a credit has the same bounds and works only while the payment is linked.
+            debts.setCredit(3, 100_000)
+            debts.setCredit(2, 600_000)
+            assertEquals(mapOf(1L to null, 2L to null, 3L to 100_000L), debts.observePayments().first().associate { it.transactionId to it.creditedMinor })
+            kotlin.test.assertFailsWith<IllegalArgumentException> { debts.setCredit(3, 300_001) }
+            debts.unlink(3)
+            kotlin.test.assertFailsWith<IllegalArgumentException> { debts.setCredit(3, 100_000) }
         } finally { db.close(); context.deleteDatabase(name) }
     }
 

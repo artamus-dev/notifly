@@ -31,7 +31,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.graphics.graphicsLayer
 import ph.notifly.ui.theme.accents
+import ph.notifly.ui.theme.tabular
 import ph.notifly.ui.theme.voice
 import ph.notifly.ui.theme.Space
 
@@ -94,61 +96,49 @@ internal fun BrandFooter(modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(vertical = Space.xxl), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         NotiflyMark(size = 28.dp)
-        Text("READ ON-DEVICE · COUNTED BY YOU", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("PRIVATE · LOCAL · OFFLINE-FIRST", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
 internal fun brandCardColors() = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
 
-/** Amount with the centavos dimmed, as the brand sets money. */
+/** Amount with a separately styled centavo span. Keep small digits fully opaque for contrast. */
 internal fun splitMoney(minor: Long, cents: Color) = splitMoney(money(minor), cents)
 
-/** Dims everything from the last '.' of already formatted [text]. */
+/** Styles everything from the last '.' of already formatted [text], preserving text contrast. */
 internal fun splitMoney(text: String, cents: Color) = buildAnnotatedString {
     val dot = text.lastIndexOf('.')
     append(text.substring(0, dot))
-    withStyle(SpanStyle(color = cents)) { append(text.substring(dot)) }
+    withStyle(SpanStyle(color = cents.copy(alpha = 1f))) { append(text.substring(dot)) }
 }
 
 /** M3 emphasized-decelerate: fast start that settles gently. */
 internal val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 
-/** Keys already counted up since process start, so each balance rolls once per app launch. */
-private val countedUp = mutableSetOf<String>()
-
 /**
- * Progress 0..1 for a one-time entrance of the figure named [key]. Plays when [ready] first turns true,
- * unless [hidden] then or the key already played this launch; unhiding later does not play it.
- */
-@Composable
-internal fun rememberCountUp(key: String, ready: Boolean, hidden: Boolean): () -> Float {
-    val play = remember(key, ready) { ready && countedUp.add(key) && !hidden }
-    val progress = remember(key, play) { Animatable(if (play) 0f else 1f) }
-    LaunchedEffect(progress) { if (play) progress.animateTo(1f, tween(800, easing = EmphasizedDecelerate)) }
-    return { progress.value }
-}
-
-/** Swaps each digit for floor(digit × [progress]); length, separators and sign stay put so width never shifts. */
-internal fun rollDigits(text: String, progress: Float): String =
-    if (progress >= 1f) text else text.map { if (it in '0'..'9') '0' + ((it - '0') * progress).toInt() else it }.joinToString("")
-
-/**
- * [minor] in centavos as money whose digits roll up once per [key] per launch when [ready].
- * [hidden] obscures the figure; an entrance first made ready while hidden is skipped (see [rememberCountUp]).
- * TalkBack reads the final figure with [prefix], or "Amount hidden" while hidden.
- * [minLines] reserves vertical space even when the amount fits on fewer lines.
+ * Displays exact centavos immediately. A small scale settle acknowledges updates without interpolating
+ * money or showing fabricated intermediate balances. Compose honors the system animator duration scale.
+ * The historical name is retained for the shared callers; hidden figures never animate.
  */
 @Composable
 internal fun CountUpMoney(
     minor: Long, key: String, ready: Boolean, hidden: Boolean, cents: Color, style: TextStyle, modifier: Modifier = Modifier,
     prefix: String = "", color: Color = Color.Unspecified, maxLines: Int = Int.MAX_VALUE, autoSize: TextAutoSize? = null, minLines: Int = 1,
 ) {
-    val progress = rememberCountUp(key, ready, hidden)
-    val final = money(minor)
-    Text(AnnotatedString(prefix) + splitMoney(rollDigits(final, progress()), cents), color = color, style = style,
+    val scale = remember(key) { Animatable(1f) }
+    val held = LocalEntranceHeld.current
+    LaunchedEffect(minor, key, ready, hidden, held) {
+        scale.snapTo(1f)
+        if (ready && !hidden && !held) {
+            scale.snapTo(0.98f)
+            scale.animateTo(1f, tween(180, easing = EmphasizedDecelerate))
+        }
+    }
+    Text(AnnotatedString(prefix) + splitMoney(minor, cents), color = color, style = style.tabular(),
         maxLines = maxLines, minLines = minLines, autoSize = autoSize,
-        modifier = modifier.then(hiddenMoneyModifier(hidden)).semantics { contentDescription = prefix + final })
+        modifier = modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+            .then(hiddenMoneyModifier(hidden)).semantics { contentDescription = if (hidden) "Amount hidden" else prefix + money(minor) })
 }
 
 /** Sign in front of the currency, with a true minus: −₱1,529.00. */

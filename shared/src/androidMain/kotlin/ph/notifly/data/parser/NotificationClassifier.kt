@@ -31,11 +31,15 @@ class NotificationClassifier(modelJson: String) {
     val minConfidence: Double get() = threshold
     private val numbers = Regex("[0-9]+(?:[.,][0-9]+)*")
     // Match Python Unicode whitespace, including its four additional control characters.
-    private val whitespace = Regex("[\\t-\\r \\u001c-\\u001f\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+")
+    private val ws = "[\\t-\\r \\u001c-\\u001f\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]"
+    private val whitespace = Regex("$ws+")
+    // Character n-grams cannot tell "X paid you" from "you paid X"; agency tokens can.
+    private val inboundAgency = Regex("(?i)\\b(?:paid|sent|transferred|refunded|credited|added)$ws+(?:to$ws+)?you\\b|\\byou(?:['’]ve|$ws+have)?$ws+(?:got|received)\\b|\\bpayment$ws+received\\b|\\bpaid$ws+(?:in)?to$ws+your\\b")
+    private val outboundAgency = Regex("(?i)\\byou(?:['’]ve|$ws+have)?$ws+(?:paid|sent|transferred|spent|purchased)\\b|\\bwe$ws+(?:charged|debited|sent)\\b|\\b(?:charged|debited|deducted)$ws+(?:from|to)$ws+your\\b")
 
     init {
         val model = JSONObject(modelJson)
-        require(model.getInt("format_version") == 2) { "Unsupported model format" }
+        require(model.getInt("format_version") == 3) { "Unsupported model format" }
         labels = model.getJSONArray("labels").let { values -> List(values.length()) { values.getString(it) } }
         require(labels.toSet() == setOf("expense", "income", "other") && labels.size == 3)
         val vocabulary = model.getJSONObject("vocab")
@@ -82,12 +86,25 @@ class NotificationClassifier(modelJson: String) {
     ): Prediction {
         require(minConfidence in 0.0..1.0) { "Confidence threshold must be between 0 and 1" }
         require(text.codePointCount(0, text.length) <= maxChars) { "Notification is too long" }
-        val context = AmountContexts.select(text)
-        val scoped = context?.text ?: text
+        val status = AmountContexts.transactionStatus(text)
+        when (status) {
+            "failed" -> return Prediction("other", "other", 1.0, null, mapOf("expense" to 0.0, "income" to 0.0, "other" to 1.0))
+            "ambiguous" -> return Prediction(null, null, 0.0, "ambiguous_transaction_status", emptyMap())
+            "refund" -> return Prediction(
+                when (ownAccountTransfer) { null -> null; true -> "transfer"; false -> "income" },
+                "income", 1.0, if (ownAccountTransfer == null) "unknown_ownership" else null,
+                mapOf("expense" to 0.0, "income" to 1.0, "other" to 0.0)
+            )
+        }
+        val eventText = text
+        val context = AmountContexts.select(eventText)
+        val scoped = context?.text ?: eventText
         val normalized = whitespace.replace(numbers.replace(scoped.lowercase(Locale.ROOT), "0"), " ").trim()
         require(normalized.isNotEmpty()) { "Notification text must be nonempty" }
+        val modelText = normalized + (if (inboundAgency.containsMatchIn(scoped)) " qqin" else "") +
+            (if (outboundAgency.containsMatchIn(scoped)) " qqout" else "")
         val counts = mutableMapOf<Int, Int>()
-        for (token in normalized.split(' ')) {
+        for (token in modelText.split(' ')) {
             val word = " $token "
             val length = word.codePointCount(0, word.length)
             val offsets = IntArray(length + 1)

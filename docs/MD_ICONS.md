@@ -17,6 +17,10 @@ Access source vector files (SVGs), raw web font files, and Android Vector Drawab
 * **Android / Compose Multiplatform**: Add the icon name to `NAMES` in `tools/download_symbols.py`, rerun `python tools/download_symbols.py`, and use the generated `shared/src/commonMain/composeResources/drawable/symbol_*.xml` resource with `Icon(painterResource(Res.drawable.symbol_name), contentDescription = "Action")`. Import `org.jetbrains.compose.resources.painterResource` and the resources from `notifly.shared.generated.resources`. Do not add the legacy Material Icons dependency or use `Icons.Default`.
 * **Flutter**: Use the official `material_symbols_icons` package from pub.dev.
 
+## Navigation icon states
+
+Bottom navigation and the navigation rail use outlined Material Symbols for inactive destinations and filled variants for the active destination. Verify that the generated paths differ: some symbols ignore the Fill axis. Stats uses `insert_chart` / `insert_chart_filled` because Google's `bar_chart` has identical paths in both variants. Preserve this distinction when changing icons.
+
 ## Vector loading crash — 2026-10-02
 
 Notifly crashed while rendering its navigation icons on a Samsung Galaxy S23

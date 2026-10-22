@@ -73,7 +73,14 @@ class TransactionDataControlsTest {
         var demo by mutableStateOf(false)
         var dark by mutableStateOf(false)
         val messages = mutableListOf<String>()
+        val store = object : androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> {
+            override val data = kotlinx.coroutines.flow.flowOf(androidx.datastore.preferences.core.emptyPreferences())
+            override suspend fun updateData(transform: suspend (t: androidx.datastore.preferences.core.Preferences) -> androidx.datastore.preferences.core.Preferences) =
+                transform(androidx.datastore.preferences.core.emptyPreferences())
+        }
+        val preferences = ph.notifly.data.local.AppPreferences(store)
         compose.setContent {
+            org.koin.compose.KoinApplication(application = { modules(org.koin.dsl.module { single { preferences } }) }) {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
                 val density = LocalDensity.current
                 CompositionLocalProvider(LocalDensity provides Density(density.density, if (dark) 1.3f else 1f)) {
@@ -87,11 +94,12 @@ class TransactionDataControlsTest {
                     }
                 }
             }
+            }
         }
         try {
             screenshot(context, "import-export-ready.png")
             compose.onNodeWithText("Export transactions").performClick()
-            compose.waitUntil(10_000) { messages.contains("Transactions exported.") }
+            compose.waitUntil(10_000) { messages.contains("Transactions exported as readable CSV. Keep the file private.") }
             assertEquals(Intent.ACTION_CREATE_DOCUMENT, actions.last())
             assertEquals(4, TransactionCsv.decode(file.readText()).size)
             file.writeText(file.readText().replace("GCash wallet", "[TEST] Old wallet").replace("Maya wallet", "[TEST] Old savings"))
@@ -130,7 +138,7 @@ class TransactionDataControlsTest {
             screenshot(context, "import-complete.png")
             val imported = runBlocking { destination.observeAll().first() }.filter { it.id !in initial.map { row -> row.id } }
             assertEquals(4, imported.size)
-            assertTrue(imported.all { it.status == TransactionStatus.NEEDS_REVIEW })
+            assertTrue(imported.all { it.status == if (it.type == ph.notifly.domain.model.TransactionType.TRANSFER) TransactionStatus.CONFIRMED else TransactionStatus.NEEDS_REVIEW })
             assertEquals(initial.filter { it.status == TransactionStatus.CONFIRMED }.sumOf {
                 when (it.type) { ph.notifly.domain.model.TransactionType.INCOME -> it.amountMinor
                     ph.notifly.domain.model.TransactionType.EXPENSE -> -it.amountMinor

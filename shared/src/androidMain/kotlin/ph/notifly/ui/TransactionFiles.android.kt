@@ -25,6 +25,7 @@ actual fun rememberTransactionFiles(
     val currentExport by rememberUpdatedState(exportCsv)
     val message by rememberUpdatedState(onMessage)
     var busy by remember { mutableStateOf(false) }
+    val authorize = rememberSensitiveAction { busy = false }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) busy = false
         if (uri != null) scope.launch {
@@ -52,18 +53,18 @@ actual fun rememberTransactionFiles(
     }
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri == null) busy = false
-        if (uri != null) scope.launch {
+        if (uri != null) authorize { scope.launch {
             busy = true
             try {
                 val csv = currentExport()
                 withContext(Dispatchers.IO) {
                     checkNotNull(resolver.openOutputStream(uri, "wt")).bufferedWriter(Charsets.UTF_8).use { it.write(csv) }
                 }
-                message("Transactions exported.")
+                message("Transactions exported as readable CSV. Keep the file private.")
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { message("Couldn't export transactions. The file may be incomplete; export again to retry.") }
             finally { busy = false }
-        }
+        } }
     }
     return TransactionFiles(available = true, busy = busy,
         import = {

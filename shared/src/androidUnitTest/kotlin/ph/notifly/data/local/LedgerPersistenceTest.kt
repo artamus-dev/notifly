@@ -104,6 +104,37 @@ class LedgerPersistenceTest {
         } finally { db.close() }
     }
 
+    @Test fun subCategoriesFollowParentRulesAndArePromotedWhenTheParentIsDeleted() = runTest {
+        val db = database()
+        try {
+            val dao = db.ledgerDao()
+            val food = dao.saveCategory(Category(name = "Food", type = TransactionType.EXPENSE, budgetMinor = 1000))
+            val income = dao.saveCategory(Category(name = "Gigs", type = TransactionType.INCOME))
+            val groceries = dao.saveCategory(Category(name = "Groceries", type = TransactionType.EXPENSE, budgetMinor = 500, parentId = food))
+            assertEquals(food, dao.categoryById(groceries)!!.parentId)
+            assertNull(dao.categoryById(groceries)!!.budgetMinor)
+            assertEquals(1000L, dao.categoryById(food)!!.budgetMinor)
+            assertFailsWith<IllegalArgumentException> { dao.saveCategory(Category(name = "Cafe", type = TransactionType.EXPENSE, parentId = groceries)) }
+            assertFailsWith<IllegalArgumentException> { dao.saveCategory(Category(name = "Tips", type = TransactionType.EXPENSE, parentId = income)) }
+            assertFailsWith<IllegalArgumentException> { dao.saveCategory(dao.categoryById(food)!!.toDomain().copy(parentId = food)) }
+            // Subs spend against the parent, so they take no budget of their own or group membership.
+            assertFailsWith<IllegalArgumentException> { dao.saveBudgetPlan(FinancialConfiguration(), mapOf(groceries to 500L), emptyList()) }
+            assertFailsWith<IllegalArgumentException> { dao.saveGroup(BudgetGroup(name = "Sub group", fixedLimitMinor = 100, categoryIds = setOf(groceries))) }
+            dao.saveBudgetPlan(FinancialConfiguration(), mapOf(food to 1200L, groceries to null), emptyList())
+            assertEquals(1200L, dao.categoryById(food)!!.budgetMinor)
+            // A category that has subs cannot become a sub.
+            val travel = dao.saveCategory(Category(name = "Travel", type = TransactionType.EXPENSE))
+            assertFailsWith<IllegalArgumentException> { dao.saveCategory(dao.categoryById(food)!!.toDomain().copy(parentId = travel)) }
+            // Names stay unique per type, subs included.
+            assertFailsWith<IllegalArgumentException> { dao.saveCategory(Category(name = "groceries", type = TransactionType.EXPENSE, parentId = travel)) }
+            // Archiving a parent leaves its subs as they are.
+            dao.saveCategory(dao.categoryById(food)!!.toDomain().copy(archived = true))
+            assertEquals(food, dao.categoryById(groceries)!!.parentId)
+            dao.deleteCategory(food, null)
+            assertNull(dao.categoryById(groceries)!!.parentId)
+        } finally { db.close() }
+    }
+
     @Test fun renamedExpenseCategoryKeepsBillAndLegacyReferencesForDeletion() = runTest {
         val db = database()
         try {
@@ -240,9 +271,9 @@ class LedgerPersistenceTest {
             val transfer = db.transactionDao().observeAll().first().single()
             assertEquals(1L, transfer.accountId)
             assertEquals(2L, transfer.toAccountId)
-            assertEquals("NEEDS_REVIEW", transfer.status)
+            assertEquals("CONFIRMED", transfer.status)
             assertTrue(db.ledgerDao().drafts().isEmpty())
-            assertEquals(0, db.transactionDao().pendingChanges().size)
+            assertEquals(transfer.id, db.transactionDao().pendingChanges().single().transactionId)
         } finally { db.close() }
     }
 }

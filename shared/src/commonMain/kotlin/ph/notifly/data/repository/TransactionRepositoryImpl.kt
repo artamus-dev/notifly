@@ -62,6 +62,12 @@ class TransactionRepositoryImpl(
         }
     }
 
+    override suspend fun <T> atomically(block: suspend () -> T): T {
+        ledger?.initialize()
+        if (database == null) return block()
+        return database.useWriterConnection { connection -> connection.withTransaction(SQLiteTransactionType.IMMEDIATE) { block() } }
+    }
+
     override suspend fun importTransactions(transactions: List<Transaction>, onProgress: suspend (Int) -> Unit): Int {
         ledger?.initialize(); return dao.importDrafts(transactions.map { it.toEntity() }, onProgress)
     }

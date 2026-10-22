@@ -26,10 +26,10 @@ class TransactionCsvTest {
         assertFalse(csv.contains("capture_id"))
         assertFalse(csv.contains("body"))
         val draft = TransactionCsv.decode("\uFEFF$csv").single()
-        assertEquals(row.copy(id = 0, captureId = null, accountId = 0, status = TransactionStatus.NEEDS_REVIEW), draft)
+        assertEquals(row.copy(id = 0, captureId = null, accountId = 0), draft)
         assertEquals(emptyList(), TransactionCsv.decode(TransactionCsv.encode(emptyList())))
         val simple = row.copy(title = "Merchant", note = "")
-        assertEquals(simple.copy(id = 0, captureId = null, accountId = 0, status = TransactionStatus.NEEDS_REVIEW),
+        assertEquals(simple.copy(id = 0, captureId = null, accountId = 0),
             TransactionCsv.decode(TransactionCsv.encode(listOf(simple)).replace("\n", "\r\n")).single())
         assertEquals(Long.MAX_VALUE, TransactionCsv.decode(TransactionCsv.encode(listOf(row.copy(amountMinor = Long.MAX_VALUE)))).single().amountMinor)
         val formula = row.copy(title = " \t=HYPERLINK(\"example\")")
@@ -122,7 +122,7 @@ class TransactionCsvTest {
         assertEquals("Bank B", fee.toAccountName)
         assertEquals("Transfer to Bank B", fee.transaction.title)
         assertEquals("Rent", fee.transaction.note)
-        assertEquals(TransactionStatus.NEEDS_REVIEW, fee.transaction.status)
+        assertEquals(TransactionStatus.CONFIRMED, fee.transaction.status)
         assertEquals(TransactionType.TRANSFER, rows[1].transaction.type)
         assertEquals(0L, rows[1].transaction.feeMinor)
         // A different date or an unrelated amount leaves the rows unpaired.
@@ -138,6 +138,7 @@ class TransactionCsvTest {
         val rows = TransactionCsv.decodeEntries(csv).map { it.transaction }
         assertEquals(listOf(TransactionType.TRANSFER, TransactionType.EXPENSE, TransactionType.INCOME), rows.map { it.type })
         assertEquals("Unpaid", rows[0].note)
+        assertEquals(TransactionStatus.NEEDS_REVIEW, rows[0].status)
     }
 
     @Test fun budgeDuplicateTransfersStayDistinct() {

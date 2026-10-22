@@ -19,6 +19,7 @@ import ph.notifly.data.share.ShareSourceRules
 import ph.notifly.data.share.SharedImageReader
 import ph.notifly.data.share.SharedImageRejected
 import ph.notifly.data.share.TextRecognizer
+import ph.notifly.data.share.recordLoanPayments
 import ph.notifly.domain.model.CapturedDraft
 import ph.notifly.domain.model.CaptureResult
 import ph.notifly.domain.model.RawCapture
@@ -52,7 +53,7 @@ class AndroidSharedImageSource(
             return SharedImageResult.Rejected(e.message ?: "Couldn't import that image.")
         }
         val text = try {
-            // Not cancellable: the bitmap is recycled below and ML Kit may still be reading it.
+            // Not cancellable: the bitmap is recycled below and the OCR engine may still be reading it.
             OcrRows.toText(withContext(NonCancellable) { recognizer.recognize(image.bitmap) })
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -67,6 +68,16 @@ class AndroidSharedImageSource(
         val now = Clock.System.now()
         val imageTime = ShareSourceRules.fileNameTime(image.meta.displayName, zone)
             ?: image.meta.imageTimeMillis?.let { Instant.fromEpochMilliseconds(it) }
+        val loans = ph.notifly.data.parser.LoanParser()
+        if (loans.isLoan(text)) {
+            val hint = image.meta.displayName.orEmpty().substringBeforeLast('.').substringAfterLast('_')
+            val draft = loans.parse(text, hint)
+                ?: return SharedImageResult.Rejected("Couldn't read loan terms from that image. Enter them manually.")
+            val paidDrafts = captures.recordLoanPayments(draft, now, imageTime ?: now, zone,
+                fingerprint(text, null), text)
+            return SharedImageResult.Loan(draft, paidDrafts)
+        }
+
         val apps = allowList.observeAll().first()
         val sourcePackage = ShareSourceRules.decide(image.meta.copy(referrerPackage = referrerPackage), text, apps.associate { it.label.lowercase() to it.packageName }, context.packageName)
         val sourceLabel = apps.firstOrNull { it.packageName == sourcePackage }?.label.orEmpty()
@@ -135,5 +146,6 @@ internal fun parseShared(receipts: ReceiptParser, parser: ModelNotificationParse
                          financeApps: Collection<String>): ParseOutcome {
     val input = if (label.isBlank()) text else "$label: $text"
     if (input.codePointCount(0, input.length) > 4096) return ParseOutcome.Unrecognized("Text exceeds the on-device parser's input limit.")
+    if (ph.notifly.data.parser.LoanParser().isLoan(text)) return ParseOutcome.Unrecognized("Loan terms need debt review, not a transaction.")
     return receipts.parse(text, financeApps) ?: parser.parse(label, text, financeApps)
 }

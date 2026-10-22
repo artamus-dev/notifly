@@ -25,6 +25,54 @@ class AccountsTest {
         assertEquals(50, accountBalances(listOf(card), listOf(pending.copy(status = TransactionStatus.CONFIRMED))).single().creditUtilizationPercent)
     }
 
+    @Test fun cardDebtSplitsUnbilledInstallmentsFromTheRestWithoutChangingUtilization() {
+        val card = AccountBalance(Account(2, "[TEST] Card", AccountType.CARD, creditLimitMinor = 5_000_000), 1_200_000)
+        assertEquals(CardDebtSplit(unbilledMinor = 900_000, billedMinor = 300_000), card.debtSplit(900_000))
+        assertEquals(24, card.creditUtilizationPercent)
+        // Paid down past the plan: the unbilled part can't exceed the debt, so nothing billed shows as negative.
+        assertEquals(CardDebtSplit(500_000, 0), card.copy(estimate = 500_000).debtSplit(900_000))
+        assertNull(card.debtSplit(null))
+        assertNull(card.debtSplit(0))
+        assertNull(AccountBalance(Account(1, "[TEST] Wallet", AccountType.WALLET), 1_000).debtSplit(500))
+    }
+
+    @Test fun pendingNetIgnoresReviewRowsOnLockedAccounts() {
+        val open = AccountBalance(Account(1, "[TEST] Open", AccountType.WALLET), 0)
+        val locked = AccountBalance(Account(2, "[TEST] Locked", AccountType.WALLET, excludedFromBalance = true), 0)
+        fun row(id: Long, account: Long, type: TransactionType, minor: Long, status: TransactionStatus = TransactionStatus.NEEDS_REVIEW) =
+            Transaction(id = id, title = "[TEST] row", amountMinor = minor, type = type, status = status, category = "Other",
+                occurredAt = Instant.fromEpochMilliseconds(1000), sourceApp = null, captureId = null, accountId = account)
+        val rows = listOf(row(1, 1, TransactionType.EXPENSE, 300), row(2, 1, TransactionType.INCOME, 1000),
+            row(3, 2, TransactionType.EXPENSE, 5000), row(4, 1, TransactionType.EXPENSE, 700, TransactionStatus.CONFIRMED))
+        assertEquals(700L, pendingNet(rows, listOf(open, locked)))
+        assertEquals(-4300L, pendingNet(rows, listOf(open)))
+    }
+
+    @Test fun indexedBalancesMatchIndependentAccountScans() {
+        val random = kotlin.random.Random(411)
+        val accounts = (1L..80L).map { id ->
+            Account(id, "[TEST] $id", AccountType.entries[(id % AccountType.entries.size).toInt()],
+                balanceMinor = id * 117, balanceAsOf = Instant.fromEpochMilliseconds(id % 7))
+        }.let { it + it.first().copy(balanceAsOf = Instant.fromEpochMilliseconds(9)) }
+        val rows = (1L..10_000L).map { id ->
+            Transaction(id = id, title = "[TEST] row", amountMinor = random.nextLong(1, 100_000),
+                type = TransactionType.entries[random.nextInt(TransactionType.entries.size)],
+                status = TransactionStatus.entries[random.nextInt(TransactionStatus.entries.size)],
+                category = "Other", occurredAt = Instant.fromEpochMilliseconds(random.nextLong(0, 15)),
+                sourceApp = null, captureId = null, accountId = random.nextLong(1, 86),
+                toAccountId = random.nextLong(1, 86), currency = if (id % 9 == 0L) "USD" else "PHP", feeMinor = id % 100)
+        } + listOf(row(1, 990, TransactionType.TRANSFER, to = 1).copy(feeMinor = 17),
+            row(999, 320, TransactionType.TRANSFER, to = 2))
+        val expected = accounts.map { account ->
+            val movement = rows.filter { it.status == TransactionStatus.CONFIRMED && it.currency == "PHP" && it.occurredAt > account.balanceAsOf }
+                .sumOf { accountMovement(it, account) }
+            AccountBalance(account, account.balanceMinor + if (account.type == AccountType.CARD) -movement else movement)
+        }
+        assertEquals(expected, accountBalances(accounts, rows))
+        assertEquals(emptyList(), accountBalances(emptyList(), rows))
+        assertEquals(accounts.map { AccountBalance(it, it.balanceMinor) }, accountBalances(accounts, emptyList()))
+    }
+
     @Test fun homeOrderReconcilesWithoutChangingBalancesOrVisibility() {
         val accounts = listOf(
             AccountBalance(Account(1, "Alpha", AccountType.BANK), -50L),

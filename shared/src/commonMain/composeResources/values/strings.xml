@@ -1,0 +1,19 @@
+<resources>
+    <string name="bug_title">Report a bug</string>
+    <string name="bug_intro">Tell us what went wrong so we can improve Notifly.</string>
+    <string name="bug_description">What happened? (required)</string>
+    <string name="bug_hint">Include what you were doing, what you expected, and how to reproduce the problem.</string>
+    <string name="bug_required">Describe the problem before sending.</string>
+    <string name="bug_count">%1$d / 4096 characters</string>
+    <string name="bug_privacy_title">Before you send</string>
+    <string name="bug_privacy">Your description and basic app/device diagnostics go to Sentry. No screenshots, notification text or transaction records are attached. Do not include account numbers, balances or other personal details in your description.</string>
+    <string name="bug_enable">To send a report, turn on “Send crash reports” in Settings.</string>
+    <string name="bug_unavailable">Bug reporting is not configured in this build.</string>
+    <string name="bug_settings">Back to Settings</string>
+    <string name="bug_send">Send report</string>
+    <string name="bug_sending">Sending…</string>
+    <string name="bug_failed">Could not queue your report. Your description is still here. Check that crash reporting is enabled and try again.</string>
+    <string name="bug_queued">Report queued</string>
+    <string name="bug_queued_detail">Thank you. Sentry will try to deliver your report when a connection is available.</string>
+    <string name="bug_done">Done</string>
+</resources>

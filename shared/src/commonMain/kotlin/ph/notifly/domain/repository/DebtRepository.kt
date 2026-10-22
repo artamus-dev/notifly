@@ -21,12 +21,21 @@ interface DebtRepository {
     suspend fun delete(id: Long)
     /**
      * Links a payment transaction to a debt and returns the link ID. Does not create or confirm the
-     * transaction: one still in review stays pending until the user confirms it.
+     * transaction: one still in review stays pending until the user confirms it. [creditedMinor] counts
+     * only part of the transaction toward the debt; null counts all of it.
      *
      * @throws IllegalArgumentException if either row is missing, the transaction type does not match
-     * the debt's direction, or the transaction is already tied to a debt.
+     * the debt's direction, the transaction is already tied to a debt, or [creditedMinor] is not
+     * between one centavo and the transaction amount.
      */
-    suspend fun link(debtId: Long, transactionId: Long): Long
+    suspend fun link(debtId: Long, transactionId: Long, creditedMinor: Long? = null): Long
+    /**
+     * Changes how much of a linked payment counts toward its debt; null counts all of it.
+     *
+     * @throws IllegalArgumentException if the payment is no longer linked, or [creditedMinor] is not
+     * between one centavo and the transaction amount.
+     */
+    suspend fun setCredit(transactionId: Long, creditedMinor: Long?)
     /** Removes a payment link; the transaction is untouched. Missing IDs are ignored. */
     suspend fun unlink(transactionId: Long)
     /** Records the due date already notified, so reminders can suppress that installment; missing IDs are ignored. */

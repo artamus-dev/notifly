@@ -43,9 +43,7 @@ class TransferFeeTest {
         assertEquals(1500L, confirmed.toSyncTransaction().feeMinor)
         val repository = DemoTransactions()
         val before = repository.observeConfirmedNetMinor().first()
-        val id = repository.upsert(row)
-        assertEquals(before, repository.observeConfirmedNetMinor().first())
-        repository.upsert(confirmed.copy(id = id))
+        repository.upsert(row)
         assertEquals(before - 1500, repository.observeConfirmedNetMinor().first())
     }
 
@@ -81,6 +79,24 @@ class TransferFeeTest {
             runCurrent()
             assertEquals(1500L, repository.byId(saved.id)?.feeMinor)
             existing.viewModelScope.cancel()
+        } finally {
+            editor.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun blankIncomeDescriptionDefaultsToCategory() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repository = DemoTransactions()
+        val ledger = DemoLedger(repository)
+        val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList())
+        try {
+            runCurrent()
+            editor.edit(title = " ", amount = "100", type = TransactionType.INCOME, category = "Interest", accountId = 1)
+            editor.save()
+            runCurrent()
+            assertNull(editor.state.value.titleError)
+            assertTrue(repository.observeAll().first().any { it.type == TransactionType.INCOME && it.title == "Interest" })
         } finally {
             editor.viewModelScope.cancel()
             Dispatchers.resetMain()

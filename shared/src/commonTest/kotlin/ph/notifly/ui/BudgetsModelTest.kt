@@ -103,14 +103,16 @@ class BudgetsModelTest {
         val expense = listOf("Food", "Transport", "Bills", "Shopping", "Other")
         val income = listOf("Salary", "Business", "Interest", "Refunds", "Gifts", "Other")
         listOf(expense, income).forEach { names ->
-            val slots = categoryColorSlots(listOf(names), 8)
+            val slots = categoryColorSlots(listOf(names), 16)
             assertEquals(names.size, slots.values.distinct().size)
-            assertEquals(slots, categoryColorSlots(listOf(names.reversed()), 8))
+            assertEquals(slots, categoryColorSlots(listOf(names.reversed()), 16))
         }
         val windows = listOf(expense, income, listOf("Food", "Gifts", "Rent"))
-        val slots = categoryColorSlots(windows, 8)
+        val slots = categoryColorSlots(windows, 16)
         windows.forEach { window -> assertEquals(window.size, window.map { slots.getValue(it) }.distinct().size) }
-        assertEquals(slots, categoryColorSlots(windows.reversed(), 8))
+        assertEquals(slots, categoryColorSlots(windows.reversed(), 16))
+        val sixteen = (1..16).map { "Category $it" }
+        assertEquals(16, categoryColorSlots(listOf(sixteen), 16).values.distinct().size)
     }
 
     @Test fun savingGroupClearsIndividualLimitAndKeepsCombinedAllocationWithinCap() = runTest {

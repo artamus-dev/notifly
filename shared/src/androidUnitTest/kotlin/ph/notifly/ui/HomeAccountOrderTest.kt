@@ -36,7 +36,7 @@ class HomeAccountOrderTest {
         // Keep this ordering fixture at two accounts; the demo also includes a card and bank.
         ledger.observeAccounts().first().filter { it.id > 2 }.forEach { ledger.deleteAccount(it.id) }
         val prefs = AppPreferences(store)
-        val model = HomeModel(transactions, DemoAllowList(), prefs, ledger)
+        val model = HomeModel(transactions, DemoAllowList(), prefs, ledger, computeDispatcher = StandardTestDispatcher(testScheduler))
         val messages = mutableListOf<UiEvent>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.state.collect() }
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.events.collect { messages.add(it) } }
@@ -70,7 +70,7 @@ class HomeAccountOrderTest {
             runCurrent()
             assertEquals(listOf(2L, 1L, 3L), model.state.value.accounts.map { it.account.id })
 
-            val reopened = HomeModel(transactions, DemoAllowList(), AppPreferences(store), ledger)
+            val reopened = HomeModel(transactions, DemoAllowList(), AppPreferences(store), ledger, computeDispatcher = StandardTestDispatcher(testScheduler))
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { reopened.state.collect() }
             runCurrent()
             assertEquals(listOf(2L, 1L, 3L), reopened.state.value.accounts.map { it.account.id })
@@ -91,7 +91,7 @@ class HomeAccountOrderTest {
         }
         val transactions = DemoTransactions()
         val ledger = DemoLedger(transactions)
-        val model = HomeModel(transactions, DemoAllowList(), AppPreferences(store), ledger)
+        val model = HomeModel(transactions, DemoAllowList(), AppPreferences(store), ledger, computeDispatcher = StandardTestDispatcher(testScheduler))
         val messages = mutableListOf<UiEvent.Message>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.state.collect() }
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.events.collect { if (it is UiEvent.Message) messages.add(it) } }

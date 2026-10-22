@@ -19,8 +19,9 @@ class DebtRepositoryImpl(private val dao: DebtDao) : DebtRepository {
         return if (debt.id == 0L) rowId else debt.id
     }
     override suspend fun delete(id: Long) = dao.delete(id)
-    override suspend fun link(debtId: Long, transactionId: Long) =
-        dao.link(debtId, transactionId, Clock.System.now().toEpochMilliseconds())
+    override suspend fun link(debtId: Long, transactionId: Long, creditedMinor: Long?) =
+        dao.link(debtId, transactionId, Clock.System.now().toEpochMilliseconds(), creditedMinor)
+    override suspend fun setCredit(transactionId: Long, creditedMinor: Long?) = dao.setCredit(transactionId, creditedMinor)
     override suspend fun unlink(transactionId: Long) = dao.unlink(transactionId)
     override suspend fun markReminded(id: Long, due: LocalDate) = dao.markReminded(id, due.toEpochDays())
 }

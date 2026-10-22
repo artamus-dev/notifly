@@ -39,6 +39,23 @@ class NotificationParserTest {
                 "Payment of PHP 100 to SHOP $status.", directionHint = TransactionType.EXPENSE,
             ))
         }
+        for (body in listOf("Payment failed\nPHP500", "Payment PHP500\npending")) {
+            assertIs<ParseOutcome.Unrecognized>(parser.parse(body, directionHint = TransactionType.EXPENSE))
+        }
+    }
+
+    @Test fun `future charge only blocks the amount in its clause`() {
+        val parsed = assertIs<ParseOutcome.Parsed>(parser.parse("Paid PHP500. A fee will be charged tomorrow."))
+        assertEquals(50_000L, parsed.draft.amountMinor)
+        val comma = assertIs<ParseOutcome.Parsed>(parser.parse("Paid PHP500, but PHP200 will be charged tomorrow."))
+        assertEquals(50_000L, comma.draft.amountMinor)
+        val conjunction = assertIs<ParseOutcome.Parsed>(parser.parse("Paid PHP500 and PHP200 will be charged tomorrow."))
+        assertEquals(50_000L, conjunction.draft.amountMinor)
+        for (body in listOf("Your account will be debited\nPHP500 tomorrow", "PHP500\nwill be charged tomorrow")) {
+            assertIs<ParseOutcome.Unrecognized>(parser.parse(body, directionHint = TransactionType.EXPENSE))
+        }
+        assertIs<ParseOutcome.Unrecognized>(parser.parse("PHP500 will be charged tomorrow."))
+        assertIs<ParseOutcome.Unrecognized>(parser.parse("PHP1,500 will be charged tomorrow."))
     }
 
     @Test fun `PHP amounts do not truncate digits or overflow`() {

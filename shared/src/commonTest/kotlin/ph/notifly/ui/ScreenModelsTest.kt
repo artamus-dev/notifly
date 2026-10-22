@@ -1,5 +1,6 @@
 package ph.notifly.ui
 
+import ph.notifly.data.catalog.StaticAppCatalog
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineStart
@@ -13,6 +14,8 @@ import kotlinx.coroutines.test.*
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.plus
+import kotlinx.datetime.minus
+import kotlinx.datetime.atStartOfDayIn
 import ph.notifly.domain.model.Account
 import ph.notifly.domain.model.AccountType
 import ph.notifly.domain.model.AllowedApp
@@ -23,6 +26,33 @@ import kotlin.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ScreenModelsTest {
+    @Test fun identifierSearchFindsValuesAndEditingPreservesThem() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val repository = DemoTransactions()
+            val identifier = ph.notifly.domain.model.NotificationIdentifier(ph.notifly.domain.model.IdentifierType.ORDER, "AbC-000123")
+            repository.upsert(repository.byId(2)!!.copy(identifiers = listOf(identifier)))
+            val model = TransactionsModel(repository, DemoLedger(repository), computeDispatcher = StandardTestDispatcher(testScheduler))
+            val collect = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.state.collect {} }
+            model.search("abc-000123")
+            runCurrent()
+            assertEquals(listOf(2L), model.state.value.rows.map { it.id })
+            model.search("missing-reference")
+            runCurrent()
+            assertTrue(model.state.value.rows.isEmpty())
+            val editor = EditorModel(repository, 2, ledger = DemoLedger(repository), apps = DemoAllowList())
+            runCurrent()
+            editor.edit(title = "[TEST] Edited identifier", accountId = 1)
+            editor.save()
+            runCurrent()
+            assertEquals(listOf(identifier), repository.byId(2)?.identifiers)
+            collect.cancelAndJoin()
+            model.viewModelScope.cancel()
+            editor.viewModelScope.cancel()
+            runCurrent()
+        } finally { Dispatchers.resetMain() }
+    }
+
     @Test fun manualEntryFromLogDoesNotCopyRawTextIntoTransaction() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
@@ -183,7 +213,7 @@ class ScreenModelsTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             val repository = DemoTransactions()
-            val model = TransactionsModel(repository, DemoLedger(repository))
+            val model = TransactionsModel(repository, DemoLedger(repository), computeDispatcher = StandardTestDispatcher(testScheduler))
             val t = repository.byId(2)!!
             assertEquals(TransactionStatus.NEEDS_REVIEW, t.status)
             model.confirm(t)
@@ -212,7 +242,7 @@ class ScreenModelsTest {
                     transactions.delete(id)
                 }
             }
-            val model = TransactionsModel(repository, DemoLedger(transactions), bills)
+            val model = TransactionsModel(repository, DemoLedger(transactions), bills, computeDispatcher = StandardTestDispatcher(testScheduler))
             val event = backgroundScope.async(start = CoroutineStart.UNDISPATCHED) { model.events.first() }
 
             model.delete(transaction)
@@ -235,7 +265,7 @@ class ScreenModelsTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             val repository = DemoTransactions()
-            val model = TransactionsModel(repository, DemoLedger(repository))
+            val model = TransactionsModel(repository, DemoLedger(repository), computeDispatcher = StandardTestDispatcher(testScheduler))
             val rows = repository.observeAll().first()
             model.confirmAll(rows)
             runCurrent()
@@ -253,7 +283,7 @@ class ScreenModelsTest {
             val repository = DemoTransactions()
             repository.upsert(repository.byId(2)!!.copy(id = 0,
                 type = ph.notifly.domain.model.TransactionType.TRANSFER, toAccountId = 2, status = TransactionStatus.NEEDS_REVIEW))
-            val model = TransactionsModel(repository, DemoLedger(repository))
+            val model = TransactionsModel(repository, DemoLedger(repository), computeDispatcher = StandardTestDispatcher(testScheduler))
             val states = mutableListOf<TransactionsState>()
             val job = launch { model.state.collect { states.add(it) } }
             runCurrent()
@@ -272,7 +302,7 @@ class ScreenModelsTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             val repository = DemoTransactions()
-            val model = TransactionsModel(repository, DemoLedger(repository), initialFilters = TransactionFilters(needsReview = true))
+            val model = TransactionsModel(repository, DemoLedger(repository), initialFilters = TransactionFilters(needsReview = true), computeDispatcher = StandardTestDispatcher(testScheduler))
             val states = mutableListOf<TransactionsState>()
             val job = launch { model.state.collect { states.add(it) } }
             runCurrent()
@@ -283,6 +313,78 @@ class ScreenModelsTest {
             model.viewModelScope.cancel()
             advanceUntilIdle()
         } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun hideRewardsFilterSurvivesANewTransactionsModel() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val store = object : androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> {
+                private val state = kotlinx.coroutines.flow.MutableStateFlow(androidx.datastore.preferences.core.emptyPreferences())
+                override val data = state
+                override suspend fun updateData(transform: suspend (androidx.datastore.preferences.core.Preferences) -> androidx.datastore.preferences.core.Preferences) =
+                    transform(state.value).also { state.value = it }
+            }
+            val preferences = ph.notifly.data.local.AppPreferences(store)
+            val repository = DemoTransactions()
+            fun open() = TransactionsModel(repository, DemoLedger(repository), preferences = preferences,
+                computeDispatcher = StandardTestDispatcher(testScheduler))
+            val first = open()
+            val collectFirst = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { first.state.collect {} }
+            runCurrent()
+            first.filter(first.state.value.filters.copy(hideRewards = true, needsReview = true))
+            runCurrent()
+            collectFirst.cancelAndJoin()
+            first.viewModelScope.cancel()
+
+            val reopened = open()
+            val collect = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { reopened.state.collect {} }
+            runCurrent()
+            assertTrue(reopened.state.value.filters.hideRewards)
+            assertFalse(reopened.state.value.filters.needsReview, "only the rewards toggle persists")
+            reopened.filter(TransactionFilters())
+            runCurrent()
+            assertFalse(preferences.hideRewards.first())
+            collect.cancelAndJoin()
+            reopened.viewModelScope.cancel()
+            runCurrent()
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun budgetsLastMonthCountsOnlyConfirmedSpendingFromThePreviousMonth() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val zone = TimeZone.currentSystemDefault()
+            val today = kotlin.time.Clock.System.now().toLocalDateTime(zone).date
+            val first = kotlinx.datetime.LocalDate(today.year, today.month, 1)
+            fun row(id: Long, minor: Long, on: kotlinx.datetime.LocalDate, status: TransactionStatus) = ph.notifly.domain.model.Transaction(id = id,
+                title = "[TEST] spend", amountMinor = minor, type = TransactionType.EXPENSE, status = status, category = "Food",
+                occurredAt = on.atStartOfDayIn(zone) + kotlin.time.Duration.parse("12h"), sourceApp = null, captureId = null, accountId = 1)
+            val lastMonth = first.minus(10, kotlinx.datetime.DateTimeUnit.DAY)
+            val transactions = DemoTransactions(listOf(row(1, 100_000, lastMonth, TransactionStatus.CONFIRMED),
+                row(2, 30_000, lastMonth, TransactionStatus.NEEDS_REVIEW), row(3, 50_000, today, TransactionStatus.CONFIRMED)))
+            val model = BudgetsModel(DemoLedger(transactions), transactions = transactions, computeDispatcher = StandardTestDispatcher(testScheduler))
+            val collect = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.lastMonth.collect {} }
+            runCurrent()
+            assertEquals(LastMonthSpend(100_000, mapOf("Food" to 100_000L)), model.lastMonth.value)
+            collect.cancelAndJoin()
+            model.viewModelScope.cancel()
+            runCurrent()
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun hideRewardsFilterHidesOnlyInterestAndCashbackIncome() {
+        val zone = kotlinx.datetime.TimeZone.of("Asia/Manila")
+        fun row(type: TransactionType, category: String) = ph.notifly.domain.model.Transaction(title = "[TEST] reward", amountMinor = 100, type = type,
+            status = TransactionStatus.CONFIRMED, category = category, occurredAt = kotlin.time.Instant.parse("2026-10-01T00:00:00Z"),
+            sourceApp = null, captureId = null, accountId = 1)
+        val hide = TransactionFilters(hideRewards = true)
+        assertFalse(hide.matches(row(TransactionType.INCOME, "Interest"), zone))
+        assertFalse(hide.matches(row(TransactionType.INCOME, "cashback"), zone))
+        assertTrue(hide.matches(row(TransactionType.INCOME, "Salary"), zone))
+        assertTrue(hide.matches(row(TransactionType.EXPENSE, "Interest"), zone), "only income is hidden")
+        assertTrue(TransactionFilters().matches(row(TransactionType.INCOME, "Interest"), zone))
+        val pending = row(TransactionType.INCOME, "Interest").copy(status = TransactionStatus.NEEDS_REVIEW)
+        assertTrue(hide.copy(needsReview = true).matches(pending, zone), "review list keeps pending rewards")
     }
 
     @Test fun transactionFiltersCombineDimensions() {
@@ -350,7 +452,7 @@ class ScreenModelsTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             val repository = DemoAllowList()
-            val model = AllowListModel(repository)
+            val model = AllowListModel(repository, StaticAppCatalog())
             val states = mutableListOf<AllowListState>()
             val job = launch { model.state.collect { states.add(it) } }
             runCurrent()
@@ -368,7 +470,7 @@ class ScreenModelsTest {
     @Test fun allowListSearchFiltersCaseInsensitively() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
-            val model = AllowListModel(DemoAllowList())
+            val model = AllowListModel(DemoAllowList(), StaticAppCatalog())
             val states = mutableListOf<AllowListState>()
             val job = launch { model.state.collect { states.add(it) } }
             runCurrent()
@@ -386,7 +488,7 @@ class ScreenModelsTest {
         try {
             val repository = FakeAllowListRepository()
             repository.seed(AllowedApp("com.maya", "Maya", "Wallet", listening = true), AllowedApp("com.game", "Game", "Other", listening = false))
-            val model = AllowListModel(repository, finance = true)
+            val model = AllowListModel(repository, StaticAppCatalog(), finance = true)
             val states = mutableListOf<AllowListState>()
             val job = launch { model.state.collect { states.add(it) } }
             runCurrent()
@@ -452,12 +554,59 @@ class ScreenModelsTest {
             runCurrent()
         } finally { Dispatchers.resetMain() }
     }
+    @Test fun searchAndFiltersReuseOptionsWhileLedgerAndLabelsRefreshThem() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repository = DemoTransactions()
+        val ledger = DemoLedger(repository)
+        val model = TransactionsModel(repository, ledger, computeDispatcher = StandardTestDispatcher(testScheduler))
+        val collector = backgroundScope.launch { model.state.collect {} }
+        try {
+            runCurrent()
+            val initial = model.state.value
+            assertTrue(initial.rows.isNotEmpty())
+            model.search("no matching rows")
+            runCurrent()
+            assertTrue(model.state.value.rows.isEmpty())
+            assertSame(initial.accountOptions, model.state.value.accountOptions)
+            assertSame(initial.categoryOptions, model.state.value.categoryOptions)
+            assertSame(initial.appOptions, model.state.value.appOptions)
+            model.filter(TransactionFilters(types = setOf(TransactionType.INCOME)))
+            runCurrent()
+            assertSame(initial.accountOptions, model.state.value.accountOptions)
+            assertSame(initial.categoryOptions, model.state.value.categoryOptions)
+            assertSame(initial.appOptions, model.state.value.appOptions)
+
+            val source = initial.rows.first { it.sourceApp != null }.sourceApp!!
+            model.appLabels(mapOf(source to "[TEST] renamed app"))
+            model.search("renamed app")
+            model.filter(TransactionFilters())
+            runCurrent()
+            assertEquals(initial.rows.filter { it.sourceApp == source }, model.state.value.rows)
+            assertNotSame(initial.appOptions, model.state.value.appOptions)
+
+            repository.upsert(initial.rows.first().copy(id = 0, title = "[TEST] new category", category = "[TEST] category"))
+            model.search("")
+            runCurrent()
+            assertTrue("[TEST] category" in model.state.value.categoryOptions)
+            assertEquals(initial.rows.size + 1, model.state.value.rows.size)
+            val account = ledger.observeAccounts().first().first()
+            ledger.saveAccount(account.copy(name = "[TEST] renamed account"))
+            runCurrent()
+            assertEquals("[TEST] renamed account", model.state.value.accountNames[account.id])
+        } finally {
+            collector.cancel()
+            model.viewModelScope.cancel()
+            runCurrent()
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test fun searchMatchesAccountNamesAndAppLabels() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             val repository = DemoTransactions()
             repository.upsert(repository.byId(2)!!.copy(id = 0, title = "[TEST] search", accountId = 2))
-            val model = TransactionsModel(repository, DemoLedger(repository))
+            val model = TransactionsModel(repository, DemoLedger(repository), computeDispatcher = StandardTestDispatcher(testScheduler))
             val states = mutableListOf<TransactionsState>()
             val job = launch { model.state.collect { states.add(it) } }
             runCurrent()
@@ -478,7 +627,7 @@ class ScreenModelsTest {
         try {
             val repository = DemoTransactions()
             repository.upsert(repository.byId(2)!!.copy(id = 0, title = "[TEST] amount", amountMinor = 123456))
-            val model = TransactionsModel(repository, DemoLedger(repository))
+            val model = TransactionsModel(repository, DemoLedger(repository), computeDispatcher = StandardTestDispatcher(testScheduler))
             val states = mutableListOf<TransactionsState>()
             val job = launch { model.state.collect { states.add(it) } }
             runCurrent()
