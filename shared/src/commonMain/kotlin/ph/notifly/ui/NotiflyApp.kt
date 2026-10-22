@@ -331,7 +331,7 @@ fun NotiflyApp(
                 AppDestination("Categories", snackbar, onBack = onBack, maxWidth = FormWidth) { CategoriesScreen(m) }
             },
             "budgets" to { onBack ->
-                val m = viewModel(key = "settings-pane-budgets") { BudgetsModel(ledger, createSavedStateHandle()) }; Events(m, handle)
+                val m = viewModel(key = "settings-pane-budgets") { BudgetsModel(ledger, createSavedStateHandle(), transactions, debts, preferences) }; Events(m, handle)
                 AppDestination("Budgets", snackbar, onBack = { m.discardDrafts(); onBack() }, sticky = true, maxWidth = FormWidth) { BudgetsScreen(m) }
             },
             "pay-schedule" to { onBack ->
@@ -382,7 +382,9 @@ fun NotiflyApp(
                         }
                     }
                 }
-                composable("home") { val m = viewModel { HomeModel(transactions, apps, preferences, ledger, bills, debts = debts) }; Events(m, handle); HomeScreen(m, appLabels, snackbar, demo,
+                composable("home") { val m = viewModel { HomeModel(transactions, apps, preferences, ledger, bills, debts = debts) }; Events(m, handle)
+                    val goalActions = viewModel { GoalsModel(goals, ledger, preferences) }; Events(goalActions, handle)
+                    HomeScreen(m, appLabels, snackbar, demo,
                     allowed.filter { it.listening }.map { it.label }, permissionAvailable, requestPermission,
                     settled = transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible, goals = goalStatuses, animated = animationsEnabled,
                     setupCard = when {
@@ -392,7 +394,7 @@ fun NotiflyApp(
                                 skip = setupGuide::dismiss, startTour = { demo = true; setupGuide.startTour() })
                         } }
                         else -> null
-                    }) }
+                    }, goalsModel = goalActions) }
                 composable("setup-guide") {
                     AppDestination("Setup guide", snackbar, onBack = { if (!nav.popBackStack()) navigation.navigate("home") }, maxWidth = FormWidth) {
                         SetupGuideScreen(setupGuide, guide, setupProgress, demo, requestPermission, requestBatteryExemption,
@@ -554,7 +556,7 @@ fun NotiflyApp(
                 }
                 composable("settings") { val m = viewModel { SettingsModel(preferences, accurateOcr) }; Events(m, handle)
                     // Drafts live in the retained model, so any way of leaving Budgets (system Back included) must discard them.
-                    val budgets = viewModel(key = "settings-pane-budgets") { BudgetsModel(ledger, createSavedStateHandle()) }
+                    val budgets = viewModel(key = "settings-pane-budgets") { BudgetsModel(ledger, createSavedStateHandle(), transactions, debts, preferences) }
                     LaunchedEffect(settingsPane) { if (settingsPane != "budgets") budgets.discardDrafts() }
                     val leave = { if (!nav.popBackStack()) navigation.navigate("home") }
                     val listHolder = rememberSaveableStateHolder()

@@ -14,6 +14,8 @@ import kotlinx.coroutines.test.*
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.plus
+import kotlinx.datetime.minus
+import kotlinx.datetime.atStartOfDayIn
 import ph.notifly.domain.model.Account
 import ph.notifly.domain.model.AccountType
 import ph.notifly.domain.model.AllowedApp
@@ -310,6 +312,63 @@ class ScreenModelsTest {
             job.cancelAndJoin()
             model.viewModelScope.cancel()
             advanceUntilIdle()
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun hideRewardsFilterSurvivesANewTransactionsModel() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val store = object : androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> {
+                private val state = kotlinx.coroutines.flow.MutableStateFlow(androidx.datastore.preferences.core.emptyPreferences())
+                override val data = state
+                override suspend fun updateData(transform: suspend (androidx.datastore.preferences.core.Preferences) -> androidx.datastore.preferences.core.Preferences) =
+                    transform(state.value).also { state.value = it }
+            }
+            val preferences = ph.notifly.data.local.AppPreferences(store)
+            val repository = DemoTransactions()
+            fun open() = TransactionsModel(repository, DemoLedger(repository), preferences = preferences,
+                computeDispatcher = StandardTestDispatcher(testScheduler))
+            val first = open()
+            val collectFirst = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { first.state.collect {} }
+            runCurrent()
+            first.filter(first.state.value.filters.copy(hideRewards = true, needsReview = true))
+            runCurrent()
+            collectFirst.cancelAndJoin()
+            first.viewModelScope.cancel()
+
+            val reopened = open()
+            val collect = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { reopened.state.collect {} }
+            runCurrent()
+            assertTrue(reopened.state.value.filters.hideRewards)
+            assertFalse(reopened.state.value.filters.needsReview, "only the rewards toggle persists")
+            reopened.filter(TransactionFilters())
+            runCurrent()
+            assertFalse(preferences.hideRewards.first())
+            collect.cancelAndJoin()
+            reopened.viewModelScope.cancel()
+            runCurrent()
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun budgetsLastMonthCountsOnlyConfirmedSpendingFromThePreviousMonth() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val zone = TimeZone.currentSystemDefault()
+            val today = kotlin.time.Clock.System.now().toLocalDateTime(zone).date
+            val first = kotlinx.datetime.LocalDate(today.year, today.month, 1)
+            fun row(id: Long, minor: Long, on: kotlinx.datetime.LocalDate, status: TransactionStatus) = ph.notifly.domain.model.Transaction(id = id,
+                title = "[TEST] spend", amountMinor = minor, type = TransactionType.EXPENSE, status = status, category = "Food",
+                occurredAt = on.atStartOfDayIn(zone) + kotlin.time.Duration.parse("12h"), sourceApp = null, captureId = null, accountId = 1)
+            val lastMonth = first.minus(10, kotlinx.datetime.DateTimeUnit.DAY)
+            val transactions = DemoTransactions(listOf(row(1, 100_000, lastMonth, TransactionStatus.CONFIRMED),
+                row(2, 30_000, lastMonth, TransactionStatus.NEEDS_REVIEW), row(3, 50_000, today, TransactionStatus.CONFIRMED)))
+            val model = BudgetsModel(DemoLedger(transactions), transactions = transactions, computeDispatcher = StandardTestDispatcher(testScheduler))
+            val collect = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.lastMonth.collect {} }
+            runCurrent()
+            assertEquals(LastMonthSpend(100_000, mapOf("Food" to 100_000L)), model.lastMonth.value)
+            collect.cancelAndJoin()
+            model.viewModelScope.cancel()
+            runCurrent()
         } finally { Dispatchers.resetMain() }
     }
 

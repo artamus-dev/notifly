@@ -275,7 +275,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                snackbar: SnackbarHostState? = null, demo: Boolean = false,
                listeningApps: List<String> = emptyList(), accessOn: Boolean = true, requestAccess: () -> Unit = {},
                settled: Boolean = true, goals: List<GoalStatus> = emptyList(), animated: Boolean = true,
-               setupCard: (@Composable () -> Unit)? = null) {
+               setupCard: (@Composable () -> Unit)? = null, goalsModel: GoalsModel? = null) {
     val s by model.state.collectAsState()
     val read by model.readState.collectAsState()
     val saving by model.savingOrder.collectAsState(false)
@@ -345,15 +345,16 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             item(key = "balance", span = { GridItemSpan(maxLineSpan) }) {
                 Box(Modifier.padding(bottom = Space.sm)) { BalanceHero(s.net, pendingRows.size, pendingTotal, s.locked, s.lockedAccounts, s.hideAmounts, s.loaded, model::hideAmounts) }
             }
-            item(key = "reviews", span = { GridItemSpan(maxLineSpan) }) {
-                HomeReviews(pendingRows.size, s.detectedBills, s.drafts, model::navigate)
+            // Nothing to review means no section; the hero's pending line already says so.
+            if (pendingRows.size + s.detectedBills + s.drafts > 0) item(key = "reviews", span = { GridItemSpan(maxLineSpan) }) {
+                Box(Modifier.animateItem()) { HomeReviews(pendingRows.size, s.detectedBills, s.drafts, model::navigate) }
             }
             item(key = "next-bill", span = { GridItemSpan(maxLineSpan) }) {
                 NextBillLine(s.nextBill, 0, s.hideAmounts) { model.navigate("bills") }
             }
             if (setupCard != null) item(key = "setup-guide", span = { GridItemSpan(maxLineSpan) }) { setupCard() }
             if (goals.isNotEmpty()) item(key = "goals", span = { GridItemSpan(maxLineSpan) }) {
-                HomeGoalsCard(goals.take(3), s.hideAmounts, animated) { model.navigate(it) }
+                HomeGoalsCard(goals.take(3), s.hideAmounts, animated, goalsModel?.takeIf { settled }) { model.navigate(it) }
             }
             if (accounts.isNotEmpty()) {
                 item(key = "accounts-heading", span = { GridItemSpan(maxLineSpan) }) {
@@ -426,7 +427,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
 }
 
 @Composable
-private fun HomeGoalsCard(goals: List<GoalStatus>, hidden: Boolean, animated: Boolean, navigate: (String) -> Unit) {
+private fun HomeGoalsCard(goals: List<GoalStatus>, hidden: Boolean, animated: Boolean, goalsModel: GoalsModel?, navigate: (String) -> Unit) {
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
         Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -434,16 +435,26 @@ private fun HomeGoalsCard(goals: List<GoalStatus>, hidden: Boolean, animated: Bo
                 Text("Goals", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 TextButton(onClick = { navigate("goals") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("See all") }
             }
-            goals.forEach { status -> HomeGoalRow(status, hidden, animated) { navigate("goal/${status.goal.id}") } }
+            goals.forEach { status -> key(status.goal.id) {
+                // Without a goals model (previews, tests, or while Home is entering or leaving) a tap opens the goal directly;
+                // dropping the model also closes an open menu so its popup window never outlives Home.
+                var menu by remember(goalsModel) { mutableStateOf(false) }
+                Box {
+                    HomeGoalRow(status, hidden, animated, if (goalsModel != null) "Show actions" else "Open goal") {
+                        if (goalsModel != null) menu = true else navigate("goal/${status.goal.id}")
+                    }
+                    if (goalsModel != null) GoalQuickMenu(goalsModel, status, hidden, menu) { menu = false }
+                }
+            } }
         }
     }
 }
 
 @Composable
-private fun HomeGoalRow(status: GoalStatus, hidden: Boolean, animated: Boolean, open: () -> Unit) {
+private fun HomeGoalRow(status: GoalStatus, hidden: Boolean, animated: Boolean, clickLabel: String, open: () -> Unit) {
     val percent = (status.savedMinor.coerceAtMost(status.goal.targetMinor) * 100 / status.goal.targetMinor).toInt()
     val fraction by animateFloatAsState(status.fraction, if (animated) spring(stiffness = Spring.StiffnessLow) else snap())
-    Column(Modifier.fillMaxWidth().clickable(onClick = open).heightIn(min = 48.dp).padding(vertical = Space.xs)) {
+    Column(Modifier.fillMaxWidth().clickable(onClickLabel = clickLabel, onClick = open).heightIn(min = 48.dp).padding(vertical = Space.xs)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
             Column(Modifier.weight(1f)) {
                 Text(status.goal.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -491,7 +502,7 @@ private fun HomeRecent(s: LedgerState, appLabels: Map<String, String>, accessOn:
 }
 }
 
-/** Shows review counts with navigation always enabled; [accounts] counts drafts awaiting account assignment. Shortcuts stack as full-width rows when three side-by-side labels cannot fit at the current font scale. */
+/** Shown only while something awaits review; every shortcut stays navigable, including zero counts. [accounts] counts drafts awaiting account assignment. Shortcuts stack as full-width rows when three side-by-side labels cannot fit at the current font scale. */
 @Composable
 private fun HomeReviews(transactions: Int, bills: Int, accounts: Int, navigate: (String) -> Unit) {
     val shortcuts = listOf(Triple("Transactions", transactions, "transactions?filter=review") to Res.drawable.symbol_receipt_long,
@@ -827,7 +838,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
             if (!selectionMode && !locked) {
                 val results: @Composable ColumnScope.() -> Unit = {
                     TransactionFiltersBar(s, appLabels, model::filter)
-                    if (searchField.text.isBlank() && s.filters == TransactionFilters()) {
+                    if (searchField.text.isBlank() && s.filters.copy(hideRewards = false) == TransactionFilters()) {
                         LazyColumn(Modifier.fillMaxWidth()) {
                             item {
                                 Row(Modifier.fillMaxWidth().padding(start = Space.lg, end = Space.sm),
@@ -1686,25 +1697,34 @@ fun BudgetsScreen(model: BudgetsModel) {
     }
     val allocated = amounts.fold(0L) { sum, minor -> if (sum > Long.MAX_VALUE - minor) Long.MAX_VALUE else sum + minor }
     val over = cap != null && allocated > cap
+    val lastMonth by model.lastMonth.collectAsState()
+    // Item keys in display order, so scroll-to-error indices follow the layout instead of hard-coded positions.
+    val order = buildList {
+        add("intro"); add("cap"); add("optional")
+        if (optionalExpanded) add("income")
+        groups.forEach { add("group-${it.id}") }
+        add("categories")
+        if (categories.isEmpty()) add("categories-empty")
+        categories.forEach { add("category-${it.id}") }
+    }
     val firstInvalid = if (!attempted) null else when {
-        invalid(monthly) || over -> Triple(1, capFocus, null)
-        incomeError -> Triple(2, incomeFocus, null)
-        // Items 0–4 are the intro, cap, income, allocation and group header.
-        else -> groups.mapIndexedNotNull { index, group ->
+        invalid(monthly) || over -> Triple(order.indexOf("cap"), capFocus, null)
+        incomeError -> Triple(order.indexOf("income"), incomeFocus, null)
+        else -> groups.firstNotNullOfOrNull { group ->
             val field = when {
                 group.name.isBlank() -> 0
                 if (group.percent) runCatching { group.amount.toBasisPoints() }.isFailure else parseAmountMinor(group.amount) == null -> 1
                 group.categoryIds.any { it in duplicateIds } -> 2
                 else -> null
             }
-            field?.let { Triple(5 + index, groupFocus.getValue(group.id)[it], if (it == 2) membershipBring.getValue(group.id) else null) }
-        }.firstOrNull() ?: categories.mapIndexedNotNull { index, category ->
-            if (category.id !in groupedIds && invalid(text(category))) Triple(6 + groups.size + index, categoryFocus.getValue(category.id), null) else null
-        }.firstOrNull()
+            field?.let { Triple(order.indexOf("group-${group.id}"), groupFocus.getValue(group.id)[it], if (it == 2) membershipBring.getValue(group.id) else null) }
+        } ?: categories.firstNotNullOfOrNull { category ->
+            if (category.id !in groupedIds && invalid(text(category))) Triple(order.indexOf("category-${category.id}"), categoryFocus.getValue(category.id), null) else null
+        }
     }
     LaunchedEffect(saveAttempt, firstInvalid) {
         firstInvalid?.let { (index, focus, bring) ->
-            formState.animateScrollToItem(index)
+            formState.animateScrollToItem(index.coerceAtLeast(0))
             focus.requestFocus()
             bring?.bringIntoView()
         }
@@ -1716,6 +1736,8 @@ fun BudgetsScreen(model: BudgetsModel) {
             model.save(cap, income, categories.associate { it.id to if (it.id in groupedIds) null else parseAmountMinor(text(it)) }, parsedGroups)
     }
     val saveLabel = if (busy) "Saving…" else "Save budgets"
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    fun spentHint(minor: Long) = if (minor == 0L) "Nothing spent last month" else "${money(minor)} spent last month"
     StickyActionScaffold(actions = {
         Button(onClick = save, enabled = !busy, modifier = WideButton) { Text(saveLabel) }
     }, topBarAction = { TextButton(onClick = save, enabled = !busy) { Text(saveLabel) }
@@ -1728,49 +1750,42 @@ fun BudgetsScreen(model: BudgetsModel) {
                 contentPadding = PaddingValues(bottom = Space.lg),
                 verticalArrangement = Arrangement.spacedBy(Space.lg),
             ) {
-                item {
+                item(key = "intro") {
                     Text("Monthly allocations reset on the 1st. Only confirmed expenses count toward them.",
-                        Modifier.padding(vertical = Space.sm), style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Modifier.padding(top = Space.sm), style = MaterialTheme.typography.bodyMedium, color = muted)
                 }
-                item {
+                item(key = "cap") { Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                     MoneyField(monthly, { clearErrorForEdit(monthly, it); model.monthlyDraft = it }, label = { Text("Monthly budget") }, Modifier.fillMaxWidth().focusRequester(capFocus),
                         isError = attempted && (invalid(monthly) || over),
                         supportingText = when {
                             attempted && invalid(monthly) -> { { Text(AMOUNT_ERROR) } }
                             attempted && over -> { { Text("Group and category allocations exceed this cap. Raise it or lower an allocation.") } }
-                            else -> ({ Text("Overall spending limit. Leave blank for no cap.") })
+                            else -> ({ Text(lastMonth?.total?.let { spentHint(it) + " · blank for no cap" } ?: "Overall spending limit. Leave blank for no cap.") })
                         })
-                }
-                item { if (optionalExpanded) MoneyField(plannedIncome, { clearErrorForEdit(plannedIncome, it); model.plannedIncomeDraft = it },
+                    Allocation(allocated, cap)
+                } }
+                item(key = "optional") { BudgetSectionHeader("Planned income & shared groups",
+                    if (optionalExpanded) "Optional: give several categories one shared limit."
+                    else "Optional · set planned income for percentage groups or share a limit across categories.") {
+                    if (optionalExpanded) TextButton(onClick = { model.addGroup(); attempted = false }) { Text("Add group") }
+                    else TextButton(onClick = { optionalExpanded = true }) { Text("Set up") }
+                } }
+                if (optionalExpanded) item(key = "income") { MoneyField(plannedIncome, { clearErrorForEdit(plannedIncome, it); model.plannedIncomeDraft = it },
                     label = { Text("Planned monthly income") }, Modifier.fillMaxWidth().focusRequester(incomeFocus),
                     isError = attempted && incomeError, supportingText = when {
                         attempted && invalid(plannedIncome) -> ({ Text(AMOUNT_ERROR) })
                         attempted && incomeError -> ({ Text("Set positive planned monthly income to use a percentage.") })
                         else -> ({ Text("Only needed for groups that use a percentage of income.") })
                     }) }
-                item { Allocation(allocated, cap) }
-                item { Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                        Text("Planned income & shared groups", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        if (optionalExpanded) TextButton(onClick = { model.addGroup(); attempted = false }) { Text("Add group") }
-                        else TextButton(onClick = { optionalExpanded = true }) { Text("Set up") }
-                    }
-                    Text(if (optionalExpanded) "Optional: give several categories one shared limit."
-                        else "Optional · set planned income for percentage groups or share a limit across categories.", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } }
                 items(groups, key = { "group-${it.id}" }) { group ->
                     val focus = groupFocus.getValue(group.id)
                     val duplicateCategory = categories.firstOrNull { it.id in group.categoryIds && it.id in duplicateIds }?.id
+                    val groupSpent = lastMonth?.let { spend -> categories.filter { it.id in group.categoryIds }.sumOf { spend.categories[it.name] ?: 0L } }
                     SettingsGroup {
-                        Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedTextField(group.name, { model.updateGroup(group.copy(name = it)); attempted = false },
-                                    label = { Text("Group name") }, modifier = Modifier.weight(1f).focusRequester(focus[0]), singleLine = true,
-                                    isError = attempted && group.name.isBlank(), supportingText = if (attempted && group.name.isBlank()) ({ Text("Enter a group name.") }) else null)
-                                TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { model.removeGroup(group.id); attempted = false }) { Text("Remove") }
-                            }
+                        Column(Modifier.padding(start = Space.lg, end = Space.lg, top = Space.lg, bottom = Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                            OutlinedTextField(group.name, { model.updateGroup(group.copy(name = it)); attempted = false },
+                                label = { Text("Group name") }, modifier = Modifier.fillMaxWidth().focusRequester(focus[0]), singleLine = true,
+                                isError = attempted && group.name.isBlank(), supportingText = if (attempted && group.name.isBlank()) ({ Text("Enter a group name.") }) else null)
                             SettingsRow("Use percent of planned income", checked = group.percent,
                                 onCheckedChange = { model.updateGroup(group.copy(percent = it, amount = "")); attempted = false })
                             if (group.percent) OutlinedTextField(group.amount, { model.updateGroup(group.copy(amount = it)); attempted = false },
@@ -1785,8 +1800,9 @@ fun BudgetsScreen(model: BudgetsModel) {
                             else MoneyField(group.amount, { clearErrorForEdit(group.amount, it); model.updateGroup(group.copy(amount = it)) },
                                 label = { Text("Fixed monthly limit") }, modifier = Modifier.fillMaxWidth().focusRequester(focus[1]),
                                 isError = attempted && parseAmountMinor(group.amount) == null,
-                                supportingText = if (attempted && parseAmountMinor(group.amount) == null) ({ Text(AMOUNT_ERROR) }) else null)
-                            Text("Choose categories. Their individual limits will be cleared when you save.", style = MaterialTheme.typography.bodySmall)
+                                supportingText = if (attempted && parseAmountMinor(group.amount) == null) ({ Text(AMOUNT_ERROR) })
+                                    else groupSpent?.takeIf { group.categoryIds.isNotEmpty() }?.let { { Text(spentHint(it)) } })
+                            Text("Choose categories. Their individual limits will be cleared when you save.", style = MaterialTheme.typography.bodySmall, color = muted)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                                 categories.forEach { category -> FilterChip(category.id in group.categoryIds, {
                                     model.updateGroup(group.copy(categoryIds = if (category.id in group.categoryIds) group.categoryIds - category.id else group.categoryIds + category.id))
@@ -1801,39 +1817,54 @@ fun BudgetsScreen(model: BudgetsModel) {
                                         FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
                                             selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer) else FilterChipDefaults.filterChipColors()) }
                             }
+                            TextButton(onClick = { model.removeGroup(group.id); attempted = false }, modifier = Modifier.align(Alignment.End),
+                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove group") }
                         }
                     }
                 }
-                item { Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    SectionHeader("Categories", topPadding = Space.sm)
-                    Text("Set individual monthly limits, or leave blank for no limit.", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } }
-                if (categories.isEmpty()) item { Text("Add a spending category to give it a budget.") }
-                items(categories, key = { it.id }) { category ->
+                item(key = "categories") { BudgetSectionHeader("Categories", "Set individual monthly limits, or leave blank for no limit.") }
+                if (categories.isEmpty()) item(key = "categories-empty") { Text("Add a spending category to give it a budget.", color = muted) }
+                items(categories, key = { "category-${it.id}" }) { category ->
                     val value = text(category)
+                    val name = category.name + if (category.archived) " · Archived" else ""
+                    val hint = lastMonth?.let { spentHint(it.categories[category.name] ?: 0L) }
                     if (category.id in groupedIds) ListItem(
-                        headlineContent = { Text(category.name + if (category.archived) " · Archived" else "") },
-                        supportingContent = { Text("Shares ${groups.filter { category.id in it.categoryIds }.joinToString { it.name.ifBlank { "Unnamed group" } }} limit") })
+                        headlineContent = { Text(name) },
+                        supportingContent = { Text(listOfNotNull("Shares ${groups.filter { category.id in it.categoryIds }.joinToString { it.name.ifBlank { "Unnamed group" } }} limit", hint).joinToString(" · ")) },
+                        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                        modifier = Modifier.clip(MaterialTheme.shapes.small))
                     else MoneyField(value, { clearErrorForEdit(value, it); edits[category.id] = it },
-                        label = { Text(category.name + if (category.archived) " · Archived" else "") }, Modifier.fillMaxWidth().focusRequester(categoryFocus.getValue(category.id)),
+                        label = { Text(name) }, Modifier.fillMaxWidth().focusRequester(categoryFocus.getValue(category.id)),
                         isError = attempted && invalid(value),
-                        supportingText = if (attempted && invalid(value)) { { Text(AMOUNT_ERROR) } } else null)
+                        supportingText = if (attempted && invalid(value)) { { Text(AMOUNT_ERROR) } } else hint?.let { { Text(it) } })
                 }
             }
         }
         }
 }
 
-/** Live share of the monthly [cap] taken by category budgets; without a cap only the total shows. */
+/** A budgets form section title with its one-line explanation and an optional trailing [action]. */
+@Composable
+private fun BudgetSectionHeader(title: String, description: String, action: (@Composable () -> Unit)? = null) {
+    Column(Modifier.padding(top = Space.sm), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).semantics { heading() })
+            action?.invoke()
+        }
+        Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Live share of the monthly [cap] taken by category budgets; without a cap only a non-zero total shows. */
 @Composable
 private fun Allocation(allocated: Long, cap: Long?) {
     val over = cap != null && allocated > cap
-    Column(Modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (cap == null && allocated == 0L) return
+    Column(Modifier.padding(horizontal = Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         if (cap != null) Meter(ratio(allocated, cap), if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
         Text(
             when {
-                cap == null -> "${money(allocated)} allocated. Set a monthly budget to cap it."
+                cap == null -> "${money(allocated)} allocated · no overall cap"
                 over -> "${money(allocated)} of ${money(cap)} allocated · ${money(allocated - cap)} over"
                 else -> "${money(allocated)} of ${money(cap)} allocated · ${money(cap - allocated)} left"
             },

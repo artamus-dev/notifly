@@ -414,7 +414,21 @@ class PayScheduleModel(private val preferences: AppPreferences) : ScreenModel() 
 /** The monthly cap and expense categories; null until both have loaded. */
 data class BudgetGroupDraft(val id: Long, val name: String, val amount: String, val percent: Boolean, val categoryIds: Set<Long>)
 data class BudgetsState(val monthly: Long?, val plannedIncome: Long?, val categories: List<Category>, val groups: List<BudgetGroup>)
-class BudgetsModel(private val ledger: LedgerRepository, savedState: SavedStateHandle? = null) : ScreenModel() {
+/** Confirmed spending in the previous calendar month: [total] and per top-level expense category name, in centavos. */
+data class LastMonthSpend(val total: Long, val categories: Map<String, Long>)
+class BudgetsModel(private val ledger: LedgerRepository, savedState: SavedStateHandle? = null,
+                   transactions: TransactionRepository? = null, debts: DebtRepository? = null, preferences: AppPreferences? = null,
+                   computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
+    /** A reference while setting limits, counted like Stats; null without transactions or while amounts are hidden. */
+    val lastMonth: StateFlow<LastMonthSpend?> = if (transactions == null) MutableStateFlow(null) else
+        combine(combine(transactions.observeAll(), disbursementIds(debts), ::Pair), ledger.observeCategories(),
+            preferences?.hideAmounts ?: flowOf(false), localToday()) { (rows, excluded), categories, hidden, today ->
+            if (hidden) null else {
+                val lastDay = LocalDate(today.year, today.month, 1).minus(1, DateTimeUnit.DAY)
+                val month = monthInsights(rows.filter { it.id !in excluded }, lastDay, TimeZone.currentSystemDefault(), categoryTree(categories).parentOf)
+                LastMonthSpend(month.flow.spent, month.categories)
+            }
+        }.flowOn(computeDispatcher).catch { emit(null) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     private val mutableBusy = MutableStateFlow(false)
     val busy = mutableBusy.asStateFlow()
     /** Edits live here rather than in the screen so folding between one and two panes keeps them; saved values stay until the pane closes. */
@@ -535,6 +549,9 @@ class TransactionsModel(private val repository: TransactionRepository, ledger: L
         else sessionSearches.value = if (value == null) emptyList() else sessionSearches.value - value
     }
     private val filters = MutableStateFlow(initialFilters)
+    // Hide interest & cashback outlives the screen; the other filters reset with it.
+    private val sessionHideRewards = MutableStateFlow(initialFilters.hideRewards)
+    private val hideRewards = preferences?.hideRewards ?: sessionHideRewards
     private val query = MutableStateFlow("")
     private val appLabels = MutableStateFlow(emptyMap<String, String>())
     // These choices depend on the ledger and app names, not the query or active filters.
@@ -545,14 +562,18 @@ class TransactionsModel(private val repository: TransactionRepository, ledger: L
             categoryOptions = rows.map { it.category }.distinct().sortedBy { it.lowercase() },
             appOptions = rows.map { it.sourceApp }.distinct().sortedWith(compareBy(nullsLast()) { app -> app?.let { labels[it] ?: it }?.lowercase() })) to labels
     }
-    val state = combine(catalog, filters, query) { (all, labels), f, q ->
+    val state = combine(catalog, filters, query, hideRewards) { (all, labels), chosen, q, hide ->
+        val f = chosen.copy(hideRewards = hide)
         val matches = transactionSearch(q, all.accountNames, labels)
         all.copy(rows = all.rows.filter { f.matches(it, zone) && matches(it) }, filters = f, query = q)
     }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TransactionsState())
     fun search(value: String) { query.value = value }
     /** Lets search match a source app by the name the user sees. */
     fun appLabels(value: Map<String, String>) { appLabels.value = value }
-    fun filter(value: TransactionFilters) { filters.value = value }
+    fun filter(value: TransactionFilters) {
+        filters.value = value
+        if (preferences != null) work { preferences.setHideRewards(value.hideRewards) } else sessionHideRewards.value = value.hideRewards
+    }
     fun confirm(t: Transaction) = work {
         repository.upsert(t.copy(status = TransactionStatus.CONFIRMED))
         if (t.status == TransactionStatus.NEEDS_REVIEW) recordConfirmation(t.sourceApp, t.type)
