@@ -42,6 +42,8 @@ import androidx.compose.material3.adaptive.navigationsuite.ExperimentalMaterial3
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.*
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.text.TextAutoSize
@@ -359,10 +361,11 @@ fun NotiflyApp(
                 AppDestination("Open source licenses", snackbar, onBack = onBack, maxWidth = FormWidth) { LicensesScreen() }
             },
         )
+        var navBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
         val destinations: @Composable (Modifier) -> Unit = { navModifier ->
             NavHost(
                 nav, startDestination = if (onboarded == true || demo) "home" else "onboarding/0",
-                modifier = navModifier,
+                modifier = navModifier.onGloballyPositioned { navBounds = it.boundsInWindow() },
                 // Back peels the current screen away over the previous one; predictive Back scrubs the same spec.
                 popEnterTransition = { EnterTransition.None },
                 popExitTransition = {
@@ -732,9 +735,12 @@ fun NotiflyApp(
             if (launchAnimation != null && !launchAnimation.complete) {
                 LaunchSplash(launchAnimation, startLaunchAnimation, animationsEnabled, onLaunchComplete)
             }
-            if (!locked && launchAnimation?.complete != false) CelebrationHost(queue.firstOrNull(), animationsEnabled, hideAmounts,
-                onDismiss = { if (queue.isNotEmpty()) queue.removeAt(0) }, onOpen = { navigation.open(it) },
-                showSnackbar = { snackbar.showSnackbar(it, duration = SnackbarDuration.Short) })
+            // Celebrations sit above every screen, so on a split foldable they take the destinations' half, not the rail's.
+            if (!locked && launchAnimation?.complete != false) CompositionLocalProvider(LocalFoldAnchor provides navBounds) {
+                CelebrationHost(queue.firstOrNull(), animationsEnabled, hideAmounts,
+                    onDismiss = { if (queue.isNotEmpty()) queue.removeAt(0) }, onOpen = { navigation.open(it) },
+                    showSnackbar = { snackbar.showSnackbar(it, duration = SnackbarDuration.Short) })
+            }
         }
     }
     }
@@ -851,8 +857,10 @@ internal val WideWidth = 840.dp
 @Composable
 internal fun ThreePaneScaffoldPaneScope.TouchSafePane(content: @Composable () -> Unit) = AnimatedPane {
     val input = LocalInputModeManager.current
-    Box(Modifier.focusProperties { onEnter = { if (input.inputMode == InputMode.Touch) cancelFocusChange() } }.focusGroup()) {
-        content()
+    var bounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    Box(Modifier.focusProperties { onEnter = { if (input.inputMode == InputMode.Touch) cancelFocusChange() } }.focusGroup()
+        .onGloballyPositioned { bounds = it.boundsInWindow() }) {
+        CompositionLocalProvider(LocalFoldAnchor provides bounds) { content() }
     }
 }
 

@@ -633,7 +633,7 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
     if (showDelete) {
         val usage = deletion?.usage
         val attached = (usage?.transactions ?: 0) + (usage?.bills ?: 0)
-        ModalBottomSheet(onDismissRequest = { if (!busy) showDelete = false }) {
+        FoldAwareBottomSheet(onDismissRequest = { if (!busy) showDelete = false }) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Delete ${original!!.name}?", style = MaterialTheme.typography.titleLarge)
                 if (usage == null) CircularProgressIndicator()

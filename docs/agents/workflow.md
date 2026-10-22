@@ -82,6 +82,8 @@ Known failures, so a red run is not misread as a regression:
 
 - `ExpressiveControlsTest#timePickerCancelPreservesValueAndConfirmUpdatesIt` fails with
   "Failed to inject touch input" on the Android 17 emulator images, on `master` too.
+- `ExpressiveControlsTest#expandedSearchHidesFiltersAfterKeyboardDismissal` fails on the
+  Android 17 `notifly_fold` emulator at both its own and phone width, at `dfeb8a4` too.
 - `BulkActionsAtomicTest` can miss its UI event under heavy parallel Gradle load; rerun
   the class alone before treating it as a failure.
 A passing test does not prove manual expanded-window, iOS, Figma or sync verification.
@@ -180,7 +182,6 @@ commit as any Open or Accepted entry.
 
 | KI | Status | Expect |
 |---|---|---|
-| 032 | Open | Bottom sheets other than the setup guide's centre across a half-folded hinge; reuse `foldRegionOf` + `sheetShift`. |
 | 028 | Open | Opted-in usage traces, including auto-instrumented spans, bypass `scrub`; scrub them before adding spans. |
 | 029 | Open | A multi-account app's alert naming no account goes to its primary (`defaultFor`) and stays `NEEDS_REVIEW`. |
 | 020 | Open | `installDebug` can leave a blank screen on the Android 17 emulator; force-stop and reopen. |

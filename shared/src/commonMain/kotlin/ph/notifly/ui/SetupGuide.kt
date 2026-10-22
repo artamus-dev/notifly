@@ -16,15 +16,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.SharingStarted
@@ -278,10 +272,7 @@ internal fun SetupGuideScreen(
         } else go(step.id)
     }
     val skipped = progress.steps.filter { it.skipped }
-    var bounds by remember { mutableStateOf(Rect.Zero) }
-    val half = foldRegionOf(bounds)
-    val windowWidth = LocalWindowInfo.current.containerSize.width
-    LazyColumn(Modifier.fillMaxSize().onGloballyPositioned { bounds = it.boundsInWindow() }.padding(horizontal = Space.lg), verticalArrangement = Arrangement.spacedBy(Space.xs),
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = Space.lg), verticalArrangement = Arrangement.spacedBy(Space.xs),
         contentPadding = PaddingValues(bottom = Space.xxl + LocalBottomNavigationClearance.current)) {
         item { if (demo) TourHeader(endTour) else ProgressHeader(progress) }
         if (!demo) item {
@@ -317,13 +308,7 @@ internal fun SetupGuideScreen(
         }
     }
     sheet?.let { id ->
-        // Book posture: the sheet would centre across the hinge, so it moves over the guide's half instead.
-        val placement = with(LocalDensity.current) {
-            half?.let { Modifier.absoluteOffset(x = sheetShift(windowWidth, it).toDp()) to minOf(it.width.toDp(), BottomSheetDefaults.SheetMaxWidth) }
-        }
-        SetupSheet(id.copy(), if (demo) id.demoRoute?.let { "Show me" } else id.copy().action,
-            placement?.first ?: Modifier, placement?.second ?: BottomSheetDefaults.SheetMaxWidth,
-            onAction = { sheet = null; if (demo) id.demoRoute?.let(model::navigate) else go(id) }) { sheet = null }
+        SetupSheet(id.copy(), if (demo) id.demoRoute?.let { "Show me" } else id.copy().action, onAction = { sheet = null; if (demo) id.demoRoute?.let(model::navigate) else go(id) }) { sheet = null }
     }
     if (pinSetup) PinSetupScreen(onDismiss = { pinSetup = false }) { pinSetup = false; model.setPin(it) }
 }
@@ -402,8 +387,8 @@ private fun SkipMenu(title: String, skipped: Boolean, skip: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun SetupSheet(copy: SetupCopy, action: String?, modifier: Modifier, maxWidth: Dp, onAction: () -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, modifier = modifier, sheetMaxWidth = maxWidth) {
+private fun SetupSheet(copy: SetupCopy, action: String?, onAction: () -> Unit, onDismiss: () -> Unit) {
+    FoldAwareBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Space.xxl).padding(bottom = Space.xxl),
             verticalArrangement = Arrangement.spacedBy(Space.md)) {
             Text(copy.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })

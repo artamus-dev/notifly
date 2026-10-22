@@ -423,7 +423,7 @@ private fun LinkSheet(model: DebtsModel, s: DebtsState, status: DebtStatus, onDi
         history.filter { t -> matches(t) || shortDate(t.day()).contains(needle, ignoreCase = true) }
     }
     val noun = if (type == TransactionType.EXPENSE) "expenses" else "income"
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    FoldAwareBottomSheet(onDismissRequest = onDismiss) {
         LazyColumn(state = listState, modifier = Modifier.padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
                 Text("Link a payment to ${debt.name}", style = MaterialTheme.typography.titleLarge)

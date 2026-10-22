@@ -5,6 +5,8 @@ import org.jetbrains.compose.resources.painterResource
 import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.*
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.LazyColumn
@@ -98,7 +100,7 @@ internal fun TransactionFiltersBar(s: TransactionsState, appLabels: Map<String, 
     }
     val dismiss = { sheet = null }
     when (sheet) {
-        FilterSheet.MAIN -> ModalBottomSheet(onDismissRequest = dismiss,
+        FilterSheet.MAIN -> FoldAwareBottomSheet(onDismissRequest = dismiss,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             SheetHeader("Filters", activeCount > 0) { onChange(TransactionFilters()) }
             LazyColumn(Modifier.padding(bottom = Space.xxl)) {
@@ -151,7 +153,7 @@ private fun SheetHeader(title: String, canClear: Boolean, clear: () -> Unit) {
 @Composable
 private fun <T> MultiSelectSheet(title: String, options: List<T>, selected: Set<T>, label: (T) -> String,
                                  onChange: (Set<T>) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    FoldAwareBottomSheet(onDismissRequest = onDismiss) {
         SheetHeader(title, selected.isNotEmpty()) { onChange(emptySet()) }
         // A choice that no longer has rows (e.g. its last transaction was deleted) stays listed so it can be cleared.
         val shown = options + selected.filterNot { it in options }
@@ -177,9 +179,9 @@ private fun DateSheet(current: ClosedRange<LocalDate>?, onChange: (ClosedRange<L
     val today = remember { today() }
     val presets = remember(today) { datePresets(today) }
     var custom by rememberSaveable { mutableStateOf(false) }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    FoldAwareBottomSheet(onDismissRequest = onDismiss) {
         SheetHeader("Date", current != null) { onChange(null) }
-        Column(Modifier.selectableGroup().padding(bottom = Space.xxl)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup().padding(bottom = Space.xxl)) {
             @Composable
             fun Option(label: String, supporting: String?, chosen: Boolean, onClick: () -> Unit) = ListItem(
                 headlineContent = { Text(label) },
