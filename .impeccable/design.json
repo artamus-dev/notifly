@@ -427,7 +427,7 @@
       },
       {
         "name": "The No-Red-Ink Rule",
-        "body": "Income is Lilac (dark) / Ube (light); expense is Gata (dark) / Night (light); both signed with + and âˆ’. Spending is not an alarm. Red is reserved for errors and destructive confirmation.",
+        "body": "Income is Lilac (dark) / Ube (light); expense is Gata (dark) / Night (light); both signed with + and −. Spending is not an alarm. Red is reserved for errors and destructive confirmation.",
         "section": "colors"
       },
       {
@@ -462,7 +462,7 @@
       },
       {
         "name": "The Drafts-Survive Rule",
-        "body": "Unfinished work â€” form drafts, linked-app selections, validation state, list selection, scroll position, the open tab and detail â€” survives folding, rotation, and Activity recreation, and nothing auto-saves to make it so. PIN digits are the exception: memory-only, cleared when the process recreates.",
+        "body": "Unfinished work — form drafts, linked-app selections, validation state, list selection, scroll position, the open tab and detail — survives folding, rotation, and Activity recreation, and nothing auto-saves to make it so. PIN digits are the exception: memory-only, cleared when the process recreates.",
         "section": "layout"
       },
       {
@@ -485,7 +485,7 @@
       "**Do** keep Fraunces for brand voice and Geist for everything functional."
     ],
     "donts": [
-      "**Don't** colour expenses red or income green; use `accents.income` / `accents.expense`, signed with + and Ã¢Ë†â€™.",
+      "**Don't** colour expenses red or income green; use `accents.income` / `accents.expense`, signed with + and −.",
       "**Don't** use hex outside `ui/theme/Color.kt`, and don't use `Color.Gray` or `Color.White` from guide samples.",
       "**Don't** let a pending item move the headline balance or share its line.",
       "**Don't** introduce a second accent hue in Ube; the system has one light.",
