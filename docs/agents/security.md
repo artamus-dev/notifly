@@ -123,5 +123,7 @@ that enforces it. Each line gives the control, where it lives, and why it exists
   trigger releases. `tag-immutability.json` stops tags from being moved.
 - `tools/fetch_model.sh` checks the downloaded model's SHA-256 before using it.
 - `security-scan.yml` runs mobsfscan on shipped source sets and fails on WARNING or ERROR. It runs on
-  `ubuntu-latest` because libsast skips its code rules on Windows. Suppress only a reviewed false
+  the self-hosted Windows runner inside `Ubuntu-26.04` WSL because libsast skips its code rules on
+  native Windows. The runner account needs that WSL distribution and Linux `~/.local/bin/uv`;
+  uv provisions Python 3.12 and the pinned scanner in a Linux cache. Suppress only a reviewed false
   positive, with a `// mobsf-ignore: RULE_ID` comment on that line or a justified `.mobsf` entry.
