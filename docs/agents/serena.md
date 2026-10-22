@@ -16,7 +16,10 @@ After changing settings, restart the client. Inspect the effective entry with
 `codex mcp get serena` or `claude mcp get serena`; these client health checks can
 start the configured server. Codex loads the project entry in any worktree under a
 trusted parent folder. Claude approves `.mcp.json` servers per folder path, so
-new worktrees use a user-scope entry instead; keep it identical to `.mcp.json`:
+approve the project server once in each new worktree. A user-scope entry with the same name
+does not replace
+the project entry: project scope wins. To intentionally use user scope, remove or
+rename the project entry for that Claude configuration, then add the user entry:
 
 ```sh
 claude mcp remove serena -s user

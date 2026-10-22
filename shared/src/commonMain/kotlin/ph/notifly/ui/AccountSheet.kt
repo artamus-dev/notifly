@@ -41,7 +41,7 @@ internal fun AccountSheet(account: AccountBalance, rows: List<Transaction>, acco
     val history = remember(account, rows) { accountHistory(account, rows) }
     var adjusting by rememberSaveable(account.account.id) { mutableStateOf(false) }
     val card = account.account.type == AccountType.CARD
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState()) {
+    FoldAwareBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState()) {
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = Space.lg, end = Space.lg, bottom = Space.xl)) {
             item(key = "header") {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {

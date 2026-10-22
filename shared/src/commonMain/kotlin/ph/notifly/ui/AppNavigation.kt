@@ -55,10 +55,17 @@ internal class AppNavigation(
 
     fun navigate(target: String) {
         if (route == target) return
+        if (target == "goals" && route == "goal/{id}") {
+            if (!controller.popBackStack("goals", inclusive = false)) {
+                controller.navigate(target) { popUpTo("goal/{id}") { inclusive = true }; launchSingleTop = true }
+            }
+            return
+        }
         if (target == "account/0" && route?.startsWith("onboarding/") == true) {
             controller.navigate("home") { popUpTo(controller.graph.id) { inclusive = false } }
         }
-        if (target in listOf("accounts", "categories") &&
+        // The setup guide opens these lists as a step; only editors over Settings return to it.
+        if (target in listOf("accounts", "categories") && route != "setup-guide" &&
             controller.previousBackStackEntry?.destination?.route?.substringBefore('?') == "settings") {
             controller.popBackStack("settings", inclusive = false)
             return

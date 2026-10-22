@@ -17,6 +17,22 @@ class FoldableRegionTest {
     )
 
     @Test
+    fun sheetMovesFromWindowCentreToTheWholeHalfHoldingItsScreen() {
+        val halves = usableRegions(2076, 2152, listOf(hinge(1038, 0, 1038, 2152)))
+        val right = anchorRegion(Rect(1077f, 300f, 2000f, 2000f), halves)
+        assertEquals(Rect(1038f, 0f, 2076f, 2152f), right)
+        assertEquals(519f, sheetShift(2076, right!!))
+        // A pane mostly left of the hinge keeps its sheet on the left.
+        assertEquals(Rect(0f, 0f, 1038f, 2152f), anchorRegion(Rect(200f, 0f, 1100f, 2152f), halves))
+    }
+
+    @Test
+    fun noSheetMoveWithoutASplitOrAnAnchor() {
+        assertEquals(null, anchorRegion(Rect(0f, 0f, 2076f, 2152f), usableRegions(2076, 2152, emptyList())))
+        assertEquals(null, anchorRegion(Rect.Zero, usableRegions(2076, 2152, listOf(hinge(1038, 0, 1038, 2152)))))
+    }
+
+    @Test
     fun wholeWindowWithoutHinge() {
         assertEquals(listOf(RegionBounds(0, 0, 1280, 800)), usableRegions(1280, 800, emptyList()))
     }

@@ -92,4 +92,16 @@ class YearProgressTest {
         val result = yearProgress(rows, yearInsights(rows, 2028, leapDay, zone), leapDay, zone, null, listOf(DebtStatus(debt, rows)))
         assertTrue(result.wins.first().detail.contains(money(20)))
     }
+
+    @Test fun laterContributionsDoNotChangeAnEarlierGoalRecap() {
+        val goal = Goal(id = 8, name = "[TEST] Trip", targetMinor = 1000, plan = GoalPlan.BY_CONTRIBUTION,
+            perCadenceMinor = 100, createdAt = kotlin.time.Instant.fromEpochMilliseconds(0), startedOn = LocalDate(2025, 1, 1))
+        fun entry(date: String, amount: Long, id: Long) = GoalEntry(id = id, goalId = goal.id,
+            kind = GoalEntryKind.SET_ASIDE, amountMinor = amount, on = LocalDate.parse(date), createdAt = kotlin.time.Instant.fromEpochMilliseconds(id))
+        val beforeLaterContribution = yearGoals(2025, listOf(goal), listOf(entry("2025-12-20", 400, 1)))
+        val withLaterContribution = yearGoals(2025, listOf(goal), listOf(entry("2025-12-20", 400, 1), entry("2026-02-01", 700, 2)))
+        assertEquals(beforeLaterContribution, withLaterContribution)
+        assertEquals(400L, withLaterContribution?.active?.single()?.setAsideMinor)
+    }
+
 }

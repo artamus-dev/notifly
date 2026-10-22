@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
@@ -38,7 +39,7 @@ import kotlin.time.Clock
 class StatsControlsTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun checkStats(dark: Boolean, width: Int, fontScale: Float) {
+    private fun checkStats(dark: Boolean, width: Int, fontScale: Float, hideAmounts: Boolean = false) {
         val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
         val first = LocalDate(today.year, today.month, 1)
         val at = first.atTime(12, 0).toInstant(TimeZone.currentSystemDefault())
@@ -62,7 +63,9 @@ class StatsControlsTest {
             val food = ledger.observeCategories().first().first { it.name == "Food" && it.type == TransactionType.EXPENSE }
             ledger.saveBudgetPlan(FinancialConfiguration(monthlyCapMinor = 275000), mapOf(food.id to 150000L), emptyList())
         }
-        val model = InsightsModel(transactions, AppPreferences(store), ledger)
+        val preferences = AppPreferences(store)
+        if (hideAmounts) runBlocking { preferences.setHideAmounts(true) }
+        val model = InsightsModel(transactions, preferences, ledger)
         try {
             compose.setContent {
                 val density = LocalDensity.current
@@ -95,16 +98,29 @@ class StatsControlsTest {
             compose.onNodeWithText("Monthly budget").assertIsDisplayed()
             list.performScrollToNode(hasText("Spending by category"))
             compose.onNodeWithText("Spending by category").assertIsDisplayed()
-            val layouts = mutableListOf<TextLayoutResult>()
-            compose.onAllNodesWithText(money(192206)).onLast()
-                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            Assert.assertTrue(layouts.isNotEmpty() && layouts.none { it.hasVisualOverflow })
+            if (!hideAmounts) {
+                val layouts = mutableListOf<TextLayoutResult>()
+                compose.onAllNodesWithText(money(192206)).onLast()
+                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                Assert.assertTrue(layouts.isNotEmpty() && layouts.none { it.hasVisualOverflow })
+            }
             capture("categories")
             list.performScrollToNode(hasContentDescription("Daily spending chart.", substring = true))
             val actions = compose.onNodeWithContentDescription("Daily spending chart.", substring = true)
                 .fetchSemanticsNode().config[SemanticsActions.CustomActions]
             Assert.assertEquals(listOf("Next day", "Previous day", "Show average and peak"), actions.map { it.label })
             compose.runOnIdle { Assert.assertTrue(actions.first().action()) }
+            if (hideAmounts) {
+                val first = compose.onNodeWithContentDescription("Daily spending chart.", substring = true)
+                    .fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single()
+                compose.runOnIdle { Assert.assertTrue(actions.first().action()) }
+                val second = compose.onNodeWithContentDescription("Daily spending chart.", substring = true)
+                    .fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single()
+                Assert.assertNotEquals(first.substringAfter("chart. ").substringBefore(": Amount hidden"),
+                    second.substringAfter("chart. ").substringBefore(": Amount hidden"))
+                Assert.assertTrue(first.endsWith("Amount hidden") && second.endsWith("Amount hidden"))
+                Assert.assertFalse(first.contains(money(123456)) || second.contains(money(123456)))
+            }
             list.performScrollToNode(hasText("More stats"))
             compose.onNodeWithText("More stats").assertIsDisplayed()
             capture("more")
@@ -127,4 +143,5 @@ class StatsControlsTest {
     @Test fun phoneDark() = checkStats(true, 360, 1.5f)
     @Test fun tabletLight() = checkStats(false, 840, 1.5f)
     @Test fun tabletDark() = checkStats(true, 840, 1.5f)
+    @Test fun hiddenChartActionsKeepDatesAndHideValues() = checkStats(false, 360, 1f, hideAmounts = true)
 }

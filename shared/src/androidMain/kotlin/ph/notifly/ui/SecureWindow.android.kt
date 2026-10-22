@@ -1,5 +1,6 @@
 package ph.notifly.ui
 
+import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.view.MotionEvent
 import android.view.View
@@ -18,7 +19,8 @@ private class ProtectedWindowCallback(private val delegate: Window.Callback) : W
 }
 
 fun protectFinancialWindow(window: Window) {
-    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    // Debuggable builds stay capturable so screenshots and screen recordings can verify layouts; release builds never are.
+    if (window.context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
     if (Build.VERSION.SDK_INT >= 31) window.setHideOverlayWindows(true)
     // FLAG_SECURE does not stop accessibility services; only declared accessibility tools (e.g. TalkBack) may read these views.
     if (Build.VERSION.SDK_INT >= 34) window.decorView.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)

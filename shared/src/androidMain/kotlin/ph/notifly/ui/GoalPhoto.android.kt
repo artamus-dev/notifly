@@ -52,9 +52,9 @@ actual fun rememberGoalPhoto(bytes: ByteArray?): ImageBitmap? =
  * Reads a picked image into an upright, downscaled JPEG. The JPEG carries no EXIF or location data,
  * because it is re-encoded from pixels. Returns null for anything that isn't a decodable image.
  */
-private fun encodeGoalPhoto(context: Context, uri: Uri): ByteArray? = try {
+internal fun encodeGoalPhoto(context: Context, uri: Uri): ByteArray? = try {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds); Unit } ?: return null
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || maxOf(bounds.outWidth, bounds.outHeight) > MAX_INPUT_SIDE) return null
     var sample = 1
     while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= GOAL_PHOTO_MAX_SIDE) sample *= 2

@@ -82,6 +82,8 @@ Known failures, so a red run is not misread as a regression:
 
 - `ExpressiveControlsTest#timePickerCancelPreservesValueAndConfirmUpdatesIt` fails with
   "Failed to inject touch input" on the Android 17 emulator images, on `master` too.
+- `ExpressiveControlsTest#expandedSearchHidesFiltersAfterKeyboardDismissal` fails on the
+  Android 17 `notifly_fold` emulator at both its own and phone width, at `dfeb8a4` too.
 - `BulkActionsAtomicTest` can miss its UI event under heavy parallel Gradle load; rerun
   the class alone before treating it as a failure.
 A passing test does not prove manual expanded-window, iOS, Figma or sync verification.
@@ -93,8 +95,8 @@ behaviour (animations, transitions, gestures, snackbars, loading states, multi-s
 flows) or when asked. The whole screen is captured, status bar included: use synthetic
 data only, turn on Do Not Disturb, and watch the video before attaching it anywhere.
 
-Android emulator. `screenrecord` stops itself at `--time-limit` (default and maximum
-180 s) and only finalises the mp4 on SIGINT; a hard kill leaves an unplayable file.
+Android emulator. `screenrecord` finalizes the mp4 when `--time-limit` expires (default and maximum
+180 s) or on SIGINT; a hard kill can leave an unplayable file.
 Agents cannot press Ctrl+C, so run the first command in the background:
 
 ```sh

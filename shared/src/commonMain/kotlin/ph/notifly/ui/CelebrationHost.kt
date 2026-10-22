@@ -6,6 +6,8 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -106,9 +108,9 @@ internal fun CelebrationHost(
         LaunchedEffect(celebration.key) {
             if (animated) iconScale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
         }
-        ModalBottomSheet(onDismissRequest = onDismiss) {
+        FoldAwareBottomSheet(onDismissRequest = onDismiss) {
             Box(Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(Space.xxl), horizontalAlignment = Alignment.CenterHorizontally,
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(Space.xxl), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(Space.md)) {
                     Icon(painterResource(Res.drawable.symbol_celebration), contentDescription = null, tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(56.dp).graphicsLayer { scaleX = iconScale.value; scaleY = iconScale.value })

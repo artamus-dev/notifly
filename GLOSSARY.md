@@ -58,3 +58,19 @@ An amount the person takes back out of a savings goal, lowering its progress.
 **Paid-off debt**:
 A debt with nothing left to pay, either through recorded payments or because the person closed it early.
 _Avoid_: Cleared debt, settled debt
+
+**Onboarding**:
+The first-run flow that gets capture working: notification access, background use, allowed apps and their financial accounts.
+_Avoid_: Setup guide, tutorial
+
+**Setup guide**:
+The checklist, reachable after onboarding, of setup steps that bring the rest of Notifly into use. The person can skip it whole or step by step.
+_Avoid_: Tutorial, tour, onboarding
+
+**Setup step**:
+One item in the setup guide. It is done when the app's real state shows it in use, or once read if it only explains; it is skipped when the person marks it not for them.
+_Avoid_: Task, tip
+
+**Demo mode**:
+A sample ledger shown in place of the person's own, used to look around before setting up. Ledger changes made in it are discarded when it ends.
+_Avoid_: Tour, sandbox, test data

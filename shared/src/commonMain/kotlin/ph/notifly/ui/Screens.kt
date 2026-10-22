@@ -268,12 +268,14 @@ fun TransactionRow(
  * Recent activity gets its own scrollable pane when the adaptive layout allows two horizontal panes.
  * [listeningApps] contains display labels used in the empty state; [requestAccess] opens notification access setup.
  * [settled] is false while Home is entering or leaving, such as under a predictive-back preview.
+ * [setupCard] sits below the review row and the next bill; callers pass it only while the setup guide has something to show.
  */
 @Composable
 fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                snackbar: SnackbarHostState? = null, demo: Boolean = false,
                listeningApps: List<String> = emptyList(), accessOn: Boolean = true, requestAccess: () -> Unit = {},
-               settled: Boolean = true, goals: List<GoalStatus> = emptyList(), animated: Boolean = true) {
+               settled: Boolean = true, goals: List<GoalStatus> = emptyList(), animated: Boolean = true,
+               setupCard: (@Composable () -> Unit)? = null) {
     val s by model.state.collectAsState()
     val read by model.readState.collectAsState()
     val saving by model.savingOrder.collectAsState(false)
@@ -349,6 +351,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             item(key = "next-bill", span = { GridItemSpan(maxLineSpan) }) {
                 NextBillLine(s.nextBill, 0, s.hideAmounts) { model.navigate("bills") }
             }
+            if (setupCard != null) item(key = "setup-guide", span = { GridItemSpan(maxLineSpan) }) { setupCard() }
             if (goals.isNotEmpty()) item(key = "goals", span = { GridItemSpan(maxLineSpan) }) {
                 HomeGoalsCard(goals.take(3), s.hideAmounts, animated) { model.navigate(it) }
             }
@@ -1351,7 +1354,7 @@ private const val RELEASE_NOTES_URL = "https://github.com/kryoware/notifly/relea
 private const val HELP_URL = "https://www.google.com/search?q=notifly+help"
 
 @Composable
-private fun SettingsSection(title: String) {
+internal fun SettingsSection(title: String) {
     Text(
         title.uppercase(),
         style = MaterialTheme.typography.labelSmall,
@@ -1392,6 +1395,7 @@ internal fun SettingsRow(
     onCheckedChange: ((Boolean) -> Unit)? = null,
     external: Boolean = false,
     trailingContent: (@Composable () -> Unit)? = null,
+    leadingContent: (@Composable () -> Unit)? = null,
 ) {
     val shapes = ListItemShapes(RectangleShape, RectangleShape, RectangleShape, RectangleShape, RectangleShape, RectangleShape)
     // Default segmented container is `surface`, which vanishes against the screen; only checked rows got a fill.
@@ -1411,13 +1415,13 @@ internal fun SettingsRow(
     when {
         checked != null && onCheckedChange != null -> SegmentedListItem(
             checked = checked, onCheckedChange = onCheckedChange, shapes = shapes, colors = colors,
-            modifier = Modifier.fillMaxWidth(), supportingContent = supporting, trailingContent = trailing,
+            modifier = Modifier.fillMaxWidth(), leadingContent = leadingContent, supportingContent = supporting, trailingContent = trailing,
             content = { Text(title) })
         onClick != null -> SegmentedListItem(
             onClick = onClick, shapes = shapes, colors = colors, modifier = Modifier.fillMaxWidth(),
-            supportingContent = supporting, trailingContent = trailing, content = { Text(title) })
+            leadingContent = leadingContent, supportingContent = supporting, trailingContent = trailing, content = { Text(title) })
         else -> SegmentedListItem(shapes = shapes, colors = colors, modifier = Modifier.fillMaxWidth(),
-            supportingContent = supporting, trailingContent = trailing, content = { Text(title) })
+            leadingContent = leadingContent, supportingContent = supporting, trailingContent = trailing, content = { Text(title) })
     }
 }
 
@@ -1445,6 +1449,8 @@ fun SettingsScreen(
     notificationsAllowed: Boolean = true,
     requestNotifications: () -> Unit = {},
     buildLabel: String = "unknown",
+    /** Real setup progress in words; null hides the Setup guide row. */
+    setupSummary: String? = null,
 ) {
     val s by model.state.collectAsState()
     val source = org.koin.compose.koinInject<ph.notifly.domain.source.TransactionSource>()
@@ -1554,6 +1560,7 @@ fun SettingsScreen(
         item { SettingsSection("Help & about") }
         item {
             SettingsGroup {
+                if (setupSummary != null) SettingsRow("Setup guide", setupSummary, onClick = { model.navigate("setup-guide") })
                 SettingsRow("Help", "Guides for setting up capture", onClick = { uriHandler.openUri(HELP_URL) }, external = true)
                 SettingsRow("Report a bug", "Tell us what went wrong", onClick = { model.navigate("bug-report") })
                 SettingsRow("Demo mode", "Explore with random sample transactions. Your own data is left untouched.",

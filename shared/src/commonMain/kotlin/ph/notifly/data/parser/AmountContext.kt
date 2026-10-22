@@ -20,10 +20,13 @@ internal object AmountContexts {
     val holds = listOf("hold", "pre-auth", "preauth", "authorization hold", "may differ")
     private val balances = listOf("balance is", "available balance", "current balance", "new balance", "balance:", "as of")
     private val noise = listOf("price change", "price alert", "price drop", "tracked flight", "tracked price", "prices updated", "offer", "save", "discount", "estimate", "budget", "otp", "verification code", "received this email", "mailing list", "newsletter")
-    val incomplete = listOf("failed", "declined", "decline", "rejected", "reject", "denied", "not approved", "not authorized", "not authorised", "unsuccessful", "pending", "cancelled", "canceled", "will be debited", "will be deducted", "will be charged")
+    val incomplete = listOf("failed", "declined", "decline", "rejected", "reject", "denied", "not approved", "not authorized", "not authorised", "unsuccessful", "pending", "cancelled", "canceled")
+    private val futureCharge = Regex("(?i)\\bwill$ws+be$ws+(?:debited|deducted|charged)\\b")
     private val failure = Regex("(?i)\\b(?:declin(?:e|ed)|reject(?:ed)?|denied|not$ws+approved|not$ws+authori[sz]ed|failed|unsuccessful)\\b")
     private val completedRefund = Regex("(?is)(?:\\b(?:received$ws+)?refund$ws+of$ws+.{0,40}\\bfor$ws+the$ws+rejected$ws+payment\\b|\\brefund$ws+of$ws+.{0,30}\\bcredited$ws+after$ws+the$ws+payment$ws+was$ws+denied\\b|\\bpayment$ws+rejected\\b.{0,30}\\byou$ws+were$ws+refunded\\b)")
     private val pendingRefund = Regex("(?i)\\brefund\\b.{0,30}\\b(?:pending|processing|not$ws+completed)\\b")
+    private val sentenceBreak = Regex("\\.(?![0-9])|[!?;]")
+    private val clauseBreak = Regex("(?i),(?=\\s)|\\band\\b")
 
     fun transactionStatus(text: String): String? {
         // Bare/loan/compact matches span their template wording; measure from the number itself.
@@ -95,9 +98,20 @@ internal object AmountContexts {
             val cue = nearest(local, inbound + outbound + documents + bills + holds, a, b)
             val blocked = listOf(nearest(local, balances, a, b), nearest(local, noise, a, b)).any {
                 it != null && (cue == null || it.distance < cue.distance || (it.distance == cue.distance && it.lines <= cue.lines))
-            } || (nearest(local, incomplete, a, b) != null && transactionStatus(text) != "refund")
+            } || ((nearest(local, incomplete, a, b) != null || futureChargeInClause(local, a, b)) && transactionStatus(text) != "refund")
             Context(match, local, start, cue, blocked)
         }
+    }
+
+    private fun futureChargeInClause(text: String, start: Int, end: Int): Boolean {
+        val sentenceStart = sentenceBreak.findAll(text.substring(0, start)).lastOrNull()?.range?.last?.plus(1) ?: 0
+        val sentenceEnd = sentenceBreak.find(text, end)?.range?.first ?: text.length
+        val sentence = text.substring(sentenceStart, sentenceEnd)
+        val clauseStart = clauseBreak.findAll(sentence.substring(0, start - sentenceStart))
+            .lastOrNull()?.range?.last?.plus(1)?.let { sentenceStart + it } ?: sentenceStart
+        val clauseEnd = clauseBreak.find(sentence, end - sentenceStart)?.range?.first
+            ?.let { sentenceStart + it } ?: sentenceEnd
+        return futureCharge.containsMatchIn(text.substring(clauseStart, clauseEnd))
     }
 
     fun select(text: String): Context? {

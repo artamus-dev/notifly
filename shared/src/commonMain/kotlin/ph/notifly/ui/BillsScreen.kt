@@ -405,7 +405,7 @@ private fun PaySheet(model: BillsModel, s: BillsState, due: BillDue, onDismiss: 
         history.filter { t -> matches(t) ||
             shortDate(t.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault()).date).contains(needle, ignoreCase = true) }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    FoldAwareBottomSheet(onDismissRequest = onDismiss) {
         LazyColumn(state = listState, modifier = Modifier.padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item {

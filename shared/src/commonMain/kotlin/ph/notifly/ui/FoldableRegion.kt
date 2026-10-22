@@ -2,13 +2,22 @@ package ph.notifly.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.HingeInfo
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,6 +32,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 
 /** One hinge-free rectangle in window pixels. */
 internal data class RegionBounds(val left: Int, val top: Int, val right: Int, val bottom: Int) {
@@ -85,6 +95,59 @@ internal fun selectRegion(
 }
 
 /**
+ * Window bounds (px) of the hinge-free screen or pane being composed; empty outside one. Sheets and full-window
+ * dialogs open in their own windows, so they read this to stay on their caller's side of a hinge.
+ */
+internal val LocalFoldAnchor = compositionLocalOf { Rect.Zero }
+
+/** The whole hinge-free region holding most of [anchor]; null when no separating crease splits the window. */
+internal fun anchorRegion(
+    anchor: Rect,
+    regions: List<RegionBounds>,
+    layoutDirection: LayoutDirection = LayoutDirection.Ltr,
+): Rect? {
+    if (regions.size < 2 || anchor.isEmpty) return null
+    val part = selectRegion(anchor, regions, layoutDirection)
+    return regions.map { it.toRect() }.firstOrNull { it.contains(part.center) }
+}
+
+/** How far (px) a sheet centred in a [windowWidth]-px window must move to centre on [region] instead. */
+internal fun sheetShift(windowWidth: Int, region: Rect): Float = region.center.x - windowWidth / 2f
+
+/**
+ * [ModalBottomSheet] that stays in one half of a split foldable: the half holding [LocalFoldAnchor], or with no
+ * anchor the top, then leading, half; under a horizontal hinge it stays below the hinge. Without a separating crease
+ * it is the stock sheet.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3AdaptiveApi::class)
+@Composable
+internal fun FoldAwareBottomSheet(
+    onDismissRequest: () -> Unit,
+    sheetState: SheetState = rememberModalBottomSheetState(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val posture = currentWindowAdaptiveInfo().windowPosture
+    val window = LocalWindowInfo.current.containerSize
+    val regions = remember(window, posture) { usableRegions(window.width, window.height, posture.hingeList) }
+    val anchor = LocalFoldAnchor.current.takeUnless { it.isEmpty } ?: Rect(0f, 0f, window.width.toFloat(), window.height.toFloat())
+    val half = anchorRegion(anchor, regions, LocalLayoutDirection.current)
+    // A sheet rises from the bottom edge, so under a horizontal hinge (tabletop) it stays in the lowest region.
+    // The modifier sizes the sheet's whole window-filling container, so it is moved down as well as capped.
+    val floorTop = regions.maxOfOrNull { it.top } ?: 0
+    val density = LocalDensity.current
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        modifier = with(density) {
+            Modifier.absoluteOffset(x = half?.let { sheetShift(window.width, it).toDp() } ?: 0.dp, y = floorTop.toDp())
+                .then(if (floorTop > 0) Modifier.heightIn(max = (window.height - floorTop).toDp()) else Modifier)
+        },
+        sheetState = sheetState,
+        sheetMaxWidth = if (half == null) BottomSheetDefaults.SheetMaxWidth else with(density) { minOf(half.width.toDp(), BottomSheetDefaults.SheetMaxWidth) },
+        content = content,
+    )
+}
+
+/**
  * Keeps [content] inside a single hinge-free region of the window. Without an active crease the
  * content fills [modifier] unchanged; with one, the largest region overlapping the content's space
  * is used, so a task never straddles the fold. Tabletop keeps the active task in the top region.
@@ -102,7 +165,12 @@ internal fun FoldableRegion(
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     var space by remember { mutableStateOf(Rect.Zero) }
-    val target = remember(regions, space, layoutDirection) { selectRegion(space, regions, layoutDirection) }
+    // A full-window dialog (the PIN keypad) follows the screen that opened it rather than defaulting to the leading half.
+    val anchor = LocalFoldAnchor.current
+    val target = remember(regions, space, anchor, layoutDirection) {
+        anchorRegion(anchor, regions, layoutDirection)?.intersect(space)?.takeIf { it.width > 0f && it.height > 0f }
+            ?: selectRegion(space, regions, layoutDirection)
+    }
     Box(modifier, contentAlignment = AbsoluteAlignment.TopLeft) {
         Box(Modifier.matchParentSize().onGloballyPositioned { space = it.boundsInWindow() })
         if (target.width > 0f && target.height > 0f) {
@@ -113,7 +181,7 @@ internal fun FoldableRegion(
                         .width(target.width.toDp())
                         .height(target.height.toDp()),
                     contentAlignment = contentAlignment,
-                ) { content() }
+                ) { CompositionLocalProvider(LocalFoldAnchor provides target) { content() } }
             }
         }
     }

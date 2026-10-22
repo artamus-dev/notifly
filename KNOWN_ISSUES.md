@@ -44,6 +44,21 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 
 ## Open
 
+### KI-031: Preference changes made in demo mode apply to your own app
+
+- **Status:** Open
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Demo mode, including the setup guide's "Look around with sample data" tour
+- **Found:** 2026-10-22
+- **Tracking:** none
+
+**Symptoms:** In demo mode, sample accounts, bills, debts, goals and transactions are discarded when the demo ends, but a palette, theme, PIN, pay schedule or reminder chosen during the demo stays set afterwards.
+
+**Cause:** Demo mode swaps only the ledger repositories; `AppPreferences` is shared (`shared/src/commonMain/kotlin/ph/notifly/ui/NotiflyApp.kt`, `NotiflyApp` KDoc). The setup guide's tour avoids linking to preference screens for this reason (`SetupGuide.kt`, `demoRoute`).
+
+**Workaround:** Change those settings back after leaving demo mode.
+
 ### KI-029: Ambiguous alerts from a multi-account app go to its primary account
 
 - **Status:** Open
@@ -80,6 +95,23 @@ transaction stays editable so the user can correct the account before confirming
 **Workaround:** Stop and reopen the debug app after installation.
 
 **Fix:** On Android 12+, the launch animation now starts 1 s after the first ready frame if the splash exit listener has not fired. On an Android 17 emulator, the blank screen reproduced on a foreground `installDebug` before the fix; after the fix the app showed its content on two repeated foreground reinstalls, and a normal cold launch still showed the splash and the animation. Release-build updates and physical hardware were not verified.
+
+### KI-032: Bottom sheets straddle the hinge on a half-folded foldable
+
+- **Status:** Fixed in the next release (unreleased)
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Book-style foldables half opened (vertical hinge); seen on the Android 17 `notifly_fold` emulator
+- **Found:** 2026-10-22
+- **Tracking:** none
+
+**Symptoms:** With the device half opened, a bottom sheet was centred on the whole window, so its text and buttons ran across the hinge while the screen behind it sat in one half. The PIN keypad opened from the setup guide took the leading half, away from the guide.
+
+**Cause:** `ModalBottomSheet` and full-window dialogs open in their own window, so they never saw which half their screen used. `FoldableRegion` kept only the screens themselves clear of the hinge.
+
+**Workaround:** Open the device flat while a sheet is showing.
+
+**Fix:** Every bottom sheet goes through `FoldAwareBottomSheet`. `FoldableRegion` and adaptive panes publish their bounds as `LocalFoldAnchor`, and sheets and the PIN keypad open in that half; celebrations use the destinations' half beside the rail (`shared/src/commonMain/kotlin/ph/notifly/ui/FoldableRegion.kt`). Under a tabletop (horizontal) hinge, sheets stay in the region below it.
 
 ### KI-028: Opted-in performance traces are sent without scrubbing
 

@@ -1,6 +1,7 @@
 package ph.notifly.android
 
 import android.app.Activity
+import android.content.pm.ApplicationInfo
 import android.view.MotionEvent
 import android.view.Window
 import android.view.WindowManager
@@ -23,6 +24,11 @@ class SecureWindowTest {
         window.callback = object : Window.Callback by original {
             override fun dispatchTouchEvent(event: MotionEvent): Boolean { delivered++; return true }
         }
+        val info = window.context.applicationInfo
+        info.flags = info.flags or ApplicationInfo.FLAG_DEBUGGABLE
+        window.protectFinancialData()
+        assertEquals(0, window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE)
+        info.flags = info.flags and ApplicationInfo.FLAG_DEBUGGABLE.inv()
         window.protectFinancialData()
         assertTrue(window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
         // AUTO also counts filterTouchesWhenObscured as sensitive; clear it so only the explicit flag is checked.

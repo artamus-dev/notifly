@@ -42,6 +42,8 @@ import androidx.compose.material3.adaptive.navigationsuite.ExperimentalMaterial3
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.*
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.text.TextAutoSize
@@ -90,7 +92,11 @@ import androidx.navigation.compose.*
 import androidx.navigation.navArgument
 import androidx.savedstate.read
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
 import org.koin.compose.koinInject
@@ -99,6 +105,10 @@ import ph.notifly.data.local.Appearance
 import ph.notifly.data.local.PinState
 import ph.notifly.domain.repository.*
 import ph.notifly.ui.theme.*
+
+internal fun <T> Flow<T>.retryOnReadFailure(): Flow<T> = retryWhen { cause, _ ->
+    if (cause !is Exception || cause is CancellationException) false else { delay(1_000); true }
+}
 
 /** Authentication lives only in this process and survives Activity configuration changes. */
 class AppSessionModel : ViewModel() {
@@ -245,7 +255,10 @@ fun NotiflyApp(
             },
         ) { goalStatuses, debtStatusList -> celebrationSnapshot(goalStatuses, debtStatusList) }
             .distinctUntilChanged()
-            .runningFold<CelebrationSnapshot, Pair<CelebrationSnapshot?, List<Celebration>>>(null to emptyList()) { (before, _), after -> after to celebrationsBetween(before, after) }
+            .retryOnReadFailure()
+            .runningFold<CelebrationSnapshot, Pair<CelebrationSnapshot?, List<Celebration>>>(null to emptyList()) { (before, _), after ->
+                nextCelebrationState(before, after)
+            }
             .flatMapConcat { it.second.asFlow() }
     }
     val queue = remember(goals, debts) { mutableStateListOf<Celebration>() }
@@ -256,8 +269,19 @@ fun NotiflyApp(
             g.filter { it.archivedAt == null }.map { GoalStatus(it, e, s, day) }.filter { it.state != GoalState.REACHED }
                 .sortedWith(compareBy({ it.goal.plan != GoalPlan.BY_DATE }, { it.goal.deadline }, { it.goal.name }))
         }
-    }.collectAsState(emptyList())
-    val railSecondary = listOf("appearance", "notifications", "settings", "debt/{id}", "goals", "goal/{id}", "accounts", "categories", "budgets", "pay-schedule", "allow-list", "finance-apps", "licenses", "log")
+    }.retryOnReadFailure().collectAsState(emptyList())
+    val setupGuide = viewModel { SetupGuideModel(preferences, realLedger, realApps, realBills, realDebts, realGoals) }
+    Events(setupGuide, handle)
+    val guide by setupGuide.state.collectAsState()
+    // Optional so hosts that never show Settings need not bind a capture source; without one, permission alone counts.
+    val koin = org.koin.compose.getKoin()
+    val captureSource = remember(koin) { koin.getOrNull<ph.notifly.domain.source.TransactionSource>() }
+    val captureConnection = captureSource?.connection?.collectAsState()?.value ?: "Connected"
+    val setupProgress = remember(guide, permissionAvailable, captureConnection, batteryExempt) {
+        guide.progress(permissionAvailable && captureConnection == "Connected", batteryExempt)
+    }
+    val endTour = { demoModel.clear(); demo = false }
+    val railSecondary = listOf("setup-guide", "appearance", "notifications", "settings", "debt/{id}", "goals", "goal/{id}", "accounts", "categories", "budgets", "pay-schedule", "allow-list", "finance-apps", "licenses", "log")
     // No default-palette frame while the persisted theme or security state is still loading.
     val loadedAppearance = appearance ?: return
     if (onboarded == null || pinState == null) return
@@ -337,10 +361,11 @@ fun NotiflyApp(
                 AppDestination("Open source licenses", snackbar, onBack = onBack, maxWidth = FormWidth) { LicensesScreen() }
             },
         )
+        var navBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
         val destinations: @Composable (Modifier) -> Unit = { navModifier ->
             NavHost(
                 nav, startDestination = if (onboarded == true || demo) "home" else "onboarding/0",
-                modifier = navModifier,
+                modifier = navModifier.onGloballyPositioned { navBounds = it.boundsInWindow() },
                 // Back peels the current screen away over the previous one; predictive Back scrubs the same spec.
                 popEnterTransition = { EnterTransition.None },
                 popExitTransition = {
@@ -359,7 +384,21 @@ fun NotiflyApp(
                 }
                 composable("home") { val m = viewModel { HomeModel(transactions, apps, preferences, ledger, bills, debts = debts) }; Events(m, handle); HomeScreen(m, appLabels, snackbar, demo,
                     allowed.filter { it.listening }.map { it.label }, permissionAvailable, requestPermission,
-                    settled = transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible, goals = goalStatuses, animated = animationsEnabled) }
+                    settled = transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible, goals = goalStatuses, animated = animationsEnabled,
+                    setupCard = when {
+                        demo && guide.tour -> { { HomeTourCard({ navigation.navigate("setup-guide") }, endTour) } }
+                        !demo && guide.loaded && !guide.dismissed && !setupProgress.settled -> { {
+                            HomeSetupCard(setupProgress, SETUP_TOUR !in guide.read && setupProgress.done < 3, open = { navigation.navigate("setup-guide") },
+                                skip = setupGuide::dismiss, startTour = { demo = true; setupGuide.startTour() })
+                        } }
+                        else -> null
+                    }) }
+                composable("setup-guide") {
+                    AppDestination("Setup guide", snackbar, onBack = { if (!nav.popBackStack()) navigation.navigate("home") }, maxWidth = FormWidth) {
+                        SetupGuideScreen(setupGuide, guide, setupProgress, demo, requestPermission, requestBatteryExemption,
+                            startTour = { demo = true; setupGuide.startTour() }, endTour = endTour)
+                    }
+                }
                 composable("insights?start={start}&end={end}", arguments = listOf(
                     navArgument("start") { type = NavType.StringType; nullable = true; defaultValue = null },
                     navArgument("end") { type = NavType.StringType; nullable = true; defaultValue = null })) { entry ->
@@ -522,7 +561,7 @@ fun NotiflyApp(
                     val settingsList: @Composable () -> Unit = {
                         SettingsScreen(m, permissionAvailable, requestPermission, versionName, isDebugBuild, biometricAvailable, authenticateBiometric,
                             buildLabel = buildLabel, crashReportingAvailable = crashReportingAvailable, ledger = ledger, demo = demo, onDemo = { if (!it) demoModel.clear(); demo = it }, transactions = transactions, allowDataTransfer = !demo, notificationsAllowed = notificationsAllowed, requestNotifications = requestNotifications,
-                            onDataMessage = { snackbar.showSnackbar(it) })
+                            onDataMessage = { snackbar.showSnackbar(it) }, setupSummary = if (guide.loaded) setupSummary(setupProgress) else null)
                     }
                     val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
                     ListDetailPaneScaffold(directive,
@@ -596,6 +635,10 @@ fun NotiflyApp(
             }
         }
         LaunchedEffect(launchRoute, launchRouteKey) { if (launchRoute != null && onboarded == true) navigation.navigate(launchRoute) }
+        // Any way out of a demo the guide started (its button, the Settings switch, or the process ending) lands back on the guide.
+        LaunchedEffect(navigation, demo, guide.tour) {
+            if (!demo && guide.tour && onboarded == true) { setupGuide.endTour(); navigation.navigate("setup-guide") }
+        }
         val locked = pinState.let { it != null && it != PinState.None } && !session.unlocked
         SideEffect { onUnlockedChanged(!locked && pinState != null) }
         val navItems = listOf(
@@ -692,9 +735,12 @@ fun NotiflyApp(
             if (launchAnimation != null && !launchAnimation.complete) {
                 LaunchSplash(launchAnimation, startLaunchAnimation, animationsEnabled, onLaunchComplete)
             }
-            if (!locked && launchAnimation?.complete != false) CelebrationHost(queue.firstOrNull(), animationsEnabled, hideAmounts,
-                onDismiss = { if (queue.isNotEmpty()) queue.removeAt(0) }, onOpen = { navigation.open(it) },
-                showSnackbar = { snackbar.showSnackbar(it, duration = SnackbarDuration.Short) })
+            // Celebrations sit above every screen, so on a split foldable they take the destinations' half, not the rail's.
+            if (!locked && launchAnimation?.complete != false) CompositionLocalProvider(LocalFoldAnchor provides navBounds) {
+                CelebrationHost(queue.firstOrNull(), animationsEnabled, hideAmounts,
+                    onDismiss = { if (queue.isNotEmpty()) queue.removeAt(0) }, onOpen = { navigation.open(it) },
+                    showSnackbar = { snackbar.showSnackbar(it, duration = SnackbarDuration.Short) })
+            }
         }
     }
     }
@@ -811,8 +857,10 @@ internal val WideWidth = 840.dp
 @Composable
 internal fun ThreePaneScaffoldPaneScope.TouchSafePane(content: @Composable () -> Unit) = AnimatedPane {
     val input = LocalInputModeManager.current
-    Box(Modifier.focusProperties { onEnter = { if (input.inputMode == InputMode.Touch) cancelFocusChange() } }.focusGroup()) {
-        content()
+    var bounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    Box(Modifier.focusProperties { onEnter = { if (input.inputMode == InputMode.Touch) cancelFocusChange() } }.focusGroup()
+        .onGloballyPositioned { bounds = it.boundsInWindow() }) {
+        CompositionLocalProvider(LocalFoldAnchor provides bounds) { content() }
     }
 }
 

@@ -27,11 +27,12 @@ data class YearProgress(val wins: List<YearWin>, val suggestions: List<YearSugge
 fun yearGoals(year: Int, goals: List<Goal>, entries: List<GoalEntry>): YearGoals? {
     val inYear = entries.filter { it.on.year == year }
     if (inYear.isEmpty()) return null
+    val yearEnd = LocalDate(year, 12, 31)
     fun signed(entry: GoalEntry) = if (entry.kind == GoalEntryKind.SET_ASIDE) entry.amountMinor else -entry.amountMinor
     val reached = mutableListOf<Pair<LocalDate, YearGoalLine>>()
     val active = mutableListOf<YearGoalLine>()
     for (goal in goals) {
-        val sorted = entries.filter { it.goalId == goal.id }.sortedWith(compareBy({ it.on }, { it.id }))
+        val sorted = entries.filter { it.goalId == goal.id && it.on <= yearEnd }.sortedWith(compareBy({ it.on }, { it.id }))
         if (sorted.isEmpty()) continue
         var running = 0L
         var reachedOn: LocalDate? = null

@@ -29,7 +29,7 @@ that enforces it. Each line gives the control, where it lives, and why it exists
   encrypted DataStore commit; interrupted cleanup must not replay stale plaintext settings.
 - Storage keys deliberately do not require user authentication: notification capture continues
   while the UI is locked. This is file protection, not a vault against compromise of a running app.
-- `SecureWindow`, `MainActivity` and `BudgetWidgetSetupActivity` set `FLAG_SECURE`, hide overlays
+- `SecureWindow`, `MainActivity` and `BudgetWidgetSetupActivity` set `FLAG_SECURE` (omitted only when the app is debuggable, so debug builds can be screenshotted), hide overlays
   on API 31+, and reject obscured touches. On API 34+ the decor view is
   `ACCESSIBILITY_DATA_SENSITIVE_YES`, so only services declared as accessibility tools (TalkBack,
   Switch Access) can read it; `FLAG_SECURE` does not stop accessibility malware. Popup windows

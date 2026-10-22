@@ -430,12 +430,12 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
     }
     LaunchedEffect(saveAttempt) {
         val firstInvalid = when {
-            nameError -> 0 to nameFocus
-            lastFourError -> 2 to lastFourFocus
-            creditLimitError -> 3 to limitFocus
-            dueError -> 5 to dueFocus
-            statementError -> 6 to statementFocus
-            balanceError -> (if (type == AccountType.CARD) 7 else 3) to balanceFocus
+            nameError -> 1 to nameFocus
+            lastFourError -> 3 to lastFourFocus
+            creditLimitError -> 4 to limitFocus
+            dueError -> 6 to dueFocus
+            statementError -> 7 to statementFocus
+            balanceError -> (if (type == AccountType.CARD) 8 else 4) to balanceFocus
             else -> null
         }
         if (firstInvalid != null) {
@@ -633,7 +633,7 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
     if (showDelete) {
         val usage = deletion?.usage
         val attached = (usage?.transactions ?: 0) + (usage?.bills ?: 0)
-        ModalBottomSheet(onDismissRequest = { if (!busy) showDelete = false }) {
+        FoldAwareBottomSheet(onDismissRequest = { if (!busy) showDelete = false }) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Delete ${original!!.name}?", style = MaterialTheme.typography.titleLarge)
                 if (usage == null) CircularProgressIndicator()
