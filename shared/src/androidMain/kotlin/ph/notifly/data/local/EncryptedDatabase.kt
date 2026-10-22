@@ -49,8 +49,8 @@ internal object EncryptedDatabase {
         try {
             // SQLCipher with an empty password reads SQLite, including its uncheckpointed WAL.
             driver(byteArrayOf()).open(file.path).use { source ->
-                source.execSQL("PRAGMA wal_checkpoint(TRUNCATE)")
-                source.execSQL("PRAGMA journal_mode = DELETE")
+                source.execSQL("PRAGMA wal_checkpoint(TRUNCATE)") // mobsf-ignore: android_kotlin_sql_raw_query
+                source.execSQL("PRAGMA journal_mode = DELETE") // mobsf-ignore: android_kotlin_sql_raw_query
                 export(source, staged, StorageEncryption(context).databasePassword())
             }
             keyed.open(staged.path).use { verify(it) }
@@ -63,16 +63,16 @@ internal object EncryptedDatabase {
     fun export(source: SQLiteConnection, target: File, password: ByteArray) {
         val version = source.prepare("PRAGMA user_version").use { it.step(); it.getLong(0) }
         val key = password.joinToString("") { "%02x".format(it) }
-        source.execSQL("ATTACH DATABASE '${target.path.replace("'", "''")}' AS encrypted_copy KEY '$key'")
+        source.execSQL("ATTACH DATABASE '${target.path.replace("'", "''")}' AS encrypted_copy KEY '$key'") // mobsf-ignore: android_kotlin_sql_raw_query
         try {
-            source.execSQL("BEGIN")
+            source.execSQL("BEGIN") // mobsf-ignore: android_kotlin_sql_raw_query
             source.prepare("SELECT sqlcipher_export('encrypted_copy')").use { it.step() }
-            source.execSQL("PRAGMA encrypted_copy.user_version = $version")
-            source.execSQL("COMMIT")
+            source.execSQL("PRAGMA encrypted_copy.user_version = $version") // mobsf-ignore: android_kotlin_sql_raw_query
+            source.execSQL("COMMIT") // mobsf-ignore: android_kotlin_sql_raw_query
         } catch (e: Throwable) {
-            runCatching { source.execSQL("ROLLBACK") }
+            runCatching { source.execSQL("ROLLBACK") } // mobsf-ignore: android_kotlin_sql_raw_query
             throw e
-        } finally { source.execSQL("DETACH DATABASE encrypted_copy") }
+        } finally { source.execSQL("DETACH DATABASE encrypted_copy") } // mobsf-ignore: android_kotlin_sql_raw_query
     }
 
     fun verify(connection: SQLiteConnection) {

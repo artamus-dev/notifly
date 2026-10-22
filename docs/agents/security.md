@@ -5,8 +5,9 @@ that enforces it. Each line gives the control, where it lives, and why it exists
 
 ## App lock
 
-- PINs are stored as PBKDF2-HMAC-SHA256 with 120,000 rounds and a random salt. The PIN itself is
-  never stored. See `PinHash.kt` (`PIN_ITERATIONS`, `pbkdf2`) and `AppPreferences.setPin`.
+- PINs are stored as PBKDF2-HMAC-SHA256 with 120,000 rounds and a salt from the platform CSPRNG.
+  The PIN itself is never stored. See `PinHash.kt` (`PIN_ITERATIONS`, `pbkdf2`, `pinSalt`) and
+  `AppPreferences.setPin`.
 - PIN checks use `constantTimeEquals`. Five misses in a row lock entry for 30 s, doubling with
   each lockout since the last correct PIN up to 64 min (`AppPreferences.verifyPin`,
   `MAX_PIN_FAILURES`, `PIN_LOCKOUT`, `MAX_LOCKOUT_DOUBLINGS`). At the cap, five guesses an hour
@@ -121,3 +122,8 @@ that enforces it. Each line gives the control, where it lives, and why it exists
 - `.github/rulesets/tag-creation.json` lets only repository admins create tags, and tags
   trigger releases. `tag-immutability.json` stops tags from being moved.
 - `tools/fetch_model.sh` checks the downloaded model's SHA-256 before using it.
+- `security-scan.yml` runs mobsfscan on shipped source sets and fails on WARNING or ERROR. It runs on
+  the self-hosted Windows runner inside `Ubuntu-26.04` WSL because libsast skips its code rules on
+  native Windows. The runner account needs that WSL distribution and Linux `~/.local/bin/uv`;
+  uv provisions Python 3.12 and the pinned scanner in a Linux cache. Suppress only a reviewed false
+  positive, with a `// mobsf-ignore: RULE_ID` comment on that line or a justified `.mobsf` entry.

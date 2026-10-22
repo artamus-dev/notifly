@@ -3,9 +3,13 @@ package ph.notifly.data.local
 internal const val PIN_LENGTH = 6
 internal const val PIN_ITERATIONS = 120_000
 internal const val PIN_HASH_BYTES = 32
+internal const val PIN_SALT_BYTES = 16
 
 /** PBKDF2-HMAC-SHA256 of [pin] with [salt], [PIN_ITERATIONS] rounds, [PIN_HASH_BYTES] long. */
 internal expect fun pbkdf2(pin: String, salt: ByteArray): ByteArray
+
+/** [PIN_SALT_BYTES] bytes from the platform CSPRNG; `kotlin.random` is not cryptographic. */
+internal expect fun pinSalt(): ByteArray
 
 /** Compares every byte when lengths match; unequal lengths return false immediately. */
 internal fun constantTimeEquals(a: ByteArray, b: ByteArray): Boolean =

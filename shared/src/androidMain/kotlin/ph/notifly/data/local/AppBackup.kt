@@ -45,8 +45,8 @@ object AppBackup {
                 EncryptedDatabase.export(source, snapshot, portableKey)
             }
             EncryptedDatabase.driver(portableKey).open(snapshot.path).use {
-                it.execSQL("UPDATE raw_captures SET body = NULL, extras = NULL")
-                it.execSQL("VACUUM")
+                it.execSQL("UPDATE raw_captures SET body = NULL, extras = NULL") // mobsf-ignore: android_kotlin_sql_raw_query
+                it.execSQL("VACUUM") // mobsf-ignore: android_kotlin_sql_raw_query
             }
             require(snapshot.length() <= MAX_DATABASE_BYTES) { "Backup database is too large" }
             ZipOutputStream(BackupEncryption.encrypt(output, password)).use { zip ->
@@ -101,7 +101,7 @@ object AppBackup {
                 val extras = connection.prepare("SELECT COUNT(*) FROM sqlite_master WHERE type IN ('trigger', 'view')").use { it.step(); it.getLong(0) }
                 require(extras == 0L) { "Unexpected schema objects" }
                 // Force full Room schema validation rather than trusting a supplied identity hash.
-                connection.execSQL("DROP TABLE IF EXISTS room_master_table")
+                connection.execSQL("DROP TABLE IF EXISTS room_master_table") // mobsf-ignore: android_kotlin_sql_raw_query
             }
             val room = getRoomDatabase(Room.databaseBuilder<AppDatabase>(context.applicationContext, portable.path), sourceDriver)
             try { room.useReaderConnection { it.usePrepared("SELECT COUNT(*) FROM transactions") { it.step() } } }

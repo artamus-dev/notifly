@@ -24,7 +24,6 @@ import ph.notifly.domain.model.WeekendRule
 import ph.notifly.ui.theme.NotiflyPalette
 import ph.notifly.ui.theme.ThemeMode
 import kotlin.io.encoding.Base64
-import kotlin.random.Random
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -317,7 +316,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
      */
     suspend fun setPin(pin: String) {
         require(pin.length == PIN_LENGTH && pin.all(Char::isDigit)) { "PIN must be $PIN_LENGTH digits" }
-        val salt = Random.nextBytes(16)
+        val salt = pinSalt()
         val hash = withContext(Dispatchers.Default) { pbkdf2(pin, salt) }
         store.edit {
             it[pinSaltKey] = Base64.encode(salt)

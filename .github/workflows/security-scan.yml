@@ -1,0 +1,59 @@
+name: Security scan
+
+on:
+  pull_request:
+    branches:
+      - master
+    paths:
+      - 'app/src/main/**'
+      - 'shared/src/androidMain/**'
+      - 'shared/src/commonMain/**'
+      - '.mobsf'
+      - '.github/workflows/security-scan.yml'
+  push:
+    branches:
+      - master
+    paths:
+      - 'app/src/main/**'
+      - 'shared/src/androidMain/**'
+      - 'shared/src/commonMain/**'
+      - '.mobsf'
+      - '.github/workflows/security-scan.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-scan-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mobsfscan:
+    name: mobsfscan
+    # Run inside WSL: libsast skips every semgrep code rule on native Windows.
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Scans shipped source sets only; suppressions live in .mobsf and as // mobsf-ignore: comments.
+      # libsast calls `semgrep` from PATH and mobsfscan exits 0 when it cannot, so put the venv on PATH
+      # and fail on any scanner error.
+      - name: Scan
+        shell: pwsh
+        run: |
+          $scan = @'
+          venv="$HOME/.cache/notifly/mobsfscan-1.0.1"
+          "$HOME/.local/bin/uv" venv --allow-existing --python 3.12 "$venv"
+          "$HOME/.local/bin/uv" pip install --quiet --python "$venv/bin/python" mobsfscan==1.0.1
+          export PATH="$venv/bin:$PATH"
+          mobsfscan --config .mobsf --exit-warning --json -o mobsfscan.json \
+            app/src/main shared/src/androidMain shared/src/commonMain || status=$?
+          python -c 'import json, sys; report = json.load(open("mobsfscan.json")); print(json.dumps({key: report[key] for key in ("errors", "results")}, indent=2)); sys.exit(bool(report["errors"]))'
+          exit "${status:-0}"
+          '@
+          $scan.Replace("`r", "") | wsl.exe --distribution Ubuntu-26.04 --exec bash -e -o pipefail
+          exit $LASTEXITCODE
