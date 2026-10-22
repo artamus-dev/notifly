@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.requiredSize
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
@@ -74,6 +75,23 @@ class LedgerControlsTest {
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(8)
         compose.onNodeWithText("Save account").performClick()
         compose.onNodeWithText("Name").assertIsDisplayed().assertIsFocused()
+    }
+
+    @Test fun lateAccountValidationFocusesFieldBelowBannerInShortLargeTextForm() {
+        val ledger = DemoLedger(DemoTransactions())
+        val id = runBlocking { ledger.saveAccount(Account(name = "Test card", type = AccountType.CARD)) }
+        val model = LedgerSettingsModel(ledger, DemoAllowList())
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1.5f)) {
+                NotiflyTheme { Surface(Modifier.requiredSize(360.dp, 360.dp)) { AccountEditorScreen(model, id) } }
+            }
+        }
+        compose.waitUntil { model.state.value.loaded }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Monthly statement day (1–31, optional)"))
+        compose.onNodeWithText("Monthly statement day (1–31, optional)").performTextInput("32")
+        compose.onNodeWithText("Save account").performClick()
+        compose.onNodeWithText("Monthly statement day (1–31, optional)").assertIsFocused()
     }
 
     @Test fun categoryEditorPreservesBudgetWhileEditingMetadata() {

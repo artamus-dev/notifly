@@ -84,6 +84,23 @@ internal fun selectRegion(
     )) ?: local
 }
 
+/** How far (px) a sheet centred in a [windowWidth]-px window must move to centre on [region] instead. */
+internal fun sheetShift(windowWidth: Int, region: Rect): Float = region.center.x - windowWidth / 2f
+
+/**
+ * The hinge-free region (window px) that holds [bounds], or null when no separating crease splits the window.
+ * Modal sheets centre on the whole window from their own dialog, so a screen measures itself and asks here.
+ */
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@Composable
+internal fun foldRegionOf(bounds: Rect): Rect? {
+    val posture = currentWindowAdaptiveInfo().windowPosture
+    val window = LocalWindowInfo.current.containerSize
+    val regions = remember(window, posture) { usableRegions(window.width, window.height, posture.hingeList) }
+    val layoutDirection = LocalLayoutDirection.current
+    return if (regions.size < 2 || bounds.isEmpty) null else selectRegion(bounds, regions, layoutDirection)
+}
+
 /**
  * Keeps [content] inside a single hinge-free region of the window. Without an active crease the
  * content fills [modifier] unchanged; with one, the largest region overlapping the content's space

@@ -11,7 +11,12 @@ enum class CelebrationSize { BIG, SMALL }
 data class Celebration(val key: String, val size: CelebrationSize, val title: String, val detail: String, val amountMinor: Long? = null, val route: String? = null)
 
 /** What the detector remembers between emissions. */
-data class CelebrationSnapshot(val goals: Map<Long, GoalMark>, val debts: Map<Long, DebtMark>)
+data class CelebrationSnapshot(
+    val goals: Map<Long, GoalMark>,
+    val debts: Map<Long, DebtMark>,
+    val knownGoalIds: Set<Long> = goals.keys,
+    val pendingGoalRestorations: Map<Long, Long> = emptyMap(),
+)
 data class GoalMark(val name: String, val savedMinor: Long, val targetMinor: Long)
 data class DebtMark(val name: String, val paidOff: Boolean, val direction: DebtDirection, val paidMinor: Long)
 
@@ -19,8 +24,9 @@ fun celebrationSnapshot(goals: List<GoalStatus>, debts: List<DebtStatus>): Celeb
     CelebrationSnapshot(
         goals = goals.filter { it.goal.archivedAt == null }
             .associate { it.goal.id to GoalMark(it.goal.name, it.savedMinor, it.goal.targetMinor) },
+        knownGoalIds = goals.mapTo(mutableSetOf()) { it.goal.id },
         // A debt closed early with a balance left has no honest "amount paid off", so its mark carries none.
-        debts = debts.associate { it.debt.id to DebtMark(it.debt.name, it.paidOff, it.debt.direction, if (it.remainingMinor <= 0) it.paidMinor else 0) },
+        debts = debts.associate { it.debt.id to DebtMark(it.debt.name, it.paidOff && !it.debt.billedToCard, it.debt.direction, if (it.remainingMinor <= 0 && !it.debt.billedToCard) it.paidMinor else 0) },
     )
 
 const val CELEBRATION_BULK_LIMIT = 3
@@ -36,6 +42,7 @@ fun celebrationsBetween(before: CelebrationSnapshot?, after: CelebrationSnapshot
         val target = now.targetMinor
         // A goal created with "Already saved" at or above its target arrives reached, with no earlier mark.
         val was = before.goals[id] ?: GoalMark(now.name, 0, target)
+        if (id !in before.goals && id in before.knownGoalIds) continue
         if (was.savedMinor < target && now.savedMinor >= target) {
             out += Celebration("goal-reached:$id", CelebrationSize.BIG, "You did it!", "${now.name} is fully set aside.", target, "goal/$id")
         } else {
@@ -54,4 +61,19 @@ fun celebrationsBetween(before: CelebrationSnapshot?, after: CelebrationSnapshot
     }
     if (out.size > CELEBRATION_BULK_LIMIT) return emptyList()
     return out.sortedBy { it.size }
+}
+
+fun nextCelebrationState(before: CelebrationSnapshot?, after: CelebrationSnapshot): Pair<CelebrationSnapshot, List<Celebration>> {
+    val pending = before?.pendingGoalRestorations.orEmpty() + before?.goals.orEmpty()
+        .filter { (id, mark) -> id !in after.goals && mark.savedMinor >= mark.targetMinor }
+        .mapValues { (_, mark) -> mark.savedMinor }
+    val stillPending = pending.filter { (id, savedMinor) -> after.goals[id]?.savedMinor?.let { it < savedMinor } ?: (id !in after.goals) }
+    val current = after.copy(
+        knownGoalIds = before?.knownGoalIds.orEmpty() + after.knownGoalIds,
+        pendingGoalRestorations = stillPending,
+    )
+    val celebrations = celebrationsBetween(before, current).filterNot { celebration ->
+        before?.pendingGoalRestorations?.keys?.any { celebration.key.endsWith(":$it") && celebration.key.startsWith("goal-") } == true
+    }
+    return current to celebrations
 }

@@ -577,7 +577,10 @@ private fun DailyBarsCard(cadence: String, noun: String, bars: List<Bar>, startL
                     }
                 }
                 .semantics {
-                    contentDescription = "$title chart. ${if (hidden && showsAmount) "Amount hidden" else detail}"
+                    val context = if (hidden && showsAmount) {
+                        "${picked?.let { span(bars[it]) } ?: span(bars[values.indexOf(peak)])}: Amount hidden"
+                    } else detail
+                    contentDescription = "$title chart. $context"
                     customActions = listOf(
                         CustomAccessibilityAction("Next $unit") { picked = ((picked ?: -1) + 1) % days; true },
                         CustomAccessibilityAction("Previous $unit") { picked = ((picked ?: days) - 1 + days) % days; true },

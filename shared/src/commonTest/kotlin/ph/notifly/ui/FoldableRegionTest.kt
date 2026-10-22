@@ -17,6 +17,13 @@ class FoldableRegionTest {
     )
 
     @Test
+    fun sheetMovesFromWindowCentreToTheChosenHalf() {
+        val right = selectRegion(Rect(1077f, 300f, 2000f, 2000f), usableRegions(2076, 2152, listOf(hinge(1038, 0, 1038, 2152))))
+        assertEquals(Rect(1077f, 300f, 2000f, 2000f), right)
+        assertEquals(500.5f, sheetShift(2076, right))
+    }
+
+    @Test
     fun wholeWindowWithoutHinge() {
         assertEquals(listOf(RegionBounds(0, 0, 1280, 800)), usableRegions(1280, 800, emptyList()))
     }

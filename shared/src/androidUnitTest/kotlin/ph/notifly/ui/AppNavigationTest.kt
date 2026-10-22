@@ -21,7 +21,7 @@ class AppNavigationTest {
         controller.setViewModelStore(ViewModelStore())
         controller.navigatorProvider.addNavigator(ComposeNavigator())
         controller.graph = controller.createGraph(startDestination = "home") {
-            listOf("home", "bills", "debts", "goals", "settings", "accounts", "categories", "budgets").forEach { route -> composable(route) {} }
+            listOf("home", "bills", "debts", "goals", "settings", "accounts", "categories", "budgets", "setup-guide").forEach { route -> composable(route) {} }
             composable("onboarding/{page}") {}
             composable("transactions?filter={filter}", arguments = listOf(navArgument("filter") { nullable = true; defaultValue = null })) {}
             listOf("edit/{id}", "bill/{id}", "debt/{id}", "debt-edit/{id}", "pay-debt/{id}", "goal/{id}", "goal-edit/{id}", "account/{id}").forEach { route ->
@@ -76,6 +76,12 @@ class AppNavigationTest {
         assertEquals("accounts", nav.route)
     }
 
+    @Test fun setupGuideOpenedFromSettingsOpensAccounts() {
+        val nav = navigation()
+        nav.navigate("settings"); nav.navigate("setup-guide"); nav.navigate("accounts")
+        assertEquals("accounts", nav.route)
+    }
+
     @Test fun manualOnboardingStartsAccountSetupAndNeverReturnsToCaptureSetup() {
         val nav = navigation()
         nav.navigate("onboarding/1")
@@ -107,4 +113,19 @@ class AppNavigationTest {
         nav.controller.popBackStack()
         assertEquals("debts", nav.route)
     }
+
+    @Test fun deletingGoalReturnsToExistingListOrReplacesDirectDetail() {
+        val fromList = navigation()
+        fromList.navigate("goals"); fromList.navigate("goal/4"); fromList.navigate("goals")
+        assertEquals("goals", fromList.route)
+        fromList.controller.popBackStack()
+        assertEquals("home", fromList.route)
+
+        val direct = navigation()
+        direct.navigate("goal/4"); direct.navigate("goals")
+        assertEquals("goals", direct.route)
+        direct.controller.popBackStack()
+        assertEquals("home", direct.route)
+    }
+
 }

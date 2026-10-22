@@ -42,7 +42,7 @@ import androidx.savedstate.read
 import androidx.savedstate.write
 
 
-data class PendingImageShare(val uri: android.net.Uri, val sender: String?)
+data class PendingImageShare(val uri: android.net.Uri, val sender: String?, val restored: Boolean = false)
 
 class LaunchViewModel(private val savedState: androidx.lifecycle.SavedStateHandle) : ViewModel() {
     val loanDraft = savedState.getStateFlow<androidx.savedstate.SavedState?>("shared-loan", null)
@@ -55,17 +55,28 @@ class LaunchViewModel(private val savedState: androidx.lifecycle.SavedStateHandl
     fun clearLoanDraft(token: String) {
         if (loanDraft.value?.read { getStringOrNull("loanToken") } == token) savedState["shared-loan"] = null
     }
-    val pendingShare = mutableStateOf<PendingImageShare?>(null)
+    val pendingShare = mutableStateOf<PendingImageShare?>(
+        savedState.get<String>("shared-image-uri")?.let { uri ->
+            PendingImageShare(android.net.Uri.parse(uri), savedState["shared-image-sender"], restored = true)
+        },
+    )
     val importing = mutableStateOf(false)
     fun offerShare(request: PendingImageShare): Boolean {
         if (pendingShare.value != null || importing.value) return false
         pendingShare.value = request
+        savedState["shared-image-uri"] = request.uri.toString()
+        savedState["shared-image-sender"] = request.sender
         return true
+    }
+    fun clearPendingShare() {
+        pendingShare.value = null
+        savedState.remove<String>("shared-image-uri")
+        savedState.remove<String>("shared-image-sender")
     }
     fun approveShare(unlocked: Boolean): PendingImageShare? {
         if (!unlocked || importing.value) return null
         val request = pendingShare.value ?: return null
-        pendingShare.value = null
+        clearPendingShare()
         importing.value = true
         return request
     }
@@ -244,13 +255,13 @@ class MainActivity : FragmentActivity() {
             val pending = launchModel.pendingShare.value
             if (pending != null && contentUnlocked && !demoActive) {
                 androidx.compose.material3.AlertDialog(
-                    onDismissRequest = { launchModel.pendingShare.value = null },
+                    onDismissRequest = launchModel::clearPendingShare,
                     title = { androidx.compose.material3.Text("Import this image?") },
                     text = { ph.notifly.ui.ProtectSensitiveWindow(); androidx.compose.material3.Text("Read the shared image on this device and create a draft for review?") },
                     confirmButton = { androidx.compose.material3.TextButton(onClick = {
                         launchModel.approveShare(contentUnlocked)?.let(::processSharedImage)
                     }) { androidx.compose.material3.Text("Import") } },
-                    dismissButton = { androidx.compose.material3.TextButton(onClick = { launchModel.pendingShare.value = null }) { androidx.compose.material3.Text("Cancel") } },
+                    dismissButton = { androidx.compose.material3.TextButton(onClick = launchModel::clearPendingShare) { androidx.compose.material3.Text("Cancel") } },
                 )
             }
                 },
@@ -302,9 +313,12 @@ class MainActivity : FragmentActivity() {
                     is ph.notifly.domain.source.SharedImageResult.Drafted -> if (result.needsAccount) "account-review" to "Draft added from image. Choose its account before it counts."
                         else "transactions?filter=review" to "Draft added from image. Review it before it counts."
                     is ph.notifly.domain.source.SharedImageResult.Unrecognized -> "log" to "Couldn't find a transaction in that image."
-                    is ph.notifly.domain.source.SharedImageResult.Rejected -> null to result.message
+                    is ph.notifly.domain.source.SharedImageResult.Rejected -> null to if (pending.restored && result.message == "Couldn't open that image.")
+                        "Image access expired. Share the image to Notifly again to retry." else result.message
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { launchModel.importing.value = false; throw e }
+            catch (_: SecurityException) { null to "Image access expired. Share the image to Notifly again to retry." }
+            catch (_: java.io.FileNotFoundException) { null to "Image access expired. Share the image to Notifly again to retry." }
             catch (_: Exception) { null to "Couldn't import that image." }
             try { results.send(result) } finally { launchModel.importing.value = false }
         }

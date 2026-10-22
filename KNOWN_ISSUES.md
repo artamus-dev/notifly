@@ -44,6 +44,36 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 
 ## Open
 
+### KI-032: Bottom sheets straddle the hinge on a half-folded foldable
+
+- **Status:** Open
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Book-style foldables half opened (vertical hinge); seen on the Android 17 `notifly_fold` emulator
+- **Found:** 2026-10-22
+- **Tracking:** none
+
+**Symptoms:** With the device half opened, a bottom sheet is centred on the whole window, so its text and buttons run across the hinge while the screen behind it sits in one half. The setup guide's explainer sheets are fixed; the account picker, bill and debt sheets, the celebration sheet, the delete-account sheet and the transaction filter sheets still straddle.
+
+**Cause:** `ModalBottomSheet` centres in its own dialog window and ignores the posture. `FoldableRegion` keeps screens clear of the hinge, but sheets open outside it. The fix is `foldRegionOf` plus `sheetShift` in `shared/src/commonMain/kotlin/ph/notifly/ui/FoldableRegion.kt`, as `SetupGuide.kt` uses them.
+
+**Workaround:** Open the device flat while a sheet is showing.
+
+### KI-031: Preference changes made in demo mode apply to your own app
+
+- **Status:** Open
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Demo mode, including the setup guide's "Look around with sample data" tour
+- **Found:** 2026-10-22
+- **Tracking:** none
+
+**Symptoms:** In demo mode, sample accounts, bills, debts, goals and transactions are discarded when the demo ends, but a palette, theme, PIN, pay schedule or reminder chosen during the demo stays set afterwards.
+
+**Cause:** Demo mode swaps only the ledger repositories; `AppPreferences` is shared (`shared/src/commonMain/kotlin/ph/notifly/ui/NotiflyApp.kt`, `NotiflyApp` KDoc). The setup guide's tour avoids linking to preference screens for this reason (`SetupGuide.kt`, `demoRoute`).
+
+**Workaround:** Change those settings back after leaving demo mode.
+
 ### KI-029: Ambiguous alerts from a multi-account app go to its primary account
 
 - **Status:** Open

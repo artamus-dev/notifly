@@ -40,7 +40,7 @@ jobs:
           fi
       # Size comes from the event payload's line counts, so no PR code is checked out.
       - name: Estimate PR size
-        if: github.event.action != 'edited'
+        if: github.event.action != 'edited' || github.event.changes.base
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

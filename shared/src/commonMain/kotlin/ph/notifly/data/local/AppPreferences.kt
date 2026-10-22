@@ -120,6 +120,10 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     private val budgetSentKey = stringPreferencesKey("notification_budgets_sent")
     private val captureAlertSentKey = booleanPreferencesKey("notification_capture_alert_sent")
     private val payScheduleKey = stringPreferencesKey("pay_schedule")
+    private val setupGuideDismissedKey = booleanPreferencesKey("setup_guide_dismissed")
+    private val setupGuideSkippedKey = stringPreferencesKey("setup_guide_skipped")
+    private val setupGuideReadKey = stringPreferencesKey("setup_guide_read")
+    private val setupGuideTourKey = booleanPreferencesKey("setup_guide_tour")
     private fun pinStateOf(prefs: Preferences): PinState {
         val hash = prefs[pinHashKey]
         val salt = prefs[pinSaltKey]
@@ -180,6 +184,12 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     val captureAlertSent = data.map { it[captureAlertSentKey] ?: false }
     /** Null until the user sets a pay schedule, or when the stored value cannot be read. */
     val paySchedule = data.map { prefs -> prefs[payScheduleKey]?.let(::decodePaySchedule) }
+    // Setup guide progress is per device and deliberately left out of backups: a restored phone re-derives it from real state.
+    val setupGuideDismissed = data.map { it[setupGuideDismissedKey] ?: false }.distinctUntilChanged()
+    val setupGuideSkipped = data.map { it[setupGuideSkippedKey].idSet() }.distinctUntilChanged()
+    val setupGuideRead = data.map { it[setupGuideReadKey].idSet() }.distinctUntilChanged()
+    /** True while a demo the setup guide started is running, so any way out of it returns to the guide. */
+    val setupGuideTour = data.map { it[setupGuideTourKey] ?: false }.distinctUntilChanged()
     /** Monthly limit per spending category, keyed by category name. */
     val categoryBudgets = data.map { prefs ->
         prefs.asMap().entries.filter { it.key.name.startsWith(CATEGORY_BUDGET_PREFIX) }
@@ -276,6 +286,11 @@ class AppPreferences(private val store: DataStore<Preferences>) {
         }
     }
     suspend fun setCaptureAlertSent(value: Boolean) { store.edit { it[captureAlertSentKey] = value } }
+    suspend fun setSetupGuideDismissed(value: Boolean) { store.edit { it[setupGuideDismissedKey] = value } }
+    suspend fun setSetupStepSkipped(id: String, skipped: Boolean) { store.edit { it[setupGuideSkippedKey] = it[setupGuideSkippedKey].idSet().let { s -> if (skipped) s + id else s - id }.joinToString("|") } }
+    suspend fun markSetupStepRead(id: String) { store.edit { it[setupGuideReadKey] = (it[setupGuideReadKey].idSet() + id).joinToString("|") } }
+    suspend fun setSetupGuideTour(value: Boolean) { store.edit { it[setupGuideTourKey] = value } }
+    private fun String?.idSet() = this?.split('|')?.filter(String::isNotEmpty)?.toSet().orEmpty()
     suspend fun setPaySchedule(value: PaySchedule?) { store.edit { if (value == null) it.remove(payScheduleKey) else it[payScheduleKey] = value.encode() } }
     /** Stores the monthly limit in minor units, or removes it when [minor] is null. */
     suspend fun setMonthlyBudget(minor: Long?) { store.edit { if (minor == null) it.remove(monthlyBudgetKey) else it[monthlyBudgetKey] = minor } }

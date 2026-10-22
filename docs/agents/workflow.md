@@ -93,8 +93,8 @@ behaviour (animations, transitions, gestures, snackbars, loading states, multi-s
 flows) or when asked. The whole screen is captured, status bar included: use synthetic
 data only, turn on Do Not Disturb, and watch the video before attaching it anywhere.
 
-Android emulator. `screenrecord` stops itself at `--time-limit` (default and maximum
-180 s) and only finalises the mp4 on SIGINT; a hard kill leaves an unplayable file.
+Android emulator. `screenrecord` finalizes the mp4 when `--time-limit` expires (default and maximum
+180 s) or on SIGINT; a hard kill can leave an unplayable file.
 Agents cannot press Ctrl+C, so run the first command in the background:
 
 ```sh
@@ -180,6 +180,7 @@ commit as any Open or Accepted entry.
 
 | KI | Status | Expect |
 |---|---|---|
+| 032 | Open | Bottom sheets other than the setup guide's centre across a half-folded hinge; reuse `foldRegionOf` + `sheetShift`. |
 | 028 | Open | Opted-in usage traces, including auto-instrumented spans, bypass `scrub`; scrub them before adding spans. |
 | 029 | Open | A multi-account app's alert naming no account goes to its primary (`defaultFor`) and stays `NEEDS_REVIEW`. |
 | 020 | Open | `installDebug` can leave a blank screen on the Android 17 emulator; force-stop and reopen. |

@@ -430,12 +430,12 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
     }
     LaunchedEffect(saveAttempt) {
         val firstInvalid = when {
-            nameError -> 0 to nameFocus
-            lastFourError -> 2 to lastFourFocus
-            creditLimitError -> 3 to limitFocus
-            dueError -> 5 to dueFocus
-            statementError -> 6 to statementFocus
-            balanceError -> (if (type == AccountType.CARD) 7 else 3) to balanceFocus
+            nameError -> 1 to nameFocus
+            lastFourError -> 3 to lastFourFocus
+            creditLimitError -> 4 to limitFocus
+            dueError -> 6 to dueFocus
+            statementError -> 7 to statementFocus
+            balanceError -> (if (type == AccountType.CARD) 8 else 4) to balanceFocus
             else -> null
         }
         if (firstInvalid != null) {
