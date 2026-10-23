@@ -93,6 +93,19 @@ open class ScreenModel : ViewModel() {
     }
     protected fun recordDiscard(sourceApp: String?, type: TransactionType) =
         metrics.record(TransactionMetricEvent.DISCARDED, sourceApp, type, TransactionMetricReason.USER_DISCARDED)
+    /** Shares atomic deletion, telemetry and failure handling across transaction selection surfaces. */
+    protected fun deleteBatch(repository: TransactionRepository, busy: MutableStateFlow<Boolean>,
+                              onDone: () -> Unit, selected: suspend () -> List<Transaction>): Job {
+        if (!busy.compareAndSet(false, true)) return work {}
+        return work {
+            val rows = repository.atomically {
+                selected().distinctBy { it.id }.also { rows -> rows.forEach { repository.delete(it.id) } }
+            }
+            rows.filter { it.status == TransactionStatus.NEEDS_REVIEW }.forEach { recordDiscard(it.sourceApp, it.type) }
+            onDone()
+            if (rows.isNotEmpty()) mutableEvents.emit(UiEvent.Message("${rows.size} transactions deleted"))
+        }.apply { invokeOnCompletion { busy.value = false } }
+    }
     /** Runs UI work in this model's scope, preserving cancellation and reporting other failures to the user. */
     protected fun work(block: suspend () -> Unit) = viewModelScope.launch {
         try { block() } catch (e: CancellationException) { throw e }
@@ -235,6 +248,15 @@ class HomeModel(
         if (t.status == TransactionStatus.NEEDS_REVIEW) recordConfirmation(t.sourceApp, t.type)
         mutableEvents.emit(UiEvent.Message("Transaction confirmed", onUndo = { repository.upsert(t) }))
     }
+    private val mutableBatchBusy = MutableStateFlow(false)
+    val batchBusy = mutableBatchBusy.asStateFlow()
+    /** Recheck ownership and status inside the write transaction: selection may have become stale. */
+    fun deleteAccountReview(accountId: Long, ids: Set<Long>, onDone: () -> Unit = {}): Job =
+        deleteBatch(repository, mutableBatchBusy, onDone) {
+            ids.mapNotNull { repository.byId(it) }.filter {
+                it.status == TransactionStatus.NEEDS_REVIEW && (it.accountId == accountId || it.toAccountId == accountId)
+            }
+        }
 }
 /** Today's local date, re-emitted when the day changes. */
 internal fun localToday() = flow {
@@ -615,13 +637,8 @@ class TransactionsModel(private val repository: TransactionRepository, ledger: L
      * debt links) or none does. [onDone] runs only after the commit. Failures and cancellation behave as in [confirmAll].
      */
     fun deleteAll(rows: List<Transaction>, onDone: () -> Unit = {}): kotlinx.coroutines.Job {
-        if (rows.isEmpty() || !mutableBatchBusy.compareAndSet(false, true)) return work {}
-        return work {
-            repository.atomically { rows.forEach { repository.delete(it.id) } }
-            rows.filter { it.status == TransactionStatus.NEEDS_REVIEW }.forEach { recordDiscard(it.sourceApp, it.type) }
-            onDone()
-            mutableEvents.emit(UiEvent.Message("${rows.size} transactions deleted"))
-        }.releasingBatch()
+        if (rows.isEmpty()) return work {}
+        return deleteBatch(repository, mutableBatchBusy, onDone) { rows }
     }
     /** Clears [batchBusy] only once the job completes, so [work]'s failure message is emitted before the batch reads as idle. */
     private fun kotlinx.coroutines.Job.releasingBatch() = apply { invokeOnCompletion { mutableBatchBusy.value = false } }

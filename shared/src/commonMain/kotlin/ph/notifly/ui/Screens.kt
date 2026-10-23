@@ -316,10 +316,12 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
     // preview puts it over the editor and cancels the gesture.
     if (settled) openAccount?.let { account ->
         val id = account.account.id
+        val batchBusy by model.batchBusy.collectAsState()
         AccountSheet(account, s.rows, s.accounts.associate { it.account.id to it.account.name }, s.hideAmounts, s.loaded,
             split = account.debtSplit(s.unbilled[id]),
             dismiss = { openAccountId = null }, open = { model.navigate("edit/${it.id}") }, confirm = model::confirmInPlace,
             details = { openAccountId = null; model.navigate("account/$id") },
+            batchBusy = batchBusy, deleteReview = { ids, done -> model.deleteAccountReview(id, ids, done) },
             adjust = { target, record -> model.adjustBalance(id, target, record) }, reset = { model.setBalance(id, null) })
     }
     Box(Modifier.fillMaxSize()) {
@@ -2200,7 +2202,7 @@ internal fun ThemeModeChoices(selected: ThemeMode, choose: (ThemeMode) -> Unit) 
         } else Segments(labels, ThemeMode.entries.indexOf(selected)) { choose(ThemeMode.entries[it]) }
     }
 }
-private val IdSetSaver = Saver<Set<Long>, Any>(save = { it.toLongArray() }, restore = { (it as LongArray).toSet() })
+internal val IdSetSaver = Saver<Set<Long>, Any>(save = { it.toLongArray() }, restore = { (it as LongArray).toSet() })
 
 private fun CatalogApp.suggestion() = if (!finance) "Suggested"
     else "Suggested · " + accounts.joinToString(", ") { it.type.name.lowercase() }.replaceFirstChar { it.uppercase() }

@@ -18,6 +18,45 @@ import kotlin.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeAccountOrderTest {
+    @Test fun bulkDeleteReviewKeepsConfirmedAndOtherAccountsAndUpdatesHome() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = object : DataStore<Preferences> {
+            val state = MutableStateFlow(emptyPreferences())
+            override val data = state
+            override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences =
+                transform(state.value).also { state.value = it }
+        }
+        val transactions = DemoTransactions()
+        val ledger = DemoLedger(transactions)
+        transactions.observeAll().first().forEach { transactions.delete(it.id) }
+        fun row(title: String, account: Long, status: TransactionStatus) = ph.notifly.domain.model.Transaction(
+            title = "[TEST] $title", amountMinor = 100L, type = TransactionType.EXPENSE, status = status,
+            category = "Other", occurredAt = kotlin.time.Clock.System.now(), sourceApp = null, captureId = null, accountId = account)
+        val pending = transactions.upsert(row("pending", 1, TransactionStatus.NEEDS_REVIEW))
+        val second = transactions.upsert(row("second", 1, TransactionStatus.NEEDS_REVIEW))
+        val confirmed = transactions.upsert(row("confirmed", 1, TransactionStatus.CONFIRMED))
+        val foreign = transactions.upsert(row("other account", 2, TransactionStatus.NEEDS_REVIEW))
+        val changed = transactions.upsert(row("confirmed since selection", 1, TransactionStatus.NEEDS_REVIEW))
+        val model = HomeModel(transactions, DemoAllowList(), AppPreferences(store), ledger,
+            computeDispatcher = StandardTestDispatcher(testScheduler))
+        val observer = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.state.collect() }
+        try {
+            runCurrent()
+            transactions.upsert(transactions.byId(changed)!!.copy(status = TransactionStatus.CONFIRMED))
+            runCurrent()
+            val balance = model.state.value.net
+            var done = false
+            model.deleteAccountReview(1, setOf(pending, second, confirmed, foreign, changed, -1)) { done = true }
+            runCurrent()
+            assertTrue(done)
+            assertEquals(setOf(confirmed, foreign, changed), transactions.observeAll().first().map { it.id }.toSet())
+            assertEquals(1, model.state.value.rows.count { it.status == TransactionStatus.NEEDS_REVIEW })
+            assertEquals(-100L, pendingNet(model.state.value.rows, model.state.value.accounts))
+            assertEquals(balance, model.state.value.net)
+            assertFalse(model.batchBusy.value)
+        } finally { observer.cancel(); model.viewModelScope.cancel(); runCurrent(); Dispatchers.resetMain() }
+    }
+
     @Test fun movesPersistAndFailedMoveRestoresLastSavedOrder() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = object : DataStore<Preferences> {
