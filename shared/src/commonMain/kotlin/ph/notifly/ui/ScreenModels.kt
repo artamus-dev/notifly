@@ -1257,7 +1257,10 @@ class AllowListModel(private val repository: AllowListRepository, private val ca
         require(app.listening && !app.finance && packageName !in state.value.accountApps) { "Choose an allowed non-finance app." }
         val category = name?.let { value ->
             val categories = ledger?.observeCategories()?.first().orEmpty()
-            categories.find { it.name == value && it.type == TransactionType.EXPENSE && !it.archived }?.id
+            categories.find { it.name.equals(value, true) && it.type == TransactionType.EXPENSE }?.let {
+                require(!it.archived) { "${it.name} is archived. Restore it in Categories or choose another category." }
+                it.id
+            }
                 ?: run {
                     require(value == app.suggestedCategory()) { "Choose an active expense category." }
                     checkNotNull(ledger).saveCategory(Category(name = value, type = TransactionType.EXPENSE))

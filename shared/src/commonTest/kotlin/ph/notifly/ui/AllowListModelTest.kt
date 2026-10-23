@@ -12,6 +12,25 @@ import kotlin.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AllowListModelTest {
+    @Test fun archivedSuggestionExplainsHowToRestoreItWithoutCreatingADuplicate() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repository = FakeAllowListRepository().apply { seed(AllowedApp("test.food", "[TEST] Food", "Other", true)) }
+        val ledger = DemoLedger(DemoTransactions())
+        val food = ledger.observeCategories().value.first { it.name == "Food" }
+        ledger.saveCategory(food.copy(archived = true))
+        val model = AllowListModel(repository, StaticAppCatalog(), ledger = ledger)
+        val events = mutableListOf<UiEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.state.collect() }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.events.collect { events += it } }
+        try {
+            runCurrent()
+            model.setCategory("test.food", "Food").join(); runCurrent()
+            assertEquals("Food is archived. Restore it in Categories or choose another category.", (events.single() as UiEvent.Message).text)
+            assertEquals(1, ledger.observeCategories().value.count { it.name == "Food" })
+            assertNull(model.state.value.apps.single().categoryId)
+        } finally { model.viewModelScope.cancel(); runCurrent(); Dispatchers.resetMain() }
+    }
+
     @Test fun suggestionsCoverKnownAppKindsAndLeaveUnknownAndFinanceAppsAlone() {
         listOf("Foodpanda" to "Food", "Shopee" to "Shopping", "Lalamove" to "Delivery", "Zalora" to "Clothing").forEach { (label, category) ->
             val app = AllowedApp("test.app", label, "Other", true)
