@@ -89,7 +89,7 @@ def main():
             except subprocess.TimeoutExpired:
                 ready = False
             result["emulator"] = {"serial": args.serial, "ready": ready,
-                "recovery": "No action required" if ready else "Use an unused emulator; a retained process may require host restart. Do not delete locks."}
+                "recovery": "No action required" if ready else "Follow the ownership workflow and use tools/android_device_claim.py boot with your session UUID. Leave existing emulators and locks alone."}
         print(json.dumps(result, indent=2))
         return 0
     except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as error:

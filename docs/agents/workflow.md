@@ -31,23 +31,79 @@ require a text-search cross-check; successful connection alone is insufficient.
 
 ## Device verification and evidence
 
-Call T3 `device_list`, then `device_open` and retain its exact launcher/config/session
-flags. iOS is unavailable on Windows. Check `adb devices -l` and running
-instrumentation before choosing an unused emulator; set `ANDROID_SERIAL` explicitly.
-Install `:app:installDebug`; this project has `debug`, not `dev`. Manual activity is
-`ph.notifly.android.debug/ph.notifly.android.MainActivity`; an older release may also
-be installed. Use isolated synthetic/demo data, never edit the user's ledger.
+Already-running emulators are occupied unless the user explicitly assigns one or
+its verified claim belongs to this session. Idle screens, no instrumentation, an
+agent-like AVD name, or a single connected device do not establish availability.
+Inventory is read-only; device interaction requires ownership. If no permitted
+AVD is available, continue builds/unit tests and report device checks as pending.
 
-When device work is done, shut down each emulator this session opened: T3 `device_close`
-with `shutdown: true`, or `adb -s SERIAL emu kill`. Leave emulators another session opened.
+Use `tools/android_device_claim.py` for ownership. Its atomic registry lives at
+`~/.agents/android-devices/`, shared by all worktrees under the same OS account.
+Claims identify session UUID, AVD, serial, boot ID, ADB transport and whether the
+session launched it. A changed boot or transport invalidates access (including
+ordinary ADB reconnects); stop for recovery instead of silently rebinding. Claims
+never expire automatically.
+`tools/agent_avds.json` designates the local pool (`notifly_agent_1`, `notifly_agent_2`)
+plus `notifly_ci` for CI's private AVD. Pool membership does not authorize taking
+an already-running instance. Keep personal AVDs outside this list.
+
+1. Call T3 `device_list` and inspect `adb devices -l`. Set
+   `$env:NOTIFLY_DEVICE_SESSION` to this session's handoff UUID. Inspect the pool and
+   existing claims with `python tools/android_device_claim.py list`.
+2. Run `python tools/android_device_claim.py boot` (optionally
+   `--avd notifly_agent_2`). It selects a stopped, unclaimed installed pool AVD and
+   an available console/ADB port pair starting at 5580, reserves both, and boots
+   without snapshots. It verifies the launched process reports the reserved console port over a private
+   loopback handshake before binding the claim.
+   The JSON result includes the serial and log under `temp/emulators/`. T3
+   `device_open` does not expose a port parameter, so the helper launches via the SDK.
+   On failure it stops only its launch process (including its Windows child processes); if cleanup cannot establish that the
+   serial is absent, it retains the claim and reports recovery details. Never clear
+   that claim to get around a failure. Running or unresponsive AVDs are left alone.
+3. Set `$env:ANDROID_SERIAL` to the returned serial, then call T3 `device_open` for that
+   exact running device to display it. Retain every returned launcher/config/session
+   flag for `agent-device`. iOS is unavailable on Windows.
+4. Before direct ADB, Gradle install, T3 device interaction or `agent-device` commands,
+   run `python tools/android_device_claim.py check --serial SERIAL` and stop on failure.
+   Address claimed devices with the verified `adb -t TRANSPORT` from the claim;
+   never fall back to another device or use global `adb kill-server` as recovery.
+   The UI runner, image helper and Android sync probe enforce the claim check and
+   transport pin themselves. Build the development variant (`debug`, not
+   `dev`); use `:app:installDebug` with the pinned `ANDROID_SERIAL`. Manual activity
+   is `ph.notifly.android.debug/ph.notifly.android.MainActivity`.
+5. Restore settings before cleanup. For an emulator this session launched, require
+   `python tools/android_device_claim.py check --serial SERIAL --shutdown` to pass,
+   then T3 `device_close` with `shutdown: true` or `adb -t TRANSPORT emu kill`. Wait until
+   that serial disappears, then `python tools/android_device_claim.py release --serial SERIAL`.
+   For a borrowed emulator, leave it running and release only its claim.
+
+For an explicit user assignment of an already-running emulator, replace step 2
+with `python tools/android_device_claim.py assign --serial SERIAL --user-assigned`.
+The flag records the assignment; it is not permission to infer one. Another owner's
+claim still blocks assignment. Record assignment and claim details in the handoff.
+CI retains its existing private AVD launch: `reserve --avd notifly_ci --serial SERIAL`
+before starting its process, then `bind --serial SERIAL` only after that process
+successfully boots. The lower-level commands also support a manually launched pool
+AVD; bind is an attestation that this session launched the reserved device, not an
+inference from finding it running.
+
+After a crash, inspect the owning handoff/process and registry; request an explicit
+handover if the owner cannot release. Never delete a claim or registry lock based
+on its age. A failed reservation can be released by its owner when its serial is
+absent. These are cooperative guards, not an OS sandbox: direct tools can bypass
+checks, so keep the same ownership rule in every launch and cleanup path.
+
+Use isolated synthetic/demo data, never edit the user's ledger. An older release
+may also be installed; owning a device does not authorize deleting existing data.
 
 Run the focused UI suite with:
 
 ```sh
-python tools/run_android_checks.py --serial emulator-5554
+python tools/run_android_checks.py --serial SERIAL
 ```
 
-This builds/installs the shared test APK and runs each selector separately. Repeat
+With `NOTIFLY_DEVICE_SESSION` set and the serial claimed, this builds/installs the
+shared test APK and runs the selectors in one instrumentation process. Repeat
 `--class package.Class` or `--class package.Class#method` for focused checks. Use
 `--no-build` only for a known current test APK. A zero exit from adb is insufficient:
 the runner rejects missing requested classes, failures, zero tests, all-skipped tests,
@@ -56,8 +112,8 @@ records the requested selectors, actual tests and outcome.
 
 `SankeyLegendUiTest` requires a viewport at least 840 dp wide; it asserts the
 measured width so a narrow host cannot silently stand in for an expanded window.
-On an unused owned emulator, record its current `wm size` and `wm density`, use
-`adb -s SERIAL shell wm size 1000x2200` and `adb -s SERIAL shell wm density 160`,
+On a claimed emulator, record its current `wm size` and `wm density`, use
+`adb -t TRANSPORT shell wm size 1000x2200` and `adb -t TRANSPORT shell wm density 160`,
 then run `python tools/run_android_checks.py --serial SERIAL --class ph.notifly.ui.SankeyLegendUiTest`.
 Restore the recorded overrides afterwards (`wm size reset` / `wm density reset`
 when there were none). Its four light/dark, 360/840 dp cases use 1.5 font scale.
@@ -74,9 +130,10 @@ system chrome. PR CI uploads results/screenshots even on failure.
 
 Capture files, videos and scratch files (PR bodies, JSON inputs) belong under the repo's
 ignored `temp/`, never tracked source. Git Bash's `/tmp` is invisible to native Python and Node. Before changing
-device configuration, record `adb shell wm density`, `wm size`, `settings get system
-font_scale` and `cmd uimode night`, then restore those exact values: `wm density reset`
-also drops an override the device already had. Report settings that could not be restored.
+device configuration, record `adb -t TRANSPORT shell wm density`, `adb -t TRANSPORT shell wm size`,
+`adb -t TRANSPORT shell settings get system font_scale` and `adb -t TRANSPORT shell cmd uimode night`,
+then restore those exact values: `wm density reset` also drops an override the device already had.
+Report settings that could not be restored.
 
 Known failures, so a red run is not misread as a regression:
 
@@ -101,15 +158,15 @@ Agents cannot press Ctrl+C, so run the first command in the background:
 
 ```sh
 # Start recording (runs on device)
-adb -s SERIAL shell screenrecord --time-limit 60 /sdcard/recording.mp4
+adb -t TRANSPORT shell screenrecord --time-limit 60 /sdcard/recording.mp4
 
 # Stop recording: Ctrl+C interactively, otherwise send SIGINT, then wait ~1 s
-adb -s SERIAL shell pkill -INT screenrecord
+adb -t TRANSPORT shell pkill -INT screenrecord
 
 # Pull the video, then delete the device copy
 mkdir -p temp/recordings
-adb -s SERIAL pull /sdcard/recording.mp4 temp/recordings/DESCRIPTIVE_NAME.mp4
-adb -s SERIAL shell rm /sdcard/recording.mp4
+adb -t TRANSPORT pull /sdcard/recording.mp4 temp/recordings/DESCRIPTIVE_NAME.mp4
+adb -t TRANSPORT shell rm /sdcard/recording.mp4
 ```
 
 iOS simulator (macOS host only, once an iOS app exists):
@@ -124,15 +181,16 @@ xcrun simctl io UDID recordVideo temp/recordings/DESCRIPTIVE_NAME.mp4
 
 Release shares the application ID `ph.notifly.android` with whatever release the AVD already
 carries, and signing keys differ, so `adb install -r` fails with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`.
-Never uninstall an install you did not make: pick an AVD nobody is running, check
-`adb -s SERIAL shell pm list packages`, and get the owner's approval before an uninstall (it erases
-that app's data). `avdmanager create avd` can fail on a broken system-image directory; prefer an
-existing AVD. Start only emulators you will stop, and always pass `-s SERIAL`.
+Never uninstall an install you did not make: use the ownership workflow above,
+check `adb -t TRANSPORT shell pm list packages`, and get the owner's approval before an
+uninstall (it erases that app's data). `avdmanager create avd` can fail on a broken
+system-image directory; use a stopped, reserved pool AVD. Pass `--serial SERIAL` to ownership
+helpers and tool CLIs; use verified `-t TRANSPORT` for direct ADB.
 
 Share a synthetic `[TEST]` image with `python tools/share_test_image.py share --serial SERIAL`,
 then `burst` for a screenshot montage that catches short snackbars (`am start -a SEND` cannot
-grant a readable URI). `cleanup` removes the image. Airplane mode: `adb shell cmd connectivity
-airplane-mode enable`.
+grant a readable URI). `cleanup` removes the image. Airplane mode:
+`adb -t TRANSPORT shell cmd connectivity airplane-mode enable`.
 
 `OcrModelPackagingTest` (app `androidTest`) fails when `traineddata` is compressed in the packaged
 app: the library module's `noCompress` does not carry over, so keep both settings.

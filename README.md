@@ -142,7 +142,8 @@ Useful tasks:
 | `./gradlew :app:lintDebug :shared:lintDebug` | Android lint, as CI runs it |
 | `python tools/check_money.py` | Money guard: rejects lossy money conversions and animations |
 | `python -m unittest discover -s tools -p 'test_*.py'` | Tests for the repository tools |
-| `python tools/run_android_checks.py --serial emulator-5554` | Instrumented UI suite on an emulator |
+| `python tools/android_device_claim.py boot` | Reserves and boots an available agent AVD; set `NOTIFLY_DEVICE_SESSION` to the handoff UUID first |
+| `python tools/run_android_checks.py --serial SERIAL` | Instrumented UI suite on a [claimed emulator](docs/agents/workflow.md#device-verification-and-evidence), with `NOTIFLY_DEVICE_SESSION` set |
 | `./gradlew :app:assembleDebug` | Debug APK at `app/build/outputs/apk/debug/` |
 | `./gradlew :app:bundleRelease` | Release AAB; needs the classifier model, and is unsigned without signing variables (see below) |
 

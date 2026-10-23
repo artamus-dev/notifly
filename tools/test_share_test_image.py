@@ -9,6 +9,26 @@ import share_test_image as image
 
 
 class CleanupTest(unittest.TestCase):
+    def setUp(self):
+        self.claim = self.enterContext(patch.object(image, 'require_claim', return_value={"transport": "9"}))
+
+    def test_adb_wrappers_pin_each_command_to_verified_transport(self):
+        with patch.object(image.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, b"", b"")) as run:
+            image.adb("emulator-5580", "shell", "input", "tap", "1", "1")
+            image.remote_exists("emulator-5580", image.REMOTE)
+        self.assertEqual(["adb", "-t", "9", "shell", "input", "tap", "1", "1"], run.call_args_list[0].args[0])
+        self.assertEqual(["adb", "-t", "9", "shell", "test", "-e", image.REMOTE], run.call_args_list[1].args[0])
+
+    def test_unclaimed_device_blocks_input_screenshots_and_cleanup(self):
+        self.claim.side_effect = RuntimeError('device is not claimed')
+        with patch.object(image.subprocess, 'run') as run:
+            for action in (lambda: image.adb('emulator-5580', 'shell', 'input', 'tap', '1', '1'),
+                           lambda: image.adb('emulator-5580', 'exec-out', 'screencap', '-p'),
+                           lambda: image.remote_exists('emulator-5580', image.REMOTE)):
+                with self.assertRaises(RuntimeError):
+                    action()
+            run.assert_not_called()
+
     def test_remote_exists_distinguishes_missing_path_from_adb_failure(self):
         with patch.object(image.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, b"", b"")):
             self.assertTrue(image.remote_exists("emulator-5556", image.REMOTE))

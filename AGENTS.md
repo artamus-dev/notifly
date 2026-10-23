@@ -24,6 +24,11 @@ Notifications are parsed on-device only from explicitly allowed apps.
 
 ## Before work
 
+- Emulator ownership: already-running devices are occupied unless explicitly assigned
+  by the user or verified as this session's claim. Before launch, install, input,
+  screenshots or shutdown, follow the claim workflow in `docs/agents/workflow.md`.
+  Agent AVD names and absent instrumentation are not permission to take a device.
+
 - Before investigating unexpected behaviour, read the known issues digest in `docs/agents/workflow.md`,
   then the full `KNOWN_ISSUES.md` entry.
 - Before taking a known issue, `git fetch` and run `python tools/claims.py KI-NNN` to see

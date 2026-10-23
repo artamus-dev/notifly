@@ -2,7 +2,7 @@
 
 `am start -a SEND` cannot grant a readable URI to an app, so the share goes through the real share
 sheet. Taps assume the 720x1600 layout of the project emulators and scale with `wm size`.
-Needs Pillow. Output stays under temp/.
+Needs Pillow and a device claim (NOTIFLY_DEVICE_SESSION). Output stays under temp/.
 
   python tools/share_test_image.py share   --serial emulator-5554 --target 2
   python tools/share_test_image.py burst   --serial emulator-5554 --count 12
@@ -22,6 +22,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from android_device_claim import require_claim
+
 ROOT = Path(__file__).resolve().parents[1]
 IMAGE = "BPI_Saved_17102026.png"
 REMOTE = f"/sdcard/Pictures/{IMAGE}"
@@ -30,13 +32,15 @@ LINES = ("[TEST] Transfer successful", "Amount PHP 150.00", "From account ending
 
 
 def adb(serial, *args, binary=False):
-    result = subprocess.run(["adb", "-s", serial, *args], capture_output=True, check=True,
+    claim = require_claim(serial)
+    result = subprocess.run(["adb", "-t", claim["transport"], *args], capture_output=True, check=True,
                             env={**os.environ, "MSYS_NO_PATHCONV": "1"})
     return result.stdout if binary else result.stdout.decode(errors="replace")
 
 
 def remote_exists(serial, path):
-    result = subprocess.run(["adb", "-s", serial, "shell", "test", "-e", path], capture_output=True,
+    claim = require_claim(serial)
+    result = subprocess.run(["adb", "-t", claim["transport"], "shell", "test", "-e", path], capture_output=True,
                             check=False, env={**os.environ, "MSYS_NO_PATHCONV": "1"})
     if result.stdout or result.stderr:
         raise subprocess.CalledProcessError(result.returncode, result.args, result.stdout, result.stderr)
