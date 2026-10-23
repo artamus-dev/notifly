@@ -51,8 +51,9 @@ internal fun AccountSheet(account: AccountBalance, rows: List<Transaction>, acco
     LaunchedEffect(pending) { selectedIds = selected; if (!selecting) deleting = false }
     var adjusting by rememberSaveable(account.account.id) { mutableStateOf(false) }
     val card = account.account.type == AccountType.CARD
-    val sheetState = rememberModalBottomSheetState(confirmValueChange = {
-        it != SheetValue.Hidden || !selecting
+    val currentSelecting by rememberUpdatedState(selecting)
+    val sheetState = rememberModalBottomSheetState(confirmValueChange = remember {
+        { value -> value != SheetValue.Hidden || !currentSelecting }
     })
     FoldAwareBottomSheet(onDismissRequest = { if (selecting) selectedIds = emptySet() else dismiss() }, sheetState = sheetState) {
         ReorderBackHandler(selecting) { selectedIds = emptySet() }

@@ -100,4 +100,11 @@ class AccountReviewSelectionTest {
         compose.onNodeWithText("Adjust balance").assertExists()
         compose.runOnIdle { assertTrue(deleted.isEmpty()); assertEquals(4, rows.size); assertFalse(dismissed) }
     }
+
+    @Test fun swipingDownWhileSelectingKeepsTheSelectionVisible() {
+        start()
+        repeat(2) { compose.onNode(hasScrollAction()).performTouchInput { swipeDown() } }
+        compose.onNodeWithContentDescription("1 transactions selected").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(deleted.isEmpty()); assertFalse(dismissed) }
+    }
 }
