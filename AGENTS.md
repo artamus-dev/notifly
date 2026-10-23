@@ -51,5 +51,5 @@ Notifications are parsed on-device only from explicitly allowed apps.
   `docs/RECORDING_GUIDE.md`; update it when that behaviour changes.
 - Release work: read `docs/PLAY_STORE.md`. Genuine cloud authentication and sync
   remain unconfigured; local queue activity is not evidence of delivered sync.
-- Issues: `docs/agents/issue-tracker.md`; labels: `docs/agents/triage-labels.md`;
+- Issues (Jira project `NOT`): `docs/agents/issue-tracker.md`; labels: `docs/agents/triage-labels.md`;
   domain terminology/ADRs: `docs/agents/domain.md`.
