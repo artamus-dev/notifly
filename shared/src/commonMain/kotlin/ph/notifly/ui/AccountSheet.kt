@@ -3,6 +3,8 @@
 package ph.notifly.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
@@ -37,11 +39,40 @@ import ph.notifly.ui.theme.tabular
 internal fun AccountSheet(account: AccountBalance, rows: List<Transaction>, accountNames: Map<Long, String>,
                           hidden: Boolean, loaded: Boolean, split: CardDebtSplit? = null, dismiss: () -> Unit, open: (Transaction) -> Unit,
                           confirm: (Transaction) -> Unit, details: () -> Unit,
+                          batchBusy: Boolean = false, deleteReview: (Set<Long>, () -> Unit) -> Unit,
                           adjust: (targetMinor: Long, record: Boolean) -> Unit, reset: () -> Unit) {
     val history = remember(account, rows) { accountHistory(account, rows) }
+    val pending = history.filterIsInstance<AccountHistoryItem.Row>().map { it.transaction }
+        .filter { it.status == TransactionStatus.NEEDS_REVIEW }
+    var selectedIds by rememberSaveable(account.account.id, stateSaver = IdSetSaver) { mutableStateOf<Set<Long>>(emptySet()) }
+    val selected = selectedIds.intersect(pending.map { it.id }.toSet())
+    val selecting = selected.isNotEmpty()
+    var deleting by remember { mutableStateOf(false) }
+    LaunchedEffect(pending) { selectedIds = selected; if (!selecting) deleting = false }
     var adjusting by rememberSaveable(account.account.id) { mutableStateOf(false) }
     val card = account.account.type == AccountType.CARD
-    FoldAwareBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState()) {
+    val sheetState = rememberModalBottomSheetState(confirmValueChange = {
+        it != SheetValue.Hidden || !selecting
+    })
+    FoldAwareBottomSheet(onDismissRequest = { if (selecting) selectedIds = emptySet() else dismiss() }, sheetState = sheetState) {
+        ReorderBackHandler(selecting) { selectedIds = emptySet() }
+        if (selecting) TopAppBar(
+            title = { Text(selected.size.toString(), Modifier.semantics { contentDescription = "${selected.size} transactions selected" }) },
+            navigationIcon = { IconTooltip("Cancel selection") { IconButton(onClick = { selectedIds = emptySet() }) {
+                Icon(painterResource(Res.drawable.symbol_clear), "Cancel selection")
+            } } },
+            actions = {
+                val allSelected = selected.size == pending.size
+                val label = if (allSelected) "Clear all" else "Select all"
+                IconTooltip(label) { IconButton(onClick = { selectedIds = if (allSelected) emptySet() else pending.map { it.id }.toSet() }) {
+                    Icon(painterResource(if (allSelected) Res.drawable.symbol_deselect else Res.drawable.symbol_select_all), label)
+                } }
+                IconTooltip("Delete selected transactions") { IconButton(onClick = { deleting = true }, enabled = !batchBusy) {
+                    Icon(painterResource(Res.drawable.symbol_delete), "Delete selected transactions", tint = MaterialTheme.colorScheme.error)
+                } }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        )
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = Space.lg, end = Space.lg, bottom = Space.xl)) {
             item(key = "header") {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
@@ -78,12 +109,26 @@ internal fun AccountSheet(account: AccountBalance, rows: List<Transaction>, acco
                 is AccountHistoryItem.BalanceSet -> "set"
             } }) { item ->
                 when (item) {
-                    is AccountHistoryItem.Row -> AccountHistoryRow(item, account.account, accountNames, hidden,
-                        { open(item.transaction) }, { confirm(item.transaction) })
+                    is AccountHistoryItem.Row -> {
+                        val t = item.transaction
+                        AccountHistoryRow(item, account.account, accountNames, hidden,
+                            { if (!selecting) open(t) }, { if (!selecting) confirm(t) },
+                            selecting = selecting, selected = t.id in selected,
+                            select = { if (t.status == TransactionStatus.NEEDS_REVIEW) selectedIds =
+                                if (t.id in selected) selected - t.id else selected + t.id })
+                    }
                     is AccountHistoryItem.BalanceSet -> BalanceSetRow(item, card, hidden)
                 }
             }
         }
+        if (deleting && selecting) AlertDialog(
+            onDismissRequest = { deleting = false }, title = { Text("Delete ${selected.size} transactions?") },
+            text = { Text("This action cannot be undone.") },
+            confirmButton = { TextButton(enabled = !batchBusy,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                onClick = { deleteReview(selected) { selectedIds = emptySet() }; deleting = false }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } },
+        )
     }
     if (adjusting) AdjustBalanceDialog(account, hidden, dismiss = { adjusting = false },
         reset = { reset(); adjusting = false }) { target, record -> adjust(target, record); adjusting = false }
@@ -108,7 +153,8 @@ private fun CardDebtBreakdown(split: CardDebtSplit, utilization: Int?, hidden: B
 /** One row of an account's history: money in or out of this account, and its running balance when it counts. */
 @Composable
 private fun AccountHistoryRow(item: AccountHistoryItem.Row, account: Account, accountNames: Map<Long, String>,
-                              hidden: Boolean, open: () -> Unit, confirm: () -> Unit) {
+                              hidden: Boolean, open: () -> Unit, confirm: () -> Unit,
+                              selecting: Boolean, selected: Boolean, select: () -> Unit) {
     val t = item.transaction
     val pending = t.status == TransactionStatus.NEEDS_REVIEW
     val date = shortDate(t.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault()).date)
@@ -126,22 +172,27 @@ private fun AccountHistoryRow(item: AccountHistoryItem.Row, account: Account, ac
     val afterLabel = if (account.type == AccountType.CARD) "debt" else "balance"
     val description = listOfNotNull(t.title, if (hidden) "Amount hidden" else signed, detail, date, status,
         item.balanceAfter?.let { if (hidden) null else "$afterLabel after ${money(it)}" }).joinToString(", ")
-    ListItem(onClick = open, modifier = Modifier.semantics { contentDescription = description },
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        leadingContent = {
-            Icon(painterResource(when {
+    val container by animateColorAsState(if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
+        else MaterialTheme.colorScheme.surfaceContainerLow, label = "selection")
+    val colors = ListItemDefaults.colors(containerColor = container, selectedContainerColor = container)
+    val leading: @Composable () -> Unit = {
+        Crossfade(selected, label = "avatar") { checked ->
+            if (checked) Icon(painterResource(Res.drawable.symbol_check_circle), null,
+                Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
+            else Icon(painterResource(when {
                 t.type == TransactionType.TRANSFER -> Res.drawable.symbol_swap_horiz
                 item.movement >= 0 -> Res.drawable.symbol_south_west
                 else -> Res.drawable.symbol_north_east
             }), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        },
-        supportingContent = {
+        }
+    }
+    val supporting: @Composable () -> Unit = {
             Text(listOfNotNull(detail.takeIf { it.isNotBlank() }, date, status).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 color = if (status != null) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.clearAndSetSemantics {})
-        },
-        trailingContent = {
+    }
+    val trailing: @Composable () -> Unit = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(horizontalAlignment = Alignment.End) {
                     Text(signed, style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden).clearAndSetSemantics {},
@@ -155,15 +206,21 @@ private fun AccountHistoryRow(item: AccountHistoryItem.Row, account: Account, ac
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = hiddenMoneyModifier(hidden).clearAndSetSemantics {})
                     }
                 }
-                if (pending) IconTooltip("Confirm ${t.title}") {
+                if (pending && !selecting) IconTooltip("Confirm ${t.title}") {
                     IconButton(onClick = confirm, modifier = Modifier.semantics { contentDescription = "Confirm ${t.title}" }) {
                         StatusMark(confirmed = false)
                     }
-                }
+                } else if (pending) Spacer(Modifier.size(48.dp))
             }
-        },
-        content = { Text(t.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.clearAndSetSemantics {}) })
+    }
+    val content: @Composable () -> Unit = { Text(t.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.clearAndSetSemantics {}) }
+    val modifier = Modifier.semantics { contentDescription = description }
+    if (selecting && pending) ListItem(checked = selected, onCheckedChange = { select() }, modifier = modifier, colors = colors,
+        leadingContent = leading, supportingContent = supporting, trailingContent = trailing, content = content)
+    else ListItem(onClick = open, onLongClick = if (pending) select else null, onLongClickLabel = "Select transaction",
+        modifier = modifier, colors = colors, leadingContent = leading, supportingContent = supporting,
+        trailingContent = trailing, content = content)
 }
 
 /** Marks where the balance was set; rows below it are kept for reference but no longer move the estimate. */
