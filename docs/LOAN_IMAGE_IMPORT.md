@@ -176,11 +176,13 @@ all four from the device and keep the local JSONs. When a layout changes, update
 only after confirming the new value against the image.
 
 Run private references on an unused, explicitly selected emulator after building
-and installing the shared debug test APK:
+and installing the shared debug test APK. First [claim the emulator](agents/workflow.md#device-verification-and-evidence),
+set `NOTIFLY_DEVICE_SESSION`, and use the verified claim's transport ID (`adb -t TRANSPORT`)
+for direct ADB commands:
 
 ```powershell
-adb -s SERIAL shell am instrument -w -r -e class ph.notifly.LoanReferenceOcrTest -e loanReferences true ph.notifly.shared.test/androidx.test.runner.AndroidJUnitRunner
-adb -s SERIAL shell am instrument -w -r -e class ph.notifly.LoanReferenceOcrTest -e loanReferences true -e accurate true ph.notifly.shared.test/androidx.test.runner.AndroidJUnitRunner
+adb -t TRANSPORT shell am instrument -w -r -e class ph.notifly.LoanReferenceOcrTest -e loanReferences true ph.notifly.shared.test/androidx.test.runner.AndroidJUnitRunner
+adb -t TRANSPORT shell am instrument -w -r -e class ph.notifly.LoanReferenceOcrTest -e loanReferences true -e accurate true ph.notifly.shared.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
 The second command downloads the pinned accurate model through `OcrModels` and

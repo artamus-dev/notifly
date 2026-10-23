@@ -216,6 +216,10 @@ jobs:
           } | Select-Object -First 1)
           if (-not $port) { throw 'no free emulator port' }
           $serial = "emulator-$port"
+          $env:NOTIFLY_DEVICE_SESSION = [Guid]::NewGuid().ToString()
+          "NOTIFLY_DEVICE_SESSION=$env:NOTIFLY_DEVICE_SESSION" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          python tools/android_device_claim.py reserve --avd notifly_ci --serial $serial
+          if ($LASTEXITCODE -ne 0) { throw 'Could not reserve the CI emulator' }
           "NOTIFLY_EMULATOR=$serial" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           $emulatorArgs = '-avd','notifly_ci','-port',"$port",'-no-window','-no-audio','-no-boot-anim','-no-snapshot-save','-gpu','swiftshader_indirect'
           New-Item -ItemType Directory -Force $avdDir | Out-Null
@@ -237,7 +241,9 @@ jobs:
           if ($booted.Trim() -ne '1') { throw 'emulator did not boot' }
           $bootSeconds = [int]((Get-Date) - $started).TotalSeconds
           "bootSeconds=$bootSeconds" | Tee-Object temp/android-checks/boot.txt
-          adb -s $serial shell input keyevent 82
+          $claim = python tools/android_device_claim.py bind --serial $serial | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Could not bind the CI emulator claim' }
+          adb -t $claim.transport shell input keyevent 82
           python tools/run_android_checks.py --serial $serial --no-build
       - name: Upload UI results and screenshots
         if: always()
@@ -253,12 +259,21 @@ jobs:
           $process = if ($env:NOTIFLY_EMULATOR_PID) { Get-Process -Id $env:NOTIFLY_EMULATOR_PID -ErrorAction SilentlyContinue }
           if ($process -and $process.ProcessName -eq 'emulator' -and
               $process.StartTime.ToUniversalTime().Ticks -eq [long]$env:NOTIFLY_EMULATOR_START_TICKS) {
-            adb -s $env:NOTIFLY_EMULATOR emu kill
-            Wait-Process -Id $env:NOTIFLY_EMULATOR_PID -Timeout 30 -ErrorAction SilentlyContinue
-            if (Get-Process -Id $env:NOTIFLY_EMULATOR_PID -ErrorAction SilentlyContinue) {
-              throw 'Owned emulator is still running; retaining its AVD files'
-            }
+            taskkill /PID $env:NOTIFLY_EMULATOR_PID /T /F | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'Could not stop the verified CI emulator process tree; retaining its claim and AVD files' }
           }
+          $deadline = (Get-Date).AddSeconds(30)
+          do {
+            $process = if ($env:NOTIFLY_EMULATOR_PID) { Get-Process -Id $env:NOTIFLY_EMULATOR_PID -ErrorAction SilentlyContinue }
+            $sameProcess = $process -and $process.ProcessName -eq 'emulator' -and
+              $process.StartTime.ToUniversalTime().Ticks -eq [long]$env:NOTIFLY_EMULATOR_START_TICKS
+            $serialPresent = ((adb devices) -split "`r?`n" | Where-Object { $_ -match "^$([regex]::Escape($env:NOTIFLY_EMULATOR))\s" }).Count -gt 0
+            if (-not $sameProcess -and -not $serialPresent) { break }
+            Start-Sleep -Seconds 1
+          } while ((Get-Date) -lt $deadline)
+          if ($sameProcess -or $serialPresent) { throw 'CI emulator process or ADB serial remains; retaining its claim and AVD files' }
+          python tools/android_device_claim.py release --serial $env:NOTIFLY_EMULATOR
+          if ($LASTEXITCODE -ne 0) { throw 'Could not release emulator claim; retaining AVD files' }
           $expected = [IO.Path]::GetFullPath((Join-Path 'D:/actions-runner-avd' "notifly-avd-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"))
           if ($env:NOTIFLY_AVD_HOME -and [IO.Path]::GetFullPath($env:NOTIFLY_AVD_HOME) -eq $expected) {
             Remove-Item -LiteralPath $expected -Recurse -Force -ErrorAction Stop

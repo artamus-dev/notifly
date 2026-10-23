@@ -61,8 +61,12 @@ generated `symbol_` drawable through `painterResource` inside `NotiflyTheme`.
 The regression test passed on the same phone, followed by the full connected
 UI suite: **13 tests passed, zero failures, errors, or skips**.
 
-Run the UI suite on an ADB-connected device from Windows PowerShell:
+Run the UI suite on a [claimed device](agents/workflow.md#device-verification-and-evidence)
+from Windows PowerShell, with `NOTIFLY_DEVICE_SESSION` set:
 
 ```powershell
+$env:ANDROID_SERIAL='SERIAL'
+python tools/android_device_claim.py check --serial $env:ANDROID_SERIAL
+if ($LASTEXITCODE -ne 0) { throw 'Device ownership check failed' }
 .\gradlew.bat :shared:connectedDebugAndroidTest --console=plain
 ```

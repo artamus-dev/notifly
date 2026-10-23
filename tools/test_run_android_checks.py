@@ -2,6 +2,7 @@ import contextlib
 import io
 import unittest
 import json
+import subprocess
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -49,6 +50,33 @@ class DeviceResultTest(unittest.TestCase):
         self.assertEqual([other], [t['class'] for t in parse_result(raw, other)['tests']])
 
 class DeviceRunnerTest(unittest.TestCase):
+    def setUp(self):
+        self.claim = self.enterContext(patch.object(run_android_checks, 'require_claim', return_value={"session": "test-session", "transport": "7"}))
+
+    def test_unclaimed_device_stops_before_any_command(self):
+        self.claim.side_effect = RuntimeError('device is not claimed')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            argv = ['runner', '--serial', 'emulator-5580', '--output', str(root/'temp/results')]
+            with patch.object(run_android_checks, 'ROOT', root), patch.object(run_android_checks, 'command') as command, patch('sys.argv', argv):
+                self.assertEqual(1, run_main()[0])
+                command.assert_not_called()
+            report = json.loads((root/'temp/results/results.json').read_text())
+            self.assertEqual(['device is not claimed'], report['errors'])
+
+    def test_commands_recheck_ownership_before_install_or_instrumentation(self):
+        self.claim.side_effect = RuntimeError('identity changed')
+        for tail in (['install', '-r', 'test.apk'], ['shell', 'am', 'instrument']):
+            with patch.object(run_android_checks.subprocess, 'run') as run:
+                with self.assertRaises(RuntimeError):
+                    run_android_checks.command(['adb', '-s', 'emulator-5580', *tail])
+                run.assert_not_called()
+
+    def test_guarded_commands_use_verified_transport_instead_of_reusable_serial(self):
+        with patch.object(run_android_checks.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '', '')) as run:
+            run_android_checks.command(['adb', '-s', 'emulator-5580', 'shell', 'input', 'tap', '1', '1'])
+        self.assertEqual(['adb', '-t', '7', 'shell', 'input', 'tap', '1', '1'], run.call_args.args[0])
+
     def test_runs_all_selectors_in_one_instrumentation_and_persists_report(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

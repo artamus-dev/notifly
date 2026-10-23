@@ -10,6 +10,8 @@ import subprocess
 import sys
 import uuid
 
+from android_device_claim import require_claim
+
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "ph.notifly.shared.test"
 DEFAULT_CLASSES = ["ph.notifly.ui." + name for name in
@@ -53,6 +55,9 @@ def parse_result(output, selector):
 
 
 def command(args, timeout=60):
+    if args[0] == "adb":
+        claim = require_claim(args[2])
+        args = ["adb", "-t", claim["transport"], *args[3:]]
     result = subprocess.run(args, cwd=ROOT, text=True, encoding="utf-8", errors="replace",
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
     if result.returncode:
@@ -62,7 +67,7 @@ def command(args, timeout=60):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--serial", required=True, help="Explicit unused emulator serial")
+    parser.add_argument("--serial", required=True, help="Explicit emulator serial claimed by NOTIFLY_DEVICE_SESSION")
     parser.add_argument("--class", dest="classes", action="append", help="Repeat for each Class or Class#method")
     parser.add_argument("--no-build", action="store_true", help="Install existing test APK without rebuilding")
     parser.add_argument("--output", type=Path, default=ROOT / "temp/android-checks")
@@ -80,6 +85,8 @@ def main():
     report = {"runId": run_id, "selectors": selectors, "results": [], "errors": []}
     adb = ["adb", "-s", args.serial]
     try:
+        claim = require_claim(args.serial)
+        report["deviceClaim"] = claim
         if command(adb + ["get-state"]).strip() != "device":
             raise RuntimeError("Selected device is not ready")
         # device_open returns before boot completes; TimeoutExpired fails the run after 5 minutes.
