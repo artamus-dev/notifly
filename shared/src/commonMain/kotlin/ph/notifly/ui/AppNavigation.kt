@@ -85,6 +85,9 @@ internal class AppNavigation(
             if (controller.popBackStack(target, inclusive = false)) return
             if (target == "accounts" && controller.popBackStack()) return
         }
+        // Saving an existing transaction returns to wherever it was opened (a filtered list, an account sheet on Home).
+        if (target == "transactions" && route == "edit/{id}" &&
+            controller.currentBackStackEntry?.arguments?.getLong("id", 0L) != 0L && controller.popBackStack()) return
         // Returning from a child (editor) to a plain top-level target reuses its back stack entry, keeping filters and scroll.
         if (target in topLevelRoutes && route !in topLevelRoutes) {
             val pattern = if (target == "transactions") "transactions?filter={filter}" else target
