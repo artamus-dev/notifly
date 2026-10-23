@@ -85,6 +85,11 @@ internal class AppNavigation(
             if (controller.popBackStack(target, inclusive = false)) return
             if (target == "accounts" && controller.popBackStack()) return
         }
+        // Returning from a child (editor) to a plain top-level target reuses its back stack entry, keeping filters and scroll.
+        if (target in topLevelRoutes && route !in topLevelRoutes) {
+            val pattern = if (target == "transactions") "transactions?filter={filter}" else target
+            if (controller.popBackStack(pattern, inclusive = false)) return
+        }
         controller.navigate(target) {
             launchSingleTop = true
             if (target.substringBefore('?') in topLevelRoutes) popUpTo(controller.graph.id) { inclusive = false }

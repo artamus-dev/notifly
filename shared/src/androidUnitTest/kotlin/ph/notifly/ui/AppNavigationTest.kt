@@ -66,6 +66,16 @@ class AppNavigationTest {
         assertNull(nav.controller.previousBackStackEntry)
     }
 
+    @Test fun savingAnEditorReturnsToTheSameFilteredTransactionsEntry() {
+        val nav = navigation()
+        nav.navigate("transactions?filter=review")
+        val list = nav.controller.currentBackStackEntry
+        nav.open("edit/7")
+        nav.navigate("transactions")
+        assertEquals("transactions", nav.route)
+        assertSame(list, nav.controller.currentBackStackEntry)
+    }
+
     @Test fun accountSaveReturnsToSettingsOrItsOriginalScreen() {
         val nav = navigation()
         nav.navigate("settings"); nav.navigate("account/4"); nav.navigate("accounts")
