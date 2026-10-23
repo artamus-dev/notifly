@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>notifly: every ping, checked</title>
+  <meta name="description" content="A personal finance tracker that turns your bank and e-wallet notifications into a ledger, and never counts a cent until you confirm it.">
+  <style>
+    /* Ube palette from DESIGN.md. Dark-first; light is the same hues on Gata. */
+    :root {
+      color-scheme: dark light;
+      --bg: #0A0810; --surface: #1A1422; --line: #3A2F4C;
+      --text: #F4F0F8; --mute: #A39AB6; --accent: #CBB6FF;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #F4F0F8; --surface: #E8DEFF; --line: #CBB6FF;
+        --text: #110D17; --mute: #5F5675; --accent: #7443E6;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: flex; flex-direction: column;
+      background: var(--bg); color: var(--text);
+      font: 400 1.0625rem/1.6 Geist, system-ui, sans-serif;
+    }
+    main { flex: 1; width: min(42rem, 100% - 3rem); margin: 0 auto; padding: 18vh 0 4rem; }
+    .badge {
+      display: inline-block; margin: 0 0 1rem; padding: 0.2rem 0.7rem; border: 1px solid var(--accent);
+      border-radius: 999px; color: var(--accent); font-size: 0.8125rem; font-weight: 500; letter-spacing: 0.04em;
+    }
+    h1 { margin: 0; font-size: 1.25rem; font-weight: 600; letter-spacing: -0.01em; }
+    .tagline {
+      margin: 0.5rem 0 1.5rem; font: italic 400 clamp(2.5rem, 7vw, 4rem)/1.05 Fraunces, Georgia, serif;
+      color: var(--accent);
+    }
+    .lede { margin: 0 0 2.5rem; color: var(--mute); max-width: 34rem; }
+    ul { list-style: none; margin: 0 0 3rem; padding: 0; display: grid; gap: 1rem; }
+    li { padding-left: 1rem; border-left: 2px solid var(--line); }
+    li b { display: block; }
+    li span { color: var(--mute); }
+    nav { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+    nav a {
+      padding: 0.6rem 1.1rem; border: 1px solid var(--line); border-radius: 999px;
+      color: var(--text); text-decoration: none; background: var(--surface);
+    }
+    nav a.cta { border-color: var(--accent); background: var(--accent); color: var(--bg); font-weight: 600; }
+    nav a:hover { border-color: var(--accent); }
+    nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    footer { width: min(42rem, 100% - 3rem); margin: 0 auto; padding: 2rem 0; color: var(--mute); font-size: 0.875rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="badge">Early access</p>
+    <h1>notifly</h1>
+    <p class="tagline">Every ping, checked.</p>
+    <p class="lede">A personal finance tracker for Android that turns your bank and e-wallet notifications into a ledger, and never counts a cent until you confirm it.</p>
+    <ul>
+      <li><b>No typing.</b><span>The ledger builds itself from notifications you already get.</span></li>
+      <li><b>You confirm everything.</b><span>Parsed transactions wait in review and never move your balance on their own.</span></li>
+      <li><b>Private by design.</b><span>Notification text is parsed on your phone and never leaves it.</span></li>
+    </ul>
+    <nav aria-label="Get started">
+      <!-- TODO: waitlist form URL (Google Form / Tally). -->
+      <a class="cta" href="#">Join the waitlist</a>
+      <a href="/docs/">Read the docs</a>
+      <a href="/docs/PRIVACY/">Privacy policy</a>
+      <a href="/docs/CHANGELOG/">Changelog</a>
+    </nav>
+  </main>
+  <footer>Early access. Android 8.0 or newer.</footer>
+</body>
+</html>

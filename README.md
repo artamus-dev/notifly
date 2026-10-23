@@ -146,7 +146,7 @@ Useful tasks:
 | `./gradlew :app:assembleDebug` | Debug APK at `app/build/outputs/apk/debug/` |
 | `./gradlew :app:bundleRelease` | Release AAB; needs the classifier model, and is unsigned without signing variables (see below) |
 
-<details>
+<details markdown="1">
 <summary><b>Release signing</b></summary>
 
 Release builds read each value from a Gradle property (for example in `~/.gradle/gradle.properties`) or, failing that, an environment variable:
