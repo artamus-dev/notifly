@@ -83,6 +83,8 @@ def read_claims():
                 type(claim["launched"]) is not bool or claim["serial"] in serials):
                 raise ValueError("Invalid claim identity")
             serials.add(claim["serial"])
+            if claim.get("pid") is not None and (type(claim["pid"]) is not int or claim["pid"] <= 0):
+                raise ValueError("Invalid launch process")
             if claim["boot"] is None:
                 if claim["transport"] is not None or claim["launched"]:
                     raise ValueError("Invalid reservation")
@@ -154,7 +156,7 @@ def reserve(avd, serial, session):
         return claims[avd]
 
 
-def bind(serial, session):
+def bind(serial, session, pid=None):
     with edit_claims() as claims:
         claim = owned(claims, serial, session)
         if claim["boot"]:
@@ -162,7 +164,7 @@ def bind(serial, session):
         name, boot, transport = identity(serial)
         if name != claim["avd"]:
             raise RuntimeError("Started AVD does not match the reservation")
-        claim.update(boot=boot, transport=transport, launched=True)
+        claim.update(boot=boot, transport=transport, launched=True, pid=pid)
         return claim
 
 
@@ -175,6 +177,14 @@ def assign(serial, session):
         return claims[name]
 
 
+def process_alive(pid):
+    """Whether pid is still an emulator process; a reused pid with another image name counts as exited."""
+    command = (["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"] if os.name == "nt"
+               else ["ps", "-p", str(pid), "-o", "comm="])
+    output = subprocess.run(command, capture_output=True, text=True, timeout=15).stdout.lower()
+    return "emulator" in output or "qemu" in output
+
+
 def release(serial, session):
     with edit_claims() as claims:
         claim = owned(claims, serial, session)
@@ -183,6 +193,9 @@ def release(serial, session):
             verify_identity(claim)
             if claim["launched"]:
                 raise RuntimeError("Shut down the emulator this session launched before releasing its claim")
+        elif claim["launched"] and claim.get("pid") and process_alive(claim["pid"]):
+            # ADB can drop a running emulator; its serial vanishing does not prove it stopped.
+            raise RuntimeError("Launched emulator process is still running; stop it before releasing its claim")
         del claims[claim["avd"]]
 
 
@@ -262,7 +275,7 @@ def boot(avd=None, session=None, timeout=300):
             except (RuntimeError, subprocess.TimeoutExpired):
                 ready = False
             if ready:
-                claim = bind(serial, session)
+                claim = bind(serial, session, process.pid)
                 if process.poll() is not None:
                     raise RuntimeError("Emulator exited while binding its claim")
                 return dict(claim, log=str(log))

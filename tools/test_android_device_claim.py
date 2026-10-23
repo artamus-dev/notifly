@@ -41,6 +41,19 @@ class DeviceClaimTest(unittest.TestCase):
         device.release(SERIAL, SESSION)
         self.assertEqual({}, device.read_claims())
 
+    def test_adb_disconnect_does_not_release_a_running_launched_emulator(self):
+        device.reserve(AVD, SERIAL, SESSION)
+        device.bind(SERIAL, SESSION, 12345)
+        self.assertEqual(12345, device.read_claims()[AVD]["pid"])
+        with patch.object(device, "process_alive", return_value=True) as alive:
+            with self.assertRaisesRegex(RuntimeError, "still running"):
+                device.release(SERIAL, SESSION)
+            alive.assert_called_once_with(12345)
+            self.assertIn(AVD, device.read_claims())
+            alive.return_value = False
+            device.release(SERIAL, SESSION)
+        self.assertEqual({}, device.read_claims())
+
     def test_running_and_offline_emulators_cannot_be_reserved(self):
         for connected in ({SERIAL: "device"}, {SERIAL: "offline"}, {"emulator-5554": "device"},
                           {"emulator-5554": "offline"}):
@@ -143,6 +156,7 @@ class DeviceBootTest(unittest.TestCase):
         self.identity = self.enterContext(patch.object(device, "identity", side_effect=lambda serial: (self.name, BOOT, "1")))
         self.alive = False
         self.foreign = False
+        self.enterContext(patch.object(device, "process_alive", side_effect=lambda pid: self.alive))
         self.process = Mock(pid=12345)
         self.process.poll.side_effect = lambda: None if self.alive else 0
         self.process.terminate.side_effect = self.stop

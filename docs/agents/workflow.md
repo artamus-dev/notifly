@@ -75,6 +75,8 @@ an already-running instance. Keep personal AVDs outside this list.
    `python tools/android_device_claim.py check --serial SERIAL --shutdown` to pass,
    then T3 `device_close` with `shutdown: true` or `adb -t TRANSPORT emu kill`. Wait until
    that serial disappears, then `python tools/android_device_claim.py release --serial SERIAL`.
+   `boot` records the launch process ID; release also refuses while that emulator process
+   runs, so an ADB disconnect alone never frees the AVD.
    For a borrowed emulator, leave it running and release only its claim.
 
 For an explicit user assignment of an already-running emulator, replace step 2
