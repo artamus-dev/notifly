@@ -1915,18 +1915,26 @@ fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
         val mapped = s.categories.find { it.id == selectedApp.categoryId }
         val suggestion = selectedApp.suggestedCategory()
         var category by rememberSaveable(selectedApp.packageName) { mutableStateOf(mapped?.name) }
-        AlertDialog(onDismissRequest = { categoryApp = null }, title = { Text("Category for ${selectedApp.label}") },
+        var categoryError by rememberSaveable(selectedApp.packageName) { mutableStateOf<String?>(null) }
+        var saving by remember(selectedApp.packageName) { mutableStateOf(false) }
+        AlertDialog(onDismissRequest = { if (!saving) categoryApp = null }, title = { Text("Category for ${selectedApp.label}") },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Text("Used for new expense captures. You can change each transaction during review.")
                 ChoiceField("Category", category ?: "No app category", s.categories.map { it.name } + listOfNotNull(suggestion).filter { name -> s.categories.none { it.name == name } },
-                    searchable = true, emptyLabel = "categories", label = { it }) { category = it }
-                if (suggestion != null && mapped == null) TextButton(onClick = { category = suggestion }) { Text("Suggested: $suggestion") }
-                TextButton(onClick = { category = null }) { Text("Remove app category") }
+                    error = categoryError, searchable = true, emptyLabel = "categories", label = { it }) { if (!saving) { category = it; categoryError = null } }
+                if (suggestion != null && mapped == null) TextButton(onClick = { category = suggestion; categoryError = null }, enabled = !saving) { Text("Suggested: $suggestion") }
+                TextButton(onClick = { category = null; categoryError = null }, enabled = !saving,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove app category") }
             } },
             confirmButton = { TextButton(onClick = {
-                model.setCategory(selectedApp.packageName, category); categoryApp = null
-            }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { categoryApp = null }) { Text("Cancel") } })
+                saving = true
+                model.setCategory(selectedApp.packageName, category) { error ->
+                    saving = false
+                    categoryError = error
+                    if (error == null) categoryApp = null
+                }
+            }, enabled = !saving) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { categoryApp = null }, enabled = !saving) { Text("Cancel") } })
     }
     val searchField = rememberTextFieldState(s.query)
     val searchBar = rememberSearchBarState()

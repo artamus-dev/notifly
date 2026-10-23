@@ -24,7 +24,9 @@ class AllowListModelTest {
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.events.collect { events += it } }
         try {
             runCurrent()
-            model.setCategory("test.food", "Food").join(); runCurrent()
+            var result: String? = null
+            model.setCategory("test.food", "Food") { result = it }.join(); runCurrent()
+            assertEquals("Food is archived. Restore it in Categories or choose another category.", result)
             assertEquals("Food is archived. Restore it in Categories or choose another category.", (events.single() as UiEvent.Message).text)
             assertEquals(1, ledger.observeCategories().value.count { it.name == "Food" })
             assertNull(model.state.value.apps.single().categoryId)
@@ -51,7 +53,9 @@ class AllowListModelTest {
         try {
             runCurrent()
             assertNull(model.state.value.apps.single().categoryId)
-            model.setCategory("test.delivery", "Delivery").join(); runCurrent()
+            var saved = false
+            model.setCategory("test.delivery", "Delivery") { saved = it == null }.join(); runCurrent()
+            assertTrue(saved)
             val category = model.state.value.categories.single { it.name == "Delivery" }
             assertEquals(category.id, model.state.value.apps.single().categoryId)
             model.setCategory("test.delivery", null).join(); runCurrent()

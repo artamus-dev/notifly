@@ -28,9 +28,11 @@ class AppCategoryControlsTest {
         val rows = MutableStateFlow(listOf(
             AllowedApp("test.food", "[TEST] Food delivery with a long app name", "Other", true),
             AllowedApp("test.bank", "[TEST] Bank", "Bank", true, finance = true)))
+        var failSave = true
         val apps = object : AllowListRepository by DemoAllowList() {
             override fun observeAll() = rows
             override suspend fun setCategory(packageName: String, categoryId: Long?) {
+                require(!failSave) { "[TEST] Cannot save category" }
                 rows.value = rows.value.map { if (it.packageName == packageName) it.copy(categoryId = categoryId) else it }
             }
         }
@@ -56,6 +58,12 @@ class AppCategoryControlsTest {
             compose.onNodeWithContentDescription("Category for [TEST] Food delivery with a long app name").performClick()
             compose.onNodeWithText("Suggested: Food").performClick()
             compose.onNodeWithText("Save").performClick()
+            if (!mode) {
+                compose.onNodeWithText("[TEST] Cannot save category").assertIsDisplayed()
+                compose.onNodeWithText("Category for [TEST] Food delivery with a long app name").assertIsDisplayed()
+                compose.runOnIdle { failSave = false }
+                compose.onNodeWithText("Save").performClick()
+            }
             compose.waitUntil { rows.value.first().categoryId != null }
             compose.onNodeWithText("Food").assertIsDisplayed()
             capture("app-category-${if (mode) "dark" else "light"}")

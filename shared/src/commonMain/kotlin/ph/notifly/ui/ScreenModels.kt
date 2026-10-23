@@ -1252,21 +1252,29 @@ class AllowListModel(private val repository: AllowListRepository, private val ca
     }.combine(ledger?.observeAccounts() ?: flowOf(emptyList())) { state, accounts ->
         state.copy(accountApps = accounts.flatMap { it.linkedApps }.toSet())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AllowListState(finance = finance))
-    fun setCategory(packageName: String, name: String?) = work {
-        val app = repository.observeAll().first().find { it.packageName == packageName } ?: return@work
-        require(app.listening && !app.finance && packageName !in state.value.accountApps) { "Choose an allowed non-finance app." }
-        val category = name?.let { value ->
-            val categories = ledger?.observeCategories()?.first().orEmpty()
-            categories.find { it.name.equals(value, true) && it.type == TransactionType.EXPENSE }?.let {
-                require(!it.archived) { "${it.name} is archived. Restore it in Categories or choose another category." }
-                it.id
-            }
-                ?: run {
-                    require(value == app.suggestedCategory()) { "Choose an active expense category." }
-                    checkNotNull(ledger).saveCategory(Category(name = value, type = TransactionType.EXPENSE))
+    fun setCategory(packageName: String, name: String?, onResult: (String?) -> Unit = {}) = work {
+        try {
+            val app = requireNotNull(repository.observeAll().first().find { it.packageName == packageName }) { "App no longer exists." }
+            require(app.listening && !app.finance && packageName !in state.value.accountApps) { "Choose an allowed non-finance app." }
+            val category = name?.let { value ->
+                val categories = ledger?.observeCategories()?.first().orEmpty()
+                categories.find { it.name.equals(value, true) && it.type == TransactionType.EXPENSE }?.let {
+                    require(!it.archived) { "${it.name} is archived. Restore it in Categories or choose another category." }
+                    it.id
                 }
+                    ?: run {
+                        require(value == app.suggestedCategory()) { "Choose an active expense category." }
+                        checkNotNull(ledger).saveCategory(Category(name = value, type = TransactionType.EXPENSE))
+                    }
+            }
+            repository.setCategory(packageName, category)
+            onResult(null)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            onResult(if (e is IllegalArgumentException) e.message ?: "Choose an active expense category."
+                else "Couldn't save category. Please try again.")
+            throw e
         }
-        repository.setCategory(packageName, category)
     }
     fun AllowedApp.isChecked() = if (this@AllowListModel.finance) finance else listening
     fun toggle(app: AllowedApp) = work {
