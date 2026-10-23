@@ -23,7 +23,7 @@ of money, but it is still an account. Paying it from your bank is a **transfer**
 In **Settings → Allowed apps**, enable an app, then choose its **Category**. Food,
 shopping, delivery and clothing apps can offer a suggestion; accepting it saves
 the mapping and creates that expense category if needed. Unknown apps can use any
-active expense category. Choose **No app category** to remove a mapping.
+active expense category. Choose **Remove app category** to remove a mapping.
 
 New expense captures use the mapped category. Captures needing an account receive
 it when first opened for review. A category you edit on a transaction or in an

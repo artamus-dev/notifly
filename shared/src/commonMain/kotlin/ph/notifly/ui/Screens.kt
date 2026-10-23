@@ -1914,16 +1914,17 @@ fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
     if (selectedApp != null) {
         val mapped = s.categories.find { it.id == selectedApp.categoryId }
         val suggestion = selectedApp.suggestedCategory()
-        var category by rememberSaveable(selectedApp.packageName) { mutableStateOf(mapped?.name ?: "No app category") }
+        var category by rememberSaveable(selectedApp.packageName) { mutableStateOf(mapped?.name) }
         AlertDialog(onDismissRequest = { categoryApp = null }, title = { Text("Category for ${selectedApp.label}") },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Text("Used for new expense captures. You can change each transaction during review.")
-                ChoiceField("Category", category, listOf("No app category") + s.categories.map { it.name } + listOfNotNull(suggestion).filter { name -> s.categories.none { it.name == name } },
+                ChoiceField("Category", category ?: "No app category", s.categories.map { it.name } + listOfNotNull(suggestion).filter { name -> s.categories.none { it.name == name } },
                     searchable = true, emptyLabel = "categories", label = { it }) { category = it }
                 if (suggestion != null && mapped == null) TextButton(onClick = { category = suggestion }) { Text("Suggested: $suggestion") }
+                TextButton(onClick = { category = null }) { Text("Remove app category") }
             } },
             confirmButton = { TextButton(onClick = {
-                model.setCategory(selectedApp.packageName, category.takeUnless { it == "No app category" }); categoryApp = null
+                model.setCategory(selectedApp.packageName, category); categoryApp = null
             }) { Text("Save") } },
             dismissButton = { TextButton(onClick = { categoryApp = null }) { Text("Cancel") } })
     }

@@ -34,7 +34,11 @@ class AppCategoryControlsTest {
                 rows.value = rows.value.map { if (it.packageName == packageName) it.copy(categoryId = categoryId) else it }
             }
         }
-        val model = AllowListModel(apps, StaticAppCatalog(), ledger = DemoLedger(DemoTransactions()))
+        val ledger = DemoLedger(DemoTransactions())
+        val namedLikeClear = kotlinx.coroutines.runBlocking {
+            ledger.saveCategory(ph.notifly.domain.model.Category(name = "No app category", type = ph.notifly.domain.model.TransactionType.EXPENSE))
+        }
+        val model = AllowListModel(apps, StaticAppCatalog(), ledger = ledger)
         var dark by mutableStateOf(false)
         compose.setContent {
             DisposableEffect(model) { onDispose { model.viewModelScope.cancel() } }
@@ -63,6 +67,10 @@ class AppCategoryControlsTest {
             compose.onNodeWithContentDescription("Category for [TEST] Food delivery with a long app name").performClick()
             compose.onNode(hasText("Shopping") and hasSetTextAction()).performClick()
             compose.onNodeWithText("No app category").performClick()
+            compose.onNodeWithText("Save").performClick()
+            compose.waitUntil { rows.value.first().categoryId == namedLikeClear }
+            compose.onNodeWithContentDescription("Category for [TEST] Food delivery with a long app name").performClick()
+            compose.onNodeWithText("Remove app category").performClick()
             compose.onNodeWithText("Save").performClick()
             compose.waitUntil { rows.value.first().categoryId == null }
         }
