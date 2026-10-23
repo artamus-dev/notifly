@@ -12,4 +12,5 @@ data class AllowedAppEntity(
     val listening: Boolean,
     val capturedCount: Int = 0,
     @ColumnInfo(defaultValue = "0") val finance: Boolean = false,
+    val categoryId: Long? = null,
 )

@@ -9,5 +9,6 @@ interface AllowListRepository {
     suspend fun setListening(packageName: String, listening: Boolean)
     /** Marks an existing package as eligible for account linking without changing listening. */
     suspend fun setFinance(packageName: String, finance: Boolean)
+    suspend fun setCategory(packageName: String, categoryId: Long?)
     suspend fun incrementCapturedCount(packageName: String)
 }

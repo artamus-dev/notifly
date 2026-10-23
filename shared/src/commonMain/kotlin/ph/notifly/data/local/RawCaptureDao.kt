@@ -44,6 +44,9 @@ interface RawCaptureDao : LedgerDao {
     @Query("SELECT EXISTS(SELECT 1 FROM allowed_apps WHERE packageName = :packageName AND finance = 1)")
     suspend fun isFinance(packageName: String): Boolean
 
+    @Query("SELECT c.* FROM categories c JOIN allowed_apps a ON a.categoryId = c.id WHERE a.packageName = :packageName AND a.listening = 1 AND a.finance = 0 AND c.archived = 0 AND c.type = 'EXPENSE' AND NOT EXISTS (SELECT 1 FROM account_apps WHERE packageName = :packageName)")
+    suspend fun appCategory(packageName: String): CategoryEntity?
+
     @Query("SELECT sourceApp FROM raw_captures WHERE id = :id")
     suspend fun sourceAppFor(id: Long): String?
 
@@ -115,8 +118,10 @@ interface RawCaptureDao : LedgerDao {
                     decodeIdentifiers(otherDraft?.identifiers).orEmpty() + decodeIdentifiers(incoming.identifiers).orEmpty()).distinct())))
             otherDraft?.let { deleteDraft(it.id) }
         } else if (accountId != null && (incoming.type != "TRANSFER" || incoming.toAccountId != null) && inbound != null) {
+            val category = if (incoming.type == "EXPENSE") appCategory(incoming.sourceApp) else null
             saveLocally(TransactionEntity(title = incoming.title, amountMinor = incoming.amountMinor, currency = "PHP",
-                type = incoming.type, status = if (incoming.type == "TRANSFER") "CONFIRMED" else "NEEDS_REVIEW", category = if (incoming.type == "TRANSFER") "Transfer" else "Other",
+                type = incoming.type, status = if (incoming.type == "TRANSFER") "CONFIRMED" else "NEEDS_REVIEW", category = if (incoming.type == "TRANSFER") "Transfer" else category?.name ?: "Other",
+                categoryId = category?.id,
                 occurredAtMillis = incoming.occurredAtMillis, sourceApp = incoming.sourceApp,
                 captureId = captureId, note = "", accountId = accountId, toAccountId = incoming.toAccountId,
                 feeMinor = if (incoming.type == "TRANSFER") incoming.feeMinor else 0, identifiers = incoming.identifiers))

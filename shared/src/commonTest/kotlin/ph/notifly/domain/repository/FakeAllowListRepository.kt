@@ -27,6 +27,10 @@ class FakeAllowListRepository : AllowListRepository {
         store.update { list -> list.map { if (it.packageName == packageName) it.copy(finance = finance) else it } }
     }
 
+    override suspend fun setCategory(packageName: String, categoryId: Long?) {
+        store.update { list -> list.map { if (it.packageName == packageName && it.listening && !it.finance) it.copy(categoryId = categoryId) else it } }
+    }
+
     override suspend fun incrementCapturedCount(packageName: String) {
         store.update { list ->
             list.map {

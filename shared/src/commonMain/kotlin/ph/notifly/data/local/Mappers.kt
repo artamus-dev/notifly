@@ -116,6 +116,7 @@ fun AllowedAppEntity.toDomain() = AllowedApp(
     listening = listening,
     capturedCount = capturedCount,
     finance = finance,
+    categoryId = categoryId,
 )
 
 fun AllowedApp.toEntity() = AllowedAppEntity(
@@ -125,4 +126,5 @@ fun AllowedApp.toEntity() = AllowedAppEntity(
     listening = listening,
     capturedCount = capturedCount,
     finance = finance,
+    categoryId = categoryId,
 )

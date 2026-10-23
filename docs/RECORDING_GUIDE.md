@@ -18,6 +18,20 @@ does today; code references are given so the guide can be checked against the co
 A credit card added as an account is one of **your** accounts. It holds debt instead
 of money, but it is still an account. Paying it from your bank is a **transfer**.
 
+## Categories from non-finance apps
+
+In **Settings → Allowed apps**, enable an app, then choose its **Category**. Food,
+shopping, delivery and clothing apps can offer a suggestion; accepting it saves
+the mapping and creates that expense category if needed. Unknown apps can use any
+active expense category. Choose **Remove app category** to remove a mapping.
+
+New expense captures use the mapped category. Captures needing an account receive
+it when first opened for review. A category you edit on a transaction or in an
+unfinished review takes precedence; changing a mapping never rewrites saved rows.
+Income, transfers, finance apps and apps linked to financial accounts keep their
+existing behavior. Archived or deleted categories are no longer applied. Captures
+still need review and do not affect the headline balance until confirmed.
+
 ## Credit cards
 
 ### How a card account behaves

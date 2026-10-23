@@ -7,4 +7,5 @@ data class AllowedApp(
     val listening: Boolean,
     val capturedCount: Int = 0,
     val finance: Boolean = false,
+    val categoryId: Long? = null,
 )

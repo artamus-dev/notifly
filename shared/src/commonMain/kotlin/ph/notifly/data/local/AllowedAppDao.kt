@@ -26,6 +26,9 @@ interface AllowedAppDao {
     @Query("UPDATE allowed_apps SET finance = :finance WHERE packageName = :packageName")
     suspend fun setFinance(packageName: String, finance: Boolean)
 
+    @Query("UPDATE allowed_apps SET categoryId = :categoryId WHERE packageName = :packageName AND listening = 1 AND finance = 0 AND NOT EXISTS (SELECT 1 FROM account_apps WHERE packageName = :packageName) AND (:categoryId IS NULL OR EXISTS (SELECT 1 FROM categories WHERE id = :categoryId AND archived = 0 AND type = 'EXPENSE'))")
+    suspend fun setCategory(packageName: String, categoryId: Long?)
+
     @Query("UPDATE allowed_apps SET capturedCount = capturedCount + 1 WHERE packageName = :packageName")
     suspend fun incrementCapturedCount(packageName: String)
 }

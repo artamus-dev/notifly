@@ -6,11 +6,63 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.test.*
 import ph.notifly.data.catalog.StaticAppCatalog
 import ph.notifly.domain.model.AllowedApp
+import ph.notifly.domain.model.suggestedCategory
 import ph.notifly.domain.repository.FakeAllowListRepository
 import kotlin.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AllowListModelTest {
+    @Test fun archivedSuggestionExplainsHowToRestoreItWithoutCreatingADuplicate() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repository = FakeAllowListRepository().apply { seed(AllowedApp("test.food", "[TEST] Food", "Other", true)) }
+        val ledger = DemoLedger(DemoTransactions())
+        val food = ledger.observeCategories().value.first { it.name == "Food" }
+        ledger.saveCategory(food.copy(archived = true))
+        val model = AllowListModel(repository, StaticAppCatalog(), ledger = ledger)
+        val events = mutableListOf<UiEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.state.collect() }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.events.collect { events += it } }
+        try {
+            runCurrent()
+            var result: String? = null
+            model.setCategory("test.food", "Food") { result = it }.join(); runCurrent()
+            assertEquals("Food is archived. Restore it in Categories or choose another category.", result)
+            assertEquals("Food is archived. Restore it in Categories or choose another category.", (events.single() as UiEvent.Message).text)
+            assertEquals(1, ledger.observeCategories().value.count { it.name == "Food" })
+            assertNull(model.state.value.apps.single().categoryId)
+        } finally { model.viewModelScope.cancel(); runCurrent(); Dispatchers.resetMain() }
+    }
+
+    @Test fun suggestionsCoverKnownAppKindsAndLeaveUnknownAndFinanceAppsAlone() {
+        listOf("Foodpanda" to "Food", "Shopee" to "Shopping", "Lalamove" to "Delivery", "Zalora" to "Clothing").forEach { (label, category) ->
+            val app = AllowedApp("test.app", label, "Other", true)
+            assertEquals(category, app.suggestedCategory())
+            assertNull(app.copy(finance = true).suggestedCategory())
+        }
+        assertNull(AllowedApp("test.unknown", "[TEST] Unknown", "Other", true).suggestedCategory())
+    }
+
+    @Test fun acceptingSuggestionCreatesMissingCategoryAndMappingCanBeCleared() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repository = FakeAllowListRepository().apply {
+            seed(AllowedApp("test.delivery", "[TEST] Delivery", "Other", true))
+        }
+        val ledger = DemoLedger(DemoTransactions())
+        val model = AllowListModel(repository, StaticAppCatalog(), ledger = ledger)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.state.collect() }
+        try {
+            runCurrent()
+            assertNull(model.state.value.apps.single().categoryId)
+            var saved = false
+            model.setCategory("test.delivery", "Delivery") { saved = it == null }.join(); runCurrent()
+            assertTrue(saved)
+            val category = model.state.value.categories.single { it.name == "Delivery" }
+            assertEquals(category.id, model.state.value.apps.single().categoryId)
+            model.setCategory("test.delivery", null).join(); runCurrent()
+            assertNull(model.state.value.apps.single().categoryId)
+        } finally { model.viewModelScope.cancel(); runCurrent(); Dispatchers.resetMain() }
+    }
+
     private val apps = arrayOf(
         AllowedApp("bank.z", "Bank", "Bank", false),
         AllowedApp("bank.a", "Bank", "Bank", true, finance = true),
