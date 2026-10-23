@@ -26,6 +26,38 @@ import kotlin.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ScreenModelsTest {
+    @Test fun draftAppCategoryPrefillsOnceAndManualCategorySurvivesReopening() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val transactions = DemoTransactions()
+            val ledger = DemoLedger(transactions)
+            val categories = ledger.observeCategories().first()
+            val food = categories.first { it.name == "Food" }
+            val shopping = categories.first { it.name == "Shopping" }
+            val apps = FakeAllowListRepository().apply {
+                seed(AllowedApp("com.paymaya", "[TEST] Food", "Other", true, categoryId = food.id))
+            }
+            val draft = ledger.observeDrafts().first().single()
+            ledger.observeAccounts().first().filter { draft.sourceApp in it.linkedApps }.forEach {
+                ledger.saveAccount(it.copy(linkedApps = it.linkedApps - draft.sourceApp, primaryApps = it.primaryApps - draft.sourceApp))
+            }
+            apps.seed(AllowedApp(draft.sourceApp, "[TEST] Food", "Other", true, categoryId = food.id))
+            val editor = EditorModel(transactions, 0, ledger = ledger, apps = apps, draftId = draft.id)
+            runCurrent()
+            assertEquals("Food", editor.state.value.category)
+            editor.edit(category = "Shopping", accountId = 1)
+            apps.setCategory(draft.sourceApp, food.id); runCurrent()
+            assertEquals("Shopping", editor.state.value.category)
+            editor.save(); runCurrent()
+            val saved = transactions.observeAll().first().first { it.title == draft.title }
+            assertEquals(shopping.id, saved.categoryId)
+            val reopened = EditorModel(transactions, saved.id, ledger = ledger, apps = apps)
+            runCurrent()
+            assertEquals("Shopping", reopened.state.value.category)
+            editor.viewModelScope.cancel(); reopened.viewModelScope.cancel()
+        } finally { Dispatchers.resetMain() }
+    }
+
     @Test fun identifierSearchFindsValuesAndEditingPreservesThem() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {

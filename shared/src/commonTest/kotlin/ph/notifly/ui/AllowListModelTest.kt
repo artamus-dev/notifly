@@ -6,11 +6,40 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.test.*
 import ph.notifly.data.catalog.StaticAppCatalog
 import ph.notifly.domain.model.AllowedApp
+import ph.notifly.domain.model.suggestedCategory
 import ph.notifly.domain.repository.FakeAllowListRepository
 import kotlin.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AllowListModelTest {
+    @Test fun suggestionsCoverKnownAppKindsAndLeaveUnknownAndFinanceAppsAlone() {
+        listOf("Foodpanda" to "Food", "Shopee" to "Shopping", "Lalamove" to "Delivery", "Zalora" to "Clothing").forEach { (label, category) ->
+            val app = AllowedApp("test.app", label, "Other", true)
+            assertEquals(category, app.suggestedCategory())
+            assertNull(app.copy(finance = true).suggestedCategory())
+        }
+        assertNull(AllowedApp("test.unknown", "[TEST] Unknown", "Other", true).suggestedCategory())
+    }
+
+    @Test fun acceptingSuggestionCreatesMissingCategoryAndMappingCanBeCleared() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repository = FakeAllowListRepository().apply {
+            seed(AllowedApp("test.delivery", "[TEST] Delivery", "Other", true))
+        }
+        val ledger = DemoLedger(DemoTransactions())
+        val model = AllowListModel(repository, StaticAppCatalog(), ledger = ledger)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.state.collect() }
+        try {
+            runCurrent()
+            assertNull(model.state.value.apps.single().categoryId)
+            model.setCategory("test.delivery", "Delivery").join(); runCurrent()
+            val category = model.state.value.categories.single { it.name == "Delivery" }
+            assertEquals(category.id, model.state.value.apps.single().categoryId)
+            model.setCategory("test.delivery", null).join(); runCurrent()
+            assertNull(model.state.value.apps.single().categoryId)
+        } finally { model.viewModelScope.cancel(); runCurrent(); Dispatchers.resetMain() }
+    }
+
     private val apps = arrayOf(
         AllowedApp("bank.z", "Bank", "Bank", false),
         AllowedApp("bank.a", "Bank", "Bank", true, finance = true),

@@ -343,11 +343,11 @@ fun NotiflyApp(
                 AppDestination("Assign accounts", snackbar, onBack = onBack, maxWidth = FormWidth) { AccountReviewScreen(m) }
             },
             "allow-list" to { onBack ->
-                val m = viewModel(key = "settings-pane-allow-list") { AllowListModel(apps, catalog) }; Events(m, handle)
+                val m = viewModel(key = "settings-pane-allow-list") { AllowListModel(apps, catalog, ledger = ledger) }; Events(m, handle)
                 AppDestination("Allowed apps", snackbar, onBack = onBack, maxWidth = FormWidth) { AllowListScreen(m) }
             },
             "finance-apps" to { onBack ->
-                val m = viewModel(key = "settings-pane-finance-apps") { AllowListModel(apps, catalog, finance = true) }; Events(m, handle)
+                val m = viewModel(key = "settings-pane-finance-apps") { AllowListModel(apps, catalog, finance = true, ledger = ledger) }; Events(m, handle)
                 AppDestination("Finance apps", snackbar, onBack = onBack, maxWidth = FormWidth) { AllowListScreen(m) }
             },
             "log" to { onBack ->
@@ -582,7 +582,7 @@ fun NotiflyApp(
                 composable("budgets") { settingsPaneBodies.getValue("budgets").invoke { if (!nav.popBackStack()) navigation.navigate("home") } }
                 composable("pay-schedule") { settingsPaneBodies.getValue("pay-schedule").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
                 composable("allow-list") { settingsPaneBodies.getValue("allow-list").invoke { if (!nav.popBackStack()) navigation.navigate("home") } }
-                composable("choose-apps") { val m = viewModel { AllowListModel(apps, catalog) }; Events(m, handle)
+                composable("choose-apps") { val m = viewModel { AllowListModel(apps, catalog, ledger = ledger) }; Events(m, handle)
                     val finish = viewModel { OnboardingModel(preferences) }; Events(finish, handle)
                     val setup = viewModel(key = "choose-apps-setup") { AccountSetupModel(catalog, ledger, apps, null) }
                     val setupState by setup.state.collectAsState()

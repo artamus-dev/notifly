@@ -48,6 +48,7 @@ class CaptureAlertsTest {
         override suspend fun isAllowed(packageName: String) = listening
         override suspend fun setListening(packageName: String, listening: Boolean) = Unit
         override suspend fun setFinance(packageName: String, finance: Boolean) = Unit
+        override suspend fun setCategory(packageName: String, categoryId: Long?) = Unit
         override suspend fun incrementCapturedCount(packageName: String) = Unit
     }
     private val manager get() = ApplicationProvider.getApplicationContext<Application>().getSystemService(NotificationManager::class.java)

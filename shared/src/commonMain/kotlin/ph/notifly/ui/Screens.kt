@@ -1909,6 +1909,24 @@ internal fun <T> List<T>.mergeSameProject(uniqueId: (T) -> String, nameAndLicenc
 @Composable
 fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
     val s by model.state.collectAsState()
+    var categoryApp by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedApp = s.apps.find { it.packageName == categoryApp && it.listening && !it.finance && it.packageName !in s.accountApps }
+    if (selectedApp != null) {
+        val mapped = s.categories.find { it.id == selectedApp.categoryId }
+        val suggestion = selectedApp.suggestedCategory()
+        var category by rememberSaveable(selectedApp.packageName) { mutableStateOf(mapped?.name ?: "No app category") }
+        AlertDialog(onDismissRequest = { categoryApp = null }, title = { Text("Category for ${selectedApp.label}") },
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                Text("Used for new expense captures. You can change each transaction during review.")
+                ChoiceField("Category", category, listOf("No app category") + s.categories.map { it.name } + listOfNotNull(suggestion).filter { name -> s.categories.none { it.name == name } },
+                    searchable = true, emptyLabel = "categories", label = { it }) { category = it }
+                if (suggestion != null && mapped == null) TextButton(onClick = { category = suggestion }) { Text("Suggested: $suggestion") }
+            } },
+            confirmButton = { TextButton(onClick = {
+                model.setCategory(selectedApp.packageName, category.takeUnless { it == "No app category" }); categoryApp = null
+            }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { categoryApp = null }) { Text("Cancel") } })
+    }
     val searchField = rememberTextFieldState(s.query)
     val searchBar = rememberSearchBarState()
     val scope = rememberCoroutineScope()
@@ -1965,14 +1983,24 @@ fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
     LazyColumn(Modifier.weight(1f)) {
         items(s.apps, key = { it.packageName }, contentType = { "app" }) { app ->
             val checked = with(model) { app.isChecked() }
+            val canMap = !s.finance && app.listening && !app.finance && app.packageName !in s.accountApps
             // A Switch is drawn, so TalkBack must announce a switch rather than the checked ListItem's checkbox.
             ListItem(
-                headlineContent = { Text(app.label) },
-                modifier = Modifier.toggleable(checked, role = androidx.compose.ui.semantics.Role.Switch) { model.toggle(app) },
+                headlineContent = { Text(app.label, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                modifier = if (canMap) Modifier else Modifier.toggleable(checked, role = androidx.compose.ui.semantics.Role.Switch) { model.toggle(app) },
                 colors = plain,
                 leadingContent = { AppIcon(app.packageName, app.label) },
                 supportingContent = { Text(s.suggested[app.packageName]?.suggestion() ?: "${app.kind} · ${app.capturedCount} captures") },
-                trailingContent = { Switch(checked, onCheckedChange = null) },
+                trailingContent = { Column(horizontalAlignment = Alignment.End) {
+                    if (canMap) IconTooltip("Category for ${app.label}") {
+                        TextButton(onClick = { categoryApp = app.packageName }, modifier = Modifier.widthIn(max = 112.dp)
+                            .semantics { contentDescription = "Category for ${app.label}" }) {
+                            Text(s.categories.find { it.id == app.categoryId }?.name ?: "Category", maxLines = 1)
+                        }
+                    }
+                    Switch(checked, onCheckedChange = if (canMap) { { model.toggle(app); Unit } } else null,
+                        modifier = if (canMap) Modifier.semantics { contentDescription = "Capture ${app.label}" } else Modifier)
+                } },
             )
         }
         if (s.apps.isEmpty()) item {

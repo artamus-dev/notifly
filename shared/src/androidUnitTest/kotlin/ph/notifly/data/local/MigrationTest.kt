@@ -30,12 +30,17 @@ class MigrationTest {
                 for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
             }
             sqlite.execSQL("INSERT INTO debts(id,name,counterparty,direction,kind,principalMinor,totalPayableMinor,paidBeforeMinor,note,createdAtMillis,feeMinor,feeUpfront) VALUES (1,'[TEST] IOU','','I_OWE','OPEN',1000000,1000000,0,'',0,0,0)")
+            sqlite.execSQL("INSERT INTO allowed_apps(packageName,label,kind,listening,capturedCount,finance) VALUES ('test.app','[TEST] App','Other',1,3,0)")
             sqlite.version = 24
         }
         val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
             .addMigrations(*databaseMigrations).build()
         try {
             assertEquals("[TEST] IOU", db.debtDao().byId(1)!!.name)
+            val app = db.allowedAppDao().observeAll().first().single()
+            assertEquals(null, app.categoryId)
+            assertEquals(3, app.capturedCount)
+            assertTrue(app.listening)
             assertEquals(emptyList(), db.goalDao().observeGoals().first())
             val goalId = db.goalDao().upsert(GoalEntity(name = "[TEST] Goal", targetMinor = 100_000, plan = "BY_CONTRIBUTION", deadlineDay = null,
                 perCadenceMinor = 1_000, cadence = "EVERY_PAYDAY", accountId = null, remind = true, paused = false, remindedForDay = null,

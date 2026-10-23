@@ -23,6 +23,8 @@ class AllowListRepositoryImpl(
     override suspend fun setFinance(packageName: String, finance: Boolean) =
         dao.setFinance(packageName, finance)
 
+    override suspend fun setCategory(packageName: String, categoryId: Long?) = dao.setCategory(packageName, categoryId)
+
     override suspend fun incrementCapturedCount(packageName: String) =
         dao.incrementCapturedCount(packageName)
 }

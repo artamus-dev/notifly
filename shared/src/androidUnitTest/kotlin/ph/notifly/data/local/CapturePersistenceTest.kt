@@ -18,6 +18,35 @@ import kotlin.time.Duration.Companion.seconds
 
 @RunWith(RobolectricTestRunner::class)
 class CapturePersistenceTest {
+    @Test fun appMappingCategorizesNewCapturesButFinanceAndManualEditsStayUnchanged() = runTest {
+        val db = Room.inMemoryDatabaseBuilder<AppDatabase>(ApplicationProvider.getApplicationContext())
+            .setDriver(AndroidSQLiteDriver()).build()
+        try {
+            db.seedTestAccounts()
+            db.ledgerDao().seedCategories()
+            val food = db.ledgerDao().categories().first { it.name == "Food" }
+            db.allowedAppDao().upsert(AllowedAppEntity("test.food", "[TEST] Food", "Other", true, categoryId = food.id))
+            val captures = CaptureRepositoryImpl(db.rawCaptureDao(), database = db)
+            val transactions = ph.notifly.data.repository.TransactionRepositoryImpl(db.transactionDao())
+            val now = Clock.System.now()
+            val capture = RawCapture(sourceApp = "[TEST] Food", capturedAt = now, body = null, result = CaptureResult.PARSED,
+                reason = "Parsed", fingerprint = "mapped")
+            val tx = Transaction(title = "[TEST] Order", amountMinor = 1250, type = TransactionType.EXPENSE,
+                status = TransactionStatus.NEEDS_REVIEW, category = "Other", occurredAt = now,
+                sourceApp = "test.food", captureId = null, accountId = 1)
+            captures.recordParsed(capture, tx)
+            val mapped = transactions.observeAll().first().single()
+            assertEquals("Food", mapped.category)
+            assertEquals(food.id, mapped.categoryId)
+            assertEquals(TransactionStatus.NEEDS_REVIEW, mapped.status)
+            transactions.upsert(mapped.copy(category = "Other", categoryId = null))
+            assertEquals("Other", transactions.byId(mapped.id)?.category)
+            db.allowedAppDao().setFinance("test.food", true)
+            captures.recordParsed(capture.copy(fingerprint = "finance"), tx.copy(title = "[TEST] Finance"))
+            assertEquals("Other", transactions.observeAll().first().first { it.title == "[TEST] Finance" }.category)
+        } finally { db.close() }
+    }
+
     @Test fun nullableIdentifiersRoundTripAcrossDraftsTransfersAndRetention() = runTest {
         val db = Room.inMemoryDatabaseBuilder<AppDatabase>(ApplicationProvider.getApplicationContext())
             .setDriver(AndroidSQLiteDriver()).build()

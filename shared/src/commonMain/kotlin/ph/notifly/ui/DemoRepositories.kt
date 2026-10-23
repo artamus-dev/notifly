@@ -167,6 +167,9 @@ class DemoAllowList : AllowListRepository {
     override suspend fun setFinance(packageName: String, finance: Boolean) {
         rows.value = rows.value.map { if (it.packageName == packageName) it.copy(finance = finance) else it }
     }
+    override suspend fun setCategory(packageName: String, categoryId: Long?) {
+        rows.value = rows.value.map { if (it.packageName == packageName && it.listening && !it.finance) it.copy(categoryId = categoryId) else it }
+    }
     override suspend fun incrementCapturedCount(packageName: String) {
         rows.value = rows.value.map { if (it.packageName == packageName) it.copy(capturedCount = it.capturedCount + 1) else it }
     }

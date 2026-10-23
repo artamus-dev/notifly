@@ -728,8 +728,11 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     if (draftId != null && draft == null) { mutableState.value = state.value.copy(ready = false, error = "Draft no longer exists."); emit(Unit); return@flow }
                     if (draft != null) {
                         val local = draft.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault())
+                        val mapped = apps.observeAll().first().mappedCategory(draft.sourceApp, draft.type,
+                            ledger.observeCategories().first(), ledger.observeAccounts().first().flatMap { it.linkedApps }.toSet())
                         mutableState.value = state.value.copy(fromDraft = true, opened = null, title = draft.title, amount = amountText(draft.amountMinor),
-                            type = draft.type, category = if (draft.type == TransactionType.TRANSFER) "Transfer" else "Other",
+                            type = draft.type, category = if (draft.type == TransactionType.TRANSFER) "Transfer" else mapped?.name ?: "Other",
+                            categoryId = mapped?.id,
                             accountId = if (draft.type == TransactionType.TRANSFER && draft.inbound == true) null else draft.accountId,
                             toAccountId = if (draft.type == TransactionType.TRANSFER && draft.inbound == true) draft.accountId else draft.toAccountId,
                             sourceApp = draft.sourceApp, captureId = draft.captureId, date = local.date.toString(),
@@ -1220,12 +1223,13 @@ data class AllowListState(
     val checked: Int = 0, val suggestions: List<AllowedApp> = emptyList(), val selectedPackage: String? = null,
     /** Installed apps the catalog knows, with their catalog entry. */
     val suggested: Map<String, CatalogApp> = emptyMap(),
+    val categories: List<Category> = emptyList(), val accountApps: Set<String> = emptySet(),
 )
 private data class AppSearch(val query: String = "", val selectedPackage: String? = null)
 /** In finance mode, only allowed apps are eligible, including search suggestions. */
 @OptIn(kotlinx.coroutines.FlowPreview::class)
 class AllowListModel(private val repository: AllowListRepository, private val catalog: AppCatalogRepository,
-    private val finance: Boolean = false) : ScreenModel() {
+    private val finance: Boolean = false, private val ledger: LedgerRepository? = null) : ScreenModel() {
     private val search = MutableStateFlow(AppSearch())
     // Keep initial enabled packages pinned until this model is recreated.
     private var pinned: Set<String>? = null
@@ -1243,7 +1247,24 @@ class AllowListModel(private val repository: AllowListRepository, private val ca
         val suggested = apps.mapNotNull { a -> byPackage[a.packageName]?.let { a.packageName to it } }.toMap()
         AllowListState(visible.sortedWith(compareBy({ it.packageName !in p }, { it.packageName !in suggested })), settled.query, finance,
             apps.count { it.isChecked() }, suggestions, current.selectedPackage, suggested)
+    }.combine(ledger?.observeCategories() ?: flowOf(emptyList())) { state, categories ->
+        state.copy(categories = categories.filter { !it.archived && it.type == TransactionType.EXPENSE })
+    }.combine(ledger?.observeAccounts() ?: flowOf(emptyList())) { state, accounts ->
+        state.copy(accountApps = accounts.flatMap { it.linkedApps }.toSet())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AllowListState(finance = finance))
+    fun setCategory(packageName: String, name: String?) = work {
+        val app = repository.observeAll().first().find { it.packageName == packageName } ?: return@work
+        require(app.listening && !app.finance && packageName !in state.value.accountApps) { "Choose an allowed non-finance app." }
+        val category = name?.let { value ->
+            val categories = ledger?.observeCategories()?.first().orEmpty()
+            categories.find { it.name == value && it.type == TransactionType.EXPENSE && !it.archived }?.id
+                ?: run {
+                    require(value == app.suggestedCategory()) { "Choose an active expense category." }
+                    checkNotNull(ledger).saveCategory(Category(name = value, type = TransactionType.EXPENSE))
+                }
+        }
+        repository.setCategory(packageName, category)
+    }
     fun AllowedApp.isChecked() = if (this@AllowListModel.finance) finance else listening
     fun toggle(app: AllowedApp) = work {
         val known = catalog.observe().value.find { it.packageName == app.packageName }?.takeIf { it.finance }
