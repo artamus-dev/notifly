@@ -201,6 +201,30 @@ class CapturePersistenceTest {
             assertEquals(0L, db.transactionDao().observeConfirmedNetMinor().first())
         } finally { db.close() }
     }
+
+    @Test fun mergedTransferKeepsOutboundFeeInEitherArrivalOrder() = runTest {
+        for (outboundFirst in listOf(true, false)) {
+            val db = transferDb()
+            try {
+                db.seedTestAccounts()
+                val captures = CaptureRepositoryImpl(db.rawCaptureDao())
+                val at = Clock.System.now()
+                suspend fun add(inbound: Boolean, key: String) {
+                    val accountId = if (inbound) 2L else 1L
+                    captures.recordDraft(
+                        RawCapture(sourceApp = "Bank", capturedAt = at, body = null, result = CaptureResult.NEEDS_REVIEW,
+                            reason = "Parsed", fingerprint = key),
+                        CapturedDraft(title = "Transfer", amountMinor = 50000, type = TransactionType.TRANSFER,
+                            inbound = inbound, occurredAt = at, sourceApp = if (inbound) "com.maribank" else "com.maya",
+                            accountId = accountId, feeMinor = if (inbound) 0 else 250),
+                    )
+                }
+                if (outboundFirst) { add(false, "out-first"); add(true, "in-second") }
+                else { add(true, "in-first"); add(false, "out-second") }
+                assertEquals(250L, db.transactionDao().observeAll().first().single().feeMinor)
+            } finally { db.close() }
+        }
+    }
     @Test fun capturedTransferWithBothEndsIsStoredConfirmed() = runTest {
         val db = transferDb()
         try {

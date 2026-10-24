@@ -15,8 +15,8 @@ interface BillDao {
     @Query("SELECT * FROM bill_payments WHERE id = :id") suspend fun paymentById(id: Long): BillPaymentEntity?
     @Query("SELECT * FROM bill_payments WHERE billId = :id") suspend fun paymentsFor(id: Long): List<BillPaymentEntity>
     /** Returns one other confirmed bill with an exact app match and a case-insensitive name match, or null. */
-    @Query("SELECT * FROM bills WHERE status = 'CONFIRMED' AND id != :excluding AND sourceApp = :sourceApp AND name = :name COLLATE NOCASE LIMIT 1")
-    suspend fun activeFrom(sourceApp: String, name: String, excluding: Long): BillEntity?
+    @Query("SELECT * FROM bills WHERE status = 'CONFIRMED' AND id != :excluding AND sourceApp = :sourceApp AND name = :name COLLATE NOCASE AND (repeats != 'ONCE' OR startsOnDay = :startsOnDay) LIMIT 1")
+    suspend fun activeFrom(sourceApp: String, name: String, excluding: Long, startsOnDay: Long): BillEntity?
     /** Counts bills of any status matching the app, case-insensitive name, and start date in epoch days. */
     @Query("SELECT COUNT(*) FROM bills WHERE sourceApp = :sourceApp AND name = :name COLLATE NOCASE AND startsOnDay = :day")
     suspend fun duplicates(sourceApp: String, name: String, day: Long): Int
@@ -45,7 +45,7 @@ interface BillDao {
     @androidx.room.Transaction
     suspend fun confirm(id: Long) {
         val draft = byId(id) ?: return
-        val existing = draft.sourceApp?.let { activeFrom(it, draft.name, id) }
+        val existing = draft.sourceApp?.let { activeFrom(it, draft.name, id, draft.startsOnDay) }
         if (existing == null) { markConfirmed(id); return }
         val updated = existing.copy(amountMinor = draft.amountMinor, remindedForDay = null)
         save(updated)

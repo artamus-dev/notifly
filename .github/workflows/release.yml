@@ -71,6 +71,7 @@ jobs:
 
       - name: Build signed release
         env:
+          NOTIFLY_RUN_NUMBER: ${{ github.run_number }}
           KEYSTORE_FILE: ${{ github.workspace }}/release.keystore
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -83,7 +84,7 @@ jobs:
           GRADLE_OPTS: >-
             -Dorg.gradle.jvmargs=-Xmx2560M
             -Dkotlin.daemon.jvmargs=-Xmx2048M
-        run: ./gradlew :shared:exportLibraryDefinitions bundleRelease assembleRelease
+        run: NOTIFLY_VERSION_CODE=$((NOTIFLY_RUN_NUMBER + 1)) ./gradlew :shared:exportLibraryDefinitions bundleRelease assembleRelease
 
       - name: Name APK
         run: cp app/build/outputs/apk/release/app-release.apk "notifly-${{ github.ref_name }}.apk"

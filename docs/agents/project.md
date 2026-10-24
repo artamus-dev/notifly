@@ -58,8 +58,8 @@ imports. Repositories are interfaces in domain, implemented in data.
 - Notification access is special access; there is no permission dialog.
 - The listener binding drops on app update — call `requestRebind()` and surface
   real connection state rather than assuming it is alive.
-- Apps update one notification in place, so the same `sbn.key` arrives repeatedly.
-  `NotificationCaptureService` dedupes on key + content hash.
+- Capture identity distinguishes reconnect replays from later identical postings.
+  Before changing fingerprints or receipt retention, read [Capture](security.md#capture).
 - `QUERY_ALL_PACKAGES` needs a declared Play Store justification.
 
 ## Known issues

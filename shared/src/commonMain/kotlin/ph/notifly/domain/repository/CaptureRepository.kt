@@ -6,6 +6,7 @@ import ph.notifly.domain.model.RawCapture
 
 interface CaptureRepository {
     fun observeLog(filter: CaptureResult? = null): Flow<List<RawCapture>>
+    suspend fun hasReceipt(fingerprint: String): Boolean
     suspend fun record(capture: RawCapture): Long
     suspend fun recordDraft(capture: RawCapture, draft: ph.notifly.domain.model.CapturedDraft): Long
     /**

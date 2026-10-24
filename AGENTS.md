@@ -46,8 +46,9 @@ Notifications are parsed on-device only from explicitly allowed apps.
   scoped XML exceptions and platform boundaries. Project rules override generic skills.
 - Lists: read `docs/MD3_LIST.md` before any list change; reuse `TransactionRow` patterns.
 - Icons: follow `docs/MD_ICONS.md`; use generated Material Symbols resources.
-- Build, test, device recovery, screenshots, delegation, handoff or PR work:
-  read `docs/agents/workflow.md`. Use pinned dependencies and the committed wrapper.
+- Database migrations, worktree switching, builds, tests, device recovery, screenshots,
+  delegation, handoffs and PRs: read `docs/agents/workflow.md`.
+  Use pinned dependencies and the committed wrapper.
 - Unfixed bugs or accepted visible limitations: use `KNOWN_ISSUES.md` format and
   next unused ID. Move fixed entries to Resolved with release version; preserve history.
 - Security reviews or changes to lock, backup, capture, export or telemetry code: read

@@ -176,11 +176,13 @@ class DemoAllowList : AllowListRepository {
 }
 
 class DemoCaptures : CaptureRepository {
+    private val receipts = mutableSetOf<String>()
     private val transactions = DemoTransactions()
     override suspend fun recordDraft(capture: RawCapture, draft: CapturedDraft): Long = record(capture)
     override suspend fun recordBill(capture: RawCapture, bill: Bill): Long = record(capture)
     override suspend fun recordParsed(capture: RawCapture, transaction: Transaction): Long {
         val id = record(capture)
+        if (id == -1L) return id
         transactions.upsert(transaction.copy(captureId = id))
         return id
     }
@@ -192,7 +194,9 @@ class DemoCaptures : CaptureRepository {
     override fun observeLog(filter: CaptureResult?) = rows.map { list ->
         list.filter { filter == null || it.result == filter }.sortedByDescending { it.capturedAt }
     }
+    override suspend fun hasReceipt(fingerprint: String) = fingerprint in receipts
     override suspend fun record(capture: RawCapture): Long {
+        capture.fingerprint?.let { if (!receipts.add(it)) return -1L }
         val id = (rows.value.maxOfOrNull { it.id } ?: 0) + 1
         rows.value = rows.value + capture.copy(id = id)
         return id

@@ -132,12 +132,31 @@ and [Apple account deletion](https://developer.apple.com/help/app-review/guideli
 
 These checks are pending; this documentation change does not claim they passed.
 
+## Release numbering
+
+The displayed version comes from the release tag or `VERSION`; Android update ordering
+uses `versionCode`. `app/build.gradle.kts` reads `NOTIFLY_VERSION_CODE` as a positive
+`Int`, with `1` as the local-build default. Local builds do not allocate release codes.
+
+`.github/workflows/release.yml` sets that variable to the workflow's `github.run_number`
+plus one. Codes follow release-run creation order, independently of worktree names,
+commit counts and merge order. Rerunning a run retains its code; start a new run for a
+new release. If replacing the workflow resets numbering, adjust the code allocation
+above the highest distributed code before publishing.
+
+Before publication, inspect the generated APK metadata
+(`app/build/outputs/apk/release/output-metadata.json`) and the bundle's version code.
+The new code must exceed the highest distributed code; check this even when runs finish
+or drafts are published out of order. A version code orders installations, not schema
+migrations: follow [Database worktrees](agents/workflow.md#database-worktrees) for compatibility.
+
 ## Release gates
 
 - Publish the final privacy-policy URL and operator contact information.
 - Supply signing credentials through the existing CI secrets; never commit a keystore.
 - Enrol in Play App Signing so Google holds the app signing key. Keep the upload key
   offline except when CI or a release needs it.
+- Verify the artifact's [release numbering](#release-numbering) before publishing.
 - Install and run the minified release on a real device. Verify Room, DataStore,
   Koin initialization, CRUD, permission return, listener rebind, and app upgrades.
 - Test GCash and Maya delivery, repeated updates, disabled apps, raw-text retention,
