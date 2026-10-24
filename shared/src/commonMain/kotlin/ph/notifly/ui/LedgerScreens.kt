@@ -35,6 +35,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.KeyboardType
@@ -333,6 +334,7 @@ fun AccountsScreen(model: LedgerSettingsModel) {
                 SettingsRow(account.name, account.type.name.lowercase().replaceFirstChar { it.uppercase() } +
                     (account.lastFour?.let { " · Ending $it" } ?: "") + if (account.archived) " · Archived" else "",
                     onClick = { model.navigate("account/${account.id}") },
+                    leadingContent = { AccountIcon(account, if (account.archived) Modifier.alpha(0.38f) else Modifier, size = 40.dp) },
                     trailingContent = { IconToggleButton(checked = account.pinned, onCheckedChange = { model.setPinned(account, it) }) {
                         Icon(painterResource(if (account.pinned) Res.drawable.symbol_star_filled else Res.drawable.symbol_star),
                             contentDescription = if (account.pinned) "Unpin ${account.name}" else "Pin ${account.name}")
