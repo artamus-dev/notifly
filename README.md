@@ -81,7 +81,7 @@ flowchart LR
 2. **Pick your apps.** notifly suggests the finance apps it recognises and only reads notification text from apps you allow-list.
 3. **Review and confirm.** Each captured payment shows up as a draft. Confirm it, edit it, or delete it.
 
-Apps often update one notification in place, so capture dedupes on notification key and content hash. If notifly can't find an amount, it doesn't create a transaction. It never guesses one. Transfers between your own accounts are the one exception to review: they move money between your accounts, so they're confirmed when saved.
+Replaying the same notification posting creates no duplicate. Identical text in a later posting can create a new draft; the [capture identity rules](docs/agents/security.md#capture) explain upgrade compatibility. If notifly can't find an amount, it doesn't create a transaction. It never guesses one. Transfers between your own accounts are the one exception to review: they move money between your accounts, so they're confirmed when saved.
 
 ## Privacy
 
@@ -106,6 +106,9 @@ notifly is not on the Play Store yet.
 - **From source:** build and install a debug APK yourself (see below).
 
 **Requirements:** Android 8.0 (API 26) or newer.
+
+When switching source builds or worktrees on one installation, follow the
+[database compatibility procedure](docs/agents/workflow.md#database-worktrees).
 
 > [!NOTE]
 > iOS isn't supported, and that won't change with more work: iOS has no API for reading other apps' notifications. The iOS targets exist only to keep the shared code platform-neutral.
@@ -162,6 +165,10 @@ Release builds read each value from a Gradle property (for example in `~/.gradle
 | | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | Optional mapping upload and CI release registration |
 
 If the signing variables aren't set, the local release build is unsigned. Pushing a `v*.*.*` tag runs [`release.yml`](.github/workflows/release.yml), which fetches the classifier model with the `NOTIFLY_MODEL_TOKEN` secret, builds a signed AAB and APK, and creates a draft GitHub Release. Only repository admins can create tags, and the `.githooks` pre-push hook rejects tags that aren't SemVer.
+
+Displayed versions and Android update ordering are separate. Follow
+[release numbering](docs/PLAY_STORE.md#release-numbering) for CI codes, local builds
+and reruns.
 
 With `SENTRY_AUTH_TOKEN` configured, the workflow also registers and finalizes a
 Sentry release with commits from the checkout. The token needs release write

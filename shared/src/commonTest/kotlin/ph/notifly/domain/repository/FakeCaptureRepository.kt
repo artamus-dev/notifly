@@ -22,6 +22,7 @@ class FakeCaptureRepository(
     }
 
     private val store = MutableStateFlow<List<RawCapture>>(emptyList())
+    private val receipts = mutableSetOf<String>()
     private var nextId = 1L
 
     override fun observeLog(filter: CaptureResult?): Flow<List<RawCapture>> =
@@ -30,7 +31,10 @@ class FakeCaptureRepository(
             filtered.sortedByDescending { it.capturedAt }
         }
 
+    override suspend fun hasReceipt(fingerprint: String): Boolean = fingerprint in receipts
+
     override suspend fun record(capture: RawCapture): Long {
+        capture.fingerprint?.let { if (!receipts.add(it)) return -1L }
         val id = if (capture.id == 0L) nextId++ else capture.id
         val saved = capture.copy(id = id)
         store.update { it + saved }

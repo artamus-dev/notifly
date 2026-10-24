@@ -20,6 +20,9 @@ interface RawCaptureDao : LedgerDao {
     @Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE)
     suspend fun reserveReceipt(receipt: CaptureReceiptEntity): Long
 
+    @Query("SELECT EXISTS(SELECT 1 FROM capture_receipts WHERE fingerprint = :fingerprint)")
+    suspend fun hasReceipt(fingerprint: String): Boolean
+
     /** Records a capture atomically, returning `-1` when its fingerprint was already reserved. */
     @androidx.room.Transaction
     suspend fun recordOnce(capture: RawCaptureEntity): Long {
@@ -113,7 +116,7 @@ interface RawCaptureDao : LedgerDao {
                 fromApp = if (inbound == false) incoming.sourceApp else other?.sourceApp ?: otherDraft?.sourceApp,
                 toApp = if (inbound == true) incoming.sourceApp else other?.sourceApp ?: otherDraft?.sourceApp,
                 // The fee is charged to the sending side, so only an outbound leg can carry it.
-                feeMinor = if (inbound == false && incoming.type == "TRANSFER") incoming.feeMinor else 0,
+                feeMinor = if (inbound == false) incoming.feeMinor else otherDraft?.feeMinor ?: other?.feeMinor ?: 0,
                 identifiers = encodeIdentifiers((other?.identifiers.orEmpty() +
                     decodeIdentifiers(otherDraft?.identifiers).orEmpty() + decodeIdentifiers(incoming.identifiers).orEmpty()).distinct())))
             otherDraft?.let { deleteDraft(it.id) }

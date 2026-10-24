@@ -218,7 +218,6 @@ val databaseMigrations = arrayOf(
 fun getRoomDatabase(builder: RoomDatabase.Builder<AppDatabase>, driver: androidx.sqlite.SQLiteDriver = BundledSQLiteDriver()): AppDatabase =
     builder
         .addMigrations(*databaseMigrations)
-        .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
         .setDriver(driver)
         .setQueryCoroutineContext(Dispatchers.IO)
         .build()

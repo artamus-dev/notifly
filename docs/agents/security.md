@@ -24,6 +24,10 @@ that enforces it. Each line gives the control, where it lives, and why it exists
   targets stay unchanged. Android migrates SQLite with a verified encrypted copy before atomic
   replacement; it checkpoints the old WAL before replacement. Never silently recreate a missing
   database key or use the default SQLCipher corruption handler, which may delete data.
+- `getRoomDatabase` has no destructive downgrade fallback. Unsupported versions and
+  conflicting same-version Room identity hashes fail to open while preserving the ledger
+  (`DatabasePreservationTest`). For switching builds and reconciling migrations, follow
+  [Database worktrees](workflow.md#database-worktrees); older builds may still contain the fallback.
 - `StorageEncryption` wraps a random database passphrase with a device-bound Android Keystore
   AES-256-GCM key. Preferences and Glance budget configuration use the same authenticated
   serializer with distinct file-purpose AAD. Legacy preferences are deleted only after an
@@ -61,6 +65,14 @@ that enforces it. Each line gives the control, where it lives, and why it exists
 - The allow-list check uses `sbn.packageName`, which the system supplies and the sending app
   can't spoof (`NotificationCaptureService.toEvent`). Notification text is read only after the
   source accepts the package.
+- `NotificationTransactionSource` hashes the system notification key, raw `postedAtMillis`
+  and combined title/body. `RawCaptureDao.recordOnce` reserves that fingerprint atomically
+  with the capture. Replaying an unchanged posting creates no extra capture; a later posting
+  with identical text has a different identity. Use the raw posting time, rather than its display-time fallback.
+  Permanent receipts survive raw-log clearing and expiry. For positive posting times before
+  the installed package's `lastUpdateTime`, a matching legacy key/body receipt suppresses replay
+  after upgrade. A legacy receipt cannot distinguish a replay from a separate identical posting
+  before that update. `NotificationCaptureAtomicityTest` covers current and legacy identities.
 - Shared-image import is deliberately not allow-list gated: sharing is the user's explicit
   action. `ShareSourceRules.decide` only labels the capture's source app.
 - `SharedImageReader.read` treats the URI as hostile. It accepts only `content:` URIs and

@@ -34,6 +34,10 @@ interface DebtDao {
      */
     @androidx.room.Transaction
     suspend fun save(debt: DebtEntity): Long {
+        val previous = if (debt.id != 0L) byId(debt.id) else null
+        require(previous == null || previous.direction == debt.direction || linkedPayments(debt.id) == 0) {
+            "Unlink this debt's payments before changing its direction."
+        }
         debt.cardAccountId?.let { id ->
             require(accountType(id) == "CARD") { "Choose a card account." }
             require(debt.id == 0L || linkedPayments(debt.id) == 0) { "Unlink this debt's payments before billing it to a card." }

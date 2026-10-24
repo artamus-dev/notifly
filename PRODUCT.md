@@ -23,7 +23,7 @@ Zero-effort capture: money events are read from notifications the user already r
 - Capture is Android-only (NotificationListenerService). iOS has no API to read other apps' notifications; iOS targets exist only to keep `commonMain` honest, and the iOS source reports unavailable by design.
 - Notification access is special access, not a permission dialog. The listener binding can drop on app update, so real connection state is surfaced.
 - OEM process-killers can stop capture; onboarding offers an optional battery-optimisation step.
-- Apps often update one notification in place; capture dedupes on key + content hash.
+- Replaying an unchanged notification posting creates no duplicate; identical text in a later posting can create a new draft. Details: [capture identity](docs/agents/security.md#capture).
 - Review loop: drafts land in NEEDS_REVIEW, user confirms, only then does the headline balance move. Pending shows as a separate line.
 
 ## Capabilities and Constraints

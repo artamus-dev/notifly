@@ -32,6 +32,8 @@ import ph.notifly.data.repository.CaptureRepositoryImpl
 import ph.notifly.data.repository.LedgerRepositoryImpl
 import ph.notifly.domain.model.Account
 import ph.notifly.domain.model.AccountType
+import ph.notifly.domain.model.CaptureResult
+import ph.notifly.domain.model.RawCapture
 import kotlin.test.*
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -47,10 +49,10 @@ class NotificationCaptureAtomicityTest {
         override suspend fun updateData(transform: suspend (Preferences) -> Preferences) = transform(state.value).also { state.value = it }
     }
 
-    private fun source(db: AppDatabase) = NotificationTransactionSource(context,
+    private fun source(db: AppDatabase, packageLastUpdateTimeMillis: Long = Long.MAX_VALUE) = NotificationTransactionSource(context,
         CaptureRepositoryImpl(db.rawCaptureDao(), database = db), AllowListRepositoryImpl(db.allowedAppDao()),
         ModelNotificationParser(context, NotificationParser(), asset = "absent_model.json"),
-        LedgerRepositoryImpl(db.ledgerDao(), AppPreferences(store)), BillReminderParser())
+        LedgerRepositoryImpl(db.ledgerDao(), AppPreferences(store)), BillReminderParser(), packageLastUpdateTimeMillis = packageLastUpdateTimeMillis)
 
     private fun event(key: String, app: String, body: String, postedAt: Long) =
         NotificationEvent(key, app, postedAt) { NotificationContent("", body) }
@@ -99,6 +101,49 @@ class NotificationCaptureAtomicityTest {
             assertEquals("NEEDS_REVIEW", bill.status)
             assertEquals(1, db.rawCaptureDao().observeLog(null).first().size)
             assertEquals(1, db.allowedAppDao().observeAll().first().single().capturedCount)
+        } finally { db.close() }
+    }
+
+    @Test fun identicalNotificationsDeduplicateOnlyForTheSamePostingTime() = runTest {
+        val db = database()
+        try {
+            db.allowedAppDao().upsert(AllowedAppEntity("GCash", "GCash", "Wallet", listening = true, finance = true))
+            db.ledgerDao().saveAccount(Account(1, "GCash", AccountType.WALLET, linkedApps = setOf("GCash")))
+            val source = source(db)
+            val body = "PHP 800.00 added to your wallet from ACME CORP."
+            source.capture(event("same-key", "GCash", body, 1_800_000_000_000))
+            source.capture(event("same-key", "GCash", body, 1_800_000_000_000))
+            source.capture(event("same-key", "GCash", body, 1_800_000_000_001))
+            assertEquals(2, db.rawCaptureDao().observeLog(null).first().size)
+            assertEquals(2, db.transactionDao().all().size)
+        } finally { db.close() }
+    }
+
+    @Test fun legacyReceiptsSuppressPreUpdateReplayButNewPostingsUseTimestampFingerprint() = runTest {
+        val db = database()
+        try {
+            db.allowedAppDao().upsert(AllowedAppEntity("GCash", "GCash", "Wallet", listening = true, finance = true))
+            db.ledgerDao().saveAccount(Account(1, "GCash", AccountType.WALLET, linkedApps = setOf("GCash")))
+            val body = "PHP 800.00 added to your wallet from ACME CORP."
+            val key = "same-key"
+            val update = 1_900_000_000_000L
+            val legacy = java.security.MessageDigest.getInstance("SHA-256")
+                .digest("$key\u0000$body".toByteArray(Charsets.UTF_8))
+                .joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+            val captures = CaptureRepositoryImpl(db.rawCaptureDao(), database = db)
+            captures.record(RawCapture(sourceApp = "GCash", capturedAt = Clock.System.now(), body = body,
+                result = CaptureResult.NEEDS_REVIEW, reason = "legacy", fingerprint = legacy))
+            db.rawCaptureDao().clearLog()
+
+            val source = source(db, update)
+            source.capture(event(key, "GCash", body, update - 1))
+            assertTrue(db.rawCaptureDao().observeLog(null).first().isEmpty())
+            assertTrue(db.transactionDao().all().isEmpty())
+
+            source.capture(event(key, "GCash", body, update + 1))
+            source.capture(event(key, "GCash", body, update + 1))
+            assertEquals(1, db.rawCaptureDao().observeLog(null).first().size)
+            assertEquals(1, db.transactionDao().all().size)
         } finally { db.close() }
     }
 

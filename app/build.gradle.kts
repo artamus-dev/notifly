@@ -22,6 +22,10 @@ val releaseVersion = providers.environmentVariable("NOTIFLY_VERSION").orNull
 require(Regex("v?\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?").matches(releaseVersion)) {
     "Invalid release version: $releaseVersion"
 }
+val releaseVersionCode = providers.environmentVariable("NOTIFLY_VERSION_CODE").orElse("1").get()
+require(releaseVersionCode.toIntOrNull()?.let { it > 0 } == true) {
+    "NOTIFLY_VERSION_CODE must be a positive Int: $releaseVersionCode"
+}
 fun buildStringLiteral(value: String) = "\"${value.replace("\\", "\\\\").replace("\"", "\\\"")}\""
 
 android {
@@ -37,7 +41,7 @@ android {
         applicationId = "ph.notifly.android"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 1
+        versionCode = releaseVersionCode.toInt()
         versionName = releaseVersion.removePrefix("v")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val sentryDsn = providers.gradleProperty("sentryDsn")

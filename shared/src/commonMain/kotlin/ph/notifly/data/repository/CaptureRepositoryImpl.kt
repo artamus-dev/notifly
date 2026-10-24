@@ -38,6 +38,8 @@ class CaptureRepositoryImpl(
             entities.map { entity -> entity.toDomain().let { if (keep) it else it.copy(body = null, extras = emptyMap()) } }
         }
 
+    override suspend fun hasReceipt(fingerprint: String): Boolean = dao.hasReceipt(fingerprint)
+
     override suspend fun record(capture: RawCapture): Long = writeLock.withLock {
         dao.recordOnce(retained(capture).toEntity())
     }

@@ -26,6 +26,27 @@ author and committer identities, including environment overrides. Offline use
 accepts previously verified `--github-id ID --github-login LOGIN`. Keep global Git
 settings unchanged. Run `--check` before committing.
 
+## Database worktrees
+
+Before switching builds on the same installation or merging schema changes:
+
+1. Bring the database-preservation fix into every worktree sharing that installation.
+   Historical builds with destructive downgrade fallback can still erase newer data;
+   run those builds only with isolated synthetic data. Different worktrees using the
+   same application ID share installed app storage.
+2. Reconcile migrations against the latest `master` and the intended merge base. Give
+   independent, unshipped schema changes distinct versions and a complete migration path;
+   preserve shipped migration numbers and schema history. A larger version code does
+   not make incompatible database schemas compatible.
+3. Run `MigrationTest` and `DatabasePreservationTest` through `:shared:testDebugUnitTest`.
+   Completion requires supported upgrades to retain data and incompatible versions or
+   same-version identities to fail without erasing it. Keep the ledger intact and install
+   a compatible build if opening fails; clearing storage or uninstalling erases that ledger.
+
+The storage control is documented in [Security](security.md#storage-and-windows).
+For build publication and Android update ordering, follow
+[Release numbering](../PLAY_STORE.md#release-numbering).
+
 ## Optional Serena code intelligence
 
 For client configuration, pinned versions, runtime diagnostics, and the advisory

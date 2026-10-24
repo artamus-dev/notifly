@@ -176,6 +176,8 @@ with Apple's on-device Vision OCR later; that is not part of this plan.
         It must contain a digit, so wording like "Reference number will follow" is not one.
   - [x] Otherwise a hash of the normalised OCR text.
   - [x] Never the filename or URI: UnionBank reuses `share.jpeg` for different receipts.
+- [x] Image fingerprints keep the receipt/OCR rules above. System notification posting
+      times apply only to [notification capture identity](agents/security.md#capture).
 - [x] Report the result in the app's snackbar: parsed → open review; unrecognized → open the log entry.
       A draft with no account opens Assign accounts, since it is not a transaction yet.
 - [x] Not gated by the allow-list: sharing is the user's explicit action.
@@ -249,6 +251,8 @@ Expect confident "other" or low confidence.
       total, with a reason saying the fee was not separated. Only transfers carry a
       fee, so drafts gained `feeMinor` (schema 15) and a transfer's fee fills the
       review form. An expense's fee is named in the reason and not counted.
+      If capture pairs this with the other transfer leg, the sending side's fee survives
+      either arrival order; see [transfer recording](RECORDING_GUIDE.md#the-one-question).
 - [x] Direction from receipt wording (sent, paid, received). Unclear stays LOW confidence.
 - [x] A value must fill the rest of its row; without a currency it needs centavos.
       Failed, pending or cancelled receipts and foreign currencies stay Unrecognized.

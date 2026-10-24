@@ -31,6 +31,7 @@ class NotificationTransactionSource(
     private val ledger: ph.notifly.domain.repository.LedgerRepository,
     private val billParser: ph.notifly.data.parser.BillReminderParser,
     private val metrics: TransactionMetrics = TransactionMetrics.None,
+    private val packageLastUpdateTimeMillis: Long = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime,
 ) : TransactionSource {
     override val id = "android.notification-listener"
     private val mutableConnection = MutableStateFlow("Disconnected")
@@ -66,9 +67,11 @@ class NotificationTransactionSource(
         if (body.isBlank()) return
         val identifiers = ph.notifly.data.parser.NotificationIdentifiers.extract(body)
         val now = Clock.System.now()
+        val legacyFingerprint = digest("${event.key}\u0000$body")
+        if (event.postedAtMillis > 0 && event.postedAtMillis < packageLastUpdateTimeMillis && captures.hasReceipt(legacyFingerprint)) return
         // A replay on reconnect re-delivers old notifications; they happened when they were posted, and are captured now.
         val occurredAt = event.occurredAt(now)
-        val fingerprint = digest("${event.key}\u0000$body")
+        val fingerprint = digest("${event.key}\u0000${event.postedAtMillis}\u0000$body")
         // Before the model parser: it would class a due notice as "other" and drop it. Relative to when it was posted.
         val today = kotlinx.datetime.TimeZone.currentSystemDefault().let { occurredAt.toLocalDateTime(it).date }
         billParser.parse(sourceAppLabel, body, today)?.let { found ->

@@ -18,6 +18,10 @@ does today; code references are given so the guide can be checked against the co
 A credit card added as an account is one of **your** accounts. It holds debt instead
 of money, but it is still an account. Paying it from your bank is a **transfer**.
 
+When capture pairs the two sides of a transfer, it keeps the sending side's fee
+whether that side arrives first or second (`RawCaptureDao.recordDraft`). The fee
+is charged once to the sending account, on top of the amount received.
+
 ## Categories from non-finance apps
 
 In **Settings → Allowed apps**, enable an app, then choose its **Category**. Food,
@@ -104,11 +108,22 @@ Rules that follow from the code:
   owed (`DebtDirection.paymentType` in `Debt.kt`). Transfers can't be linked to a
   debt, so **don't create a debt for a card's revolving balance**. The card account
   already tracks it, and the transfers that pay it can't be linked.
+- To change a debt between **I owe** and **Owed to me**, unlink its payments first.
+  `DebtDao.save` rejects the direction change while payments remain linked; unlinking
+  leaves the transactions in the ledger. Link only transactions matching the new direction.
 - A bill and a debt are not linked to each other. Don't also make a bill for an
   installment debt. The debt's next payment already shows on the Bills tab under
   "Debt payments" ([KI-010](../KNOWN_ISSUES.md), [KI-015](../KNOWN_ISSUES.md)).
 - A bill's **Pay from account** is a suggestion for the payment it records. It
   doesn't tie the bill to a card's balance.
+
+### Confirming detected bills
+
+`BillDao.confirm` matches confirmed bills by source app and name, ignoring name case.
+It updates a matching recurring bill's amount while preserving its schedule and payment
+history. A matching one-time bill is updated only when its due date is the same.
+A later one-time notice stays a separate bill even when an earlier one is unpaid or
+already settled. Confirmation itself records no payment and moves no money.
 
 ## Recurring charge on a card whose date moves
 
