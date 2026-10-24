@@ -53,7 +53,7 @@ Notifications are parsed on-device only from explicitly allowed apps.
   next unused ID. Move fixed entries to Resolved with release version; preserve history.
 - Security reviews or changes to lock, backup, capture, export or telemetry code: read
   `docs/agents/security.md` first; it lists the deliberate controls and where they live.
-- Transaction-type semantics (expense vs transfer, cards, installments, bills, debts):
+- Transaction-type semantics (expense vs transfer, cards, installments, bills, debts, goals):
   `docs/RECORDING_GUIDE.md`; update it when that behaviour changes.
 - Release work: read `docs/PLAY_STORE.md`. Genuine cloud authentication and sync
   remain unconfigured; local queue activity is not evidence of delivered sync.

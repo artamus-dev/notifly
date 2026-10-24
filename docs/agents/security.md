@@ -34,7 +34,7 @@ that enforces it. Each line gives the control, where it lives, and why it exists
   encrypted DataStore commit; interrupted cleanup must not replay stale plaintext settings.
 - Storage keys deliberately do not require user authentication: notification capture continues
   while the UI is locked. This is file protection, not a vault against compromise of a running app.
-- `SecureWindow`, `MainActivity` and `BudgetWidgetSetupActivity` set `FLAG_SECURE` (omitted only when the app is debuggable, so debug builds can be screenshotted), hide overlays
+- `SecureWindow`, `MainActivity`, `BudgetWidgetSetupActivity` and `GoalWidgetSetupActivity` set `FLAG_SECURE` (omitted only when the app is debuggable, so debug builds can be screenshotted), hide overlays
   on API 31+, and reject obscured touches. On API 34+ the decor view is
   `ACCESSIBILITY_DATA_SENSITIVE_YES`, so only services declared as accessibility tools (TalkBack,
   Switch Access) can read it; `FLAG_SECURE` does not stop accessibility malware. Popup windows
@@ -110,8 +110,9 @@ that enforces it. Each line gives the control, where it lives, and why it exists
   when the file is opened in a spreadsheet.
 - Sentry (`CrashReporting.kt`) sends no PII, screenshots, view hierarchy or replays. `scrub`
   removes messages and breadcrumbs. Only the fixed "Error reported" log line is sent, and
-  metrics keep only `SAFE_METRIC_ATTRIBUTES`. Turning reporting off drops everything, because
-  `transmitting` gates each callback. Bytecode tracing is disabled, sampling is zero, and the
+  metrics keep only `SAFE_METRIC_ATTRIBUTES`. Each consent gates its own payloads: crash
+  reporting (`transmitting`) gates error events and the bug-report form, and usage statistics
+  (`usageTransmitting`) gates the log line and metrics. With both off, Sentry is closed. Bytecode tracing is disabled, sampling is zero, and the
   transaction callback drops every performance payload (KI-028).
   The explicit bug-report form sends only the user-entered description as Sentry feedback linked
   to a scrubbed event, requires crash-report consent, and attaches no ledger data or images.

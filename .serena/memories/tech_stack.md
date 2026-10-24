@@ -10,7 +10,11 @@
 - DI: Koin (`koin-core`, `koin-compose-viewmodel`, `koin-android`).
 - Persistence: Room KMP + `androidx.sqlite:sqlite-bundled`,
   KSP per-target, schemas exported to `shared/schemas/`. DataStore Preferences
-  for settings (theme palette, retention switch).
+  for settings (theme palette, retention switch). Android encrypts both:
+  SQLCipher (`net.zetetic:sqlcipher-android`) for the database, Keystore-wrapped
+  keys for preferences (`androidMain` `data/local/StorageEncryption.kt`).
+- Android-only: Tesseract4Android (on-device OCR for shared images), Sentry
+  (opt-in crash reporting and usage statistics).
 - Async/time: kotlinx-coroutines, kotlinx-datetime (`Instant`, `Clock.System`).
 - Tests: `kotlin("test")` + `kotlinx-coroutines-test` in `commonTest`.
 - Namespaces: app `ph.notifly.android`, shared `ph.notifly.shared`;

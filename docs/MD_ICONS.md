@@ -52,7 +52,7 @@ The fix restores `android:fillColor="#FF000000"` in the generator and regenerate
 the symbols with `python tools/download_symbols.py`. This opaque fill supplies
 the icon mask; `Icon` still gets its visible tint from `MaterialTheme` through
 the surrounding content color or an explicit theme tint. The user-approved
-mask exception is recorded in `AGENTS.md`. Do not replace it with
+mask exception is recorded in `docs/agents/project.md`. Do not replace it with
 `@android:color/black` or a theme attribute reference: neither resolves in this
 resource parser.
 

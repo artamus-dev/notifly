@@ -49,13 +49,14 @@ You already get a notification for every GCash send, Maya top-up and bank transf
 | **Screenshot import** | Share a screenshot or receipt to notifly. Its text is read on-device and becomes a draft. Loan statements open *Review loan* to save as a debt instead. See [share import](docs/SHARE_IMAGE_IMPORT.md) and [loan import](docs/LOAN_IMAGE_IMPORT.md). |
 | **Review queue** | Drafts wait in *Needs review*, shown as a separate pending line that never mixes with the confirmed balance. |
 | **Full ledger** | Add, edit, search (with history) and combine filters. Bulk actions with long-press selection and swipe actions. |
-| **Accounts & transfers** | Per-account balances, favorite accounts pinned to the top of pickers, transfer detection that keeps transfers out of spending, and transfer fees. |
+| **Accounts & transfers** | Per-account balances, pinned accounts at the top of lists and pickers, transfer detection that keeps transfers out of spending, and transfer fees. |
 | **Budgets & bills** | Monthly, category and group budgets, sub-categories, and a Bills tab with reminders parsed from notifications. |
 | **Debts** | Loans, installments and IOUs, both what you owe and what you're owed. Only linked, confirmed transactions pay them down. |
+| **Savings goals** | Targets with a deadline or a regular set-aside amount. Record set-asides and withdrawals, get payday reminders, and add a cover photo. Progress is what you set aside, never an account balance. |
 | **Insights** | Income-to-spending flow, category breakdowns and spending trends. View a pay period or custom range, or look back with a year in review. |
-| **Notifications** | Opt-in review reminders, capture alerts, budget alerts and weekly summaries, alongside bill and debt reminders. See [`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md). |
-| **Home screen widgets** | Today's captures, bills due soon and remaining budget. |
-| **Notification log** | See every captured notification, how it was parsed and why it was ignored. Clear it whenever you want. |
+| **Notifications** | Opt-in review reminders, goal reminders, capture alerts, budget alerts and weekly summaries, alongside bill and debt reminders. See [`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md). |
+| **Home screen widgets** | Today's captures, bills due soon, remaining budget, and one or all savings goals. |
+| **Notification log** | See every captured notification, how it was parsed, or why it wasn't recognized. Clear it whenever you want. |
 | **CSV import / export** | Move your ledger in and out as plain CSV; Budge exports import too. Imported income and expenses go to review first. See [`docs/TRANSACTION_CSV.md`](docs/TRANSACTION_CSV.md). |
 | **Backup & restore** | Save a backup file from Settings > Your data and restore it later. |
 | **App lock** | Protect the app with a PIN or biometrics. It locks again whenever you leave it. |
@@ -69,7 +70,7 @@ You already get a notification for every GCash send, Maya top-up and bank transf
 ```mermaid
 flowchart LR
     A[Bank / e-wallet<br>notification] --> B{Allow-listed<br>app?}
-    B -- no --> X[Ignored<br>package + reason only]
+    B -- no --> X[Dropped<br>nothing stored]
     B -- yes --> C[On-device parser<br>+ classifier]
     S[Shared screenshot<br>or receipt] --> O[On-device OCR] --> C
     C -- no amount --> U[Unrecognized<br>no transaction]
@@ -88,13 +89,13 @@ Replaying the same notification posting creates no duplicate. Identical text in 
 Privacy is part of the architecture. You can't switch it off in settings.
 
 - Notification text is parsed **on-device** and is **never** sent over the network or written to logs.
-- Text from apps that aren't allow-listed is never read. notifly records only the app, time, reason it was ignored and a non-reversible fingerprint.
+- Text from apps that aren't allow-listed is never read, and nothing about those notifications is stored.
 - Shared images are read on-device, held in memory only and never saved.
 - Keeping raw notification text is **off** by default. If you turn it on, the text stays on the device for troubleshooting only.
 - Outside opt-in Sentry, notifly makes two network requests, and neither carries app data: a daily fetch of the app catalog from GitHub, and a one-time download of the accurate text recognition model, only if you turn it on.
-- Sentry has two separate settings, both **off** by default. *Send crash reports* sends stack traces without exception messages or breadcrumbs. *Send usage statistics* sends counts. *Report a bug* sends only what you type, and needs crash reports on. Performance tracing is disabled; v0.9.0 sent unscrubbed traces whenever crash reports were on ([KI-028](KNOWN_ISSUES.md)).
+- Sentry has two separate settings, both **off** by default. *Send crash reports* sends stack traces without exception messages or breadcrumbs. *Send usage statistics* sends counts. *Report a bug* sends your description with basic app and device diagnostics, and needs crash reports on. Performance tracing is disabled; before v0.11.0, builds sent unscrubbed traces to opted-in users ([KI-028](KNOWN_ISSUES.md)).
 - The Android database, app preferences and saved budget-widget settings are encrypted with device-bound keys.
-- Android backup and device transfer are disabled. A manual backup file (Settings > Your data) holds your accounts, transactions, bills, debts and settings, but no notification text and no app PIN. It uses a separate password and authenticated encryption; keep that password to restore on another installation.
+- Android backup and device transfer are disabled. A manual backup file (Settings > Your data) holds your accounts, transactions, bills, debts, savings goals with their photos, and settings, but no notification text and no app PIN. It uses a separate password and authenticated encryption; keep that password to restore on another installation.
 
 Read the [privacy policy](https://notifly.bsumatra.dev/privacy) (source: [`docs/PRIVACY.md`](docs/PRIVACY.md)) and the [security controls](docs/agents/security.md).
 
@@ -175,9 +176,9 @@ Sentry release with commits from the checkout. The token needs release write
 permission (`project:releases`); `SENTRY_ORG` and `SENTRY_PROJECT` default to
 `kryoware` and `fundflow-android`, matching the Gradle mapping upload. The release
 ID comes from the APK metadata (`applicationId@versionName+versionCode`), matching
-the Android SDK's default. Events and automatic sessions use `production` for
-release builds and `debug` for debug builds, and are sent only when the user turns
-on the matching setting. Release health therefore covers opted-in users.
+the Android SDK's default. Events use `production` for release builds and `debug`
+for debug builds, and are sent only when the user turns on the matching setting.
+Automatic session tracking is off, so release health has no session data.
 Creating a draft does not record a production deployment. See
 [Sentry Releases](https://docs.sentry.io/product/releases/) for dashboard usage.
 
@@ -200,7 +201,7 @@ Commits made with `GITHUB_TOKEN` do not trigger another CI run.
 | Language | Kotlin Multiplatform |
 | UI | Compose Multiplatform, Material 3 (adaptive navigation) |
 | Widgets | Jetpack Glance |
-| Storage | Room, DataStore |
+| Storage | Room (SQLCipher on Android), DataStore |
 | DI | Koin |
 | Async | Coroutines, kotlinx-datetime |
 | OCR | Tesseract4Android |

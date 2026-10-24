@@ -93,7 +93,8 @@ or the other for a card, never both.
 
 ## Bills, debts and transactions: how they relate
 
-Only **transactions** move money. Bills and debts are plans that point at transactions.
+Only **transactions** move money. Bills and debts are plans that point at transactions;
+savings goals keep a ledger of their own.
 
 | Record | What it is | Moves balances? | Marked paid by |
 |---|---|---|---|
@@ -101,6 +102,7 @@ Only **transactions** move money. Bills and debts are plans that point at transa
 | **Bill** | A reminder that something is due on a date, maybe recurring | Never | Linking an **expense** to the occurrence, or **Skip this one** |
 | **Debt** | Loan terms: amount, schedule, total to repay | Never | Linked **expenses** (I owe) or **income** (owed to me), only confirmed ones count; a plan billed to a card moves on by billing date instead |
 | **Card account** | Revolving debt, tracked as a balance | Yes, through its transactions | **Transfers** into it |
+| **Savings goal** | A target amount and plan, with the set-asides and withdrawals you record | Never | Reached when its set-asides meet the target |
 
 Rules that follow from the code:
 
@@ -111,6 +113,10 @@ Rules that follow from the code:
 - To change a debt between **I owe** and **Owed to me**, unlink its payments first.
   `DebtDao.save` rejects the direction change while payments remain linked; unlinking
   leaves the transactions in the ledger. Link only transactions matching the new direction.
+- A set-aside is not a transfer. It records that you put money toward a goal, creates
+  no transaction and moves no balance; the account a goal names is only a label
+  ([ADR 0007](adr/0007-savings-goals-track-set-asides-not-balances.md)). If the money
+  also moved between two of your accounts, record that move as its own transfer.
 - A bill and a debt are not linked to each other. Don't also make a bill for an
   installment debt. The debt's next payment already shows on the Bills tab under
   "Debt payments" ([KI-010](../KNOWN_ISSUES.md), [KI-015](../KNOWN_ISSUES.md)).
@@ -320,3 +326,4 @@ to the debt.
 | Bank → e-wallet cash-in | Transfer | Bank → Wallet | (none) |
 | ATM withdrawal (cash tracked as an account) | Transfer | Bank → Cash | (none) |
 | ATM withdrawal (cash not tracked) | Expense | Bank | (none) |
+| Put money toward a savings goal | **Set aside** on the goal, no transaction | (none) | Goal |

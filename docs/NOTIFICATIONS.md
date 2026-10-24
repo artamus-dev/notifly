@@ -4,9 +4,10 @@ Android Settings has separate channels for bill and debt reminders, review remin
 goal reminders, capture alerts, budget alerts, and weekly summaries. The existing bill/debt channel
 ID is preserved so Android keeps its saved sound and blocking choices.
 
-Notifly Settings has a Notifications section. New notification types start off;
+Notifications have their own page, opened from the Notifications row in Notifly Settings. New notification types start off;
 enabling one requests notification permission if needed. Android's app and channel
 settings remain authoritative. Turning a type off removes its posted notifications.
+The page also links to Android's notification settings, offers "Send test reminder" (a sample bill reminder), and shows a "Notifications blocked" row while Android blocks them.
 
 - Review reminders count transactions needing review and captures needing an account.
   Tapping opens the review list, or Assign accounts when unassigned captures exist.

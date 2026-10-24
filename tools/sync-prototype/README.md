@@ -18,9 +18,9 @@ The test starts local workerd with an isolated D1 database through Wrangler's te
 
 ## Android interoperability
 
-Use an unused emulator after checking `adb devices -l` and running instrumentation. Call T3 `device_list` then `device_open` so the device is visible to the user. The probe uses ADB for operations the device driver does not cover; no app is installed, no ledger is opened, and no settings change. The runner sets ANDROID_SERIAL, uses unique synthetic files in `/data/local/tmp/`, and removes those exact files afterwards. PowerShell 7 or later (`pwsh`) is required; the script rejects older shells before compilation or device operations.
+Claim a device first, following [Device verification and evidence](../../docs/agents/workflow.md#device-verification-and-evidence); `run-android.ps1` refuses a serial this session has not claimed. The probe uses ADB for operations the device driver does not cover; no app is installed, no ledger is opened, and no settings change. The runner sets ANDROID_SERIAL, uses unique synthetic files in `/data/local/tmp/`, and removes those exact files afterwards. PowerShell 7 or later (`pwsh`) is required; the script rejects older shells before compilation or device operations.
 
-Requires JDK 17, the project's Android SDK 37.1 platform, and build-tools 37.0.0. After `npm test`, this is the exact command used on this machine (choose your own unused serial/JDK path as appropriate):
+Requires JDK 17, the project's Android SDK 37.1 platform, and build-tools 37.0.0. After `npm test`, this is the exact command used on this machine (substitute your claimed serial and JDK path):
 
 ```powershell
 pwsh -File .\run-android.ps1 -Serial emulator-5580 -JavaHome "$env:USERPROFILE\.gradle\jdks\eclipse_adoptium-17-amd64-windows.2"

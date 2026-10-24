@@ -267,7 +267,9 @@ commit as any Open or Accepted entry.
 | KI | Status | Expect |
 |---|---|---|
 | 033 | Open | Loan OCR can misread `₱` as a leading `1`; `LoanParser` blanks it only where a printed total covers the amount. |
+| 031 | Open | Palette, theme, PIN, pay schedule or reminders changed in demo mode stay set afterwards. |
 | 029 | Open | A multi-account app's alert naming no account goes to its primary (`defaultFor`) and stays `NEEDS_REVIEW`. |
+| 030 | Accepted | An allowed SMS or chat app lets anyone add a fake review item; capture trusts the sending package. |
 | 018 | Accepted | Year review compares recorded history against today's budget limit. |
 | 021 | Accepted | Widgets use system fonts, and square corners before Android 12. |
 | 022 | Accepted | A card's widget due is its current balance until it reaches zero. |
@@ -339,7 +341,7 @@ Use `.github/pull_request_template.md`, applicable sections and checklist lines.
 (`.github/workflows/conventions.yml`; Dependabot PRs are exempt):
 
 - Commits: `type(scope): subject`; types feat, fix, refactor, perf, docs, test, chore, ci, build, spike.
-- Branch: `<type>/<slug>`, e.g. `feat/not-3-bulk-delete`.
+- Branch: `<type>/<slug>` with a lowercase slug, e.g. `feat/not-3-bulk-delete`.
 - PR title: commit style with the Jira key last, never in the scope: `feat(widgets): add goals (NOT-3)`.
 - PR body: a filled Summary and a `Ticket: NOT-3` line.
 

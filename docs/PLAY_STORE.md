@@ -117,11 +117,10 @@ and [Apple account deletion](https://developer.apple.com/help/app-review/guideli
 
 ### Implementation checks before publishing
 
-- Resolve KI-028 by scrubbing or disabling unsafe automatic performance traces,
-  then update the policy's current-limitation paragraph to match verified behavior.
-  Merely disclosing possible sensitive context is not a substitute for protecting it.
 - Inspect synthetic release-build Sentry payloads, including device/install IDs,
-  traces, metrics, feedback and queued delivery after consent withdrawal.
+  traces, metrics, feedback and queued delivery after consent withdrawal. Confirm
+  performance payloads stay dropped (KI-028, fixed in v0.11.0) and that the policy's
+  tracing paragraph matches.
   Verify processor retention/region and deletion behavior in the configured project.
 - Verify notification/installed-app consent, both diagnostic switches, the bug
   form's transmission disclosure, raw-text deletion, seven-day cleanup and full

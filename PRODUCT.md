@@ -32,7 +32,7 @@ Zero-effort capture: money events are read from notifications the user already r
 - Review status, transfer and missing-amount rules: see the invariants in `AGENTS.md`.
 - Money is `Long` minor units (centavos).
 - Manual entry remains available. No login or signup; the ledger works locally on the device.
-- Features present: home with balance and review prompt, transactions list with bulk actions, add/edit, allow-list, notification log with parse results, insights, app lock, account balances, transfer detection, debt tracking (loans, installments, IOUs and money owed to you, paid down only by linked confirmed transactions), theme palettes.
+- Features present: home with balance and review prompt, transactions list with filters and bulk actions, add/edit, CSV import/export, allowed apps with app categories, notification log with parse results, shared-image import (receipts and loan terms, read on-device), insights and budgets, bills and reminders, pay schedule, debt tracking (loans, installment plans including card-billed ones, IOUs and money owed to you, paid down only by linked confirmed transactions), savings goals, home-screen widgets, setup guide, app lock, encrypted local storage and backups, account balances, transfer detection, theme palettes.
 - Open decision: iOS capture story (bank aggregator, file import, or manual only).
 - Open decision: Play Store release; `QUERY_ALL_PACKAGES` needs a declared justification.
 

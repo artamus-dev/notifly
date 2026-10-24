@@ -75,7 +75,7 @@ IDs/numbers/codes from the original notification title/body, before bill detecti
 returns. This is a deterministic Kotlin parser extension and needs no model retraining.
 
 `RawCapture`, `CapturedDraft`, and `Transaction` expose nullable typed `identifiers`. Room migration
-20 → 21 adds nullable text columns; existing records remain null. Original case, leading zeros,
+21 → 22 adds nullable text columns; existing records remain null. Original case, leading zeros,
 and internal `.`, `_`, `/`, and `-` punctuation are preserved. Values are bounded to 1–128 ASCII
 letters/digits with optional internal punctuation. Missing, masked, malformed, and ambiguous
 values are skipped. Repeated identical type/value pairs collapse in original notification order.
