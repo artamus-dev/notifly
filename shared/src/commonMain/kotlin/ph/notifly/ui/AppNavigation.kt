@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
+import androidx.savedstate.read
 
 internal val topLevelRoutes = setOf("home", "transactions", "bills", "insights", "debts")
 internal val settingsPaneRoutes = setOf("appearance", "notifications", "accounts", "categories", "budgets", "pay-schedule", "account-review", "allow-list", "finance-apps", "log", "licenses", "bug-report")
@@ -87,7 +88,7 @@ internal class AppNavigation(
         }
         // Saving an existing transaction returns to wherever it was opened (a filtered list, an account sheet on Home).
         if (target == "transactions" && route == "edit/{id}" &&
-            controller.currentBackStackEntry?.arguments?.getLong("id", 0L) != 0L && controller.popBackStack()) return
+            (controller.currentBackStackEntry?.arguments?.read { getLong("id") } ?: 0L) != 0L && controller.popBackStack()) return
         // Returning from a child (editor) to a plain top-level target reuses its back stack entry, keeping filters and scroll.
         if (target in topLevelRoutes && route !in topLevelRoutes) {
             val pattern = if (target == "transactions") "transactions?filter={filter}" else target
