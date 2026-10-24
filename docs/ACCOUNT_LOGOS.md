@@ -6,6 +6,9 @@ accounts and does not accept or process payments.
 No third-party bank logo is bundled: public access to artwork is not a
 verified license for this use. Account pickers display the name, card network,
 last four digits, and Apache-2.0 Material Symbols for bank/wallet types.
+Account tiles and Settings → Accounts rows show the first linked app's launcher
+icon, read from the device rather than bundled, and fall back to those symbols
+(`AccountIcon`).
 
 ## Card network marks (owner decision, 2026-10-07)
 

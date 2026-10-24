@@ -1,11 +1,14 @@
 # Ponytail debt ledger
 
-Scanned `master` at `f2d5de9` on 2026-10-18. Regenerate with `/ponytail:ponytail-debt`.
+Scanned `master` at `9883866` on 2026-10-24. Regenerate with `/ponytail:ponytail-debt`.
 
 ## app/src/main/kotlin/ph/notifly/android/
 
-- `MainActivity.kt:72`: only the framework BiometricPrompt is used. **Ceiling:** biometric unlock needs API 30 for `BIOMETRIC_STRONG`, so devices on API 26–29 get PIN only. **Upgrade:** switch to `androidx.biometric` if older devices matter.
-- `NotiflyApplication.kt:54`: the daily job uses JobScheduler. **Ceiling:** it can't run at a fixed hour. **Upgrade:** switch to an inexact AlarmManager alarm at 9am if users want a fixed time.
+- `MainActivity.kt:210`: after a process relaunch, the launch splash releases on a fixed 1-second delay. **Ceiling:** if a real system splash outlasts it, the mark starts tracing underneath that splash. **Upgrade:** release on a real splash-exit signal if one becomes available for relaunches.
+
+## shared/src/androidMain/kotlin/ph/notifly/data/share/
+
+- `TextRecognizer.kt:115`: the bundled OCR model is re-copied only when its size differs. **Ceiling:** a model update with the same byte size is not picked up. **Upgrade:** compare hashes if a same-size model update ever ships.
 
 ## shared/src/commonMain/kotlin/ph/notifly/data/local/
 
@@ -14,10 +17,11 @@ Scanned `master` at `f2d5de9` on 2026-10-18. Regenerate with `/ponytail:ponytail
 
 ## shared/src/commonMain/kotlin/ph/notifly/ui/
 
-- `InsightsScreen.kt:605`: category colours are assigned greedily per name. **Ceiling:** a window with more categories than colours reuses colours. **Upgrade:** expand the generator palette if that matters.
+- `InsightsScreen.kt:810`: category colours are assigned greedily per name. **Ceiling:** a window with more categories than the 16 generated hues reuses colours. **Upgrade:** expand the generator palette if that matters.
+- `InsightsScreen.kt:819`: Sankey income buckets skip the first and last palette slots. **Ceiling:** small income partitions reuse colours when more than `paletteSize - 2` buckets are visible. **Upgrade:** expand the generator palette if that matters.
 
 ## tools/
 
 - `generate_loading_indicator.py:35`: the loading indicator morphs between only two shapes, back and forth. **Ceiling:** AnimatedVectorDrawable rejects path-type keyframes and AnimatorSet can't repeat. **Upgrade:** chain more shapes with exact `androidx.graphics.shapes` cubics if a longer sequence is wanted.
 
-6 markers, 0 with no trigger.
+7 markers, 0 with no trigger.

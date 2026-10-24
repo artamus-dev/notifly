@@ -42,13 +42,15 @@ editing; they are the spec. Inline comments are rare and mark hazards
 
 ## Compose / theming
 
-- Four palettes in `NotiflyPalette` (Ube brand, Evergreen, Slate, Clay), each with
-  light/dark schemes in `Color.kt` plus a `NotiflyAccents` (income/expense)
-  record, because MD3 has no income/expense roles. Reach them via
-  `MaterialTheme.accents` (a `staticCompositionLocalOf`), never a literal.
-- For colour changes, follow the Design source section of `AGENTS.md`: update
-  `tools/generate_colors.py` and regenerate `Color.kt`. All four palettes have
-  light and dark schemes; Figma is a visual reference.
+- Five palettes in `NotiflyPalette`: four seeded (Ube brand, Evergreen, Slate,
+  Clay) with light/dark schemes generated into `Color.kt`, plus `Wallpaper`,
+  derived at runtime from the system's dynamic colour. Each provides a
+  `NotiflyAccents` (income/expense) record, because MD3 has no income/expense
+  roles. Reach them via `MaterialTheme.accents` (a `staticCompositionLocalOf`),
+  never a literal.
+- For colour changes, follow the Design source section of
+  `docs/agents/project.md`: update `tools/generate_colors.py` and regenerate
+  `Color.kt`. Figma is a visual reference.
 
 ## Tests
 

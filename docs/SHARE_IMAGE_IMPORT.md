@@ -91,7 +91,7 @@ Share sheet ─▶ MainActivity (ACTION_SEND, image/*)
 | `shared/.../data/share/SharedImageReader.kt` | androidMain | URI checks, metadata, bitmap decode |
 | `shared/.../data/share/TextRecognizer.kt` | androidMain | Interface, `TesseractTextRecognizer`, `OcrModels` (bundled copy, accurate download) |
 | `shared/.../data/share/AccurateOcrModel.kt` | commonMain | Download/delete seam the Settings switch uses |
-| `shared/.../domain/source/AndroidSharedImageSource.kt` | androidMain | Mirrors `NotificationTransactionSource.capture` (`NotificationTransactionSource.kt:49`) |
+| `shared/.../domain/source/AndroidSharedImageSource.kt` | androidMain | Mirrors `NotificationTransactionSource.capture` |
 | `shared/.../di/Modules.android.kt` | androidMain | Register reader, recognizer and source |
 | `gradle/libs.versions.toml`, `settings.gradle.kts`, `shared/build.gradle.kts`, `app/build.gradle.kts`, `app/proguard-rules.pro` | build | Tesseract4Android in `androidMain`, JitPack for its group only, uncompressed `traineddata`, R8 keep rules |
 | `CLAUDE.md` | docs | Platform boundary names `SharedImageSource` as the second capture seam |
@@ -106,7 +106,7 @@ with Apple's on-device Vision OCR later; that is not part of this plan.
 - [x] Add the intent filter to `MainActivity`:
       `SEND`, category `DEFAULT`, `mimeType="image/*"`.
 - [x] Handle the share in `onCreate` only when `savedInstanceState == null`
-      (same guard as `launchRoute`, `MainActivity.kt:131`) and in `onNewIntent`.
+      (same guard as `launchRoute`, `MainActivity.kt`) and in `onNewIntent`.
       Rotation or process restore must not run the import again.
 - [x] Read the URI with `IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)`.
       Read immediately on `Dispatchers.IO`: the read grant lasts only while
@@ -122,7 +122,7 @@ with Apple's on-device Vision OCR later; that is not part of this plan.
       the provider package (`packageManager.resolveContentProvider(authority, 0)`),
       the sender (`getReferrer()`), and `MediaStore` date-taken when the provider is MediaStore.
 - [x] Demo mode: refuse with "Switch off demo mode to import shared images",
-      following the CSV import (`TransactionFiles.kt:58`).
+      following the CSV import (`TransactionFiles.kt`).
 - [x] Lock: a share starts a second `MainActivity` inside the sender's task.
       Verify on a device that it shows `LockScreen` when a PIN is set, and that
       no result (snackbar, review screen) shows before unlock. Recording the
@@ -163,15 +163,15 @@ with Apple's on-device Vision OCR later; that is not part of this plan.
 
 ## Phase C — Parse and record (MVP ends here)
 
-- [x] `AndroidSharedImageSource.capture(text, meta)`, modelled on
+- [x] `AndroidSharedImageSource.import(uri, referrerPackage)`, modelled on
       `NotificationTransactionSource.capture`:
   - [x] Pass the derived app label to the parser, or `""` when unknown, never a
         placeholder. The classifier input is `"<label>: <text>"`
-        (`NotificationClassifier.kt:73`).
+        (`NotificationClassifier.kt`).
   - [x] Show "Shared image" as the log's source label when the app is unknown.
   - [x] Parsed → `captures.recordDraft`; Unrecognized → `captures.record`.
   - [x] Reason text starts "From a shared image."
-- [x] Fingerprint (dedupe goes through `recordOnce`, `RawCaptureDao.kt:25`):
+- [x] Fingerprint (dedupe goes through `RawCaptureDao.recordOnce`):
   - [x] The receipt's reference number with the source package, hashed, when found.
         It must contain a digit, so wording like "Reference number will follow" is not one.
   - [x] Otherwise a hash of the normalised OCR text.
@@ -190,7 +190,7 @@ with Apple's on-device Vision OCR later; that is not part of this plan.
 ## Phase D — Source app and account
 
 `resolveAccount` only suggests accounts whose `linkedApps` contain the source
-package (`Account.kt:62`). A wrong package suggests a wrong account; an unknown
+package (`Account.kt`). A wrong package suggests a wrong account; an unknown
 package suggests none and the draft asks "Choose an account".
 
 | Signal | How | Strength |
@@ -247,7 +247,7 @@ Expect confident "other" or low confidence.
       in `commonMain` reading labelled rows, tried before the model parser. It returns
       null when no row is labelled, so sentence-shaped text still reaches the model.
       Retraining in `notifly-model` stays an option.
-- [x] Amount → amount; Fee → `feeMinor` (`Transaction.kt:34`); only Total → the
+- [x] Amount → amount; Fee → `feeMinor` (`Transaction.kt`); only Total → the
       total, with a reason saying the fee was not separated. Only transfers carry a
       fee, so drafts gained `feeMinor` (schema 15) and a transfer's fee fills the
       review form. An expense's fee is named in the reason and not counted.
@@ -290,7 +290,7 @@ API 37 x86_64 emulator, five synthetic receipt layouts per style, PSM_AUTO, no p
 | small (24 px) | 5/5, 112 | 5/5, 309 |
 
 No preprocessing or `PSM_SPARSE_TEXT` was needed, so neither was added. These are
-clean synthetic images; real screenshots with gradients or compression may do worse.
+clean synthetic images; real screenshots with gradients or compression may do worse. Loan statements later gained a second pass: `TesseractTextRecognizer` rereads them enlarged with `PSM_SPARSE_TEXT` (see [Loan image import](LOAN_IMAGE_IMPORT.md)).
 
 Release APK (R8, universal, all four ABIs) against `master` at `f2d5de9`:
 

@@ -16,6 +16,13 @@ _Avoid_: Trusted user
 A bank account, wallet, or other place where the person holds or tracks money.
 _Avoid_: Login account
 
+**Pinned account**:
+A financial account the person has pinned to the top of account lists and pickers.
+_Avoid_: Favorite account
+
+**Locked funds**:
+Savings in a financial account the person doesn't plan to touch. Shown on Home, but left out of the headline balance and accounts total.
+
 **Ledger conflict**:
 An unresolved disagreement between changes to the same financial record made on different devices without either device knowing about the other change.
 _Avoid_: Duplicate transaction
@@ -23,6 +30,24 @@ _Avoid_: Duplicate transaction
 **Balance checkpoint**:
 A financial account's recorded balance at a specific effective date, from which later confirmed movements contribute to its estimated balance.
 _Avoid_: Opening balance, current balance
+
+**Allowed app**:
+An app the person has chosen to let Notifly read notifications from. Notifications from every other app are ignored.
+
+**Capture**:
+A notification from an allowed app, or a shared image, that Notifly read on-device, with what it recognized: a transaction draft, a bill, or nothing.
+
+**App category**:
+A spending category the person assigns to an allowed app that has no financial account, such as a shopping or food app. Expense captures from that app take it; Notifly suggests one for apps it knows.
+
+**Needs review**:
+A transaction waiting for the person to confirm it, such as one drafted from a capture or brought in by import. It never moves the headline balance.
+
+**Confirmed transaction**:
+A transaction that counts: one the person has confirmed, or a transfer between their own accounts, which is confirmed when recorded. Only confirmed transactions move balances, budgets and insights.
+
+**Transfer**:
+Money moved between two of the person's own financial accounts. Its amount counts as neither spending nor income; only its fee counts as spending.
 
 **Review reminder**:
 A reminder that transactions are waiting for the person's review, including captures still needing a financial account.
@@ -54,6 +79,9 @@ A payday notification asking the person to make a savings goal's planned set-asi
 
 **Withdrawal**:
 An amount the person takes back out of a savings goal, lowering its progress.
+
+**Installment plan**:
+A debt with a fixed payment schedule. When it is billed to a credit card, each installment counts on that card's bill by its date, and paying the card pays it.
 
 **Paid-off debt**:
 A debt with nothing left to pay, either through recorded payments or because the person closed it early.

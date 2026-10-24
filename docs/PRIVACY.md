@@ -35,7 +35,8 @@ Notifly processes the information you enter, import, or choose to capture:
 accounts and balances; transaction amounts, dates, merchants, categories, notes,
 payment references and account identifiers where present; budgets; bills;
 debts and repayments; savings goals, their set-asides and optional cover photos;
-pay schedules; and app preferences and recent searches.
+pay schedules; the apps you allow and the categories you assign them; and app
+preferences and recent searches.
 
 These records are used on your device to maintain your ledger, calculate
 balances, display spending insights, manage budgets and debts, and provide
@@ -55,15 +56,15 @@ enable it. Notifly explains this access before directing you to Android's
 permission settings. You choose which apps may supply payment notifications.
 Manual entry remains available if you decline or revoke access.
 
-Notifly reads installed-app names and package identifiers on your device to
-display the app picker and suggest supported finance apps. The installed-app
+Notifly reads installed-app names, icons and package identifiers on your device
+to display the app picker, show app icons beside accounts and transactions, and
+suggest supported finance apps and categories for apps it knows. The installed-app
 inventory is not uploaded. If you separately enable usage statistics, the source
 app identifier associated with a capture may be sent as described in section 5.
 
 For apps you allow, Notifly processes notification text on your device to
 identify transaction details. For other apps, it does not read notification
-text; it may record local metadata such as the app identifier, time, ignored
-result, reason and a hashed fingerprint.
+text and stores nothing about the notification.
 
 The capture feature does not upload raw notification bodies or write them to
 diagnostic logs. Keeping raw text is off by default. If you turn it on, raw text

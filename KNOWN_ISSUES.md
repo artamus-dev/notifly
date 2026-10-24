@@ -96,7 +96,7 @@ transaction stays editable so the user can correct the account before confirming
 
 ### KI-020: A debug reinstall can leave the app on a blank screen
 
-- **Status:** Fixed in the next release (unreleased)
+- **Status:** Fixed in v0.11.2
 - **Severity:** Medium
 - **Area:** build
 - **Affects:** Debug app running during an installDebug update on Android 17 emulator
@@ -113,7 +113,7 @@ transaction stays editable so the user can correct the account before confirming
 
 ### KI-032: Bottom sheets straddle the hinge on a half-folded foldable
 
-- **Status:** Fixed in the next release (unreleased)
+- **Status:** Fixed in v0.11.2
 - **Severity:** Low
 - **Area:** ui
 - **Affects:** Book-style foldables half opened (vertical hinge); seen on the Android 17 `notifly_fold` emulator
@@ -130,7 +130,7 @@ transaction stays editable so the user can correct the account before confirming
 
 ### KI-028: Opted-in performance traces are sent without scrubbing
 
-- **Status:** Fixed in the next release (unreleased)
+- **Status:** Fixed in v0.11.0
 - **Severity:** Low
 - **Area:** security
 - **Affects:** Builds with a Sentry DSN. v0.9.0: users with crash reporting on. Later builds: users with usage statistics on

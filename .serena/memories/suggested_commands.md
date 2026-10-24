@@ -10,10 +10,8 @@ The wrapper **is committed** (`gradlew`, `gradlew.bat`,
 `gradle wrapper`. Check `./gradlew --version` for the current version.
 
 - `./gradlew help` — cheapest check that the version catalog resolves.
-- `./gradlew :shared:testDebugUnitTest :app:testDebugUnitTest` — Android unit tests,
-  including parser regressions. `allTests` includes iOS and needs macOS.
-- `./gradlew :app:assembleDebug` — debug APK.
-- `./gradlew :app:lintDebug` — Android lint.
+- Full check list (money guard, tool tests, unit tests, assemble, lint):
+  `docs/agents/workflow.md` → Setup and checks. `allTests` includes iOS and needs macOS.
 - On Windows CMD/PowerShell use `.\gradlew.bat`; in Git Bash `./gradlew` works.
 
 ## JDK
