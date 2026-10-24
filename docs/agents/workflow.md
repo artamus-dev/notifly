@@ -313,8 +313,17 @@ investigations are read-only and create no handoffs/scratch files.
 
 ## Review and PR
 
-Use `.github/pull_request_template.md`, conventional commit title, applicable sections
-and checklist lines. For a new PR use `master`; for existing PRs retain their base.
+Use `.github/pull_request_template.md`, applicable sections and checklist lines.
+`python tools/check_conventions.py` enforces these rules locally and in CI
+(`.github/workflows/conventions.yml`; Dependabot PRs are exempt):
+
+- Commits: `type(scope): subject`; types feat, fix, refactor, perf, docs, test, chore, ci, build, spike.
+- Branch: `<type>/<slug>`, e.g. `feat/not-3-bulk-delete`.
+- PR title: commit style with the Jira key last, never in the scope: `feat(widgets): add goals (NOT-3)`.
+- PR body: a filled Summary and a `Ticket: NOT-3` line.
+
+Check before pushing: `python tools/check_conventions.py --title "<title>" --branch <branch> --body-file <file> --commits origin/master..HEAD`.
+For a new PR use `master`; for existing PRs retain their base.
 Before creation review the full diff against that base with `codex-review`: empty/zero
 inputs, duplicates, rounding/sums, nulls, privacy and migration numbering. Use body
 files to preserve multiline text. Link every worked-on PR with T3 `link_pull_request`.

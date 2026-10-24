@@ -1,5 +1,5 @@
 <!--
-Title: conventional commit, e.g. `feat: …`, `fix(parser): …`, `docs: …`.
+Title: conventional commit with the Jira key last, never in the scope, e.g. `feat: … (NOT-3)`, `fix(parser): … (NOT-4)`.
 pr-labeler.yml labels from the prefix and adds a `size/*` label from lines changed (XS <10, S <50, M <250, L <1000, else XL); add `!` (e.g. `feat!:`) for breaking changes.
 Delete any section or checklist line that does not apply.
 -->
@@ -7,6 +7,8 @@ Delete any section or checklist line that does not apply.
 ## Summary
 
 -
+
+Ticket: <!-- NOT-123 or its Jira URL -->
 
 Closes #
 
