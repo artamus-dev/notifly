@@ -26,7 +26,7 @@ class AppCategoryControlsTest {
 
     @Test fun suggestionCanBeAcceptedChangedAndClearedInBothThemes() {
         val rows = MutableStateFlow(listOf(
-            AllowedApp("test.food", "[TEST] Food delivery with a long app name", "Other", true),
+            AllowedApp("com.global.foodpanda.android", "[TEST] Food delivery with a long app name", "Other", true),
             AllowedApp("test.bank", "[TEST] Bank", "Bank", true, finance = true)))
         var failSave = true
         val apps = object : AllowListRepository by DemoAllowList() {

@@ -33,13 +33,14 @@ class AllowListModelTest {
         } finally { model.viewModelScope.cancel(); runCurrent(); Dispatchers.resetMain() }
     }
 
-    @Test fun suggestionsCoverKnownAppKindsAndLeaveUnknownAndFinanceAppsAlone() {
-        listOf("Foodpanda" to "Food", "Shopee" to "Shopping", "Lalamove" to "Delivery", "Zalora" to "Clothing").forEach { (label, category) ->
-            val app = AllowedApp("test.app", label, "Other", true)
+    @Test fun suggestionsComeFromCuratedPackagesOnlyAndSkipFinanceAndUnknownApps() {
+        listOf("com.global.foodpanda.android" to "Food", "com.shopee.ph" to "Shopping", "hk.easyvan.app.client" to "Delivery", "com.zalora.android" to "Clothing").forEach { (pkg, category) ->
+            val app = AllowedApp(pkg, "[TEST] App", "Other", true)
             assertEquals(category, app.suggestedCategory())
             assertNull(app.copy(finance = true).suggestedCategory())
         }
         assertNull(AllowedApp("test.unknown", "[TEST] Unknown", "Other", true).suggestedCategory())
+        assertNull(AllowedApp("test.unknown", "Shopee Food Delivery Clothing", "Other", true).suggestedCategory())
     }
 
     @Test fun acceptingSuggestionCreatesMissingCategoryAndMappingCanBeCleared() = runTest {

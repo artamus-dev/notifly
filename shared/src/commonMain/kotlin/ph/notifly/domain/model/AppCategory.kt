@@ -8,15 +8,20 @@ fun List<AllowedApp>.mappedCategory(sourceApp: String?, type: TransactionType, c
     return categories.firstOrNull { it.id == app.categoryId && !it.archived && it.type == type }
 }
 
+/**
+ * Known PH apps, keyed by package name (labels are localized). Android exposes no Play Store category to apps,
+ * and its own categories fit none of these four, so unknown apps get no suggestion rather than a wrong one.
+ */
+private val curatedCategories = mapOf(
+    "com.shopee.ph" to "Shopping",
+    "com.lazada.android" to "Shopping",
+    "com.global.foodpanda.android" to "Food",
+    "hk.easyvan.app.client" to "Delivery",
+    "com.zalora.android" to "Clothing",
+    "com.zzkko" to "Clothing",
+    "com.uniqlo.ph.catalogue" to "Clothing",
+    "com.hm.goe" to "Clothing",
+)
+
 /** Suggestions are local hints; accepting one is the only way to create a mapping. */
-fun AllowedApp.suggestedCategory(): String? {
-    if (finance) return null
-    val name = label.lowercase()
-    return when {
-        listOf("food", "restaurant", "pizza").any { it in name } -> "Food"
-        listOf("clothing", "fashion", "zalora", "shein", "uniqlo").any { it in name } -> "Clothing"
-        listOf("delivery", "courier", "lalamove").any { it in name } -> "Delivery"
-        listOf("shopping", "shopee", "lazada", "marketplace").any { it in name } -> "Shopping"
-        else -> null
-    }
-}
+fun AllowedApp.suggestedCategory(): String? = if (finance) null else curatedCategories[packageName]

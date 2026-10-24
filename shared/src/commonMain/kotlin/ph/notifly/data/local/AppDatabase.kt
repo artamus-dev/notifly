@@ -8,7 +8,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 
-const val DATABASE_VERSION = 28
+const val DATABASE_VERSION = 29
 
 @Database(
     entities = [TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class, BudgetGroupEntity::class, BudgetGroupCategoryEntity::class, FinancialConfigEntity::class, RecordIdentityAliasEntity::class, DebtEntity::class, DebtPaymentEntity::class, GoalEntity::class, GoalEntryEntity::class, GoalImageEntity::class],
@@ -32,6 +32,12 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
 }
 
 val databaseMigrations = arrayOf(
+    object : androidx.room.migration.Migration(28, 29) {
+        /** Adds Delivery and Clothing for existing users; same-name categories (any case, archived too) are kept as is. */
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            connection.prepare("INSERT OR IGNORE INTO categories(name,nameKey,type,archived,preferencesImported) SELECT n, lower(n), 'EXPENSE', 0, 0 FROM (SELECT 'Delivery' AS n UNION ALL SELECT 'Clothing') WHERE EXISTS (SELECT 1 FROM categories WHERE type = 'EXPENSE')").use { it.step() }
+        }
+    },
     object : androidx.room.migration.Migration(27, 28) {
         override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
             connection.prepare("ALTER TABLE allowed_apps ADD COLUMN categoryId INTEGER").use { it.step() }
