@@ -160,7 +160,6 @@ fun NotiflyApp(
     batteryExempt: Boolean = false,
     requestBatteryExemption: () -> Unit = {},
     versionName: String = "",
-    buildLabel: String = "unknown",
     isDebugBuild: Boolean = false,
     crashReportingAvailable: Boolean = false,
     accurateOcr: ph.notifly.data.share.AccurateOcrModel? = null,
@@ -562,7 +561,7 @@ fun NotiflyApp(
                     val listHolder = rememberSaveableStateHolder()
                     val settingsList: @Composable () -> Unit = {
                         SettingsScreen(m, permissionAvailable, requestPermission, versionName, isDebugBuild, biometricAvailable, authenticateBiometric,
-                            buildLabel = buildLabel, crashReportingAvailable = crashReportingAvailable, ledger = ledger, demo = demo, onDemo = { if (!it) demoModel.clear(); demo = it }, transactions = transactions, allowDataTransfer = !demo, notificationsAllowed = notificationsAllowed, requestNotifications = requestNotifications,
+                            crashReportingAvailable = crashReportingAvailable, ledger = ledger, demo = demo, onDemo = { if (!it) demoModel.clear(); demo = it }, transactions = transactions, allowDataTransfer = !demo, notificationsAllowed = notificationsAllowed, requestNotifications = requestNotifications,
                             onDataMessage = { snackbar.showSnackbar(it) }, setupSummary = if (guide.loaded) setupSummary(setupProgress) else null)
                     }
                     val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())

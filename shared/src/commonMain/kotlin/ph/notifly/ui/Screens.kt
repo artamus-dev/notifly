@@ -1461,7 +1461,6 @@ fun SettingsScreen(
     ledger: ph.notifly.domain.repository.LedgerRepository? = null,
     notificationsAllowed: Boolean = true,
     requestNotifications: () -> Unit = {},
-    buildLabel: String = "unknown",
     /** Real setup progress in words; null hides the Setup guide row. */
     setupSummary: String? = null,
 ) {
@@ -1564,10 +1563,16 @@ fun SettingsScreen(
             if (pinDialog && !s.pinSet) PinSetupScreen(onDismiss = { pinDialog = false }) { pinDialog = false; model.setPin(it) }
         }
 
-        if (transactions != null) {
-            item { SettingsSection("Your data") }
-            item { SettingsGroup { TransactionDataControls(transactions, demo || !allowDataTransfer, ledger, onImport = { model.navigate("import") }, onMessage = onDataMessage)
-                AppBackupControls(demo || !allowDataTransfer, onDataMessage) } }
+        item { SettingsSection("Your data") }
+        item {
+            SettingsGroup {
+                if (transactions != null) {
+                    TransactionDataControls(transactions, demo || !allowDataTransfer, ledger, onImport = { model.navigate("import") }, onMessage = onDataMessage)
+                    AppBackupControls(demo || !allowDataTransfer, onDataMessage)
+                }
+                SettingsRow("Demo mode", "Explore with random sample transactions. Your own data is left untouched.",
+                    checked = demo, onCheckedChange = onDemo)
+            }
         }
 
         item { SettingsSection("Help & about") }
@@ -1576,11 +1581,9 @@ fun SettingsScreen(
                 if (setupSummary != null) SettingsRow("Setup guide", setupSummary, onClick = { model.navigate("setup-guide") })
                 SettingsRow("Help", "Guides for setting up capture", onClick = { uriHandler.openUri(HELP_URL) }, external = true)
                 SettingsRow("Report a bug", "Tell us what went wrong", onClick = { model.navigate("bug-report") })
-                SettingsRow("Demo mode", "Explore with random sample transactions. Your own data is left untouched.",
-                    checked = demo, onCheckedChange = onDemo)
                 SettingsRow("Release notes", "What changed in this version", onClick = { uriHandler.openUri("$RELEASE_NOTES_URL/tag/v${versionName.removePrefix("v")}") }, external = true)
                 SettingsRow("Open source licenses", "Libraries Notifly is built with", onClick = { model.navigate("licenses") })
-                SettingsRow("Version", "$versionName · Build $buildLabel")
+                SettingsRow("Version", versionName)
             }
         }
 
