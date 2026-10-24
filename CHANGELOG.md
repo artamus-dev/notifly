@@ -2,6 +2,48 @@
 
 Generated from published GitHub releases. Do not edit by hand.
 
+## [v0.12.0](https://github.com/kryoware/notifly/releases/tag/v0.12.0) — 2026-10-24
+
+<!-- Release notes generated using configuration in .github/release.yml at v0.12.0 -->
+
+## What's Changed
+### ✨ Features
+* feat(docs): publish Markdown docs with MkDocs and Cloudflare Pages by @kryoware in https://github.com/kryoware/notifly/pull/40
+* feat(NOT-1): categorize captures by non-finance source app by @kryoware in https://github.com/kryoware/notifly/pull/137
+* feat: bulk delete account review transactions (NOT-3) by @kryoware in https://github.com/kryoware/notifly/pull/138
+* feat(android): enforce claimed emulator ownership by @kryoware in https://github.com/kryoware/notifly/pull/136
+* feat(NOT-5): use rounded tile for transaction app icons by @kryoware in https://github.com/kryoware/notifly/pull/140
+* feat(NOT-8): suggest app categories from known package names by @kryoware in https://github.com/kryoware/notifly/pull/145
+* feat(NOT-6): show account icons on Settings → Accounts rows by @kryoware in https://github.com/kryoware/notifly/pull/142
+* feat(settings): reorganize Help & about and show bare version (NOT-7) by @kryoware in https://github.com/kryoware/notifly/pull/144
+* feat(widgets): fill goal widget space and refresh picker previews (NOT-9) by @kryoware in https://github.com/kryoware/notifly/pull/146
+### 🐛 Fixes
+* fix(security): add MobSF scanning and secure PIN salts by @kryoware in https://github.com/kryoware/notifly/pull/129
+* fix(goals): round goal photos consistently in list and widget by @kryoware in https://github.com/kryoware/notifly/pull/143
+* fix: keep filters and account sheet context after editing a transaction by @kryoware in https://github.com/kryoware/notifly/pull/148
+### 📝 Documentation
+* docs(ci): record verified PR 129 runner recovery recipe by @kryoware in https://github.com/kryoware/notifly/pull/139
+### 🛠️ Other Changes
+* ci: enforce conventional commits, branches and PR titles (NOT-0) by @kryoware in https://github.com/kryoware/notifly/pull/147
+
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.11.3...v0.12.0
+
+## [v0.11.3](https://github.com/kryoware/notifly/releases/tag/v0.11.3) — 2026-10-24
+
+<!-- Release notes generated using configuration in .github/release.yml at v0.11.3 -->
+
+## What's Changed
+### ✨ Features
+* feat(ui): add goal quick actions and budget spending hints by @kryoware in https://github.com/kryoware/notifly/pull/133
+* feat(widgets): add active goals and Material loading feedback by @kryoware in https://github.com/kryoware/notifly/pull/134
+### 🐛 Fixes
+* fix(parser): blank loan amounts that disagree with printed totals by @kryoware in https://github.com/kryoware/notifly/pull/132
+* fix(ui): polish transaction, goal, and debt screens by @kryoware in https://github.com/kryoware/notifly/pull/135
+
+
+**Full Changelog**: https://github.com/kryoware/notifly/compare/v0.11.2...v0.11.3
+
 ## [v0.11.1](https://github.com/kryoware/notifly/releases/tag/v0.11.1) — 2026-10-22
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.11.1 -->
