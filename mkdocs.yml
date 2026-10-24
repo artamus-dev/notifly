@@ -9,6 +9,8 @@ site_dir: build/site/docs
 
 theme:
   name: material
+  # Served by the landing site (web/) at the domain root.
+  favicon: /favicon.svg
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
