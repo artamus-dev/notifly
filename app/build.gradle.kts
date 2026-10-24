@@ -16,15 +16,6 @@ fun gitValue(vararg args: String): String = try {
     ""
 }
 
-val sourceRef = (providers.environmentVariable("NOTIFLY_SOURCE_REF")
-    .orElse(providers.environmentVariable("GITHUB_HEAD_REF").filter { it.isNotBlank() })
-    .orElse(providers.environmentVariable("GITHUB_REF_NAME"))
-    .orElse(providers.environmentVariable("CI_COMMIT_REF_NAME"))
-    .orElse(providers.environmentVariable("BUILD_SOURCEBRANCHNAME"))
-    .orNull ?: gitValue("symbolic-ref", "--quiet", "--short", "HEAD").ifBlank {
-        if (gitValue("rev-parse", "--verify", "HEAD").isNotBlank()) "detached" else "unknown"
-    }).ifBlank { "unknown" }.removePrefix("refs/heads/")
-val sourceSha = gitValue("rev-parse", "--verify", "HEAD").take(7).ifBlank { "unknown" }
 val releaseVersion = providers.environmentVariable("NOTIFLY_VERSION").orNull
     ?: gitValue("describe", "--tags", "--exact-match", "--match", "v[0-9]*", "HEAD")
         .ifBlank { rootProject.file("VERSION").readText().trim() }
@@ -48,8 +39,6 @@ android {
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = 1
         versionName = releaseVersion.removePrefix("v")
-        buildConfigField("String", "SOURCE_REF", buildStringLiteral(sourceRef))
-        buildConfigField("String", "SOURCE_SHA", buildStringLiteral(sourceSha))
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val sentryDsn = providers.gradleProperty("sentryDsn")
             .orElse(providers.environmentVariable("SENTRY_DSN"))
