@@ -21,9 +21,11 @@ of money, but it is still an account. Paying it from your bank is a **transfer**
 ## Categories from non-finance apps
 
 In **Settings → Allowed apps**, enable an app, then choose its **Category**. Food,
-shopping, delivery and clothing apps can offer a suggestion; accepting it saves
-the mapping and creates that expense category if needed. Unknown apps can use any
-active expense category. Choose **Remove app category** to remove a mapping.
+shopping, delivery and clothing apps from a built-in list of known PH apps offer a
+suggestion; accepting it saves the mapping and reuses the same-name expense category
+(or creates it). Delivery and Clothing are default categories. Android exposes no
+Play Store category, so other apps get no suggestion but can use any active expense
+category. Finance apps never get one. Choose **Remove app category** to remove a mapping.
 
 New expense captures use the mapped category. Captures needing an account receive
 it when first opened for review. A category you edit on a transaction or in an
