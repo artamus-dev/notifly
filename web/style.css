@@ -118,7 +118,7 @@ p { text-wrap: pretty; }
 a { color: inherit; }
 img { display: block; max-width: 100%; height: auto; }
 button { font: inherit; color: inherit; }
-small { font-size: 1em; opacity: 0.55; }
+small { font-size: 1em; }
 em { font-style: normal; }
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; border-radius: 8px; }
 .icon { width: 20px; height: 20px; flex: none; fill: currentColor; }
@@ -270,7 +270,7 @@ h1 { font-size: clamp(3.25rem, 7vw, 6.25rem); line-height: 1.02; padding-bottom:
 .balance { padding: 22px; border-radius: var(--r-hero); background: var(--primary-container); color: var(--on-primary-container); }
 .balance-label { font-size: 0.9375rem; color: var(--on-primary-container-variant); }
 .balance-value {
-  margin-top: 6px;
+  margin-top: 6px; transform-origin: left center;
   font: 600 clamp(2.25rem, 4.4vw, 2.875rem)/1.05 var(--sans); letter-spacing: -0.035em;
 }
 .pending {
@@ -494,6 +494,15 @@ h1 { font-size: clamp(3.25rem, 7vw, 6.25rem); line-height: 1.02; padding-bottom:
   .night img { aspect-ratio: 3 / 4; }
   .facts { grid-template-columns: minmax(0, 1fr); }
   .cell .sum { white-space: normal; }
+}
+
+/* Narrow: amounts stack below the text, as in the app's Recent list. */
+@media (max-width: 420px) {
+  .row { grid-template-columns: 40px minmax(0, 1fr) 48px; grid-template-areas: "avatar text confirm" "avatar amount confirm"; }
+  .row .avatar { grid-area: avatar; }
+  .row-text { grid-area: text; }
+  .row .money { grid-area: amount; justify-self: start; }
+  .row .confirm { grid-area: confirm; }
 }
 
 @media (max-width: 360px) {

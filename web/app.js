@@ -1,3 +1,6 @@
+// Reveal states hide content, so only enable them once this script has loaded.
+document.documentElement.classList.add("js");
+
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
 function withTransition(update) {
@@ -61,27 +64,13 @@ function money(centavos, signed) {
   return `${sign}₱${peso.format(Math.floor(abs / 100))}<small>.${cents}</small>`;
 }
 
-let shownBalance = START_BALANCE;
-let frame = 0;
-
-function animateBalance(target) {
-  cancelAnimationFrame(frame);
-  // The count-up is hidden from screen readers; announce only the final value.
+// Exact value at once, then a brief scale settle (DESIGN.md Tabular Money Rule).
+function showBalance(target) {
+  balanceEl.innerHTML = money(target);
   balanceSr.textContent = money(target).replace(/<\/?small>/g, "");
-  if (reduceMotion.matches) {
-    shownBalance = target;
-    balanceEl.innerHTML = money(target);
-    return;
+  if (!reduceMotion.matches) {
+    balanceEl.animate([{ transform: "scale(1.04)" }, { transform: "none" }], { duration: 240, easing: "ease-out" });
   }
-  const from = shownBalance;
-  const start = performance.now();
-  const step = (now) => {
-    const t = Math.min(1, (now - start) / 700);
-    shownBalance = Math.round(from + (target - from) * (1 - Math.pow(1 - t, 4)));
-    balanceEl.innerHTML = money(shownBalance);
-    if (t < 1) frame = requestAnimationFrame(step);
-  };
-  frame = requestAnimationFrame(step);
 }
 
 function render() {
@@ -93,7 +82,7 @@ function render() {
     if (row.classList.contains("done")) confirmed += amount;
     else { pending += amount; open += 1; }
   }
-  animateBalance(START_BALANCE + confirmed);
+  showBalance(START_BALANCE + confirmed);
   pendingEl.classList.toggle("clear", open === 0);
   pendingText.innerHTML = open === 0
     ? "<strong>All clear</strong>, nothing waiting"
