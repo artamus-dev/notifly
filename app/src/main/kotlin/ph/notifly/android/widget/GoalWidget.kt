@@ -5,8 +5,12 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
 import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -93,6 +97,24 @@ private fun decodeCover(bytes: ByteArray): Bitmap? {
     return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
 }
 
+/** Glance cannot clip images before API 31, so the cover is center-cropped and rounded in the bitmap itself. */
+internal fun roundedCover(source: Bitmap, sidePx: Int, radiusPx: Float): Bitmap {
+    val scale = sidePx.toFloat() / minOf(source.width, source.height)
+    val shader = BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+        setLocalMatrix(Matrix().apply {
+            setScale(scale, scale)
+            postTranslate((sidePx - source.width * scale) / 2f, (sidePx - source.height * scale) / 2f)
+        })
+    }
+    val bitmap = Bitmap.createBitmap(sidePx, sidePx, Bitmap.Config.ARGB_8888)
+    Canvas(bitmap).drawRoundRect(RectF(0f, 0f, sidePx.toFloat(), sidePx.toFloat()), radiusPx, radiusPx,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { this.shader = shader })
+    return bitmap
+}
+
+/** DESIGN.md `chip` radius, the small shape the app's goal thumbnail uses. */
+private const val COVER_RADIUS_DP = 10f
+
 private data class GoalData(val goals: List<Goal>, val entries: List<GoalEntry>, val schedule: PaySchedule?, val look: Look, val pinSet: Boolean)
 
 open class GoalWidget(private val multiple: Boolean = false) : GlanceAppWidget(), KoinComponent {
@@ -177,7 +199,10 @@ private fun GoalCard(status: GoalStatus, photo: Bitmap?, quiet: Boolean, schemes
     Frame(GlanceTheme.colors.primaryContainer, pad.clickable(open(context, "goals"))) {
         Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             if (photo != null) {
-                Image(ImageProvider(photo), contentDescription = null, modifier = GlanceModifier.size(if (compact) 40.dp else 56.dp),
+                val side = if (compact) 40 else 56
+                val density = context.resources.displayMetrics.density
+                val cover = remember(photo, side, density) { roundedCover(photo, (side * density).toInt(), COVER_RADIUS_DP * density) }
+                Image(ImageProvider(cover), contentDescription = null, modifier = GlanceModifier.size(side.dp),
                     contentScale = ContentScale.Crop)
                 Spacer(GlanceModifier.width(12.dp))
             }
