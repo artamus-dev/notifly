@@ -14,9 +14,9 @@ TICKET = r"[A-Z][A-Z0-9]*-\d+"
 COMMIT = re.compile(rf"^(?:{TYPES})(?:\(([a-z0-9][a-z0-9._/-]*)\))?!?: \S.*$")
 TITLE_TICKET = re.compile(rf" \({TICKET}\)$")
 BRANCH = re.compile(rf"^(?:{TYPES})/[a-z0-9][a-z0-9._-]*$")
-TICKET_REF = re.compile(rf"^Ticket: .*(?:{TICKET}|https?://\S+)", re.M)
+TICKET_REF = re.compile(rf"^Ticket: .*{TICKET}", re.M)
 COMMENT = re.compile(r"<!--.*?-->", re.S)
-SUMMARY = re.compile(r"^## Summary[ \t]*\n(.*?)(?=^(?:##|Ticket:)|\Z)", re.S | re.M)
+SUMMARY = re.compile(r"^## Summary[ \t]*\r?\n(.*?)(?=^(?:##|Ticket:)|\Z)", re.S | re.M)
 
 
 def check_commit(subject):
@@ -34,7 +34,10 @@ def check_title(title):
     t = TITLE_TICKET.search(title)
     if not t:
         return [f'PR title "{title}" must end with the ticket, e.g. "feat(scope): subject (NOT-123)"']
-    return check_commit(title[:t.start()])
+    subject = title[:t.start()]
+    if not COMMIT.match(subject):
+        return [f'PR title "{title}" must be "type(scope): subject (NOT-123)" with type in {TYPES}']
+    return check_commit(subject)
 
 
 def check_branch(branch):
