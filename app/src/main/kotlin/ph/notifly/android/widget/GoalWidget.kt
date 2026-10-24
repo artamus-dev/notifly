@@ -115,13 +115,15 @@ internal fun roundedCover(source: Bitmap, sidePx: Int, radiusPx: Float): Bitmap 
 /** DESIGN.md `chip` radius, the small shape the app's goal thumbnail uses. */
 private const val COVER_RADIUS_DP = 10f
 
+private val PreviewGoals = listOf("Trip to Cebu", "Emergency fund", "New laptop")
+
 private data class GoalData(val goals: List<Goal>, val entries: List<GoalEntry>, val schedule: PaySchedule?, val look: Look, val pinSet: Boolean)
 
 open class GoalWidget(private val multiple: Boolean = false) : GlanceAppWidget(), KoinComponent {
     private val goals: GoalRepository by inject()
     private val preferences: AppPreferences by inject()
 
-    override val sizeMode = if (multiple) SizeMode.Responsive(setOf(DpSize(250.dp, 110.dp), DpSize(250.dp, 220.dp), DpSize(250.dp, 330.dp))) else SizeMode.Responsive(setOf(DpSize(110.dp, 40.dp), DpSize(250.dp, 40.dp), DpSize(110.dp, 110.dp), DpSize(250.dp, 110.dp)))
+    override val sizeMode = if (multiple) SizeMode.Responsive(setOf(DpSize(250.dp, 110.dp), DpSize(250.dp, 220.dp), DpSize(250.dp, 330.dp))) else SizeMode.Responsive(setOf(DpSize(110.dp, 40.dp), DpSize(250.dp, 40.dp), DpSize(110.dp, 110.dp), DpSize(250.dp, 110.dp), DpSize(250.dp, 170.dp), DpSize(250.dp, 220.dp)))
     override val previewSizeMode = sizeMode
 
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
@@ -133,7 +135,7 @@ open class GoalWidget(private val multiple: Boolean = false) : GlanceAppWidget()
             PaySchedule.MonthDays(listOf(15, 30), WeekendRule.AS_SCHEDULED), today,
         )
         val schemes = schemes(context, Appearance())
-        provideContent { WidgetTheme(schemes) { if (multiple) GoalsBody(listOf(sample, sample.copy(goal = sample.goal.copy(name = "Emergency fund"))), false, schemes) else GoalCard(sample, photo = null, quiet = false, schemes = schemes) } }
+        provideContent { WidgetTheme(schemes) { if (multiple) GoalsBody(PreviewGoals.map { name -> sample.copy(goal = sample.goal.copy(name = name)) }, false, schemes) else GoalCard(sample, photo = null, quiet = false, schemes = schemes) } }
     }
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -191,24 +193,43 @@ internal fun GoalBody(goalId: Long?, status: GoalStatus?, photo: Bitmap?, quiet:
 @Composable
 private fun GoalCard(status: GoalStatus, photo: Bitmap?, quiet: Boolean, schemes: Schemes) {
     val context = LocalContext.current
+    val size = LocalSize.current
     val text = GlanceTheme.colors.onPrimaryContainer
     val dim = schemes.of(0.72f) { onPrimaryContainer }
-    val compact = LocalSize.current.height < 110.dp ||
-        (context.resources.configuration.fontScale > 1.15f && LocalSize.current.height < 160.dp)
+    val compact = size.height < 110.dp ||
+        (context.resources.configuration.fontScale > 1.15f && size.height < 160.dp)
+    val bigText = context.resources.configuration.fontScale > 1.15f
+    val large = !compact && size.height >= if (bigText) 220.dp else 160.dp
+    // A cover leaves no room for the name on the narrowest widget.
+    val cover = photo.takeIf { size.width >= 160.dp }
     val pad = if (compact) GlanceModifier.padding(horizontal = 16.dp, vertical = 10.dp) else GlanceModifier.padding(horizontal = 16.dp, vertical = 14.dp)
+    val side = if (large) 64 else if (compact) 40 else 56
+    val progressWidth = size.width.value - 32f
     Frame(GlanceTheme.colors.primaryContainer, pad.clickable(open(context, "goals"))) {
-        Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            if (photo != null) {
-                val side = if (compact) 40 else 56
-                val density = context.resources.displayMetrics.density
-                val cover = remember(photo, side, density) { roundedCover(photo, (side * density).toInt(), COVER_RADIUS_DP * density) }
-                Image(ImageProvider(cover), contentDescription = null, modifier = GlanceModifier.size(side.dp),
-                    contentScale = ContentScale.Crop)
-                Spacer(GlanceModifier.width(12.dp))
+        if (large) {
+            Column(GlanceModifier.fillMaxSize()) {
+                Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (cover != null) { GoalCover(cover, side); Spacer(GlanceModifier.width(12.dp)) }
+                    Column(GlanceModifier.defaultWeight()) {
+                        Text(status.goal.name, style = style(20.sp, text, FontWeight.Medium), maxLines = 1)
+                        Text(planLine(status, quiet), style = style(14.sp, dim), maxLines = 2)
+                    }
+                }
+                Spacer(GlanceModifier.defaultWeight())
+                Text("${status.goalPercent()}%", style = style(28.sp, text, FontWeight.Medium), maxLines = 1)
+                if (!quiet) {
+                    Text("${money(status.savedMinor)} of ${money(status.goal.targetMinor)} set aside", style = style(14.sp, text), maxLines = 2)
+                    Spacer(GlanceModifier.height(8.dp))
+                    GoalProgress(status.fraction, progressWidth)
+                }
             }
+            return@Frame
+        }
+        Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            if (cover != null) { GoalCover(cover, side); Spacer(GlanceModifier.width(12.dp)) }
             Column(GlanceModifier.defaultWeight()) {
                 Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(status.goal.name, modifier = GlanceModifier.defaultWeight(), style = style(15.sp, text, FontWeight.Medium), maxLines = 1)
+                    Text(status.goal.name, modifier = GlanceModifier.defaultWeight(), style = style(if (compact) 15.sp else 16.sp, text, FontWeight.Medium), maxLines = 1)
                     Spacer(GlanceModifier.width(8.dp))
                     Text("${status.goalPercent()}%", style = style(12.sp, text, FontWeight.Medium), maxLines = 1)
                 }
@@ -219,11 +240,18 @@ private fun GoalCard(status: GoalStatus, photo: Bitmap?, quiet: Boolean, schemes
                         Text("${money(status.savedMinor)} of ${money(status.goal.targetMinor)} set aside", style = style(12.sp, text), maxLines = 1)
                     }
                     Spacer(GlanceModifier.height(6.dp))
-                    GoalProgress(status.fraction, LocalSize.current.width.value - 32f - if (photo == null) 0f else if (compact) 52f else 68f)
+                    GoalProgress(status.fraction, progressWidth - if (cover == null) 0f else side + 12f)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun GoalCover(photo: Bitmap, sideDp: Int) {
+    val density = LocalContext.current.resources.displayMetrics.density
+    val cover = remember(photo, sideDp, density) { roundedCover(photo, (sideDp * density).toInt(), COVER_RADIUS_DP * density) }
+    Image(ImageProvider(cover), contentDescription = null, modifier = GlanceModifier.size(sideDp.dp), contentScale = ContentScale.Crop)
 }
 
 class GoalWidgetReceiver : GlanceAppWidgetReceiver() {
@@ -247,7 +275,10 @@ internal fun GoalsBody(statuses: List<GoalStatus>, quiet: Boolean, schemes: Sche
     val dim = schemes.of(0.72f) { onPrimaryContainer }
     val largeText = context.resources.configuration.fontScale > 1.15f
     val compact = largeText && LocalSize.current.height < 160.dp
-    val visible = statuses.take(visibleGoalCount(LocalSize.current.height.value / context.resources.configuration.fontScale))
+    val height = LocalSize.current.height.value
+    val visible = statuses.take(visibleGoalCount(height / context.resources.configuration.fontScale))
+    // Spare height is shared between rows so a short list still fills the widget.
+    val rowGap = ((height - 80f - visible.size * if (compact) 38f else 52f) / visible.size.coerceAtLeast(1)).coerceIn(8f, 24f).dp
     Frame(GlanceTheme.colors.primaryContainer, GlanceModifier.padding(16.dp).clickable(open(context, "goals"))) {
         Column(GlanceModifier.fillMaxSize()) {
             Text("Savings goals", style = style(15.sp, text, FontWeight.Medium), maxLines = 1)
@@ -257,9 +288,9 @@ internal fun GoalsBody(statuses: List<GoalStatus>, quiet: Boolean, schemes: Sche
             } else {
                 visible.forEach { status ->
                     Column(GlanceModifier.fillMaxWidth()) {
-                        Spacer(GlanceModifier.height(8.dp))
+                        Spacer(GlanceModifier.height(rowGap))
                         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(status.goal.name, modifier = GlanceModifier.defaultWeight(), style = style(14.sp, text), maxLines = 1)
+                            Text(status.goal.name, modifier = GlanceModifier.defaultWeight(), style = style(15.sp, text), maxLines = 1)
                             Spacer(GlanceModifier.width(8.dp))
                             Text("${status.goalPercent()}%", style = style(12.sp, text, FontWeight.Medium), maxLines = 1)
                         }
