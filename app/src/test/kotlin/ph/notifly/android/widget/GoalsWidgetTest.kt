@@ -123,4 +123,45 @@ class GoalsWidgetTest {
             RuntimeEnvironment.setFontScale(1f)
         }
     }
+
+    @OptIn(androidx.glance.ExperimentalGlanceApi::class)
+    @Test fun singleGoalFitsEverySizeWithAndWithoutCover() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val day = LocalDate(2026, 10, 22)
+        val goal = Goal(id = 1, name = "Trip to Cebu", targetMinor = 5_000_000, plan = GoalPlan.BY_CONTRIBUTION,
+            perCadenceMinor = 250_000, createdAt = Instant.fromEpochMilliseconds(0), startedOn = day)
+        val status = GoalStatus(goal, listOf(GoalEntry(goalId = 1, kind = GoalEntryKind.SET_ASIDE,
+            amountMinor = 1_800_000, on = day, createdAt = Instant.fromEpochMilliseconds(0))), null, day)
+        val photo = android.graphics.Bitmap.createBitmap(10, 10, android.graphics.Bitmap.Config.ARGB_8888)
+        fun descendants(view: View): List<View> = listOf(view) + if (view is ViewGroup)
+            (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) } else emptyList()
+        for (cover in listOf(photo, null)) {
+            val widget = object : GlanceAppWidget() {
+                override val sizeMode = androidx.glance.appwidget.SizeMode.Exact
+                override suspend fun provideGlance(context: Context, id: GlanceId) {
+                    val colors = schemes(context, Appearance())
+                    provideContent { WidgetTheme(colors) { GoalBody(1, status, cover, false, colors, open(context, "goals")) } }
+                }
+            }
+            for ((w, h) in listOf(110 to 110, 250 to 40, 250 to 110, 250 to 170, 250 to 220)) {
+                val views = widget.compose(context, size = DpSize(w.dp, h.dp)).apply(context, null)
+                val density = context.resources.displayMetrics.density
+                val widthPx = (w * density).toInt()
+                val heightPx = (h * density).toInt()
+                views.measure(View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(heightPx, View.MeasureSpec.EXACTLY))
+                views.layout(0, 0, widthPx, heightPx)
+                val labels = descendants(views).filterIsInstance<TextView>().map { it.text.toString() }
+                val case = "${w}x$h cover=${cover != null}"
+                assertTrue("Trip to Cebu" in labels && "36%" in labels, case)
+                assertEquals(h >= 110, labels.any { it.endsWith("set aside") }, case)
+                for (view in descendants(views).filter { it is TextView || it is ImageView }) {
+                    var bottom = view.bottom
+                    var parent = view.parent
+                    while (parent is View && parent !== views) { bottom += parent.top; parent = parent.parent }
+                    assertTrue(bottom <= heightPx, "$case: content clipped")
+                }
+            }
+        }
+    }
 }
