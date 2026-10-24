@@ -18,11 +18,12 @@ import notifly.shared.generated.resources.symbol_account_balance_wallet
 import org.jetbrains.compose.resources.painterResource
 
 /**
- * Launcher icon for [packageName], or a letter avatar when there is no installed app to show.
+ * Launcher icon for [packageName], or [fallback] (a letter avatar by default) when there is no installed app to show.
  * The icon keeps the shape the launcher gave it and the avatar uses small rounded corners, matching the Home account cards.
  */
 @Composable
-expect fun AppIcon(packageName: String?, label: String, modifier: Modifier = Modifier, size: Dp = 40.dp)
+expect fun AppIcon(packageName: String?, label: String, modifier: Modifier = Modifier, size: Dp = 40.dp,
+                   fallback: (@Composable () -> Unit)? = null)
 
 /** Decorative: the row beside it names the account, so TalkBack never reads the initial. */
 @Composable
