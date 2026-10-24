@@ -46,7 +46,7 @@ fun NotiflyMark(modifier: Modifier = Modifier, size: Dp = 24.dp, tint: Color = M
 /** The app's own avatar, for rows no other app produced. */
 @Composable
 internal fun NotiflyAvatar(size: Dp = 40.dp) {
-    Box(Modifier.size(size).background(MaterialTheme.colorScheme.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size).background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.extraSmall), contentAlignment = Alignment.Center) {
         NotiflyMark(size = size * 0.6f, tint = MaterialTheme.colorScheme.onPrimaryContainer)
     }
 }
