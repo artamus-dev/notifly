@@ -4,71 +4,287 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>notifly: every ping, checked</title>
-  <meta name="description" content="A personal finance tracker that turns your bank and e-wallet notifications into a ledger, and never counts a cent until you confirm it.">
-  <style>
-    /* Ube palette from DESIGN.md. Dark-first; light is the same hues on Gata. */
-    :root {
-      color-scheme: dark light;
-      --bg: #0A0810; --surface: #1A1422; --line: #3A2F4C;
-      --text: #F4F0F8; --mute: #A39AB6; --accent: #CBB6FF;
-    }
-    @media (prefers-color-scheme: light) {
-      :root {
-        --bg: #F4F0F8; --surface: #E8DEFF; --line: #CBB6FF;
-        --text: #110D17; --mute: #5F5675; --accent: #7443E6;
-      }
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0; min-height: 100vh; display: flex; flex-direction: column;
-      background: var(--bg); color: var(--text);
-      font: 400 1.0625rem/1.6 Geist, system-ui, sans-serif;
-    }
-    main { flex: 1; width: min(42rem, 100% - 3rem); margin: 0 auto; padding: 18vh 0 4rem; }
-    .badge {
-      display: inline-block; margin: 0 0 1rem; padding: 0.2rem 0.7rem; border: 1px solid var(--accent);
-      border-radius: 999px; color: var(--accent); font-size: 0.8125rem; font-weight: 500; letter-spacing: 0.04em;
-    }
-    h1 { margin: 0; font-size: 1.25rem; font-weight: 600; letter-spacing: -0.01em; }
-    .tagline {
-      margin: 0.5rem 0 1.5rem; font: italic 400 clamp(2.5rem, 7vw, 4rem)/1.05 Fraunces, Georgia, serif;
-      color: var(--accent);
-    }
-    .lede { margin: 0 0 2.5rem; color: var(--mute); max-width: 34rem; }
-    ul { list-style: none; margin: 0 0 3rem; padding: 0; display: grid; gap: 1rem; }
-    li { padding-left: 1rem; border-left: 2px solid var(--line); }
-    li b { display: block; }
-    li span { color: var(--mute); }
-    nav { display: flex; flex-wrap: wrap; gap: 0.75rem; }
-    nav a {
-      padding: 0.6rem 1.1rem; border: 1px solid var(--line); border-radius: 999px;
-      color: var(--text); text-decoration: none; background: var(--surface);
-    }
-    nav a.cta { border-color: var(--accent); background: var(--accent); color: var(--bg); font-weight: 600; }
-    nav a:hover { border-color: var(--accent); }
-    nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-    footer { width: min(42rem, 100% - 3rem); margin: 0 auto; padding: 2rem 0; color: var(--mute); font-size: 0.875rem; }
-  </style>
+  <meta name="description" content="notifly turns the pings your bank and e-wallet already send into a ledger on your Android phone. Nothing counts until you do.">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0A0810" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#F4F0F8" media="(prefers-color-scheme: light)">
+  <link rel="preload" href="fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="stylesheet" href="style.css">
+  <script>document.documentElement.classList.add("js")</script>
+  <script src="app.js" defer></script>
 </head>
 <body>
-  <main>
-    <p class="badge">Early access</p>
-    <h1>notifly</h1>
-    <p class="tagline">Every ping, checked.</p>
-    <p class="lede">A personal finance tracker for Android that turns your bank and e-wallet notifications into a ledger, and never counts a cent until you confirm it.</p>
-    <ul>
-      <li><b>No typing.</b><span>The ledger builds itself from notifications you already get.</span></li>
-      <li><b>You confirm everything.</b><span>Parsed transactions wait in review and never move your balance on their own.</span></li>
-      <li><b>Private by design.</b><span>Notification text is parsed on your phone and never leaves it.</span></li>
-    </ul>
-    <nav aria-label="Get started">
-      <!-- TODO: waitlist form URL (Google Form / Tally). -->
-      <a class="cta" href="#">Join the waitlist</a>
-      <a href="/docs/">Read the docs</a>
+  <!-- Brand mark from docs/brand. Icons are Material Symbols (Rounded) paths copied from the app's composeResources/drawable/symbol_*.xml. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="mark" viewBox="0 0 100 100"><path d="M20 80V48a20 20 0 0 1 40 0v26l26-34" fill="none" stroke="currentColor" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-check" viewBox="0 -960 960 960"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></symbol>
+    <symbol id="i-chevron" viewBox="0 -960 960 960"><path d="M504-480 320-664l56-56 240 240-240 240-56-56 184-184Z"/></symbol>
+    <symbol id="i-download" viewBox="0 -960 960 960"><path d="M480-320 280-520l56-58 104 104v-326h80v326l104-104 56 58-200 200ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z"/></symbol>
+    <symbol id="i-notifications" viewBox="0 -960 960 960"><path d="M160-200v-80h80v-280q0-83 50-147.5T420-792v-28q0-25 17.5-42.5T480-880q25 0 42.5 17.5T540-820v28q80 20 130 84.5T720-560v280h80v80H160Zm320-300Zm0 420q-33 0-56.5-23.5T400-160h160q0 33-23.5 56.5T480-80ZM320-280h320v-280q0-66-47-113t-113-47q-66 0-113 47t-47 113v280Z"/></symbol>
+    <symbol id="i-lock" viewBox="0 -960 960 960"><path d="M240-80q-33 0-56.5-23.5T160-160v-400q0-33 23.5-56.5T240-640h40v-80q0-83 58.5-141.5T480-920q83 0 141.5 58.5T680-720v80h40q33 0 56.5 23.5T800-560v400q0 33-23.5 56.5T720-80H240Zm0-80h480v-400H240v400Zm296.5-143.5Q560-327 560-360t-23.5-56.5Q513-440 480-440t-56.5 23.5Q400-393 400-360t23.5 56.5Q447-280 480-280t56.5-23.5ZM360-640h240v-80q0-50-35-85t-85-35q-50 0-85 35t-35 85v80ZM240-160v-400 400Z"/></symbol>
+    <symbol id="i-pending" viewBox="0 -960 960 960"><path d="M538.5-138.5Q480-197 480-280t58.5-141.5Q597-480 680-480t141.5 58.5Q880-363 880-280t-58.5 141.5Q763-80 680-80t-141.5-58.5ZM747-185l28-28-75-75v-112h-40v128l87 87Zm-547 65q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h167q11-35 43-57.5t70-22.5q40 0 71.5 22.5T594-840h166q33 0 56.5 23.5T840-760v250q-18-13-38-22t-42-16v-212h-80v120H280v-120h-80v560h212q7 22 16 42t22 38H200Zm308.5-651.5Q520-783 520-800t-11.5-28.5Q497-840 480-840t-28.5 11.5Q440-817 440-800t11.5 28.5Q463-760 480-760t28.5-11.5Z"/></symbol>
+    <symbol id="i-receipt" viewBox="0 -960 960 960"><path d="M240-80q-50 0-85-35t-35-85v-120h120v-560l60 60 60-60 60 60 60-60 60 60 60-60 60 60 60-60 60 60 60-60v680q0 50-35 85t-85 35H240Zm480-80q17 0 28.5-11.5T760-200v-560H320v440h360v120q0 17 11.5 28.5T720-160ZM360-600v-80h240v80H360Zm0 120v-80h240v80H360Zm320-120q-17 0-28.5-11.5T640-640q0-17 11.5-28.5T680-680q17 0 28.5 11.5T720-640q0 17-11.5 28.5T680-600Zm0 120q-17 0-28.5-11.5T640-520q0-17 11.5-28.5T680-560q17 0 28.5 11.5T720-520q0 17-11.5 28.5T680-480ZM240-160h360v-80H200v40q0 17 11.5 28.5T240-160Zm-40 0v-80 80Z"/></symbol>
+    <symbol id="i-swap" viewBox="0 -960 960 960"><path d="M280-160 80-360l200-200 56 57-103 103h287v80H233l103 103-56 57Zm400-240-56-57 103-103H440v-80h287L624-743l56-57 200 200-200 200Z"/></symbol>
+    <symbol id="i-help" viewBox="0 -960 960 960"><path d="M513.5-254.5Q528-269 528-290t-14.5-35.5Q499-340 478-340t-35.5 14.5Q428-311 428-290t14.5 35.5Q457-240 478-240t35.5-14.5ZM442-394h74q0-33 7.5-52t42.5-52q26-26 41-49.5t15-56.5q0-56-41-86t-97-30q-57 0-92.5 30T342-618l66 26q5-18 22.5-39t53.5-21q32 0 48 17.5t16 38.5q0 20-12 37.5T506-526q-44 39-54 59t-10 73Zm38 314q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Zm0-320Z"/></symbol>
+  </svg>
+
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="top">
+    <a class="brand" href="#top" aria-label="notifly home">
+      <svg class="brand-mark" aria-hidden="true"><use href="#mark"/></svg>
+      <span>notifly</span>
+    </a>
+    <nav aria-label="Page">
+      <a href="#how">How it works</a>
+      <a href="#privacy">Privacy</a>
+      <a href="https://github.com/kryoware/notifly">Source code</a>
+    </nav>
+    <a class="btn btn-sm" href="https://github.com/kryoware/notifly/releases/latest">Download APK</a>
+  </header>
+
+  <main id="main">
+    <!-- Hero: copy first in DOM so the CTA leads on mobile; the shade is the visual. -->
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <h1 id="hero-title">Every ping, <em>checked.</em></h1>
+        <p class="lede">notifly turns the pings your bank and <span class="nowrap">e-wallet</span> already send into a ledger, right on your Android phone.</p>
+        <div class="actions">
+          <a class="btn" href="https://github.com/kryoware/notifly/releases/latest"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download APK</a>
+        </div>
+      </div>
+
+      <figure class="hero-visual">
+        <div class="shade" data-state="pings">
+          <ol class="pings" aria-label="Example notifications">
+            <li class="item" style="view-transition-name: item-1">
+              <span class="avatar" aria-hidden="true">G</span>
+              <div class="as-ping">
+                <span class="meta">GCash, now</span>
+                <strong>Payment sent</strong>
+                <span>You paid ₱1,250.00 to Suki Grocery</span>
+              </div>
+              <div class="as-row">
+                <strong>Suki Grocery</strong>
+                <span>Groceries · <em>Needs review</em></span>
+              </div>
+              <span class="as-row money out">−₱1,250<small>.00</small></span>
+              <span class="as-row ring" role="img" aria-label="Pending"></span>
+            </li>
+            <li class="item" style="view-transition-name: item-2">
+              <span class="avatar" aria-hidden="true">M</span>
+              <div class="as-ping">
+                <span class="meta">Maya, 2m</span>
+                <strong>Load purchased</strong>
+                <span>You bought ₱99.00 of mobile load</span>
+              </div>
+              <div class="as-row">
+                <strong>Mobile load</strong>
+                <span>Bills · <em>Needs review</em></span>
+              </div>
+              <span class="as-row money out">−₱99<small>.00</small></span>
+              <span class="as-row ring" role="img" aria-label="Pending"></span>
+            </li>
+            <li class="item" style="view-transition-name: item-3">
+              <span class="avatar" aria-hidden="true">B</span>
+              <div class="as-ping">
+                <span class="meta">BPI, 9m</span>
+                <strong>Incoming credit</strong>
+                <span>₱28,000.00 salary credited to your account</span>
+              </div>
+              <div class="as-row">
+                <strong>Salary</strong>
+                <span>Income · <em>Needs review</em></span>
+              </div>
+              <span class="as-row money in">+₱28,000<small>.00</small></span>
+              <span class="as-row ring" role="img" aria-label="Pending"></span>
+            </li>
+          </ol>
+          <p class="tray as-row-block" aria-live="polite">
+            <span class="ring" aria-hidden="true"></span>
+            <span><strong>3 to review</strong>, +₱26,651<small>.00</small> not counted</span>
+          </p>
+          <button class="handle" type="button">
+            <span class="handle-bar" aria-hidden="true"></span>
+            <span class="handle-label">Fold into drafts</span>
+          </button>
+        </div>
+        <figcaption>Example pings. Drag or tap the handle.</figcaption>
+      </figure>
+    </section>
+
+    <!-- Ledger: confirm to count -->
+    <section class="ledger" aria-labelledby="ledger-title">
+      <div class="ledger-demo" data-reveal>
+        <div class="balance" aria-live="polite">
+          <p class="balance-label">Confirmed balance</p>
+          <p class="balance-value" data-balance aria-hidden="true">₱24,180<small>.00</small></p>
+          <p class="sr-only" data-balance-sr>₱24,180.00</p>
+          <p class="pending" data-pending>
+            <span class="ring" aria-hidden="true"></span>
+            <span data-pending-text><strong>3 to review</strong>, +₱26,651<small>.00</small> not counted</span>
+          </p>
+        </div>
+        <ul class="rows" aria-label="Drafts to review">
+          <li class="row" data-amount="-125000">
+            <span class="avatar" aria-hidden="true">G</span>
+            <span class="row-text"><strong>Suki Grocery</strong><span>Groceries · <em data-status>Needs review</em></span></span>
+            <span class="money out">−₱1,250<small>.00</small></span>
+            <button class="confirm" type="button" aria-pressed="false" aria-label="Confirm Suki Grocery, minus ₱1,250.00"><svg aria-hidden="true"><use href="#i-check"/></svg></button>
+          </li>
+          <li class="row" data-amount="-9900">
+            <span class="avatar" aria-hidden="true">M</span>
+            <span class="row-text"><strong>Mobile load</strong><span>Bills · <em data-status>Needs review</em></span></span>
+            <span class="money out">−₱99<small>.00</small></span>
+            <button class="confirm" type="button" aria-pressed="false" aria-label="Confirm Mobile load, minus ₱99.00"><svg aria-hidden="true"><use href="#i-check"/></svg></button>
+          </li>
+          <li class="row" data-amount="2800000">
+            <span class="avatar" aria-hidden="true">B</span>
+            <span class="row-text"><strong>Salary</strong><span>Income · <em data-status>Needs review</em></span></span>
+            <span class="money in">+₱28,000<small>.00</small></span>
+            <button class="confirm" type="button" aria-pressed="false" aria-label="Confirm Salary, plus ₱28,000.00"><svg aria-hidden="true"><use href="#i-check"/></svg></button>
+          </li>
+        </ul>
+        <div class="demo-foot">
+          <p>Tap a ring to confirm it.</p>
+          <button class="text-btn" type="button" data-reset hidden>Start over</button>
+        </div>
+      </div>
+
+      <div class="ledger-copy" data-reveal>
+        <h2 id="ledger-title">Nothing counts until <em>you do.</em></h2>
+        <p>New payments wait as <strong>Needs review</strong>, outside your balance, until you confirm them.</p>
+      </div>
+    </section>
+
+    <!-- Showcase: real screens from demo mode -->
+    <section class="showcase" aria-labelledby="showcase-title">
+      <h2 id="showcase-title" data-reveal>Made for a glance, in light or dark.</h2>
+      <div class="screens" data-reveal>
+        <img class="screen-tablet" src="assets/app-tablet-dark.webp" width="1440" height="900" loading="lazy" decoding="async"
+             alt="notifly home on a tablet in dark theme: confirmed balance, review counts, accounts, and recent transactions with open rings and filled ticks.">
+        <img class="screen-phone" src="assets/app-phone-light.webp" width="720" height="1060" loading="lazy" decoding="async"
+             alt="notifly home on a phone in light theme: confirmed balance with pending shown on a separate line, and review counts.">
+      </div>
+      <p class="caption" data-reveal>Real app screens, made-up data.</p>
+    </section>
+
+    <!-- How it works -->
+    <section class="how" id="how" aria-labelledby="how-title">
+      <div class="how-head">
+        <h2 id="how-title">Set up once. Then it's a glance.</h2>
+      </div>
+      <ol class="steps">
+        <li class="step" data-reveal>
+          <span class="step-icon" aria-hidden="true"><svg><use href="#i-notifications"/></svg></span>
+          <h3>Turn on notification access</h3>
+          <p>notifly opens the right Android setting for you, and tells you if access ever switches off.</p>
+        </li>
+        <li class="step" data-reveal>
+          <span class="step-icon" aria-hidden="true"><svg><use href="#i-lock"/></svg></span>
+          <h3>Pick the apps it may read</h3>
+          <p>notifly reads only the apps you pick. GCash, Maya and BPI work out of the box, and other apps get a best guess.</p>
+        </li>
+        <li class="step" data-reveal>
+          <span class="step-icon" aria-hidden="true"><svg><use href="#i-pending"/></svg></span>
+          <h3>Glance and confirm</h3>
+          <p>Drafts wait with an open ring. Confirm, edit or delete each one. Nothing is confirmed for you.</p>
+        </li>
+      </ol>
+    </section>
+
+    <!-- Why: six design notes as a bento -->
+    <section class="why" id="why" aria-labelledby="why-title">
+      <h2 id="why-title">Built to be trusted, <em>not to look clever.</em></h2>
+      <div class="bento">
+        <article class="cell cell-decide" data-reveal>
+          <p class="flow" aria-hidden="true"><span class="ring"></span><svg class="icon"><use href="#i-chevron"/></svg><span class="tick"><svg><use href="#i-check"/></svg></span></p>
+          <h3>Automation drafts. You decide.</h3>
+          <p>A wrong guess that counted on its own would cost you more than one tap.</p>
+        </article>
+        <article class="cell" data-reveal>
+          <svg class="cell-icon" aria-hidden="true"><use href="#i-help"/></svg>
+          <h3>No amount, no transaction.</h3>
+          <p>Promos, balance alerts and failed payments are set aside. notifly never makes up an amount.</p>
+        </article>
+        <article class="cell cell-outline" data-reveal>
+          <svg class="cell-icon" aria-hidden="true"><use href="#i-receipt"/></svg>
+          <h3>One payment, one draft.</h3>
+          <p>Banks often update the same notification. notifly counts it once.</p>
+        </article>
+        <article class="cell" data-reveal>
+          <svg class="cell-icon" aria-hidden="true"><use href="#i-swap"/></svg>
+          <h3>Android only, on purpose.</h3>
+          <p>iPhones don't let apps read other apps' notifications.</p>
+        </article>
+        <article class="cell cell-sum" data-reveal>
+          <p class="sum" aria-hidden="true">₱0.10 + ₱0.20 = ₱0.30</p>
+          <div>
+            <h3>Centavos, counted whole.</h3>
+            <p>Amounts are kept in whole centavos, so totals add up the way your bank's do.</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Privacy: framed halftone night. The art is dark in both themes, so it lives in a frame. -->
+    <section class="privacy" id="privacy" aria-labelledby="privacy-title">
+      <div class="night" data-reveal>
+        <img src="assets/skyline.webp" alt="" width="1536" height="1024" loading="lazy" decoding="async">
+        <div class="night-copy">
+          <p class="waiting" aria-hidden="true">
+            <svg class="brand-mark"><use href="#mark"/></svg>
+            <span>−₱1,250<small>.00</small></span>
+            <span class="ring breathe"></span>
+          </p>
+          <h2 id="privacy-title">Read on-device. <em>Counted by you.</em></h2>
+        </div>
+      </div>
+      <ul class="facts">
+        <li data-reveal><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Text never leaves the phone</li>
+        <li data-reveal><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Never kept in logs</li>
+        <li data-reveal><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>No account, no sign-up</li>
+        <li data-reveal><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Crash reports are opt-in</li>
+        <li data-reveal><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Left out of Android backups</li>
+      </ul>
+      <a class="link" href="/docs/PRIVACY/">Privacy policy <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></a>
+    </section>
+
+    <!-- Install -->
+    <section class="install" aria-labelledby="install-title">
+      <div class="install-panel" data-reveal>
+        <div>
+          <svg class="install-mark" aria-hidden="true"><use href="#mark"/></svg>
+          <h2 id="install-title">The last stroke is yours.</h2>
+        </div>
+        <div class="install-side">
+          <a class="btn btn-lg" href="https://github.com/kryoware/notifly/releases/latest"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download APK</a>
+          <p>From GitHub. Needs Android 8.0 or newer.</p>
+          <p class="prerelease"><strong>Pre-release.</strong> No cloud sync and no Play Store listing yet, so keep your own records too.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <a class="brand" href="#top" aria-label="Back to top">
+      <svg class="brand-mark" aria-hidden="true"><use href="#mark"/></svg>
+      <span>notifly</span>
+    </a>
+    <nav aria-label="Project">
+      <a href="/docs/">Docs</a>
+      <a href="https://github.com/kryoware/notifly">Source code</a>
       <a href="/docs/PRIVACY/">Privacy policy</a>
       <a href="/docs/CHANGELOG/">Changelog</a>
+      <a href="https://github.com/kryoware/notifly/blob/master/LICENSE">Licence: AGPL-3.0</a>
+      <a href="fonts/OFL-geist.txt">Geist (OFL)</a>
+      <a href="fonts/OFL-fraunces.txt">Fraunces (OFL)</a>
     </nav>
-  </main>
-  <footer>Early access. Android 8.0 or newer.</footer>
+  </footer>
 </body>
 </html>
