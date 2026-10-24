@@ -139,7 +139,7 @@ private fun GoalRow(model: GoalsModel, status: GoalStatus, hidden: Boolean, anim
         onClick = open,
         modifier = modifier.semantics { contentDescription = listOf(status.goal.name, "$percent%", line).joinToString(", ") },
         leadingContent = {
-            if (thumbnail != null) Image(thumbnail, status.goal.name, Modifier.size(48.dp).clip(MaterialTheme.shapes.medium), contentScale = ContentScale.Crop)
+            if (thumbnail != null) Image(thumbnail, status.goal.name, Modifier.size(48.dp).clip(MaterialTheme.shapes.small), contentScale = ContentScale.Crop)
             else Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                 Icon(painterResource(Res.drawable.symbol_savings), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
