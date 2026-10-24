@@ -2,6 +2,9 @@
 
 ## Setup and checks
 
+For Windows runner WSL scan or emulator disk failures, use the
+[PR #129 recovery recipe and read-only diagnostic](ci-pr129.md).
+
 Use the committed wrapper, JDK 17 and SDK versions in `gradle/libs.versions.toml`.
 Keep working dependencies/wrapper unchanged during setup. Run:
 
