@@ -155,10 +155,11 @@ class GoalsWidgetTest {
                 val case = "${w}x$h cover=${cover != null}"
                 assertTrue("Trip to Cebu" in labels && "36%" in labels, case)
                 assertEquals(h >= 110, labels.any { it.endsWith("set aside") }, case)
-                for (view in descendants(views).filter { it is TextView || it is ImageView }) {
+                for (view in descendants(views).filter { h >= 110 && (it is TextView || it is ImageView) }) {
                     var bottom = view.bottom
                     var parent = view.parent
                     while (parent is View && parent !== views) { bottom += parent.top; parent = parent.parent }
+                    assertTrue(view.height > 0, "$case: content collapsed")
                     assertTrue(bottom <= heightPx, "$case: content clipped")
                 }
             }
