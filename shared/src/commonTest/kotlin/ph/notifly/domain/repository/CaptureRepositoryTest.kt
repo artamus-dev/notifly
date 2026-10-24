@@ -11,6 +11,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import ph.notifly.domain.model.CaptureResult
 import ph.notifly.domain.model.RawCapture
+import ph.notifly.domain.model.Transaction
+import ph.notifly.domain.model.TransactionStatus
+import ph.notifly.domain.model.TransactionType
 
 /**
  * Tests for [FakeCaptureRepository], exercising the contract
@@ -31,6 +34,27 @@ class CaptureRepositoryTest {
         matchedDirection = "received",
         reason = "Test capture",
     )
+
+    @Test
+    fun `duplicate parsed captures never write another transaction`() = runTest {
+        val repo = FakeCaptureRepository()
+        val captured = capture().copy(fingerprint = "[TEST] duplicate")
+        val transaction = Transaction(title = "[TEST] Income", amountMinor = 100_000,
+            type = TransactionType.INCOME, status = TransactionStatus.NEEDS_REVIEW,
+            category = "Other", occurredAt = captured.capturedAt, sourceApp = captured.sourceApp,
+            captureId = null, accountId = 1)
+        val id = repo.recordParsed(captured, transaction)
+
+        assertTrue(id > 0)
+        assertEquals(-1L, repo.recordParsed(captured, transaction))
+        assertEquals(1, repo.observeLog().first().size)
+        assertEquals(id, repo.transactions.observeAll().first().single().captureId)
+
+        repo.clearLog()
+        assertEquals(-1L, repo.recordParsed(captured, transaction))
+        assertTrue(repo.observeLog().first().isEmpty())
+        assertEquals(id, repo.transactions.observeAll().first().single().captureId)
+    }
 
     @Test
     fun `redactBodies blanks all bodies`() = runTest {

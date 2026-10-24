@@ -182,6 +182,7 @@ class DemoCaptures : CaptureRepository {
     override suspend fun recordBill(capture: RawCapture, bill: Bill): Long = record(capture)
     override suspend fun recordParsed(capture: RawCapture, transaction: Transaction): Long {
         val id = record(capture)
+        if (id == -1L) return id
         transactions.upsert(transaction.copy(captureId = id))
         return id
     }
