@@ -498,6 +498,10 @@ private fun BillEditorScreenContent(model: BillEditorModel, appLabels: Map<Strin
                     }
                 }
             }
+            if (reviewing && s.original?.captureId != null) item {
+                Text("Source notification (device only): ${s.sourceText ?: "Raw text not retained. Turn on \"Keep raw text on device\" in the notification log to keep it for future notifications."}",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             item { OutlinedTextField(s.name, { model.edit(name = it) }, label = { Text("Name") }, singleLine = true, isError = s.nameError != null,
                 supportingText = s.nameError?.let { { Text(it) } }, modifier = Modifier.fillMaxWidth()) }
             item { MoneyField(s.amount, { model.edit(amount = it) }, label = { Text("Amount") },

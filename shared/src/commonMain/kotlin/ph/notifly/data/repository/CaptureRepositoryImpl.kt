@@ -55,7 +55,8 @@ class CaptureRepositoryImpl(
         val billEntity = bill.copy(id = 0).toEntity()
         db.useWriterConnection { connection ->
             connection.withTransaction(SQLiteTransactionType.IMMEDIATE) {
-                dao.recordOnce(entity).also { if (it != -1L) db.billDao().recordDetected(billEntity) }
+                // The bill keeps the capture's id so its review screen can show the original notification.
+                dao.recordOnce(entity).also { if (it != -1L) db.billDao().recordDetected(billEntity.copy(captureId = it)) }
             }
         }
     }
