@@ -31,6 +31,12 @@ class SecureWindowTest {
         info.flags = info.flags and ApplicationInfo.FLAG_DEBUGGABLE.inv()
         window.protectFinancialData()
         assertTrue(window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+        ph.notifly.ui.ScreenCaptureGuard.required = false
+        window.protectFinancialData()
+        assertEquals(0, window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE, "no app lock means no screenshot block")
+        ph.notifly.ui.ScreenCaptureGuard.required = true
+        window.protectFinancialData()
+        assertTrue(window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
         // AUTO also counts filterTouchesWhenObscured as sensitive; clear it so only the explicit flag is checked.
         window.decorView.filterTouchesWhenObscured = false
         assertTrue(window.decorView.isAccessibilityDataSensitive)

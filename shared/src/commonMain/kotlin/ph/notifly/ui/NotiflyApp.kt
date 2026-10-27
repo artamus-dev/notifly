@@ -499,7 +499,7 @@ fun NotiflyApp(
                         val id = args.substringBefore('?').removePrefix("bill/").toLongOrNull() ?: 0L
                         val due = args.substringAfter("?due=", "").takeIf { it.isNotEmpty() }
                             ?.let { runCatching { kotlinx.datetime.LocalDate.parse(it) }.getOrNull() }
-                        val editor = viewModel(viewModelStoreOwner = editors.owner(args)) { BillEditorModel(bills, ledger, id, due, savedState = editors.saved, savedKey = args) }; Events(editor, handle)
+                        val editor = viewModel(viewModelStoreOwner = editors.owner(args)) { BillEditorModel(bills, ledger, id, due, savedState = editors.saved, savedKey = args, captures = captures) }; Events(editor, handle)
                         // Released once this pane is gone and no longer selected; a one/two-pane switch disposes it too but keeps it.
                         DisposableEffect(args) { onDispose { if (billPane != args) editors.release(args) } }
                         val detected = editor.state.collectAsState().value.reviewing
@@ -521,7 +521,7 @@ fun NotiflyApp(
                     navArgument("due") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
                     val due = it.arguments?.read { if (contains("due")) getStringOrNull("due") else null }?.let { d -> runCatching { kotlinx.datetime.LocalDate.parse(d) }.getOrNull() }
-                    val m = viewModel { BillEditorModel(bills, ledger, id, due, savedState = createSavedStateHandle()) }; Events(m, handle)
+                    val m = viewModel { BillEditorModel(bills, ledger, id, due, savedState = createSavedStateHandle(), captures = captures) }; Events(m, handle)
                     val detected = m.state.collectAsState().value.reviewing
                     AppDestination(if (detected) "Review bill" else if (id == 0L) "Add bill" else "Edit bill", snackbar, maxWidth = FormWidth, sticky = true,
                         onBack = { if (!nav.popBackStack()) navigation.navigate("bills") }) { BillEditorScreen(m, appLabels) } }
