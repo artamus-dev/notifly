@@ -41,6 +41,8 @@ Notifications are parsed on-device only from explicitly allowed apps.
 
 ## Navigation
 
+- T3 tools, delegation recovery and waiting for child work: read `docs/agents/t3-tools.md`.
+- Performance audits or optimization: read `docs/agents/performance.md` for deterministic checks and synthetic profiling.
 - MCP/Serena setup or failures: read `docs/agents/serena.md`.
 - UI changes: read `DESIGN.md`; then `docs/agents/project.md` for palette generation,
   scoped XML exceptions and platform boundaries. Project rules override generic skills.

@@ -284,6 +284,9 @@ commit as any Open or Accepted entry.
 
 ## Delegation and recovery
 
+For T3 tool discovery, task/thread ownership, resume recovery and one consolidated
+parent result, read [T3 tools](t3-tools.md). Preserve task IDs across interrupted turns.
+
 Read the live provider/model catalog rather than guessing availability. Use the
 requested model, or an already authorized fallback. Keep each task ID and a stable
 request ID; a task ID alone does not mean the provider started successfully.
@@ -293,7 +296,10 @@ terminal status and pending runs. Report queued/starting/running/failed accurate
 When results disagree, resolve with `task_status` before reporting progress. A worker
 returning an error has completed no implementation unless its actual diff proves otherwise.
 Use `python tools/task_result.py RESPONSE.json` to classify saved delegation/status
-responses; it rejects inconsistent running/terminal-failure combinations.
+responses. Add `--details` to separate original/latest results from current execution
+and readiness; add `--thread THREAD.json` only with a saved `t3_thread_read` response
+for that task's child thread. Pending children prevent completion; a distinct later
+run can supersede an earlier failure. Unexposed resume scheduling remains unknown.
 
 When context recovery reports insufficient allowance, retry with a compact current
 state or a fresh scoped task on an authorized provider. Repeating the same oversized
@@ -333,6 +339,13 @@ Resume commands: executable commands with explicit paths/serials
 Replace superseded current-state fields instead of appending contradictory versions.
 Keep any necessary history below a clearly marked History heading. Reviews and
 investigations are read-only and create no handoffs/scratch files.
+
+Implementation progress belongs to the coordinating agent's `.claude/PROGRESS.md`;
+delegated implementers update only their own handoffs. Reviews, audits and
+investigations create neither progress files nor handoffs. Keep the shared progress
+record under 30 lines, with done, next step, exact resume commands and blockers.
+
+For performance evidence and focused tests, read [Performance evidence](performance.md).
 
 ## Review and PR
 
