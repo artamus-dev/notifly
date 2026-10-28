@@ -1156,9 +1156,14 @@ class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepositor
                     if (id != 0L && bill == null) { mutableState.value = BillEditorState(error = "Bill no longer exists."); emit(Unit); return@flow }
                     mutableState.value = BillEditorState(bill, bill?.name.orEmpty(), bill?.let { amountText(it.amountMinor) }.orEmpty(),
                         due = bill?.let { it.nextDue ?: it.startsOn } ?: prefillDue ?: today(), repeat = bill?.repeat ?: BillRepeat.MONTHLY,
-                        category = bill?.category ?: "Bills", accountId = bill?.accountId, ready = true,
-                        sourceText = bill?.captureId?.let { linked -> captures?.observeLog()?.first()?.find { it.id == linked }?.body })
+                        category = bill?.category ?: "Bills", accountId = bill?.accountId, ready = true)
                     savedState?.get<SavedState>(savedKey)?.let { mutableState.value = state.value.withSavedDraft(it) }
+                    // Follows the log so a purged capture or turning raw-text retention off hides the body immediately.
+                    val linked = bill?.captureId
+                    if (linked != null && captures != null) viewModelScope.launch {
+                        captures.observeLog().map { log -> log.find { it.id == linked }?.body }.catch { emit(null) }.distinctUntilChanged()
+                            .collect { body -> mutableState.update { it.copy(sourceText = body) } }
+                    }
                     if (savedState != null) viewModelScope.launch {
                         state.filter { it.ready }.collect { if (keepDraft) savedState[savedKey] = it.toSavedDraft() }
                     }

@@ -2,13 +2,23 @@ package ph.notifly.android
 
 import android.app.Activity
 import android.content.pm.ApplicationInfo
+import android.os.Looper
 import android.view.MotionEvent
 import android.view.Window
 import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.preferencesOf
+import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import ph.notifly.data.local.AppPreferences
 import org.robolectric.annotation.Config
 import kotlin.test.*
 
@@ -56,5 +66,32 @@ class SecureWindowTest {
         assertEquals(1, delivered)
         normal.recycle()
         controller.destroy()
+    }
+
+    @Test fun lockFollowingWindowsBlockScreenshotsOnlyWhileAPinMayBeSet() {
+        val state = MutableStateFlow(emptyPreferences())
+        val preferences = AppPreferences(object : DataStore<Preferences> {
+            override val data = state
+            override suspend fun updateData(transform: suspend (Preferences) -> Preferences) = transform(state.value).also { state.value = it }
+        })
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).create()
+        shadowOf(controller.get().application).grantPermissions(android.Manifest.permission.HIDE_OVERLAY_WINDOWS)
+        val window = controller.get().window
+        val info = window.context.applicationInfo
+        info.flags = info.flags and ApplicationInfo.FLAG_DEBUGGABLE.inv()
+        fun secure(): Boolean { shadowOf(Looper.getMainLooper()).idle(); return window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0 }
+        try {
+            controller.get().protectFinancialDataFollowingLock(preferences)
+            assertFalse(secure(), "no PIN")
+            state.value = preferencesOf(stringPreferencesKey("pin_hash") to "AA==", stringPreferencesKey("pin_salt") to "AA==")
+            assertTrue(secure(), "PIN set")
+            state.value = preferencesOf(stringPreferencesKey("pin_hash") to "AA==")
+            assertTrue(secure(), "unreadable lock stays secure")
+            state.value = emptyPreferences()
+            assertFalse(secure(), "PIN cleared")
+        } finally {
+            controller.destroy()
+            ph.notifly.ui.ScreenCaptureGuard.required = true
+        }
     }
 }

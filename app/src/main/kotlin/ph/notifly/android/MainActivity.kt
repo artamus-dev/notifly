@@ -189,13 +189,7 @@ class MainActivity : FragmentActivity() {
             }
             return
         }
-        // Screenshots are blocked only while the app lock is on; an unreadable lock counts as on.
-        lifecycleScope.launch {
-            preferences.pinState.collect {
-                ph.notifly.ui.ScreenCaptureGuard.required = it != ph.notifly.data.local.PinState.None
-                window.protectFinancialData()
-            }
-        }
+        protectFinancialDataFollowingLock(preferences)
         val launch = launchModel.animation
         (application as NotiflyApplication).reconcileLauncherIcon()
         // A share into a running process gets no system splash, so its exit listener would never fire.

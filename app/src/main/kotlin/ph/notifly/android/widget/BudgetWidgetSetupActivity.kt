@@ -16,7 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
-import ph.notifly.android.protectFinancialData
+import ph.notifly.android.protectFinancialDataFollowingLock
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.model.PaySchedule
 import ph.notifly.domain.repository.LedgerRepository
@@ -39,7 +39,7 @@ class BudgetWidgetSetupActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        window.protectFinancialData()
+        protectFinancialDataFollowingLock(preferences)
         val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         setResult(RESULT_CANCELED, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
         if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) { finish(); return }
