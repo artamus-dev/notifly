@@ -110,13 +110,17 @@ def details(result, thread=None):
                 current.update(status='queued', runId=None, evidence='thread_pending_requests')
             elif isinstance(run_status, str) and run_status in ACTIVE | TERMINAL:
                 current.update(status=run_status, runId=run_id, evidence='thread_run')
-                if (run_id == original['runId'] and status in {'failed', 'cancelled', 'interrupted'}
+                if (run_id == original['runId'] and isinstance(status, str)
+                        and status in {'failed', 'cancelled', 'interrupted'}
                         and run_status == 'completed'):
                     current['status'] = status
                 if run_status in TERMINAL:
                     # Thread runs do not expose the published task result summary.
                     if run_id == original['runId']:
                         latest = dict(original)
+                        if isinstance(status, str) and status in ACTIVE:
+                            latest.update(status=run_status, summary=None,
+                                          resultContextTransferId=None)
                     else:
                         latest.update(status=run_status, runId=run_id)
                     if run_id != terminal_run and run_id != original['runId']:

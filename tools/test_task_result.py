@@ -46,6 +46,22 @@ class TaskResultTest(unittest.TestCase):
                                  report['resultReadiness'])
                 self.assertEqual('unknown', report['followUp']['resumeScheduling'])
 
+    def test_same_run_completion_after_active_snapshot(self):
+        for state in ('queued', 'preparing', 'starting', 'waiting', 'running'):
+            with self.subTest(state=state):
+                task = {**TASK, 'status': state, 'summary': 'unpublished progress'}
+                report = details(task, thread_response('completed', 'original'))
+                self.assertEqual(state, report['original']['status'])
+                self.assertEqual('unpublished progress', report['original']['summary'])
+                self.assertEqual('old-context', report['original']['resultContextTransferId'])
+                self.assertEqual('completed', report['classification'])
+                self.assertEqual('completed', report['currentExecution']['status'])
+                self.assertEqual('completed', report['latest']['status'])
+                self.assertEqual('original', report['latest']['runId'])
+                self.assertIsNone(report['latest']['summary'])
+                self.assertIsNone(report['latest']['resultContextTransferId'])
+                self.assertEqual('available', report['resultReadiness'])
+
     def test_thread_queue_without_new_run(self):
         for state, pending in (('queued', 0), ('idle', 1)):
             with self.subTest(state=state):
@@ -138,6 +154,9 @@ class TaskResultTest(unittest.TestCase):
         for response in cases:
             with self.subTest(response=response):
                 self.assertEqual('unknown', classify(response))
+        for status in ([], {}):
+            self.assertEqual('unknown', classify({**TASK, 'status': status},
+                             thread_response('completed', 'original')))
         for snapshot in ({}, {'thread': []}, {'thread': {'threadId': 'child'}, 'recentRuns': [None]}):
             with self.subTest(snapshot=snapshot):
                 self.assertEqual('unknown', classify(TASK, snapshot))
@@ -156,6 +175,10 @@ class TaskResultTest(unittest.TestCase):
         cases = [(TASK, None, [], 'failed', 1),
                  ({'taskId': 'x', 'status': 'completed'}, None, [], 'completed', 0),
                  (TASK, thread_response('running'), [], 'running', 0),
+                 ({**TASK, 'status': []}, thread_response('completed', 'original'),
+                  ['--details'], 'unknown', 1),
+                 ({**TASK, 'status': {}}, thread_response('completed', 'original'),
+                  [], 'unknown', 1),
                  (TASK, thread_response('completed'), ['--details'], 'completed', 0),
                  (TASK, thread_response('interrupted'), ['--details'], 'interrupted', 1),
                  (TASK, thread_response('completed', threadId='other'), ['--details'], 'unknown', 1),
