@@ -34,6 +34,37 @@ class AppDatabaseTest {
             .also { it.seedTestAccounts() }
 
     @Test
+    fun `confirmed since filters before limiting and orders by occurrence then creation`() = runTest {
+        val db = buildDatabase()
+        try {
+            val dao = db.transactionDao()
+            val sinceMillis = 1_700_000_000_000L
+            val base = Transaction(title = "[TEST] Query fixture", amountMinor = 100,
+                type = TransactionType.EXPENSE, status = TransactionStatus.CONFIRMED, category = "Misc",
+                occurredAt = Instant.fromEpochMilliseconds(sinceMillis), sourceApp = null, captureId = null,
+                accountId = 1).toEntity()
+            repeat(200) { index ->
+                dao.upsert(base.copy(title = "[TEST] Old $index", occurredAtMillis = sinceMillis - index - 1))
+                dao.upsert(base.copy(title = "[TEST] Pending $index", status = TransactionStatus.NEEDS_REVIEW.name,
+                    occurredAtMillis = sinceMillis + 10_000 + index))
+            }
+            val expected = (0 until 60).map { index ->
+                val entity = base.copy(title = "[TEST] Recent $index",
+                    occurredAtMillis = sinceMillis + index / 2,
+                    createdAtMillis = sinceMillis + (60 - index / 2) * 2 + index % 2)
+                entity.copy(id = dao.upsert(entity))
+            }.reversed()
+
+            assertEquals(expected.take(7), dao.observeConfirmedSince(sinceMillis, 7).first())
+            assertEquals(expected, dao.observeConfirmedSince(sinceMillis, 100).first())
+            assertEquals(expected.filter { it.occurredAtMillis > sinceMillis },
+                dao.observeConfirmedSince(sinceMillis + 1, 100).first())
+            assertEquals(emptyList(), dao.observeConfirmedSince(sinceMillis, 0).first())
+            assertEquals(emptyList(), dao.observeConfirmedSince(sinceMillis + 30, 7).first())
+        } finally { db.close() }
+    }
+
+    @Test
     fun `insert transaction and read it back as domain model`() = runTest {
         val db = buildDatabase()
         db.seedTestAccounts()
