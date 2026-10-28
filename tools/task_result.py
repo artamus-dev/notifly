@@ -140,7 +140,12 @@ def details(result, thread=None):
         state = 'failed'  # Preserve the legacy cancellation classification.
     if error:
         state = error
-    ready = not error and not waiting and current['status'] in TERMINAL
+    published = (
+        current['runId'] == original['runId'] and isinstance(status, str) and status in TERMINAL
+        or terminal_run is not None and current['runId'] == terminal_run
+        and isinstance(terminal_status, str) and terminal_status in TERMINAL
+    )
+    ready = not error and not waiting and current['status'] in TERMINAL and published
     return {
         'classification': state, 'original': original, 'latest': latest,
         'currentExecution': current,

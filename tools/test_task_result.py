@@ -42,7 +42,7 @@ class TaskResultTest(unittest.TestCase):
                 self.assertEqual('failed', report['original']['status'])
                 self.assertEqual('original', report['original']['runId'])
                 self.assertEqual('resume', report['currentExecution']['runId'])
-                self.assertEqual('available' if state == 'completed' else 'pending',
+                self.assertEqual('unknown' if state == 'completed' else 'pending',
                                  report['resultReadiness'])
                 self.assertEqual('unknown', report['followUp']['resumeScheduling'])
 
@@ -60,7 +60,19 @@ class TaskResultTest(unittest.TestCase):
                 self.assertEqual('original', report['latest']['runId'])
                 self.assertIsNone(report['latest']['summary'])
                 self.assertIsNone(report['latest']['resultContextTransferId'])
-                self.assertEqual('available', report['resultReadiness'])
+                self.assertEqual('unknown', report['resultReadiness'])
+
+    def test_result_readiness_requires_published_evidence_for_selected_run(self):
+        published = {**TASK, 'latestTerminalRunId': 'resume',
+                     'latestTerminalStatus': 'completed', 'latestTerminalSummary': None}
+        cases = [({**TASK, 'status': 'completed'}, thread_response('completed', 'original'), 'available'),
+                 (published, thread_response('completed'), 'available'),
+                 (published, thread_response('completed', 'newer'), 'unknown'),
+                 (TASK, thread_response('failed'), 'unknown'),
+                 ({'taskId': 'legacy', 'status': 'completed'}, None, 'available')]
+        for task, snapshot, expected in cases:
+            with self.subTest(task=task, snapshot=snapshot):
+                self.assertEqual(expected, details(task, snapshot)['resultReadiness'])
 
     def test_thread_queue_without_new_run(self):
         for state, pending in (('queued', 0), ('idle', 1)):
