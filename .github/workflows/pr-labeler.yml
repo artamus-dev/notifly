@@ -17,7 +17,7 @@ defaults:
 jobs:
   label:
     name: Label from title and size
-    runs-on: self-hosted
+    runs-on: [self-hosted, android]
     timeout-minutes: 5
     steps:
       - name: Add release-notes label

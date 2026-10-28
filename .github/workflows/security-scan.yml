@@ -31,7 +31,7 @@ jobs:
   mobsfscan:
     name: mobsfscan
     # Run inside WSL: libsast skips every semgrep code rule on native Windows.
-    runs-on: [self-hosted, Windows, X64]
+    runs-on: [self-hosted, android, Windows, X64]
     timeout-minutes: 10
     steps:
       - name: Checkout

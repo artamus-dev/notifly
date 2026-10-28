@@ -47,7 +47,7 @@ concurrency:
 jobs:
   test:
     name: Test, Build & Lint
-    runs-on: self-hosted
+    runs-on: [self-hosted, android]
     timeout-minutes: 30
     env:
       HAS_MODEL: ${{ secrets.NOTIFLY_MODEL_TOKEN != '' }}
@@ -141,7 +141,7 @@ jobs:
   ui:
     name: Exact money and UI evidence
     needs: test
-    runs-on: self-hosted
+    runs-on: [self-hosted, android]
     timeout-minutes: 30
     env:
       GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx2560M -Dkotlin.daemon.jvmargs=-Xmx2048M

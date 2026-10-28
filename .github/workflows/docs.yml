@@ -46,7 +46,7 @@ jobs:
     name: Build & Deploy Site
     # The runner is persistent: never build code from a fork PR on it.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: self-hosted
+    runs-on: [self-hosted, android]
     timeout-minutes: 10
 
     steps:
