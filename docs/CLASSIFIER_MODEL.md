@@ -7,7 +7,7 @@ Package names are the fallback when Android cannot resolve a label. Both are
 observed input; derived amounts, categories and transaction types are not features.
 
 The asset is not committed. `tools/fetch_model.sh` downloads it from a release
-of the private `kryoware/notifly-model` repo and checks its SHA-256. CI uses the
+of the private `artamus-dev/notifly-model` repo and checks its SHA-256. CI uses the
 `NOTIFLY_MODEL_TOKEN` secret, a fine-grained PAT with read-only contents access
 to that repo. Same-repo PR workflows can read that token, so only collaborators
 with push access are trusted with it; fork PRs never receive it. Builds without the asset (forks, Dependabot) use the rules alone

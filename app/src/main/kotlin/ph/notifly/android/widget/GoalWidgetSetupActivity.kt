@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.koin.android.ext.android.inject
-import ph.notifly.android.protectFinancialData
+import ph.notifly.android.protectFinancialDataFollowingLock
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.data.local.Appearance
 import ph.notifly.domain.model.GoalStatus
@@ -48,7 +48,7 @@ class GoalWidgetSetupActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        window.protectFinancialData()
+        protectFinancialDataFollowingLock(preferences)
         val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         // Backing out before Save must not leave a half-placed widget.
         setResult(RESULT_CANCELED, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))

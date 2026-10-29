@@ -309,11 +309,12 @@ class GuardedWrapperTest(unittest.TestCase):
 
     def test_ci_cleans_launch_process_and_waits_for_serial_before_release(self):
         workflow = (device.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        cleanup = workflow.split("- name: Stop owned emulator", 1)[1]
-        self.assertIn("taskkill /PID $env:NOTIFLY_EMULATOR_PID /T /F", cleanup)
-        self.assertIn("$serialPresent", cleanup)
-        self.assertLess(cleanup.index("if ($sameProcess -or $serialPresent)"),
+        cleanup = workflow.split("cleanup() {", 1)[1].split("trap cleanup EXIT", 1)[0]
+        self.assertIn('kill "$emulator_pid"', cleanup)
+        self.assertIn('wait "$emulator_pid"', cleanup)
+        self.assertLess(cleanup.index("adb devices"),
                         cleanup.index("android_device_claim.py release"))
+        self.assertIn("retaining its claim", cleanup)
         self.assertNotIn("emu kill", cleanup)
 
 

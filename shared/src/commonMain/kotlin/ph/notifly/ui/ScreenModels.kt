@@ -1133,12 +1133,15 @@ data class BillEditorState(
     val nameError: String? = null, val amountError: String? = null, val error: String? = null,
     val ready: Boolean = false, val saving: Boolean = false,
     val categories: List<String> = emptyList(), val accounts: List<Account> = emptyList(),
+    /** The linked capture's body; null when it was not retained or the bill has no capture. Never saved with drafts. */
+    val sourceText: String? = null,
 ) {
     val reviewing get() = original?.status == TransactionStatus.NEEDS_REVIEW
 }
 
 class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepository, id: Long, prefillDue: LocalDate? = null,
-                      private val savedState: SavedStateHandle? = null, private val savedKey: String = "bill-draft:$id") : ScreenModel() {
+                      private val savedState: SavedStateHandle? = null, private val savedKey: String = "bill-draft:$id",
+                      private val captures: CaptureRepository? = null) : ScreenModel() {
     private val mutableState = MutableStateFlow(BillEditorState())
     val state = mutableState.asStateFlow()
     private var keepDraft = true
@@ -1155,6 +1158,12 @@ class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepositor
                         due = bill?.let { it.nextDue ?: it.startsOn } ?: prefillDue ?: today(), repeat = bill?.repeat ?: BillRepeat.MONTHLY,
                         category = bill?.category ?: "Bills", accountId = bill?.accountId, ready = true)
                     savedState?.get<SavedState>(savedKey)?.let { mutableState.value = state.value.withSavedDraft(it) }
+                    // Follows the log so a purged capture or turning raw-text retention off hides the body immediately.
+                    val linked = bill?.captureId
+                    if (linked != null && captures != null) viewModelScope.launch {
+                        captures.observeLog().map { log -> log.find { it.id == linked }?.body }.catch { emit(null) }.distinctUntilChanged()
+                            .collect { body -> mutableState.update { it.copy(sourceText = body) } }
+                    }
                     if (savedState != null) viewModelScope.launch {
                         state.filter { it.ready }.collect { if (keepDraft) savedState[savedKey] = it.toSavedDraft() }
                     }

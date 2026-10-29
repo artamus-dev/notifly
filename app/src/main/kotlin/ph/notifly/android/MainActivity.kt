@@ -91,6 +91,7 @@ class MainActivity : FragmentActivity() {
     private val appCatalog: ph.notifly.domain.repository.AppCatalogRepository by inject()
     private val sharedImages: ph.notifly.domain.source.SharedImageSource by inject()
     private val accurateOcr: ph.notifly.data.share.AccurateOcrModel by inject()
+    private val preferences: ph.notifly.data.local.AppPreferences by inject()
     private val available = mutableStateOf(false)
     private val batteryExempt = mutableStateOf(false)
     private val biometricAvailable = mutableStateOf(false)
@@ -188,6 +189,7 @@ class MainActivity : FragmentActivity() {
             }
             return
         }
+        protectFinancialDataFollowingLock(preferences)
         val launch = launchModel.animation
         (application as NotiflyApplication).reconcileLauncherIcon()
         // A share into a running process gets no system splash, so its exit listener would never fire.

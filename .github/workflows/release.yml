@@ -11,16 +11,14 @@ env:
 permissions:
   contents: write
 
-# The self-hosted Windows runner defaults to pwsh and resolves `bash` to WSL; these steps are Git Bash.
-# The 8.3 path avoids a space, which the runner would treat as the end of the executable.
 defaults:
   run:
-    shell: C:/PROGRA~1/Git/bin/bash.exe --noprofile --norc -eo pipefail {0}
+    shell: bash
 
 jobs:
   release:
     name: Build & Release
-    runs-on: self-hosted
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     steps:
@@ -136,10 +134,5 @@ jobs:
           release=$(jq -er '. as $apk | .elements[0] | "\($apk.applicationId)@\(.versionName)+\(.versionCode)"' \
             app/build/outputs/apk/release/output-metadata.json)
           sentry-cli releases new "$release"
-          # The checkout is owned by Administrators while the runner is unelevated, so sentry-cli's
-          # libgit2 rejects it; trust it via a throwaway global config without touching the runner's.
-          sentry_home="$RUNNER_TEMP/sentry-home"
-          mkdir -p "$sentry_home"
-          git config --file "$sentry_home/.gitconfig" safe.directory "$(pwd -W)"
-          HOME="$(cygpath -w "$sentry_home")" sentry-cli releases set-commits "$release" --local
+          sentry-cli releases set-commits "$release" --local
           sentry-cli releases finalize "$release"

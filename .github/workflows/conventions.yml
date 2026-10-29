@@ -10,9 +10,9 @@ permissions:
 
 jobs:
   conventions:
-    # Self-hosted runners must not run fork PR code; Dependabot titles and branches are fixed by its config.
+    # Dependabot titles and branches are fixed by its config.
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
-    runs-on: self-hosted
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,5 +27,4 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          python tools/check_conventions.py --commits "$env:BASE_SHA..$env:HEAD_SHA"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/check_conventions.py --commits "$BASE_SHA..$HEAD_SHA"
