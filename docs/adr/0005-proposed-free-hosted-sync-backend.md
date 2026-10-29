@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: rejected
 ---
 
 # Evaluate a free hosted authorization API and ciphertext store
+
+> **Rejected (2026-10-29).** notifly will not run a hosted sync service. Sync goes through a server the owner runs on their own LAN; see [ADR 0009](0009-self-hosted-lan-sync-server.md). The evaluation below is kept as history. The synthetic prototype under `tools/sync-prototype` is no longer an integration candidate.
 
 The personal prototype must cost zero pesos without a billing account while separating Google sign-in from approved-device possession. Evaluate Cloudflare Workers Free with D1 Free as a hosted API and ciphertext store; this is a candidate, not a selected or implemented backend. The API would authenticate the Google identity, verify proof from the enrolled device key, check revocation, and accept or return opaque encrypted changes. Decryption keys and financial conflict decisions stay on approved devices.
 

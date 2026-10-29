@@ -1,5 +1,7 @@
 # Personal encrypted multi-device sync
 
+> **Partly superseded (2026-10-29) by [ADR 0009](0009-self-hosted-lan-sync-server.md).** notifly will not run a hosted sync service, so the hosted-service, Google sign-in and zero-peso hosting decisions below no longer apply, and the operator who could read synced data is the owner themselves. Still in force: the single-owner scope, confirmed transactions only, raw notifications and OCR staying local, sync off by default with the app fully usable without it, delivery only on server acknowledgement, and keeping disconnection separate from deleting stored data.
+
 Notifly will support a single person's phones and tablets with end-to-end encrypted sync: only approved devices can decrypt financial content, and the sync service operator cannot. Each device can view, add, edit, confirm, and delete transactions while offline; this requires explicit conflict and recovery policies instead of relying on a single writable device.
 
 The initial scope is confirmed transactions and the financial records needed to interpret them. Notification permissions, raw notifications, OCR images, and unconfirmed captures remain local. Sharing access with other people is outside the first version. Sync is off by default and explicitly enabled; the app remains fully usable without sync and during service outages.

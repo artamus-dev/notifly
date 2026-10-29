@@ -1,5 +1,7 @@
 # Encrypted sync feasibility prototype
 
+> Archived: ADR 0005 was rejected in favour of a self-hosted LAN server ([ADR 0009](../../docs/adr/0009-self-hosted-lan-sync-server.md)). Kept as evidence; do not integrate it.
+
 Throwaway synthetic-data experiment for ADRs 0001-0005. This is not an app feature, a production E2EE protocol, or a deployment-ready server. It cannot accept real Google sign-ins: its verifier uses an ephemeral test signing key and only [TEST] subjects. The default config rejects non-loopback hosts; hosted tests require an explicit temporary config bound to the scratch hostname. No real financial records, live tokens, or production keys are used.
 
 ## Run locally
