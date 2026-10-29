@@ -2,6 +2,8 @@
 
 Controls that are deliberate. Before you report one as missing or weaken one, read the code
 that enforces it. Each line gives the control, where it lives, and why it exists.
+The threats these controls answer, and the accepted gaps, are in [`../THREAT_MODEL.md`](../THREAT_MODEL.md);
+reporting is in the root `SECURITY.md`.
 
 ## App lock
 
