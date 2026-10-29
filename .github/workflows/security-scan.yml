@@ -30,8 +30,8 @@ concurrency:
 jobs:
   mobsfscan:
     name: mobsfscan
-    # Run inside WSL: libsast skips every semgrep code rule on native Windows.
-    runs-on: [self-hosted, android, Windows, X64]
+    # Linux is required: libsast skips semgrep code rules on native Windows.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -43,17 +43,11 @@ jobs:
       # libsast calls `semgrep` from PATH and mobsfscan exits 0 when it cannot, so put the venv on PATH
       # and fail on any scanner error.
       - name: Scan
-        shell: pwsh
         run: |
-          $scan = @'
-          venv="$HOME/.cache/notifly/mobsfscan-1.0.1"
-          "$HOME/.local/bin/uv" venv --allow-existing --python 3.12 "$venv"
-          "$HOME/.local/bin/uv" pip install --quiet --python "$venv/bin/python" mobsfscan==1.0.1
-          export PATH="$venv/bin:$PATH"
+          python -m venv "$RUNNER_TEMP/mobsfscan"
+          source "$RUNNER_TEMP/mobsfscan/bin/activate"
+          python -m pip install mobsfscan==1.0.1
           mobsfscan --config .mobsf --exit-warning --json -o mobsfscan.json \
             app/src/main shared/src/androidMain shared/src/commonMain || status=$?
           python -c 'import json, sys; report = json.load(open("mobsfscan.json")); print(json.dumps({key: report[key] for key in ("errors", "results")}, indent=2)); sys.exit(bool(report["errors"]))'
           exit "${status:-0}"
-          '@
-          $scan.Replace("`r", "") | wsl.exe --distribution Ubuntu-26.04 --exec bash -e -o pipefail
-          exit $LASTEXITCODE

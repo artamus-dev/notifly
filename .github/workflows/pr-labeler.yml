@@ -8,16 +8,14 @@ on:
 permissions:
   pull-requests: write
 
-# The self-hosted Windows runner defaults to pwsh and resolves `bash` to WSL; this step is Git Bash.
-# The 8.3 path avoids a space, which the runner would treat as the end of the executable.
 defaults:
   run:
-    shell: C:/PROGRA~1/Git/bin/bash.exe --noprofile --norc -eo pipefail {0}
+    shell: bash
 
 jobs:
   label:
     name: Label from title and size
-    runs-on: [self-hosted, android]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Add release-notes label

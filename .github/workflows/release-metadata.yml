@@ -8,23 +8,20 @@ on:
 permissions:
   contents: read
 
-# The self-hosted Windows runner defaults to pwsh and resolves `bash` to WSL; these steps are Git Bash.
-# The 8.3 path avoids a space, which the runner would treat as the end of the executable.
 defaults:
   run:
-    shell: C:/PROGRA~1/Git/bin/bash.exe --noprofile --norc -eo pipefail {0}
+    shell: bash
 
 jobs:
   update-metadata:
     name: Update changelog and source version
     permissions:
       contents: write
-    runs-on: [self-hosted, android]
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
       group: release-metadata
       cancel-in-progress: false
-      queue: max
     steps:
       - name: Checkout master
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

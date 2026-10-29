@@ -47,7 +47,7 @@ concurrency:
 jobs:
   test:
     name: Test, Build & Lint
-    runs-on: [self-hosted, android]
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       HAS_MODEL: ${{ secrets.NOTIFLY_MODEL_TOKEN != '' }}
@@ -65,9 +65,7 @@ jobs:
       - name: Agent tooling and exact-money guard
         run: |
           python tools/check_money.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m unittest discover -s tools -p 'test_*.py'
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # Key on the script so a VERSION/SHA256 bump refetches; saved copies passed its checksum.
       - name: Cache classifier model
@@ -83,7 +81,7 @@ jobs:
         if: env.HAS_MODEL == 'true' && steps.model-cache.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ secrets.NOTIFLY_MODEL_TOKEN }}
-        run: '& "C:/Program Files/Git/bin/bash.exe" tools/fetch_model.sh'
+        run: bash tools/fetch_model.sh
 
       - name: Set up JDK
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
@@ -91,12 +89,8 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # Validates the Gradle wrapper by default. The self-hosted runner keeps ~/.gradle between runs,
-      # so restoring and saving the Actions cache only adds transfer time.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
-        with:
-          cache-disabled: true
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
@@ -106,9 +100,9 @@ jobs:
       - name: Unit tests and debug APK
         run: ./gradlew :shared:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug
 
-      # The build regenerates this file from resolved dependencies; a diff means it was committed stale.
+      # Compare dependency metadata; remotely fetched SPDX text can drift independently.
       - name: Library definitions current
-        run: git diff --exit-code -- shared/src/commonMain/composeResources/files/aboutlibraries.json
+        run: python tools/check_library_definitions.py
 
       # Separate invocation so lint still reports when tests fail. Running lint and Robolectric
       # workers in one build risks OOM on the 7 GB runner.
@@ -141,7 +135,7 @@ jobs:
   ui:
     name: Exact money and UI evidence
     needs: test
-    runs-on: [self-hosted, android]
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx2560M -Dkotlin.daemon.jvmargs=-Xmx2048M
@@ -151,37 +145,37 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Make room for Android 37 userdata
+        # Disposable hosted runner: these preinstalled toolchains are unused by the Android build.
+        run: sudo rm -rf -- /usr/share/dotnet /usr/local/.ghcup
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
-        with:
-          cache-disabled: true
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: platform-tools emulator ${{ env.SYSTEM_IMAGE }}
       - name: Build test APK
         run: |
           ./gradlew :shared:assembleDebugAndroidTest
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./gradlew --stop
-      # The Windows runner kills a step's child processes when the step ends, so boot and checks share one step.
       - name: Boot isolated emulator, verify requested tests and collect synthetic captures
         run: |
-          New-Item -ItemType Directory -Force temp/android-checks | Out-Null
-          Get-PSDrive C,D | Format-Table | Out-File temp/android-checks/disk.txt
-          # avdmanager cannot read devices.xml from the android-37.0 image, so write the AVD directly.
-          # Private storage prevents concurrent sessions from sharing writable AVD state.
-          # The runner's C: drive cannot fit the Android 37 userdata partition.
-          $avdHome = Join-Path 'D:/actions-runner-avd' "notifly-avd-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
-          $env:ANDROID_AVD_HOME = $avdHome
-          "NOTIFLY_AVD_HOME=$avdHome" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          $avdDir = "$avdHome/notifly_ci.avd"
-          $config = @"
+          mkdir -p temp/android-checks
+          df -h > temp/android-checks/disk.txt
+          sudo chmod a+rw /dev/kvm
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/notifly-avd"
+          mkdir -p "$ANDROID_AVD_HOME/notifly_ci.avd"
+          # API 37's devices.xml is incompatible with avdmanager; retain the explicit AVD.
+          cat > "$ANDROID_AVD_HOME/notifly_ci.ini" <<EOF
+          avd.ini.encoding=UTF-8
+          path=$ANDROID_AVD_HOME/notifly_ci.avd
+          target=android-37.0
+          EOF
+          cat > "$ANDROID_AVD_HOME/notifly_ci.avd/config.ini" <<EOF
           avd.ini.encoding=UTF-8
           AvdId=notifly_ci
-          avd.ini.displayname=notifly_ci
           abi.type=x86_64
           hw.cpu.arch=x86_64
           hw.cpu.ncore=2
@@ -204,47 +198,40 @@ jobs:
           target=android-37.0
           skin.name=720x1600
           showDeviceFrame=no
-          "@
-          $sdk = $env:ANDROID_HOME
-          # Every run cold-boots its own clean AVD.
-          # Emulator uses adjacent console and ADB ports; don't collide with either listener or registered device.
-          $busy = (adb devices) -join ' '
-          $listeners = (Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue).LocalPort
-          $port = (5554..5584 | Where-Object {
-            $_ % 2 -eq 0 -and $busy -notmatch "emulator-$_\b" -and
-            $_ -notin $listeners -and ($_ + 1) -notin $listeners
-          } | Select-Object -First 1)
-          if (-not $port) { throw 'no free emulator port' }
-          $serial = "emulator-$port"
-          $env:NOTIFLY_DEVICE_SESSION = [Guid]::NewGuid().ToString()
-          "NOTIFLY_DEVICE_SESSION=$env:NOTIFLY_DEVICE_SESSION" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          python tools/android_device_claim.py reserve --avd notifly_ci --serial $serial
-          if ($LASTEXITCODE -ne 0) { throw 'Could not reserve the CI emulator' }
-          "NOTIFLY_EMULATOR=$serial" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          $emulatorArgs = '-avd','notifly_ci','-port',"$port",'-no-window','-no-audio','-no-boot-anim','-no-snapshot-save','-gpu','swiftshader_indirect'
-          New-Item -ItemType Directory -Force $avdDir | Out-Null
-          Set-Content "$avdHome/notifly_ci.ini" "avd.ini.encoding=UTF-8`npath=$avdDir`ntarget=android-37.0"
-          Set-Content "$avdDir/config.ini" $config
-          $emulatorArgs += '-no-snapshot-load'
-          $started = Get-Date
-          $emulator = Start-Process -PassThru -FilePath "$sdk/emulator/emulator.exe" -WindowStyle Hidden `
-            -RedirectStandardOutput temp/android-checks/emulator.log -RedirectStandardError temp/android-checks/emulator.err `
-            -ArgumentList $emulatorArgs
-          "NOTIFLY_EMULATOR_PID=$($emulator.Id)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          "NOTIFLY_EMULATOR_START_TICKS=$($emulator.StartTime.ToUniversalTime().Ticks)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          $deadline = (Get-Date).AddSeconds(360)
-          do {
-            Start-Sleep -Seconds 3
-            if ($emulator.HasExited) { throw "emulator process exited with code $($emulator.ExitCode)" }
-            $booted = (adb -s $serial shell getprop sys.boot_completed 2>$null) -join ''
-          } until ($booted.Trim() -eq '1' -or (Get-Date) -gt $deadline)
-          if ($booted.Trim() -ne '1') { throw 'emulator did not boot' }
-          $bootSeconds = [int]((Get-Date) - $started).TotalSeconds
-          "bootSeconds=$bootSeconds" | Tee-Object temp/android-checks/boot.txt
-          $claim = python tools/android_device_claim.py bind --serial $serial | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0) { throw 'Could not bind the CI emulator claim' }
-          adb -t $claim.transport shell input keyevent 82
-          python tools/run_android_checks.py --serial $serial --no-build
+          EOF
+          export NOTIFLY_DEVICE_SESSION="$(python -c 'import uuid; print(uuid.uuid4())')"
+          serial=emulator-5554
+          python tools/android_device_claim.py reserve --avd notifly_ci --serial "$serial"
+          "$ANDROID_HOME/emulator/emulator" -avd notifly_ci -port 5554 -no-window -no-audio \
+            -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
+            > temp/android-checks/emulator.log 2>&1 &
+          emulator_pid=$!
+          cleanup() {
+            kill "$emulator_pid" 2>/dev/null || true
+            wait "$emulator_pid" 2>/dev/null || true
+            for attempt in {1..30}; do
+              if ! adb devices | grep -q "^$serial[[:space:]]"; then
+                python tools/android_device_claim.py release --serial "$serial"
+                return
+              fi
+              sleep 1
+            done
+            echo "::error::CI emulator serial remains; retaining its claim"
+            return 1
+          }
+          trap cleanup EXIT
+          started=$SECONDS
+          until [[ "$(adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; do
+            kill -0 "$emulator_pid"
+            if (( SECONDS - started > 360 )); then
+              echo "::error::Emulator did not boot"
+              exit 1
+            fi
+            sleep 3
+          done
+          echo "bootSeconds=$((SECONDS - started))" | tee temp/android-checks/boot.txt
+          python tools/android_device_claim.py bind --serial "$serial"
+          python tools/run_android_checks.py --serial "$serial" --no-build
       - name: Upload UI results and screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -253,29 +240,3 @@ jobs:
           path: temp/android-checks/
           retention-days: 7
           if-no-files-found: error
-      - name: Stop owned emulator
-        if: always() && env.NOTIFLY_EMULATOR != ''
-        run: |
-          $process = if ($env:NOTIFLY_EMULATOR_PID) { Get-Process -Id $env:NOTIFLY_EMULATOR_PID -ErrorAction SilentlyContinue }
-          if ($process -and $process.ProcessName -eq 'emulator' -and
-              $process.StartTime.ToUniversalTime().Ticks -eq [long]$env:NOTIFLY_EMULATOR_START_TICKS) {
-            taskkill /PID $env:NOTIFLY_EMULATOR_PID /T /F | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw 'Could not stop the verified CI emulator process tree; retaining its claim and AVD files' }
-          }
-          $deadline = (Get-Date).AddSeconds(30)
-          do {
-            $process = if ($env:NOTIFLY_EMULATOR_PID) { Get-Process -Id $env:NOTIFLY_EMULATOR_PID -ErrorAction SilentlyContinue }
-            $sameProcess = $process -and $process.ProcessName -eq 'emulator' -and
-              $process.StartTime.ToUniversalTime().Ticks -eq [long]$env:NOTIFLY_EMULATOR_START_TICKS
-            $serialPresent = ((adb devices) -split "`r?`n" | Where-Object { $_ -match "^$([regex]::Escape($env:NOTIFLY_EMULATOR))\s" }).Count -gt 0
-            if (-not $sameProcess -and -not $serialPresent) { break }
-            Start-Sleep -Seconds 1
-          } while ((Get-Date) -lt $deadline)
-          if ($sameProcess -or $serialPresent) { throw 'CI emulator process or ADB serial remains; retaining its claim and AVD files' }
-          python tools/android_device_claim.py release --serial $env:NOTIFLY_EMULATOR
-          if ($LASTEXITCODE -ne 0) { throw 'Could not release emulator claim; retaining AVD files' }
-          $expected = [IO.Path]::GetFullPath((Join-Path 'D:/actions-runner-avd' "notifly-avd-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"))
-          if ($env:NOTIFLY_AVD_HOME -and [IO.Path]::GetFullPath($env:NOTIFLY_AVD_HOME) -eq $expected) {
-            Remove-Item -LiteralPath $expected -Recurse -Force -ErrorAction Stop
-          }
-          exit 0
