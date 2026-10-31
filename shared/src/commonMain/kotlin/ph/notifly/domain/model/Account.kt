@@ -96,11 +96,14 @@ fun billingDate(year: Int, month: Int, day: Int): LocalDate {
 }
 
 /**
- * Only linked accounts are candidates. An explicit contradictory identifier prevents fallback.
+ * Linked accounts are candidates; explicit card network plus last four can identify an unlinked card.
+ * An explicit contradictory identifier prevents fallback.
  * [primaryFallback] lets the primary catch an alert that names no account; transfers turn it off, because a
  * guess there would move money between the wrong accounts.
  */
 fun resolveAccount(accounts: List<Account>, sourceApp: String, body: String, primaryFallback: Boolean = true): Account? {
+    val cards = cardIdentifiers(body)
+    if (primaryFallback && cards.isNotEmpty()) return matchCardIdentifiers(accounts.filter { !it.archived }, cards)
     val candidates = accounts.filter { !it.archived && sourceApp in it.linkedApps }
     return matchAccount(candidates, body, candidates.defaultFor(sourceApp, primaryFallback))
 }
@@ -111,7 +114,25 @@ fun List<Account>.defaultFor(pkg: String, primary: Boolean = true): Account? {
     return linked.singleOrNull() ?: if (primary) linked.singleOrNull { pkg in it.primaryApps } else null
 }
 
+private val cardIdentifierPattern = Regex(
+    "(?i)\\b(Master\\s*card|Visa|JCB|American\\s+Express|Amex|UnionPay|Diners\\s+Club|Discover)\\b" +
+        "(?:\\s+card)?(?:\\s+(?:ending(?:\\s+in)?|ends(?:\\s+in)?))?\\s*[:#*xX. -]*([0-9]{4})\\b",
+)
+
+private fun cardIdentifiers(body: String): List<Pair<String, String>> = cardIdentifierPattern.findAll(body)
+    .map { normalizeCardNetwork(it.groupValues[1]) to it.groupValues[2] }.toList()
+
+private fun normalizeCardNetwork(value: String): String = value.lowercase().filterNot { it.isWhitespace() }
+    .let { if (it == "amex") "americanexpress" else it }
+
+private fun matchCardIdentifiers(candidates: List<Account>, identifiers: List<Pair<String, String>>): Account? =
+    candidates.filter { account -> account.type == AccountType.CARD && identifiers.any { (network, digits) ->
+        account.lastFour == digits && account.cardType?.let(::normalizeCardNetwork) == network
+    } }.singleOrNull()
+
 private fun matchAccount(candidates: List<Account>, body: String, fallback: Account?): Account? {
+    val cards = cardIdentifiers(body)
+    if (cards.isNotEmpty()) return matchCardIdentifiers(candidates, cards)
     val identifiers = Regex("(?i)(?:ending(?:\\s+in)?|ends(?:\\s+in)?|(?:account|acct|card)(?:\\s+(?:number|no\\.?))?)\\s*[:#*xX. -]*([0-9]{4,})\\b")
         .findAll(body).map { it.groupValues[1].takeLast(4) }.toSet()
     if (identifiers.isNotEmpty()) return candidates.filter { it.lastFour in identifiers }.singleOrNull()

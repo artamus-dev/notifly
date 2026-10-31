@@ -38,6 +38,11 @@ Income, transfers, finance apps and apps linked to financial accounts keep their
 existing behavior. Archived or deleted categories are no longer applied. Captures
 still need review and do not affect the headline balance until confirmed.
 
+A notification naming a card network and last four (for example, `Mastercard 1234`)
+can select a unique, non-archived card with those details even when it is not linked
+to the sending app. Duplicate matches or a conflicting network stay unresolved.
+Generic account identifiers still require an app link. Transfers keep linked-account routing.
+
 ## Credit cards
 
 ### How a card account behaves

@@ -97,6 +97,9 @@ that enforces it. Each line gives the control, where it lives, and why it exists
   user data. The remote copy is untrusted: it is capped at 64 KB and 300 apps, must be version 1, and
   invalid packages, types or names are dropped. A catalog only suggests apps and offers accounts; nothing
   is created without the user's confirmation on the setup screen. A bad fetch never replaces the cache.
+- Explicit card network plus last four can resolve a unique non-archived card across app links
+  for income/expense capture (`resolveAccount`). Both stored fields must match; duplicates and
+  conflicting networks stay unresolved. Transfers retain linked-account routing.
 - A package's primary account (`Account.primaryApps`, `defaultFor`) catches alerts that name no account
   when several accounts are linked. A contradictory last-four still blocks the fallback
   (`matchAccount`), and a name match wins over the primary. Transfers never use the primary: only a single linked account or an explicit match resolves them.
