@@ -155,6 +155,33 @@ class AccountsTest {
         assertEquals(a, resolveAccount(listOf(a), "bank", "You paid PHP 10"))
         assertNull(resolveAccount(listOf(a), "other", "Account ending 1234 debited PHP 10"))
     }
+    @Test fun cardNetworkAndLastFourResolveWithoutAnAppLink() {
+        val mastercard = card.copy(cardType = "Mastercard", lastFour = "4949")
+        val visa = card.copy(id = 3, cardType = "Visa", lastFour = "4949")
+        val body = "Your Mastercard 4949 has been charged P420.69 for booking TEST-123"
+        assertEquals(mastercard, resolveAccount(listOf(mastercard, visa), "test.grab", body))
+        assertNull(resolveAccount(listOf(mastercard.copy(archived = true), visa), "test.grab", body))
+        assertNull(resolveAccount(listOf(mastercard, mastercard.copy(id = 4)), "test.grab", body))
+        assertNull(resolveAccount(listOf(visa), "test.grab", body))
+        assertNull(resolveAccount(listOf(mastercard), "test.grab", "Card ending 4949 charged P420.69"))
+        assertNull(resolveAccount(listOf(mastercard), "test.grab", body, primaryFallback = false))
+    }
+
+    @Test fun networkEvidenceOverridesLinkedFallbackAndRejectsConflicts() {
+        val mastercard = card.copy(cardType = "Mastercard", lastFour = "4949")
+        val visa = card.copy(id = 3, cardType = "Visa", lastFour = "4949", linkedApps = setOf("test.grab"))
+        for (network in listOf("Mastercard", "MasterCard", "mastercard")) {
+            assertEquals(mastercard, resolveAccount(listOf(mastercard, visa), "test.grab", "Your $network 4949 charged P10"))
+        }
+        assertNull(resolveAccount(listOf(visa), "test.grab", "Your Mastercard 4949 charged P10"))
+        for (network in listOf("Visa", "JCB", "American Express", "UnionPay", "Diners Club", "Discover")) {
+            val account = mastercard.copy(cardType = network)
+            assertEquals(account, resolveAccount(listOf(account), "test.grab", "Your $network ending in 4949 charged P10"))
+        }
+        assertNull(resolveAccount(listOf(mastercard), "test.grab", "Your Mastercard 49490 charged P10"))
+        assertNull(resolveAccount(listOf(mastercard), "test.grab", "Booking Mastercard reference 4949 cost P10"))
+    }
+
     @Test fun transferSeparatesSourceAndDestinationIdentifiers() {
         val a = bank.copy(lastFour = "1234", linkedApps = setOf("bank"))
         val b = card.copy(lastFour = "5678", linkedApps = setOf("bank"))
