@@ -29,4 +29,5 @@ data class TransactionEntity(
     val toApp: String? = null,
     @androidx.room.ColumnInfo(defaultValue = "0") val feeMinor: Long = 0,
     val identifiers: String? = null,
+    val todoId: Long? = null,
 )

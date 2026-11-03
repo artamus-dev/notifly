@@ -119,8 +119,11 @@ data class TodoProgress(
     val doneMinor: Long get() = counted.sumOf { it.amountMinor }
     val pendingMinor: Long get() = pending.sumOf { it.amountMinor }
 
+    /** A tick-off to-do is also done by a confirmed expense tagged to it; only the hand tick can be undone. */
+    val doneByTag: Boolean get() = todo.kind == TodoKind.CHECK && counted.isNotEmpty()
+
     val done: Boolean get() = when (todo.kind) {
-        TodoKind.CHECK -> todo.doneFor == window.start
+        TodoKind.CHECK -> todo.doneFor == window.start || doneByTag
         TodoKind.SPEND_COUNT -> countDone >= (todo.targetCount ?: Int.MAX_VALUE)
         TodoKind.SPEND_TOTAL -> doneMinor >= (todo.targetMinor ?: Long.MAX_VALUE)
     }
@@ -155,19 +158,20 @@ fun scaledShare(part: Long, whole: Long, scale: Int): Int {
 /**
  * Measures [todo] against [transactions] for [today]. A spending to-do counts expenses dated inside its window, on
  * its account when it has one, in its category or a subcategory when it has one, and (for SPEND_COUNT) of at least
- * its minimum each. Transfers and income never count.
+ * its minimum each. An expense tagged to the to-do counts whatever its category or account, still inside the window
+ * and above the minimum; a tick-off to-do counts only tagged expenses. Transfers and income never count.
  */
 fun todoProgress(todo: Todo, transactions: List<Transaction>, categories: List<Category>, today: LocalDate,
                  zone: TimeZone): TodoProgress {
     val window = todo.windowOn(today)
-    if (todo.kind == TodoKind.CHECK) return TodoProgress(todo, window)
     val scope = todo.categoryScope(categories)
     val names = scope?.let { ids -> categories.filter { it.id in ids && it.type == TransactionType.EXPENSE }.map { it.name.lowercase() }.toSet() }.orEmpty()
     val matches = transactions.filter { t ->
+        val tagged = todo.id != 0L && t.todoId == todo.id
         t.type == TransactionType.EXPENSE &&
             t.occurredAt.toLocalDateTime(zone).date in window &&
-            (todo.accountId == null || t.accountId == todo.accountId) &&
-            (scope == null || t.inCategories(scope, names)) &&
+            (tagged || todo.kind != TodoKind.CHECK && (todo.accountId == null || t.accountId == todo.accountId) &&
+                (scope == null || t.inCategories(scope, names))) &&
             (todo.kind != TodoKind.SPEND_COUNT || t.amountMinor >= (todo.minEachMinor ?: 1L))
     }.sortedByDescending { it.occurredAt }
     return TodoProgress(todo, window,

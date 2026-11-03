@@ -662,6 +662,8 @@ data class EditorState(
     val fee: String = "", val feeError: String? = null,
     /** The debt this transaction pays, if any; only debts whose payment type matches [type] qualify. */
     val debtId: Long? = null, val debts: List<Debt> = emptyList(),
+    /** The to-do an expense is tagged to, if any, and the to-dos it can be tagged to. */
+    val todoId: Long? = null, val todos: List<Todo> = emptyList(),
     /** A confirmed transaction opens read-only until the user chooses Edit. */
     val viewing: Boolean = false,
     val frequentAccountIds: List<Long> = emptyList(), val suggestedAccountIds: Set<Long> = emptySet(),
@@ -670,7 +672,7 @@ data class EditorState(
     private val baseline: List<Any?>? = null,
     val sourceReason: String? = null,
 ) {
-    private fun fields() = listOf(title, amount, category, type, date, time, accountId, toAccountId, sourceApp, fee, debtId)
+    private fun fields() = listOf(title, amount, category, type, date, time, accountId, toAccountId, sourceApp, fee, debtId, todoId)
     val loaded get() = baseline != null
     val dirty get() = loaded && baseline != fields()
     internal fun withBaseline() = copy(baseline = fields())
@@ -703,6 +705,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                   private val bills: BillRepository? = null, private val billId: Long? = null,
                   private val billDueOn: LocalDate? = null,
                   private val debts: DebtRepository? = null, private val payingDebtId: Long? = null,
+                  private val planner: PlannerRepository? = null,
                   /** Where unsaved fields survive process death; [savedKey] names this editor's slot when several share one handle. */
                   private val savedState: SavedStateHandle? = null, private val savedKey: String = "editor-draft") : ScreenModel() {
     // Existing rows start read-only so the form doesn't flash, or grab focus, before a confirmed row loads.
@@ -735,6 +738,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                         EditorState(t, t?.title.orEmpty(), t?.let { amountText(it.amountMinor) }.orEmpty(),
                             t?.category ?: "Other", t?.type ?: TransactionType.EXPENSE,
                             accountId = t?.accountId, toAccountId = t?.toAccountId, categoryId = t?.categoryId, sourceApp = t?.sourceApp,
+                            todoId = t?.todoId,
                             fee = t?.takeIf { it.type == TransactionType.TRANSFER }?.let { amountText(it.feeMinor) }.orEmpty(),
                             date = local.date.toString(),
                             opened = now.takeIf { t == null }, viewing = t?.status == TransactionStatus.CONFIRMED,
@@ -815,10 +819,12 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                 combine(ledger.observeAccounts(), ledger.observeCategories(), apps.observeAll()) { accounts, categories, allowed ->
                     Triple(accounts, categories, allowed)
                 }.combine(debts?.observeDebts() ?: flowOf(emptyList())) { lookups, debtRows -> lookups to debtRows }
-                    .collect { (lookups, debtRows) ->
-                        val (accounts, categories, allowed) = lookups
+                    .combine(planner?.observeTodos() ?: flowOf(emptyList())) { lookups, todoRows -> lookups to todoRows }
+                    .collect { (lookups, todoRows) ->
+                        val (accounts, categories, allowed) = lookups.first
                         // Saving waits for accounts, since validation and the transfer fee depend on them.
-                        var next = state.value.copy(accounts = accounts, categories = categories, apps = allowed, debts = debtRows, ready = found)
+                        var next = state.value.copy(accounts = accounts, categories = categories, apps = allowed, debts = lookups.second,
+                            todos = todoRows, ready = found)
                         // An account created from this editor's "Create an account" link is picked for it.
                         val added = known?.let { ids -> accounts.filter { it.id !in ids && !it.archived } }.orEmpty()
                         known = accounts.map { it.id }.toSet()
@@ -833,7 +839,8 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
              category: String = state.value.category, type: TransactionType = state.value.type,
              date: String = state.value.date, time: String = state.value.time,
              accountId: Long? = state.value.accountId, toAccountId: Long? = state.value.toAccountId,
-             sourceApp: String? = state.value.sourceApp, fee: String = state.value.fee, debtId: Long? = state.value.debtId) {
+             sourceApp: String? = state.value.sourceApp, fee: String = state.value.fee, debtId: Long? = state.value.debtId,
+             todoId: Long? = state.value.todoId) {
         // Loading overwrites fields, and the baseline taken after it would hide earlier edits.
         if (!state.value.loaded) return
         // Unrelated edits keep the link even before the debt list loads; a type change drops a debt it can't pay.
@@ -848,7 +855,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
             time = if (date != state.value.date) "00:00" else time,
             accountId = suggestion, toAccountId = toAccountId.takeIf { type == TransactionType.TRANSFER }, sourceApp = sourceApp,
             fee = if (type != TransactionType.TRANSFER) "" else if (suggestion != state.value.accountId) "" else fee,
-            feeError = null, debtId = keptDebt,
+            feeError = null, debtId = keptDebt, todoId = todoId.takeIf { type == TransactionType.EXPENSE },
             accountError = null, toAccountError = null, error = null, titleError = null, amountError = null, dateError = null, timeError = null)
     }
     /**
@@ -907,11 +914,12 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                 val transaction = s.original?.copy(title = title, amountMinor = amount,
                     category = s.category, categoryId = s.categoryId, type = s.type, status = TransactionStatus.CONFIRMED,
                     occurredAt = occurredAt, accountId = account.id, toAccountId = s.toAccountId,
-                    sourceApp = s.sourceApp, feeMinor = fee)
+                    sourceApp = s.sourceApp, feeMinor = fee, todoId = s.todoId)
                     ?: Transaction(title = title, amountMinor = amount, type = s.type,
                         status = TransactionStatus.CONFIRMED, category = s.category, categoryId = s.categoryId,
                         occurredAt = occurredAt, createdAt = Clock.System.now(), sourceApp = s.sourceApp,
-                        captureId = s.captureId, accountId = account.id, toAccountId = s.toAccountId, feeMinor = fee, identifiers = s.identifiers)
+                        captureId = s.captureId, accountId = account.id, toAccountId = s.toAccountId, feeMinor = fee, identifiers = s.identifiers,
+                        todoId = s.todoId)
                 val due = billDue
                 // One commit: the row, its consumed draft, the debt link and the bill settlement stand or fall together.
                 val (savedId, paymentId) = repository.atomically {

@@ -178,7 +178,9 @@ private fun PlannerItem(p: TodoProgress, state: PlannerState, wide: Boolean, sch
     val dim = schemes.of(0.72f) { onPrimaryContainer }
     // End inset keeps figures clear of the list's scrollbar.
     if (p.todo.kind == TodoKind.CHECK) {
-        CheckBox(checked = p.done, onCheckedChange = actionRunCallback<ToggleTodoAction>(actionParametersOf(ToggleTodoAction.TodoIdKey to p.todo.id)),
+        // A tagged expense ticked it, so a tap opens the app instead of adding a hand tick that would outlive the tag.
+        CheckBox(checked = p.done, onCheckedChange = if (p.doneByTag) open(context, "planner")
+            else actionRunCallback<ToggleTodoAction>(actionParametersOf(ToggleTodoAction.TodoIdKey to p.todo.id)),
             text = p.todo.title, style = style(14.sp, if (p.done) dim else text), maxLines = 1,
             colors = CheckboxDefaults.colors(checkedColor = GlanceTheme.colors.primary, uncheckedColor = GlanceTheme.colors.onPrimaryContainer),
             modifier = GlanceModifier.fillMaxWidth().padding(end = 6.dp))

@@ -8,7 +8,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 
-const val DATABASE_VERSION = 30
+const val DATABASE_VERSION = 31
 
 @Database(
     entities = [TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class, BudgetGroupEntity::class, BudgetGroupCategoryEntity::class, FinancialConfigEntity::class, RecordIdentityAliasEntity::class, DebtEntity::class, DebtPaymentEntity::class, GoalEntity::class, GoalEntryEntity::class, GoalImageEntity::class, TodoEntity::class, NoteEntity::class],
@@ -33,6 +33,12 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
 }
 
 val databaseMigrations = arrayOf(
+    object : androidx.room.migration.Migration(30, 31) {
+        /** Lets an expense be tagged to a to-do; existing rows stay untagged. Database errors propagate. */
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            connection.prepare("ALTER TABLE transactions ADD COLUMN todoId INTEGER").use { it.step() }
+        }
+    },
     object : androidx.room.migration.Migration(29, 30) {
         /** Adds to-dos and notes; existing data is untouched. Database errors propagate. */
         override fun migrate(connection: androidx.sqlite.SQLiteConnection) {

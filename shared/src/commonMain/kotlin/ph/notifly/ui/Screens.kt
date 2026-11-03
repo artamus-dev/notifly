@@ -435,25 +435,24 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
 
 @Composable
 private fun HomeGoalsCard(goals: List<GoalStatus>, hidden: Boolean, animated: Boolean, goalsModel: GoalsModel?, navigate: (String) -> Unit) {
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-        Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Goals", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                TextButton(onClick = { navigate("goals") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("See all") }
-            }
-            goals.forEach { status -> key(status.goal.id) {
-                // Without a goals model (previews, tests, or while Home is entering or leaving) a tap opens the goal directly;
-                // dropping the model also closes an open menu so its popup window never outlives Home.
-                var menu by remember(goalsModel) { mutableStateOf(false) }
-                Box {
-                    HomeGoalRow(status, hidden, animated, if (goalsModel != null) "Show actions" else "Open goal") {
-                        if (goalsModel != null) menu = true else navigate("goal/${status.goal.id}")
-                    }
-                    if (goalsModel != null) GoalQuickMenu(goalsModel, status, hidden, menu) { menu = false }
-                }
-            } }
+    HomeCardFrame("Goals", action = {
+        TextButton(onClick = { navigate("goals") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("See all") }
+    }, footer = {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = { navigate("goal-edit/0") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Add goal") }
         }
+    }) {
+        goals.forEach { status -> key(status.goal.id) {
+            // Without a goals model (previews, tests, or while Home is entering or leaving) a tap opens the goal directly;
+            // dropping the model also closes an open menu so its popup window never outlives Home.
+            var menu by remember(goalsModel) { mutableStateOf(false) }
+            Box {
+                HomeGoalRow(status, hidden, animated, if (goalsModel != null) "Show actions" else "Open goal") {
+                    if (goalsModel != null) menu = true else navigate("goal/${status.goal.id}")
+                }
+                if (goalsModel != null) GoalQuickMenu(goalsModel, status, hidden, menu) { menu = false }
+            }
+        } }
     }
 }
 
@@ -1155,6 +1154,7 @@ private fun TransactionDetails(s: EditorState, appLabels: Map<String, String>, m
                 Fact("Account", accountName(t.accountId), false, false)
                 Fact("Category", t.category, false, false)
                 s.debts.find { it.id == s.debtId }?.let { Fact("Debt", it.name, false, false) }
+                s.todos.find { it.id == s.todoId }?.takeIf { t.type == TransactionType.EXPENSE }?.let { Fact("To-do", it.title, false, false) }
             }
             Fact("Date", "${shortDate(local.date)}, ${local.date.year}", false, false)
             Fact("Time", formatTime(s.time, is24HourClock()), false, false)
@@ -1315,6 +1315,17 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                     ChoiceField("Debt", s.debts.find { it.id == s.debtId }?.name ?: "None", options,
                         supporting = if (s.type == TransactionType.EXPENSE) "Pays down a debt you owe" else "Repays money owed to you",
                         label = { it?.name ?: "None" }) { model.edit(debtId = it?.id) }
+                }
+                if (s.type == TransactionType.EXPENSE) {
+                    val today = remember { kotlin.time.Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date }
+                    val taggable = s.todos.filter { !it.endedBy(today) || it.id == s.todoId }
+                        .sortedWith(compareBy<Todo> { it.period }.thenBy { it.title.lowercase() })
+                    if (taggable.isNotEmpty() || s.todoId != null) {
+                        ChoiceField("To-do", s.todos.find { it.id == s.todoId }?.title ?: if (s.todoId != null) "Removed to-do" else "None",
+                            listOf<Todo?>(null) + taggable,
+                            supporting = "Counts toward that to-do in its period, whatever the category",
+                            label = { it?.let { todo -> "${todo.title} · ${todo.period.title()}" } ?: "None" }) { model.edit(todoId = it?.id) }
+                    }
                 }
             }
         }

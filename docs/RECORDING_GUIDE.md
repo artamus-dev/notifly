@@ -334,6 +334,13 @@ which is how a card promo is tracked.
   date; a monthly installment expense counts on its own date.
 - A to-do that does not repeat belongs to the period it was made in and moves
   to **Ended** after it; a repeating one starts fresh every period.
+- Ticking a to-do never records a transaction. To count an expense toward a
+  specific to-do, pick it under **To-do** when adding or editing the expense.
+  A tagged expense counts whatever its category or account, still only inside
+  the to-do's period and above its minimum each. A confirmed expense tagged to
+  a to-do ticked by hand ticks it for that period ("Pay the internet bill"),
+  and its checkbox stays ticked until the tag is removed. Only expenses can be
+  tagged, one to-do each.
 
 ## Quick reference
 

@@ -21,8 +21,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -173,7 +173,7 @@ internal fun TodoRow(p: TodoProgress, s: PlannerState, animated: Boolean, toggle
         modifier = modifier.fillMaxWidth(),
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0f)),
         leadingContent = {
-            if (!tracked) Checkbox(checked = p.done, onCheckedChange = toggle?.let { { _ -> it() } }, enabled = toggle != null,
+            if (!tracked) Checkbox(checked = p.done, onCheckedChange = toggle?.let { { _ -> it() } }, enabled = toggle != null && !p.doneByTag,
                 modifier = Modifier.semantics { contentDescription = p.todo.title })
             else Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                 Icon(painterResource(if (p.done) Res.drawable.symbol_check else Res.drawable.symbol_payments), null,
@@ -401,12 +401,11 @@ internal fun HomeCarousel(cards: List<HomeCard>, modifier: Modifier = Modifier) 
         if (index >= 0 && index != pager.currentPage) pager.scrollToPage(index)
     }
     val current = pager.currentPage.coerceIn(0, cards.lastIndex)
-    // The pager sizes to its visible pages, peeking neighbour included, so Home reflowed on every swipe. Every card is
-    // composed and the pager holds the tallest one's natural height instead.
+    // Every card is composed and stretched to the tallest one's natural height, so swiping never reflows Home and each
+    // card's footer lands in the same place. Natural heights come from intrinsics, which the stretch doesn't affect.
     val heights = remember { mutableStateMapOf<String, Int>() }
-    val tallest = with(LocalDensity.current) { cards.maxOf { heights[it.key] ?: 0 }.toDp() }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-        HorizontalPager(pager, Modifier.fillMaxWidth().heightIn(min = tallest).animateContentSize()
+        HorizontalPager(pager, Modifier.fillMaxWidth().animateContentSize()
             .semantics {
                 stateDescription = "${cards[current].title}, card ${current + 1} of ${cards.size}"
                 customActions = buildList {
@@ -417,7 +416,14 @@ internal fun HomeCarousel(cards: List<HomeCard>, modifier: Modifier = Modifier) 
             contentPadding = if (cards.size > 1) PaddingValues(end = Space.xxl) else PaddingValues(0.dp), pageSpacing = Space.sm,
             beyondViewportPageCount = cards.lastIndex, verticalAlignment = Alignment.Top, key = { cards[it].key }) { page ->
             val card = cards[page]
-            Box(Modifier.onSizeChanged { heights[card.key] = it.height }) { card.content() }
+            Layout({ Box(propagateMinConstraints = true) { card.content() } }) { measurables, constraints ->
+                val content = measurables.single()
+                val natural = content.minIntrinsicHeight(constraints.maxWidth)
+                if (heights[card.key] != natural) heights[card.key] = natural
+                val height = constraints.constrainHeight(maxOf(natural, cards.maxOf { heights[it.key] ?: 0 }))
+                val placeable = content.measure(constraints.copy(minHeight = height, maxHeight = height))
+                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+            }
         }
         if (cards.size > 1) Row(Modifier.fillMaxWidth().clearAndSetSemantics {}, horizontalArrangement = Arrangement.Center) {
             cards.indices.forEach { i ->
@@ -428,20 +434,30 @@ internal fun HomeCarousel(cards: List<HomeCard>, modifier: Modifier = Modifier) 
     }
 }
 
-/** The shared container of every Home carousel card: the Goals card's tonal surface and padding. */
+/**
+ * The shared container of every Home carousel card: tonal surface, a heading row and the content, with [footer] held
+ * to the bottom edge when the carousel stretches a shorter card to its neighbours' height.
+ */
 @Composable
-internal fun HomeCardFrame(title: String, subtitle: String? = null, action: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+internal fun HomeCardFrame(title: String, subtitle: String? = null, action: (@Composable () -> Unit)? = null,
+                           footer: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-        Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }) {
-                    Text(title, style = MaterialTheme.typography.titleMedium)
-                    subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Column(Modifier.padding(Space.lg)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }) {
+                        Text(title, style = MaterialTheme.typography.titleMedium)
+                        subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                    action?.invoke()
                 }
-                action?.invoke()
+                content()
             }
-            content()
+            if (footer != null) {
+                Spacer(Modifier.weight(1f))
+                Box(Modifier.padding(top = Space.sm)) { footer() }
+            }
         }
     }
 }
@@ -451,16 +467,17 @@ private fun HomePeriodCard(period: TodoPeriod, rows: List<TodoProgress>, s: Plan
                            navigate: (String) -> Unit) {
     HomeCardFrame(period.title(), "${rows.count { it.done }} of ${rows.size} done", action = {
         TextButton(onClick = { navigate("planner") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("See all") }
-    }) {
-        rows.take(HOME_PLANNER_ROWS).forEach { p ->
-            key(p.todo.id) { HomeTodoRow(p, s, animated, model?.let { m -> { m.toggle(p) } }) { navigate("todo-edit/${p.todo.id}") } }
-        }
+    }, footer = {
         val more = rows.size - HOME_PLANNER_ROWS
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (more > 0) Text("$more more", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f))
             else Spacer(Modifier.weight(1f))
             TextButton(onClick = { navigate("todo-edit/0?period=${period.name}") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Add to-do") }
+        }
+    }) {
+        rows.take(HOME_PLANNER_ROWS).forEach { p ->
+            key(p.todo.id) { HomeTodoRow(p, s, animated, model?.let { m -> { m.toggle(p) } }) { navigate("todo-edit/${p.todo.id}") } }
         }
     }
 }
@@ -472,7 +489,7 @@ private fun HomeTodoRow(p: TodoProgress, s: PlannerState, animated: Boolean, tog
     val fraction by animateFloatAsState(p.fraction, if (animated) spring(stiffness = Spring.StiffnessLow) else snap())
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-        if (!tracked) Checkbox(checked = p.done, onCheckedChange = toggle?.let { { _ -> it() } }, enabled = toggle != null,
+        if (!tracked) Checkbox(checked = p.done, onCheckedChange = toggle?.let { { _ -> it() } }, enabled = toggle != null && !p.doneByTag,
             modifier = Modifier.semantics { contentDescription = p.todo.title })
         Column(Modifier.weight(1f).clickableWithLabel("Edit to-do", open).padding(vertical = Space.xs)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
@@ -495,6 +512,10 @@ private fun Modifier.clickableWithLabel(label: String, onClick: () -> Unit) = cl
 private fun HomeNotesCard(notes: List<Note>, navigate: (String) -> Unit) {
     HomeCardFrame("Notes", action = {
         TextButton(onClick = { navigate("planner?tab=notes") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("See all") }
+    }, footer = {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = { navigate("note-edit/0") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Add note") }
+        }
     }) {
         notes.take(HOME_PLANNER_ROWS).forEach { note ->
             key(note.id) {
@@ -512,9 +533,6 @@ private fun HomeNotesCard(notes: List<Note>, navigate: (String) -> Unit) {
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = { navigate("note-edit/0") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Add note") }
-        }
     }
 }
 
@@ -523,12 +541,13 @@ private fun HomePlannerStart(ended: Int, navigate: (String) -> Unit) {
     // Ended one-offs have no card of their own, so this is Home's only way back to them.
     HomeCardFrame("To-dos and notes", action = if (ended == 0) null else { {
         TextButton(onClick = { navigate("planner") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("See all") }
-    } }) {
-        Text("Track things like 5 fuel top-ups of ₱500 or ₱15,000 on groceries. They tick themselves from confirmed expenses.",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } }, footer = {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             FilledTonalButton(onClick = { navigate("todo-edit/0") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Add to-do") }
             TextButton(onClick = { navigate("note-edit/0") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Add note") }
         }
+    }) {
+        Text("Track things like 5 fuel top-ups of ₱500 or ₱15,000 on groceries. They tick themselves from confirmed expenses.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

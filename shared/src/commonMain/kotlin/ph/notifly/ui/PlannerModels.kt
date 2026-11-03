@@ -65,7 +65,7 @@ class PlannerModel(private val planner: PlannerRepository, transactions: Transac
 
     /** Ticks or unticks a hand-checked to-do for its current period; spending to-dos tick themselves. */
     fun toggle(progress: TodoProgress) = work {
-        if (progress.todo.kind != TodoKind.CHECK) return@work
+        if (progress.todo.kind != TodoKind.CHECK || progress.doneByTag) return@work
         planner.setDone(progress.todo.id, if (progress.done) null else progress.window.start)
     }
 
@@ -131,12 +131,12 @@ fun todoLine(p: TodoProgress, categories: Map<Long, String>, accounts: Map<Long,
     val cadence = if (todo.repeats) todo.period.every() else todo.period.only()
     val review = when {
         p.countPending == 0 -> null
-        hidden || todo.kind == TodoKind.SPEND_COUNT -> "${p.countPending} in review"
+        hidden || todo.kind != TodoKind.SPEND_TOTAL -> "${p.countPending} in review"
         else -> "${money(p.pendingMinor)} in review"
     }
     // Count and percentage already sit beside the line as figure(), so the line carries only what the figure can't.
     return when (todo.kind) {
-        TodoKind.CHECK -> listOf(if (p.done) "Done" else "To do", cadence)
+        TodoKind.CHECK -> listOfNotNull(when { p.doneByTag -> "Done by a tagged expense"; p.done -> "Done"; else -> "To do" }, cadence, review)
         TodoKind.SPEND_COUNT -> listOfNotNull(
             "Done".takeIf { p.done },
             todoScope(todo, categories, accounts),

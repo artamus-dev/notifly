@@ -23,9 +23,10 @@ private val CATEGORIES = listOf(FUEL, FUEL_PREMIUM, FOOD)
 
 private fun spend(id: Long, minor: Long, on: String, categoryId: Long? = FUEL.id, category: String = "",
                   status: TransactionStatus = TransactionStatus.CONFIRMED, accountId: Long = 1, at: LocalTime = LocalTime(12, 0),
-                  type: TransactionType = TransactionType.EXPENSE) =
+                  type: TransactionType = TransactionType.EXPENSE, todoId: Long? = null) =
     Transaction(id = id, title = "[TEST] spend $id", amountMinor = minor, type = type, status = status, category = category,
-        categoryId = categoryId, occurredAt = day(on).atTime(at).toInstant(ZONE), sourceApp = null, captureId = null, accountId = accountId)
+        categoryId = categoryId, occurredAt = day(on).atTime(at).toInstant(ZONE), sourceApp = null, captureId = null, accountId = accountId,
+        todoId = todoId)
 
 private fun todo(kind: TodoKind = TodoKind.CHECK, period: TodoPeriod = TodoPeriod.MONTHLY, startedOn: String = "2026-11-03",
                  repeats: Boolean = true, categoryId: Long? = null, accountId: Long? = null, count: Int? = null,
@@ -118,6 +119,34 @@ class PlannerTest {
         val weekly = todo(period = TodoPeriod.WEEKLY, doneFor = day("2026-11-02"))
         assertTrue(todoProgress(weekly, emptyList(), CATEGORIES, day("2026-11-08"), ZONE).done)
         assertFalse(todoProgress(weekly, emptyList(), CATEGORIES, day("2026-11-09"), ZONE).done)
+    }
+
+    @Test fun aTaggedExpenseCountsWhateverItsCategoryOrAccountButOnlyInItsWindow() {
+        val promo = todo(TodoKind.SPEND_COUNT, categoryId = FUEL.id, accountId = 1, count = 5, minEach = 50_000)
+        val rows = listOf(
+            spend(1, 60_000, "2026-11-03", categoryId = FOOD.id, accountId = 2, todoId = 1),   // tagged: scope bypassed
+            spend(2, 40_000, "2026-11-03", categoryId = FOOD.id, todoId = 1),                  // tagged, under the minimum
+            spend(3, 60_000, "2026-10-31", todoId = 1),                                        // tagged, last month
+            spend(4, 60_000, "2026-11-03", type = TransactionType.TRANSFER, todoId = 1),       // tagged transfer
+            spend(5, 60_000, "2026-11-03", categoryId = FOOD.id, todoId = 2),                  // tagged elsewhere
+            spend(6, 60_000, "2026-11-04"),                                                    // untagged match
+        )
+        assertEquals(listOf(6L, 1L), todoProgress(promo, rows, CATEGORIES, day("2026-11-05"), ZONE).counted.map { it.id })
+    }
+
+    @Test fun aTaggedConfirmedExpenseTicksATickOffToDo() {
+        val bill = todo(period = TodoPeriod.MONTHLY)
+        val untagged = todoProgress(bill, listOf(spend(1, 169_900, "2026-11-03", categoryId = FOOD.id)), CATEGORIES, day("2026-11-05"), ZONE)
+        assertFalse(untagged.done)
+        val pending = todoProgress(bill, listOf(spend(1, 169_900, "2026-11-03", status = TransactionStatus.NEEDS_REVIEW, todoId = 1)),
+            CATEGORIES, day("2026-11-05"), ZONE)
+        assertFalse(pending.done)
+        assertEquals(1, pending.countPending)
+        val paid = todoProgress(bill, listOf(spend(1, 169_900, "2026-11-03", todoId = 1)), CATEGORIES, day("2026-11-05"), ZONE)
+        assertTrue(paid.done)
+        assertTrue(paid.doneByTag)
+        assertEquals(1f, paid.fraction)
+        assertFalse(todoProgress(bill, listOf(spend(1, 169_900, "2026-11-03", todoId = 1)), CATEGORIES, day("2026-12-01"), ZONE).done)
     }
 
     @Test fun validationRejectsMismatchedTargets() {

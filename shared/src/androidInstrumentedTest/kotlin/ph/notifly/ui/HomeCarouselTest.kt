@@ -53,11 +53,11 @@ class HomeCarouselTest {
     private val goal = GoalStatus(Goal(1, "[TEST] Goal", 100_000, GoalPlan.BY_CONTRIBUTION, perCadenceMinor = 1_000,
         createdAt = Clock.System.now(), startedOn = today), emptyList(), null, today)
 
-    private fun start(goals: List<GoalStatus>): HomeModel {
+    private fun start(goals: List<GoalStatus>, goalsModel: GoalsModel? = null): HomeModel {
         runBlocking { prefs.setHideAmounts(false) }
         val home = HomeModel(transactions, DemoAllowList(), prefs, ledger)
         val model = PlannerModel(planner, transactions, ledger, prefs)
-        compose.setContent { NotiflyTheme { HomeScreen(home, goals = goals, planner = model) } }
+        compose.setContent { NotiflyTheme { HomeScreen(home, goals = goals, planner = model, goalsModel = goalsModel) } }
         compose.waitUntil(5_000) { model.state.value.loaded && home.state.value.loaded }
         return home
     }
@@ -88,6 +88,22 @@ class HomeCarouselTest {
         runAction("Next card")
         carousel().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Today, card 2 of 5"))
         compose.onNodeWithText("Log cash spending").assertIsDisplayed()
+    }
+
+    @Test fun everyCardIsAsTallAsTheTallestWithItsFooterAtTheBottom() {
+        start(listOf(goal))
+        carousel().performScrollTo()
+        // Today holds one to-do and This month three, yet their Add to-do footers sit at the same height.
+        val footers = compose.onAllNodesWithText("Add to-do").fetchSemanticsNodes().map { it.boundsInRoot.top }
+        assertEquals(3, footers.size)
+        assertEquals("footers at $footers", 1, footers.distinct().size)
+    }
+
+    @Test fun theStretchedGoalsCardStillOpensItsQuickMenu() {
+        start(listOf(goal), GoalsModel(DemoGoals(), ledger, prefs))
+        carousel().performScrollTo()
+        compose.onNodeWithText("[TEST] Goal").performClick()
+        compose.onNodeWithText("Set aside").assertIsDisplayed()
     }
 
     @Test fun tickingATodayToDoMarksItDone() {
