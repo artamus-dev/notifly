@@ -91,6 +91,22 @@ class PlannerTest {
         assertTrue(todoProgress(groceries, rows + spend(6, 200_000, "2026-11-30"), CATEGORIES, day("2026-11-05"), ZONE).done)
     }
 
+    @Test fun sharesStayExactForAmountsTooLargeToMultiply() {
+        val huge = 100_000_000_000_000_000L // ₱1 quadrillion: accepted, and ×1000 overflows a Long
+        val total = todo(TodoKind.SPEND_TOTAL, target = huge)
+        assertEquals(1f, todoProgress(total, listOf(spend(1, huge, "2026-11-03")), CATEGORIES, day("2026-11-05"), ZONE).fraction)
+        assertEquals(0.5f, todoProgress(total, listOf(spend(1, huge / 2, "2026-11-03")), CATEGORIES, day("2026-11-05"), ZONE).fraction)
+        assertEquals(0f, todoProgress(total, emptyList(), CATEGORIES, day("2026-11-05"), ZONE).fraction)
+        assertEquals(999, scaledShare(huge - 1, huge, 1000))
+        assertEquals(99, scaledShare(huge - 1, huge, 100))
+        assertEquals(499, scaledShare(Long.MAX_VALUE / 2, Long.MAX_VALUE, 1000))
+        assertEquals(1000, scaledShare(Long.MAX_VALUE, Long.MAX_VALUE, 1000))
+        assertEquals(1000, scaledShare(huge * 2, huge, 1000))
+        assertEquals(866, scaledShare(1_300_000, 1_500_000, 1000))
+        assertEquals(0, scaledShare(-5, huge, 1000))
+        assertEquals(0, scaledShare(5, 0, 1000))
+    }
+
     @Test fun anExpenseLateOnTheLastDayCountsInTheLocalDay() {
         val daily = todo(TodoKind.SPEND_COUNT, period = TodoPeriod.DAILY, count = 1)
         val late = spend(1, 10_000, "2026-11-03", categoryId = null, at = LocalTime(23, 59))

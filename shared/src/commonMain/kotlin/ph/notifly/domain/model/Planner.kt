@@ -129,12 +129,27 @@ data class TodoProgress(
     val fraction: Float get() = when (todo.kind) {
         TodoKind.CHECK -> if (done) 1f else 0f
         TodoKind.SPEND_COUNT -> todo.targetCount?.let { target -> countDone.coerceAtMost(target) * 1000 / target / 1000f } ?: 0f
-        TodoKind.SPEND_TOTAL -> todo.targetMinor?.let { targetMinor -> (doneMinor.coerceAtMost(targetMinor) * 1000 / targetMinor).toInt() / 1000f } ?: 0f
+        TodoKind.SPEND_TOTAL -> todo.targetMinor?.let { targetMinor -> scaledShare(doneMinor, targetMinor, 1000).let { thousandths -> thousandths / 1000f } } ?: 0f
     }
 
     /** How many more qualifying purchases, or how much more spending, the target still needs. */
     val countLeft: Int get() = ((todo.targetCount ?: 0) - countDone).coerceAtLeast(0)
     val leftMinor: Long get() = ((todo.targetMinor ?: 0L) - doneMinor).coerceAtLeast(0L)
+}
+
+/**
+ * floor([part] × [scale] / [whole]) with [part] clamped to 0..[whole], exact for any Long amounts. Direct
+ * multiplication overflows once [whole] passes Long.MAX_VALUE / [scale]; there the product is built by repeated
+ * addition modulo [whole], which stays below 2 × [whole] and so fits in a ULong.
+ */
+fun scaledShare(part: Long, whole: Long, scale: Int): Int {
+    if (whole <= 0L) return 0
+    val clamped = part.coerceIn(0L, whole)
+    if (whole <= Long.MAX_VALUE / scale) return (clamped * scale / whole).toInt()
+    val p = clamped.toULong(); val w = whole.toULong()
+    var quotient = 0; var remainder = 0UL
+    repeat(scale) { remainder += p; if (remainder >= w) { remainder -= w; quotient++ } }
+    return quotient
 }
 
 /**

@@ -383,7 +383,7 @@ internal fun homeCards(goals: (@Composable () -> Unit)?, planner: PlannerState?,
         if (rows.isNotEmpty()) add(HomeCard("todo:$period", period.title()) { HomePeriodCard(period, rows, planner, model, animated, navigate) })
     }
     if (planner.notes.isNotEmpty()) add(HomeCard("notes", "Notes") { HomeNotesCard(planner.notes, navigate) })
-    if (planner.todos.isEmpty() && planner.notes.isEmpty()) add(HomeCard("planner-start", "To-dos and notes") { HomePlannerStart(navigate) })
+    if (planner.todos.isEmpty() && planner.notes.isEmpty()) add(HomeCard("planner-start", "To-dos and notes") { HomePlannerStart(planner.ended.size, navigate) })
 }
 
 /** The Home carousel: one card visible with the next peeking in, a page indicator, and accessible next/previous actions. */
@@ -519,8 +519,11 @@ private fun HomeNotesCard(notes: List<Note>, navigate: (String) -> Unit) {
 }
 
 @Composable
-private fun HomePlannerStart(navigate: (String) -> Unit) {
-    HomeCardFrame("To-dos and notes") {
+private fun HomePlannerStart(ended: Int, navigate: (String) -> Unit) {
+    // Ended one-offs have no card of their own, so this is Home's only way back to them.
+    HomeCardFrame("To-dos and notes", action = if (ended == 0) null else { {
+        TextButton(onClick = { navigate("planner") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("See all") }
+    } }) {
         Text("Track things like 5 fuel top-ups of ₱500 or ₱15,000 on groceries. They tick themselves from confirmed expenses.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {

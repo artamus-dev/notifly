@@ -48,6 +48,20 @@ class PlannerTextTest {
         assertEquals("[TEST] Fuel · 1 in review", hiddenLine)
         assertFalse(hiddenLine.contains("₱"))
         assertEquals("54%", p.figure())
+        val huge = 100_000_000_000_000_000L
+        assertEquals("100%", state(listOf(total.copy(targetMinor = huge)), listOf(spend(1, huge))).todos.single().figure())
+        assertEquals("50%", state(listOf(total.copy(targetMinor = huge)), listOf(spend(1, huge / 2))).todos.single().figure())
+        assertEquals("0%", state(listOf(total), emptyList()).todos.single().figure())
+    }
+
+    @Test fun editingKeepsATickOnlyForTheSameCheckPeriod() {
+        val tickedFirst = check.copy(doneFor = LocalDate(2026, 11, 1))   // a Sunday, and the 1st of the month
+        val tickedMonday = check.copy(doneFor = LocalDate(2026, 11, 2))
+        assertEquals(LocalDate(2026, 11, 1), keptTick(tickedFirst, TodoKind.CHECK, TodoPeriod.DAILY))
+        assertNull(keptTick(tickedFirst, TodoKind.CHECK, TodoPeriod.MONTHLY))
+        assertNull(keptTick(tickedMonday, TodoKind.CHECK, TodoPeriod.WEEKLY))
+        assertNull(keptTick(tickedFirst, TodoKind.SPEND_COUNT, TodoPeriod.DAILY))
+        assertNull(keptTick(null, TodoKind.CHECK, TodoPeriod.DAILY))
     }
 
     @Test fun checkLineSaysWhetherItRepeatsAndOpenItemsComeFirst() {

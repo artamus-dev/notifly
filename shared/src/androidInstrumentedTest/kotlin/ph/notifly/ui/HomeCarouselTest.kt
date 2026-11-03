@@ -10,10 +10,19 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -44,13 +53,20 @@ class HomeCarouselTest {
     private val goal = GoalStatus(Goal(1, "[TEST] Goal", 100_000, GoalPlan.BY_CONTRIBUTION, perCadenceMinor = 1_000,
         createdAt = Clock.System.now(), startedOn = today), emptyList(), null, today)
 
-    private fun start(goals: List<GoalStatus>) {
+    private fun start(goals: List<GoalStatus>): HomeModel {
         runBlocking { prefs.setHideAmounts(false) }
         val home = HomeModel(transactions, DemoAllowList(), prefs, ledger)
         val model = PlannerModel(planner, transactions, ledger, prefs)
         compose.setContent { NotiflyTheme { HomeScreen(home, goals = goals, planner = model) } }
         compose.waitUntil(5_000) { model.state.value.loaded && home.state.value.loaded }
+        return home
     }
+
+    private fun clearPlanner() = runBlocking {
+        listOf(1L, 2L, 3L, 4L, 5L).forEach { planner.deleteTodo(it) }; listOf(1L, 2L).forEach { planner.deleteNote(it) }
+    }
+
+    private fun carouselActions() = carousel().fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions).orEmpty().map { it.label }
 
     private fun carousel() = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription) and
         SemanticsMatcher("is the carousel") { node -> node.config.getOrNull(SemanticsProperties.StateDescription)?.contains(" of ") == true })
@@ -83,10 +99,41 @@ class HomeCarouselTest {
     }
 
     @Test fun withNothingPlannedTheStarterCardOffersToAdd() {
-        runBlocking { listOf(1L, 2L, 3L, 4L, 5L).forEach { planner.deleteTodo(it) }; listOf(1L, 2L).forEach { planner.deleteNote(it) } }
+        clearPlanner()
         start(emptyList())
         compose.onNodeWithText("To-dos and notes").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Add to-do").assertIsDisplayed()
-        assertEquals(0, compose.onAllNodesWithText("Next card").fetchSemanticsNodes().size)
+        compose.onNodeWithText("See all").assertDoesNotExist()
+        assertEquals(emptyList<String>(), carouselActions())
+    }
+
+    private fun leaveOnlyAnEndedToDo(): Long {
+        clearPlanner()
+        return runBlocking { planner.saveTodo(Todo(0, "[TEST] Last month's bill", TodoPeriod.MONTHLY, repeats = false,
+            startedOn = today.minus(1, DateTimeUnit.MONTH), createdAt = Clock.System.now())) }
+    }
+
+    private fun nextRoute(model: ScreenModel) = CoroutineScope(Dispatchers.Default).async(start = CoroutineStart.UNDISPATCHED) {
+        model.events.filterIsInstance<UiEvent.Navigate>().first().route
+    }
+
+    @Test fun withOnlyEndedToDosTheStarterCardStillOpensThePlanner() {
+        leaveOnlyAnEndedToDo()
+        val home = start(emptyList())
+        val route = nextRoute(home)
+        compose.onNodeWithText("See all").performScrollTo().performClick()
+        assertEquals("planner", runBlocking { withTimeout(5_000) { route.await() } })
+    }
+
+    @Test fun thePlannerListsAnEndedToDoForEditing() {
+        val id = leaveOnlyAnEndedToDo()
+        runBlocking { prefs.setHideAmounts(false) }
+        val model = PlannerModel(planner, transactions, ledger, prefs)
+        compose.setContent { NotiflyTheme { PlannerScreen(model, PlannerTab.TODOS, animated = false) } }
+        compose.waitUntil(5_000) { model.state.value.loaded }
+        val route = nextRoute(model)
+        compose.onNodeWithText("Show ended (1)").performClick()
+        compose.onNodeWithText("[TEST] Last month's bill").performClick()
+        assertEquals("todo-edit/$id", runBlocking { withTimeout(5_000) { route.await() } })
     }
 }

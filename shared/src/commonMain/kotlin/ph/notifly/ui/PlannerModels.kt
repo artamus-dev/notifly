@@ -112,7 +112,7 @@ fun todoScope(todo: Todo, categories: Map<Long, String>, accounts: Map<Long, Str
 fun TodoProgress.percent(): Int = when (todo.kind) {
     TodoKind.CHECK -> if (done) 100 else 0
     TodoKind.SPEND_COUNT -> todo.targetCount?.let { countDone.coerceAtMost(it) * 100 / it } ?: 0
-    TodoKind.SPEND_TOTAL -> todo.targetMinor?.let { (doneMinor.coerceAtMost(it) * 100 / it).toInt() } ?: 0
+    TodoKind.SPEND_TOTAL -> todo.targetMinor?.let { scaledShare(doneMinor, it, 100) } ?: 0
 }
 
 /** The short trailing figure: "3/5" or "55%"; null for to-dos ticked by hand. */
@@ -174,6 +174,13 @@ data class TodoEditorState(
 ) {
     val tracksSpending: Boolean get() = kind != TodoKind.CHECK
 }
+
+/**
+ * The tick an edited to-do keeps: only a CHECK staying a CHECK on the same period. Another period can start on the
+ * same day (Daily on the 1st is Monthly's start too), so carrying the tick across would mark it done unasked.
+ */
+internal fun keptTick(existing: Todo?, kind: TodoKind, period: TodoPeriod): LocalDate? =
+    existing?.doneFor?.takeIf { kind == TodoKind.CHECK && existing.kind == TodoKind.CHECK && existing.period == period }
 
 class TodoEditorModel(private val planner: PlannerRepository, ledger: LedgerRepository, id: Long, period: TodoPeriod = TodoPeriod.DAILY,
                       private val savedState: SavedStateHandle? = null, private val savedKey: String = "todo-draft:$id") : ScreenModel() {
@@ -240,7 +247,7 @@ class TodoEditorModel(private val planner: PlannerRepository, ledger: LedgerRepo
             categoryId = s.categoryId.takeIf { tracking }, accountId = s.accountId.takeIf { tracking },
             targetCount = count.takeIf { s.kind == TodoKind.SPEND_COUNT }, minEachMinor = minEach.takeIf { s.kind == TodoKind.SPEND_COUNT },
             targetMinor = target.takeIf { s.kind == TodoKind.SPEND_TOTAL }, repeats = s.repeats,
-            doneFor = existing?.doneFor.takeIf { !tracking && existing?.kind == TodoKind.CHECK },
+            doneFor = keptTick(existing, s.kind, s.period),
             startedOn = existing?.startedOn?.takeIf { keepsPeriod } ?: today, createdAt = existing?.createdAt ?: Clock.System.now())
         mutableState.value = s.copy(saving = true)
         work {
