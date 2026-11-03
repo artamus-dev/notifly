@@ -134,15 +134,16 @@ fun todoLine(p: TodoProgress, categories: Map<Long, String>, accounts: Map<Long,
         hidden || todo.kind == TodoKind.SPEND_COUNT -> "${p.countPending} in review"
         else -> "${money(p.pendingMinor)} in review"
     }
+    // Count and percentage already sit beside the line as figure(), so the line carries only what the figure can't.
     return when (todo.kind) {
         TodoKind.CHECK -> listOf(if (p.done) "Done" else "To do", cadence)
         TodoKind.SPEND_COUNT -> listOfNotNull(
-            if (p.done) "Done · ${p.countDone} of ${todo.targetCount}" else "${p.countDone} of ${todo.targetCount}",
+            "Done".takeIf { p.done },
             todoScope(todo, categories, accounts),
             todo.minEachMinor?.let { if (hidden) "minimum each" else "${money(it)}+ each" }, review)
         TodoKind.SPEND_TOTAL -> listOfNotNull(
             when {
-                hidden -> if (p.done) "Done" else "${p.percent()}% spent"
+                hidden -> "Done".takeIf { p.done }
                 p.done -> "Done · ${money(p.doneMinor)} of ${money(todo.targetMinor ?: 0)}"
                 else -> "${money(p.doneMinor)} of ${money(todo.targetMinor ?: 0)}"
             },

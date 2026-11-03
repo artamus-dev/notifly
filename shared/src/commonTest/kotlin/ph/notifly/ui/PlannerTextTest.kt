@@ -33,9 +33,11 @@ class PlannerTextTest {
     @Test fun countLineNamesProgressScopeMinimumAndReviewApart() {
         val s = state(listOf(promo), listOf(spend(1, 60_000), spend(2, 70_000), spend(3, 80_000, TransactionStatus.NEEDS_REVIEW)))
         val p = s.todos.single()
-        assertEquals("2 of 5 · [TEST] Fuel · [TEST] Card · ₱500.00+ each · 1 in review", todoLine(p, s.categories, s.accounts, hidden = false))
-        assertEquals("2 of 5 · [TEST] Fuel · [TEST] Card · minimum each · 1 in review", todoLine(p, s.categories, s.accounts, hidden = true))
+        assertEquals("[TEST] Fuel · [TEST] Card · ₱500.00+ each · 1 in review", todoLine(p, s.categories, s.accounts, hidden = false))
+        assertEquals("[TEST] Fuel · [TEST] Card · minimum each · 1 in review", todoLine(p, s.categories, s.accounts, hidden = true))
         assertEquals("2/5", p.figure())
+        val bare = state(listOf(promo.copy(categoryId = null, accountId = null, minEachMinor = null)), emptyList()).todos.single()
+        assertEquals("Any expense", todoLine(bare, s.categories, s.accounts, hidden = false))
     }
 
     @Test fun totalLineHidesAmountsButKeepsThePercentage() {
@@ -43,7 +45,7 @@ class PlannerTextTest {
         val p = s.todos.single()
         assertEquals("₱8,200.00 of ₱15,000.00 · [TEST] Fuel · ₱1,200.00 in review", todoLine(p, s.categories, s.accounts, hidden = false))
         val hiddenLine = todoLine(p, s.categories, s.accounts, hidden = true)
-        assertEquals("54% spent · [TEST] Fuel · 1 in review", hiddenLine)
+        assertEquals("[TEST] Fuel · 1 in review", hiddenLine)
         assertFalse(hiddenLine.contains("₱"))
         assertEquals("54%", p.figure())
     }

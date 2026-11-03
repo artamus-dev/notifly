@@ -21,6 +21,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -399,8 +401,12 @@ internal fun HomeCarousel(cards: List<HomeCard>, modifier: Modifier = Modifier) 
         if (index >= 0 && index != pager.currentPage) pager.scrollToPage(index)
     }
     val current = pager.currentPage.coerceIn(0, cards.lastIndex)
+    // The pager sizes to its visible pages, peeking neighbour included, so Home reflowed on every swipe. Every card is
+    // composed and the pager holds the tallest one's natural height instead.
+    val heights = remember { mutableStateMapOf<String, Int>() }
+    val tallest = with(LocalDensity.current) { cards.maxOf { heights[it.key] ?: 0 }.toDp() }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-        HorizontalPager(pager, Modifier.fillMaxWidth().animateContentSize()
+        HorizontalPager(pager, Modifier.fillMaxWidth().heightIn(min = tallest).animateContentSize()
             .semantics {
                 stateDescription = "${cards[current].title}, card ${current + 1} of ${cards.size}"
                 customActions = buildList {
@@ -409,8 +415,9 @@ internal fun HomeCarousel(cards: List<HomeCard>, modifier: Modifier = Modifier) 
                 }
             },
             contentPadding = if (cards.size > 1) PaddingValues(end = Space.xxl) else PaddingValues(0.dp), pageSpacing = Space.sm,
-            verticalAlignment = Alignment.Top, key = { cards[it].key }) { page ->
-            cards[page].content()
+            beyondViewportPageCount = cards.lastIndex, verticalAlignment = Alignment.Top, key = { cards[it].key }) { page ->
+            val card = cards[page]
+            Box(Modifier.onSizeChanged { heights[card.key] = it.height }) { card.content() }
         }
         if (cards.size > 1) Row(Modifier.fillMaxWidth().clearAndSetSemantics {}, horizontalArrangement = Arrangement.Center) {
             cards.indices.forEach { i ->
