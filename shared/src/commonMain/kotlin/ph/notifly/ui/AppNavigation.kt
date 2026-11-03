@@ -76,6 +76,10 @@ internal class AppNavigation(
             controller.navigate(target) { launchSingleTop = true; popUpTo("debt/{id}") { inclusive = true } }
             return
         }
+        // To-do and note editors return to wherever they were opened: Home, the carousel or the planner.
+        if (target.startsWith("planner") && route in listOf("todo-edit/{id}", "note-edit/{id}")) {
+            if (controller.popBackStack()) return
+        }
         if (target.startsWith("goal/") && route == "goal-edit/{id}") {
             controller.popBackStack()
             controller.navigate(target) { launchSingleTop = true; popUpTo("goal/{id}") { inclusive = true } }

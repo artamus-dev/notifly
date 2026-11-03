@@ -193,6 +193,11 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_goals" />
         </receiver>
+        <receiver android:name=".widget.PlannerWidgetReceiver" android:exported="false"
+            android:label="@string/widget_planner_label">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_planner" />
+        </receiver>
         <!-- Rolls widget dates over at midnight and after clock or time-zone changes. -->
         <receiver android:name=".widget.WidgetClockReceiver" android:exported="false">
             <intent-filter>

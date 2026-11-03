@@ -35,7 +35,7 @@ Notifly processes the information you enter, import, or choose to capture:
 accounts and balances; transaction amounts, dates, merchants, categories, notes,
 payment references and account identifiers where present; budgets; bills;
 debts and repayments; savings goals, their set-asides and optional cover photos;
-pay schedules; the apps you allow and the categories you assign them; and app
+daily, weekly and monthly to-dos and the notes you write; pay schedules; the apps you allow and the categories you assign them; and app
 preferences and recent searches.
 
 These records are used on your device to maintain your ledger, calculate
@@ -144,7 +144,7 @@ Sentry's own privacy practices.
 
 You can export transaction CSV files or use **Settings > Your data > Back up
 all data**. Backup files contain financial records, savings goals and their cover
-photos, supported preferences and capture metadata, including app identifiers and duplicate-detection fingerprints.
+photos, to-dos and notes, supported preferences and capture metadata, including app identifiers and duplicate-detection fingerprints.
 They exclude raw notification bodies and the app PIN. Usage-statistics consent
 is not backed up; the crash-report preference is included.
 

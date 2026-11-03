@@ -34,6 +34,7 @@ class NotiflyApplication : Application(), KoinComponent {
     private val bills: BillRepository by inject()
     private val debts: DebtRepository by inject()
     private val goals: GoalRepository by inject()
+    private val planner: ph.notifly.domain.repository.PlannerRepository by inject()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val launches = MutableStateFlow(0L)
 
@@ -91,7 +92,7 @@ class NotiflyApplication : Application(), KoinComponent {
         scope.launch {
             // Live widget sessions collect these themselves; this covers the ones that have gone idle.
             merge(transactions.observeAll(), ledger.observeDrafts(), ledger.observeAccounts(), bills.observeBills(),
-                bills.observePayments(), debts.observeDebts(), debts.observePayments(), goals.observeGoals(), goals.observeEntries(), preferences.appearance,
+                bills.observePayments(), debts.observeDebts(), debts.observePayments(), goals.observeGoals(), goals.observeEntries(), planner.observeTodos(), preferences.appearance,
                 preferences.hideAmounts, preferences.pinSet, preferences.paySchedule)
                 .collectLatest { delay(500); refreshWidgets(this@NotiflyApplication) }
         }

@@ -315,6 +315,26 @@ Money **owed to you** works the same way in reverse. The money you lent is an
 expense (picked as **Money sent**), and each repayment you receive is income linked
 to the debt.
 
+## Spending to-dos and card promos
+
+A to-do on the daily, weekly or monthly list can track spending instead of being
+ticked by hand. **Count purchases** ticks itself after a number of expenses, each
+at least an optional minimum ("5 fuel top-ups of ₱500 or more"). **Spend total**
+ticks itself once expenses add up to an amount ("₱15,000 on groceries"). Either
+can be narrowed to a category (its subcategories included) and to one account,
+which is how a card promo is tracked.
+
+- Only **confirmed expenses** dated inside the current day, week (Monday to
+  Sunday) or calendar month count. Expenses still in review show apart ("1 in
+  review") and count once confirmed.
+- Transfers and income never count, so paying the card bill (a transfer) and a
+  refund or cashback (income) leave the progress alone. A refund does not
+  subtract from a total (KI-034).
+- An installment purchase recorded in full counts in full on its purchase
+  date; a monthly installment expense counts on its own date.
+- A to-do that does not repeat belongs to the period it was made in and moves
+  to **Ended** after it; a repeating one starts fresh every period.
+
 ## Quick reference
 
 | Situation | Type | Account(s) | Link to |
@@ -332,3 +352,4 @@ to the debt.
 | ATM withdrawal (cash tracked as an account) | Transfer | Bank → Cash | (none) |
 | ATM withdrawal (cash not tracked) | Expense | Bank | (none) |
 | Put money toward a savings goal | **Set aside** on the goal, no transaction | (none) | Goal |
+| Track a card promo ("5× fuel, ₱500 each") | Expenses as usual | Card | Spending to-do on that card |

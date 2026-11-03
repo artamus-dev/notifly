@@ -269,14 +269,16 @@ fun TransactionRow(
  * [listeningApps] contains display labels used in the empty state; [requestAccess] opens notification access setup.
  * [settled] is false while Home is entering or leaving, such as under a predictive-back preview.
  * [setupCard] sits below the review row and the next bill; callers pass it only while the setup guide has something to show.
+ * [planner] adds the to-do and note cards that swipe alongside Goals.
  */
 @Composable
 fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                snackbar: SnackbarHostState? = null, demo: Boolean = false,
                listeningApps: List<String> = emptyList(), accessOn: Boolean = true, requestAccess: () -> Unit = {},
                settled: Boolean = true, goals: List<GoalStatus> = emptyList(), animated: Boolean = true,
-               setupCard: (@Composable () -> Unit)? = null, goalsModel: GoalsModel? = null) {
+               setupCard: (@Composable () -> Unit)? = null, goalsModel: GoalsModel? = null, planner: PlannerModel? = null) {
     val s by model.state.collectAsState()
+    val plannerState = planner?.state?.collectAsState()?.value
     val read by model.readState.collectAsState()
     val saving by model.savingOrder.collectAsState(false)
     // Archived accounts keep naming their rows but get no tile; both totals still count them.
@@ -355,9 +357,12 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                 NextBillLine(s.nextBill, 0, s.hideAmounts) { model.navigate("bills") }
             }
             if (setupCard != null) item(key = "setup-guide", span = { GridItemSpan(maxLineSpan) }) { setupCard() }
-            if (goals.isNotEmpty()) item(key = "goals", span = { GridItemSpan(maxLineSpan) }) {
+            // Goals lead; to-do and note cards swipe in beside them.
+            val goalsCard: (@Composable () -> Unit)? = if (goals.isEmpty()) null else { {
                 HomeGoalsCard(goals.take(3), s.hideAmounts, animated, goalsModel?.takeIf { settled }) { model.navigate(it) }
-            }
+            } }
+            val cards = homeCards(goalsCard, plannerState?.copy(hideAmounts = s.hideAmounts), planner?.takeIf { settled }, animated, model::navigate)
+            if (cards.isNotEmpty()) item(key = "goals", span = { GridItemSpan(maxLineSpan) }) { HomeCarousel(cards) }
             if (accounts.isNotEmpty()) {
                 item(key = "accounts-heading", span = { GridItemSpan(maxLineSpan) }) {
                     AccountsHeader(s.net, s.hideAmounts, s.loaded, accounts.size >= 2, reordering,
@@ -585,6 +590,8 @@ private fun HomeAddMenu(navigate: (String) -> Unit) {
                 Triple("Bill", "bill/0", Res.drawable.symbol_event_upcoming),
                 Triple("Debt", "debt-edit/0", Res.drawable.symbol_handshake),
                 Triple("Savings goal", "goal-edit/0", Res.drawable.symbol_savings),
+                Triple("To-do", "todo-edit/0", Res.drawable.symbol_checklist),
+                Triple("Note", "note-edit/0", Res.drawable.symbol_sticky_note_2),
                 Triple("Account", "account/0", Res.drawable.symbol_account_balance_wallet),
                 Triple("Category", "categories", Res.drawable.symbol_list),
                 Triple("Budget", "budgets", Res.drawable.symbol_pie_chart),

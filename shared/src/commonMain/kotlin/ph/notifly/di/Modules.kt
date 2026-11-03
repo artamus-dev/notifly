@@ -25,6 +25,7 @@ val sharedModule: Module = module {
     single<ph.notifly.domain.repository.BillRepository> { ph.notifly.data.repository.BillRepositoryImpl(get<AppDatabase>().billDao()) }
     single<ph.notifly.domain.repository.DebtRepository> { ph.notifly.data.repository.DebtRepositoryImpl(get<AppDatabase>().debtDao()) }
     single<ph.notifly.domain.repository.GoalRepository> { ph.notifly.data.repository.GoalRepositoryImpl(get<AppDatabase>().goalDao()) }
+    single<ph.notifly.domain.repository.PlannerRepository> { ph.notifly.data.repository.PlannerRepositoryImpl(get<AppDatabase>().plannerDao()) }
     single<AllowListRepository> { AllowListRepositoryImpl(get<AppDatabase>().allowedAppDao()) }
 }
 
