@@ -37,6 +37,7 @@ data class PlannerState(
     val hideAmounts: Boolean = true,
     val today: LocalDate = today(),
     val loaded: Boolean = false,
+    val transactions: List<Transaction> = emptyList(),
 ) {
     fun of(period: TodoPeriod) = todos.filter { it.todo.period == period }
     fun progress(id: Long) = todos.firstOrNull { it.todo.id == id } ?: ended.firstOrNull { it.todo.id == id }
@@ -49,13 +50,14 @@ fun plannerState(todos: List<Todo>, notes: List<Note>, transactions: List<Transa
     val (ended, current) = todos.map { todoProgress(it, transactions, categories, today, zone) }.partition { it.todo.endedBy(today) }
     // Open items first, then done; each keeps the order it was added in.
     return PlannerState(current.sortedBy { it.done }, ended.sortedByDescending { it.window.start }, notes,
-        categories.associate { it.id to it.name }, accounts.associate { it.id to it.name }, hideAmounts, today, loaded = true)
+        categories.associate { it.id to it.name }, accounts.associate { it.id to it.name }, hideAmounts, today, loaded = true,
+        transactions = transactions)
 }
 
 private data class PlannerRows(val todos: List<Todo>, val notes: List<Note>, val transactions: List<Transaction>,
                                val categories: List<Category>, val accounts: List<Account>)
 
-class PlannerModel(private val planner: PlannerRepository, transactions: TransactionRepository, ledger: LedgerRepository,
+class PlannerModel(private val planner: PlannerRepository, private val transactions: TransactionRepository, ledger: LedgerRepository,
                    preferences: AppPreferences) : ScreenModel() {
     val state = combine(planner.observeTodos(), planner.observeNotes(), transactions.observeAll(), ledger.observeCategories(),
         ledger.observeAccounts(), ::PlannerRows)
@@ -67,6 +69,20 @@ class PlannerModel(private val planner: PlannerRepository, transactions: Transac
     fun toggle(progress: TodoProgress) = work {
         if (progress.todo.kind != TodoKind.CHECK || progress.doneByTag) return@work
         planner.setDone(progress.todo.id, if (progress.done) null else progress.window.start)
+    }
+
+    /** Rechecks the row and progress rules inside the repository transaction before tagging. */
+    fun attach(todoId: Long, transactionId: Long) = work {
+        transactions.atomically {
+            val todo = planner.todo(todoId) ?: error("To-do no longer exists.")
+            val transaction = transactions.byId(transactionId) ?: error("Transaction no longer exists.")
+            val progress = todoProgress(todo, emptyList(), emptyList(), today(), TimeZone.currentSystemDefault())
+            require(progress.canAttach(transaction, TimeZone.currentSystemDefault())) {
+                "This transaction is no longer eligible. Change an existing to-do tag in the transaction editor."
+            }
+            transactions.upsert(transaction.copy(todoId = todoId))
+        }
+        mutableEvents.emit(UiEvent.Message("Transaction attached"))
     }
 
     /** Deletes the to-do; Undo restores it as it was. */

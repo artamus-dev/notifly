@@ -180,6 +180,13 @@ fun todoProgress(todo: Todo, transactions: List<Transaction>, categories: List<C
 }
 
 const val NOTE_TITLE_MAX = 80
+/** Reuse progress matching after applying the proposed tag; never silently replace another tag. */
+fun TodoProgress.canAttach(transaction: Transaction, zone: TimeZone): Boolean {
+    if (todo.id == 0L || transaction.todoId != null || transaction.amountMinor <= 0L) return false
+    val proposed = todoProgress(todo, listOf(transaction.copy(todoId = todo.id)), emptyList(), window.start, zone)
+    return proposed.counted.isNotEmpty() || proposed.pending.isNotEmpty()
+}
+
 const val NOTE_BODY_MAX = 10_000
 
 /** A free-text note the person writes; kept on the device with the rest of the ledger. */

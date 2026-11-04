@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.datetime.TimeZone
 import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.*
 import org.jetbrains.compose.resources.painterResource
@@ -92,7 +93,7 @@ fun PlannerScreen(model: PlannerModel, initialTab: PlannerTab, animated: Boolean
                         }
                         items(rows, key = { "todo:${it.todo.id}" }) { p ->
                             TodoRow(p, s, animated, { model.toggle(p) }, if (animated) Modifier.animateItem() else Modifier) {
-                                model.navigate("todo-edit/${p.todo.id}")
+                                model.navigate("todo/${p.todo.id}")
                             }
                         }
                     }
@@ -103,7 +104,7 @@ fun PlannerScreen(model: PlannerModel, initialTab: PlannerTab, animated: Boolean
                             }
                         }
                         if (showEnded) items(s.ended, key = { "todo:${it.todo.id}" }) { p ->
-                            TodoRow(p, s, animated, null, if (animated) Modifier.animateItem() else Modifier) { model.navigate("todo-edit/${p.todo.id}") }
+                            TodoRow(p, s, animated, null, if (animated) Modifier.animateItem() else Modifier) { model.navigate("todo/${p.todo.id}") }
                         }
                     }
                 }
@@ -225,6 +226,63 @@ private fun NoteRow(note: Note, pin: (Boolean) -> Unit, modifier: Modifier, open
             }
         },
     )
+}
+
+@Composable
+fun TodoDetailScreen(model: PlannerModel, id: Long, appLabels: Map<String, String>) {
+    val s by model.state.collectAsState()
+    var attaching by rememberSaveable(id) { mutableStateOf(false) }
+    var candidateId by rememberSaveable(id) { mutableStateOf<Long?>(null) }
+    ReadContent(model, Modifier.fillMaxSize()) {
+        val p = s.progress(id)
+        if (!s.loaded) return@ReadContent
+        if (p == null) {
+            Text("To-do no longer exists.", Modifier.padding(Space.lg))
+            return@ReadContent
+        }
+        val candidates = s.transactions.filter { p.canAttach(it, TimeZone.currentSystemDefault()) }.sortedByDescending { it.occurredAt }
+        val candidate = candidates.firstOrNull { it.id == candidateId }
+        if (candidate != null) AlertDialog(onDismissRequest = { candidateId = null },
+            title = { Text("Attach transaction?") },
+            text = { Text("Attach ${candidate.title} to ${p.todo.title}? Transactions in review will not count until confirmed.") },
+            confirmButton = { TextButton(onClick = { model.attach(id, candidate.id); candidateId = null; attaching = false }) { Text("Attach") } },
+            dismissButton = { TextButton(onClick = { candidateId = null }) { Text("Cancel") } })
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            item {
+                Text(p.todo.title, style = MaterialTheme.typography.headlineSmall)
+                Text(todoLine(p, s.categories, s.accounts, s.hideAmounts), style = MaterialTheme.typography.bodyMedium)
+                Text("${p.window.start} – ${p.window.endInclusive}", style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { model.navigate("todo-edit/$id") }) { Text("Edit to-do") }
+                if (p.todo.kind == TodoKind.CHECK) TextButton(onClick = { model.toggle(p) }, enabled = !p.doneByTag && !p.todo.endedBy(s.today)) {
+                    Text(if (p.done) "Mark incomplete" else "Mark done")
+                }
+            }
+            item { Text("Counted (${p.countDone})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() }) }
+            if (p.counted.isEmpty()) item { Text("No counted transactions in this period.") }
+            items(p.counted, key = { "counted:${it.id}" }) { transaction ->
+                TransactionRow(transaction, appLabels, open = { model.navigate("edit/${transaction.id}") }, accountNames = s.accounts, hideAmount = s.hideAmounts)
+            }
+            item {
+                Text("In review (${p.countPending})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+                Text("These transactions do not count until confirmed.", style = MaterialTheme.typography.bodyMedium)
+            }
+            items(p.pending, key = { "pending:${it.id}" }) { transaction ->
+                TransactionRow(transaction, appLabels, open = { model.navigate("edit/${transaction.id}") }, accountNames = s.accounts, hideAmount = s.hideAmounts)
+            }
+            item {
+                OutlinedButton(onClick = { attaching = !attaching }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(if (attaching) "Close attachment list" else "Attach existing transaction")
+                }
+                if (attaching) Text("Only eligible expenses in this period are shown. To change or remove an existing to-do tag, open the transaction editor.")
+            }
+            if (attaching) {
+                if (candidates.isEmpty()) item { Text("No eligible untagged expenses in this period.") }
+                items(candidates, key = { "attach:${it.id}" }) { transaction ->
+                    TransactionRow(transaction, appLabels, open = { candidateId = transaction.id }, accountNames = s.accounts, hideAmount = s.hideAmounts)
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -477,7 +535,7 @@ private fun HomePeriodCard(period: TodoPeriod, rows: List<TodoProgress>, s: Plan
         }
     }) {
         rows.take(HOME_PLANNER_ROWS).forEach { p ->
-            key(p.todo.id) { HomeTodoRow(p, s, animated, model?.let { m -> { m.toggle(p) } }) { navigate("todo-edit/${p.todo.id}") } }
+            key(p.todo.id) { HomeTodoRow(p, s, animated, model?.let { m -> { m.toggle(p) } }) { navigate("todo/${p.todo.id}") } }
         }
     }
 }

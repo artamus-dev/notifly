@@ -8,6 +8,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 private val ZONE = TimeZone.UTC
@@ -24,6 +25,40 @@ private fun state(todos: List<Todo>, rows: List<Transaction>, hidden: Boolean = 
     plannerState(todos, emptyList(), rows, listOf(FUEL), listOf(CARD), hidden, TODAY, ZONE)
 
 class PlannerTextTest {
+    @Test fun attachmentReusesWindowMinimumAndTagRules() {
+        val todo = Todo(9, "[TEST] Attach", TodoPeriod.DAILY, TodoKind.SPEND_COUNT,
+            accountId = 99, categoryId = 99, targetCount = 2, minEachMinor = 500,
+            startedOn = TODAY, createdAt = EPOCH)
+        val progress = todoProgress(todo, emptyList(), emptyList(), TODAY, ZONE)
+        val expense = spend(20, 500)
+        assertTrue(progress.canAttach(expense, ZONE)) // Explicit tags override account/category.
+        assertTrue(progress.canAttach(expense.copy(status = TransactionStatus.NEEDS_REVIEW), ZONE))
+        assertFalse(progress.canAttach(expense.copy(amountMinor = 499), ZONE))
+        assertFalse(progress.canAttach(expense.copy(amountMinor = 0), ZONE))
+        assertFalse(progress.canAttach(expense.copy(type = TransactionType.INCOME), ZONE))
+        assertFalse(progress.canAttach(expense.copy(type = TransactionType.TRANSFER), ZONE))
+        assertFalse(progress.canAttach(expense.copy(todoId = 77), ZONE))
+        assertFalse(progress.canAttach(expense.copy(todoId = todo.id), ZONE))
+        assertFalse(progress.canAttach(expense.copy(occurredAt = EPOCH), ZONE))
+    }
+
+    @Test fun detailStateUpdatesWithTagsReviewConfirmationAndDeletion() {
+        val todo = Todo(9, "[TEST] Check", TodoPeriod.DAILY, startedOn = TODAY, createdAt = EPOCH)
+        val pending = spend(20, 500, TransactionStatus.NEEDS_REVIEW).copy(todoId = todo.id)
+        val initial = state(listOf(todo), listOf(pending))
+        assertEquals(listOf(pending), initial.progress(todo.id)!!.pending)
+        assertEquals(0, initial.progress(todo.id)!!.countDone)
+        assertEquals(listOf(pending), initial.transactions)
+        val confirmed = pending.copy(status = TransactionStatus.CONFIRMED)
+        val updated = state(listOf(todo), listOf(confirmed)).progress(todo.id)!!
+        assertEquals(listOf(confirmed), updated.counted)
+        assertTrue(updated.doneByTag)
+        assertEquals(500L, updated.doneMinor)
+        assertEquals(0, updated.countPending)
+        assertFalse(state(listOf(todo), emptyList()).progress(todo.id)!!.done)
+        assertFalse(state(listOf(todo), listOf(confirmed.copy(todoId = null))).progress(todo.id)!!.done)
+    }
+
     private val promo = Todo(1, "[TEST] Fuel promo", TodoPeriod.MONTHLY, TodoKind.SPEND_COUNT, categoryId = FUEL.id, accountId = CARD.id,
         targetCount = 5, minEachMinor = 50_000, startedOn = TODAY, createdAt = EPOCH)
     private val total = Todo(2, "[TEST] Groceries", TodoPeriod.MONTHLY, TodoKind.SPEND_TOTAL, categoryId = FUEL.id,
