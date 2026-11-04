@@ -835,7 +835,8 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                         val local = now.toLocalDateTime(TimeZone.currentSystemDefault())
                         // A duplicate is a manual entry, never another capture or bill settlement for the original occurrence.
                         // A still-open debt stays preselected (visible and clearable) as a new payment toward it.
-                        val openDebt = linkedDebtId?.let { debts?.byId(it) }?.takeIf { it.paidOffAt == null && !it.billedToCard }?.id
+                        val openDebt = debts?.let { repo -> linkedDebtId?.let { repo.byId(it) }?.takeIf { debt -> !debt.billedToCard &&
+                            !debtStatuses(listOf(debt), repo.observePayments().first(), transactions, localToday().first()).single().paidOff } }?.id
                         linkedDebtId = null
                         linkedCreditMinor = null
                         mutableState.value = state.value.copy(original = null, viewing = false, sourceApp = null,

@@ -12,6 +12,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import ph.notifly.data.local.AppDatabase
+import ph.notifly.data.local.DebtEntity
 import ph.notifly.domain.model.*
 import ph.notifly.domain.repository.TransactionRepository
 import kotlin.test.*
@@ -64,6 +65,25 @@ class TransactionReuseTest {
             assertNull(copy.sourceApp)
             assertEquals(TransactionStatus.CONFIRMED, copy.status)
             assertEquals(setOf(id, copy.id), h.debts.observePayments().first().map { it.transactionId }.toSet())
+        } finally { h.close(); Dispatchers.resetMain() }
+    }
+
+    @Test fun duplicateOfPaymentThatRepaidTheDebtLeavesDebtUnselected() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val h = harness()
+        try {
+            h.seed()
+            val id = h.transactions.upsert(row())
+            // paidOffAt stays null: the confirmed payment alone covers what remains.
+            val debtId = h.db.debtDao().save(DebtEntity(name = "[TEST] repaid", counterparty = "", direction = DebtDirection.I_OWE.name,
+                kind = DebtKind.OPEN.name, principalMinor = 100_000, totalPayableMinor = 100_000, paidBeforeMinor = 100_000 - 12_345,
+                installmentMinor = null, installmentCount = null, repeats = null, firstDueDay = null, disbursementTransactionId = null,
+                note = "", paidOffAtMillis = null, remindedForDay = null, createdAtMillis = 0))
+            h.debts.link(debtId, id)
+            val editor = EditorModel(h.transactions, 0, ledger = h.ledger, apps = h.apps, debts = h.debts, duplicateId = id)
+            h.editors += editor
+            with(h) { editor.awaitReady() }
+            assertNull(editor.state.value.debtId)
         } finally { h.close(); Dispatchers.resetMain() }
     }
 
