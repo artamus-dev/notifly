@@ -4,10 +4,8 @@ import org.koin.core.module.Module
 import org.koin.dsl.module
 import ph.notifly.data.local.AppDatabase
 import ph.notifly.data.parser.NotificationParser
-import ph.notifly.data.repository.AllowListRepositoryImpl
 import ph.notifly.data.repository.CaptureRepositoryImpl
 import ph.notifly.data.repository.TransactionRepositoryImpl
-import ph.notifly.domain.repository.AllowListRepository
 import ph.notifly.domain.repository.CaptureRepository
 import ph.notifly.domain.repository.TransactionRepository
 import ph.notifly.domain.model.RawCapture
@@ -26,7 +24,6 @@ val sharedModule: Module = module {
     single<ph.notifly.domain.repository.DebtRepository> { ph.notifly.data.repository.DebtRepositoryImpl(get<AppDatabase>().debtDao()) }
     single<ph.notifly.domain.repository.GoalRepository> { ph.notifly.data.repository.GoalRepositoryImpl(get<AppDatabase>().goalDao()) }
     single<ph.notifly.domain.repository.PlannerRepository> { ph.notifly.data.repository.PlannerRepositoryImpl(get<AppDatabase>().plannerDao()) }
-    single<AllowListRepository> { AllowListRepositoryImpl(get<AppDatabase>().allowedAppDao()) }
 }
 
 /** Platform wiring: DB builder, TransactionSource, Context-dependent pieces. */
