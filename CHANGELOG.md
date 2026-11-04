@@ -2,7 +2,33 @@
 
 Generated from published GitHub releases. Do not edit by hand.
 
-## [v0.12.0](https://github.com/kryoware/notifly/releases/tag/v0.12.0) — 2026-10-24
+## [v0.13.0](https://github.com/artamus-dev/notifly/releases/tag/v0.13.0) — 2026-11-04
+
+<!-- Release notes generated using configuration in .github/release.yml at v0.13.0 -->
+
+## What's Changed
+### ✨ Features
+* feat(web): ship the designed landing page with favicons (NOT-0) by @bijsumatra in https://github.com/artamus-dev/notifly/pull/149
+* feat(planner): daily, weekly and monthly to-dos, notes and a Home carousel (NOT-0) by @bijsumatra in https://github.com/artamus-dev/notifly/pull/160
+* feat(transactions): duplicate transactions and bulk category change (NOT-0) by @bijsumatra in https://github.com/artamus-dev/notifly/pull/161
+### 🐛 Fixes
+* fix(ledger): preserve data and correct capture lifecycle (NOT-10) by @bijsumatra in https://github.com/artamus-dev/notifly/pull/150
+* fix(accounts): resolve cards by network and last four (NOT-0) by @bijsumatra in https://github.com/artamus-dev/notifly/pull/159
+### 📝 Documentation
+* docs: refresh docs, agent memories and known issues to match current behavior (NOT-0) by @bijsumatra in https://github.com/artamus-dev/notifly/pull/151
+### 🛠️ Other Changes
+* chore(deps): bump androidx.compose.ui:ui-test-junit4 from 1.13.0-beta01 to 1.13.0-beta02 by @dependabot[bot] in https://github.com/artamus-dev/notifly/pull/154
+* chore(deps): bump androidx.compose.ui:ui-test-manifest from 1.13.0-beta01 to 1.13.0-beta02 by @dependabot[bot] in https://github.com/artamus-dev/notifly/pull/155
+* chore(deps): bump actions/checkout from 5.1.0 to 7.0.1 in the actions group by @dependabot[bot] in https://github.com/artamus-dev/notifly/pull/152
+* chore(agents): improve task recovery and performance evidence (NOT-0) by @bijsumatra in https://github.com/artamus-dev/notifly/pull/156
+* feat: show bill source notification and gate screenshots on app lock (NOT-0) by @bijsumatra in https://github.com/artamus-dev/notifly/pull/157
+* chore(deps): bump undici from 7.29.1 to 7.30.1 in /tools/sync-prototype in the npm_and_yarn group across 1 directory by @dependabot[bot] in https://github.com/artamus-dev/notifly/pull/158
+* chore(deps): bump the gradle-minor group with 3 updates by @dependabot[bot] in https://github.com/artamus-dev/notifly/pull/153
+
+
+**Full Changelog**: https://github.com/artamus-dev/notifly/compare/v0.12.0...v0.13.0
+
+## [v0.12.0](https://github.com/artamus-dev/notifly/releases/tag/v0.12.0) — 2026-10-24
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.12.0 -->
 
@@ -29,7 +55,7 @@ Generated from published GitHub releases. Do not edit by hand.
 
 **Full Changelog**: https://github.com/kryoware/notifly/compare/v0.11.3...v0.12.0
 
-## [v0.11.3](https://github.com/kryoware/notifly/releases/tag/v0.11.3) — 2026-10-24
+## [v0.11.3](https://github.com/artamus-dev/notifly/releases/tag/v0.11.3) — 2026-10-24
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.11.3 -->
 
@@ -44,13 +70,13 @@ Generated from published GitHub releases. Do not edit by hand.
 
 **Full Changelog**: https://github.com/kryoware/notifly/compare/v0.11.2...v0.11.3
 
-## [v0.11.1](https://github.com/kryoware/notifly/releases/tag/v0.11.1) — 2026-10-22
+## [v0.11.1](https://github.com/artamus-dev/notifly/releases/tag/v0.11.1) — 2026-10-22
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.11.1 -->
 
 **Full Changelog**: https://github.com/kryoware/notifly/compare/v0.11.0...v0.11.1
 
-## [v0.11.2](https://github.com/kryoware/notifly/releases/tag/v0.11.2) — 2026-10-22
+## [v0.11.2](https://github.com/artamus-dev/notifly/releases/tag/v0.11.2) — 2026-10-22
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.11.2 -->
 
@@ -66,7 +92,7 @@ Generated from published GitHub releases. Do not edit by hand.
 
 **Full Changelog**: https://github.com/kryoware/notifly/compare/v0.11.1...v0.11.2
 
-## [v0.11.0](https://github.com/kryoware/notifly/releases/tag/v0.11.0) — 2026-10-22
+## [v0.11.0](https://github.com/artamus-dev/notifly/releases/tag/v0.11.0) — 2026-10-22
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.11.0 -->
 
@@ -91,7 +117,7 @@ Generated from published GitHub releases. Do not edit by hand.
 
 **Full Changelog**: https://github.com/kryoware/notifly/compare/v0.10.1...v0.11.0
 
-## [v0.10.0](https://github.com/kryoware/notifly/releases/tag/v0.10.0) — 2026-10-21
+## [v0.10.0](https://github.com/artamus-dev/notifly/releases/tag/v0.10.0) — 2026-10-21
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.10.0 -->
 
@@ -107,7 +133,7 @@ Generated from published GitHub releases. Do not edit by hand.
 
 **Full Changelog**: https://github.com/kryoware/notifly/compare/v0.9.0...v0.10.0
 
-## [v0.9.0](https://github.com/kryoware/notifly/releases/tag/v0.9.0) — 2026-10-20
+## [v0.9.0](https://github.com/artamus-dev/notifly/releases/tag/v0.9.0) — 2026-10-20
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.9.0 -->
 
@@ -126,7 +152,7 @@ Generated from published GitHub releases. Do not edit by hand.
 
 **Full Changelog**: https://github.com/kryoware/notifly/compare/v0.8.4...v0.9.0
 
-## [v0.8.4](https://github.com/kryoware/notifly/releases/tag/v0.8.4) — 2026-10-17
+## [v0.8.4](https://github.com/artamus-dev/notifly/releases/tag/v0.8.4) — 2026-10-17
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.8.4 -->
 
@@ -141,7 +167,7 @@ Generated from published GitHub releases. Do not edit by hand.
 
 **Full Changelog**: https://github.com/kryoware/notifly/compare/v0.8.3...v0.8.4
 
-## [v0.8.3](https://github.com/kryoware/notifly/releases/tag/v0.8.3) — 2026-10-16
+## [v0.8.3](https://github.com/artamus-dev/notifly/releases/tag/v0.8.3) — 2026-10-16
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.8.3 -->
 
@@ -152,7 +178,7 @@ Generated from published GitHub releases. Do not edit by hand.
 
 **Full Changelog**: https://github.com/kryoware/notifly/compare/v0.8.2...v0.8.3
 
-## [v0.8.2](https://github.com/kryoware/notifly/releases/tag/v0.8.2) — 2026-10-15
+## [v0.8.2](https://github.com/artamus-dev/notifly/releases/tag/v0.8.2) — 2026-10-15
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.8.2 -->
 
@@ -167,7 +193,7 @@ Generated from published GitHub releases. Do not edit by hand.
 
 **Full Changelog**: https://github.com/kryoware/notifly/compare/v0.8.1...v0.8.2
 
-## [v0.8.1](https://github.com/kryoware/notifly/releases/tag/v0.8.1) — 2026-10-15
+## [v0.8.1](https://github.com/artamus-dev/notifly/releases/tag/v0.8.1) — 2026-10-15
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.8.1 -->
 
@@ -186,7 +212,7 @@ Generated from published GitHub releases. Do not edit by hand.
 
 **Full Changelog**: https://github.com/kryoware/notifly/compare/v0.8.0...v0.8.1
 
-## [v0.7.0](https://github.com/kryoware/notifly/releases/tag/v0.7.0) — 2026-10-10
+## [v0.7.0](https://github.com/artamus-dev/notifly/releases/tag/v0.7.0) — 2026-10-10
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.7.0 -->
 
@@ -207,7 +233,7 @@ Generated from published GitHub releases. Do not edit by hand.
 
 **Full Changelog**: https://github.com/kryoware/notifly/compare/v0.6.0...v0.7.0
 
-## [v0.8.0](https://github.com/kryoware/notifly/releases/tag/v0.8.0) — 2026-10-10
+## [v0.8.0](https://github.com/artamus-dev/notifly/releases/tag/v0.8.0) — 2026-10-10
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.8.0 -->
 
@@ -227,7 +253,7 @@ Generated from published GitHub releases. Do not edit by hand.
 
 **Full Changelog**: https://github.com/kryoware/notifly/compare/v0.7.0...v0.8.0
 
-## [v0.6.0](https://github.com/kryoware/notifly/releases/tag/v0.6.0) — 2026-10-09
+## [v0.6.0](https://github.com/artamus-dev/notifly/releases/tag/v0.6.0) — 2026-10-09
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.6.0 -->
 
@@ -246,7 +272,7 @@ Generated from published GitHub releases. Do not edit by hand.
 
 **Full Changelog**: https://github.com/kryoware/notifly/compare/v0.5.1...v0.6.0
 
-## [v0.5.1](https://github.com/kryoware/notifly/releases/tag/v0.5.1) — 2026-10-09
+## [v0.5.1](https://github.com/artamus-dev/notifly/releases/tag/v0.5.1) — 2026-10-09
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.5.1 -->
 
@@ -258,7 +284,7 @@ Generated from published GitHub releases. Do not edit by hand.
 
 **Full Changelog**: https://github.com/kryoware/notifly/compare/v0.5.0...v0.5.1
 
-## [v0.5.0](https://github.com/kryoware/notifly/releases/tag/v0.5.0) — 2026-10-08
+## [v0.5.0](https://github.com/artamus-dev/notifly/releases/tag/v0.5.0) — 2026-10-08
 
 ## What's Changed
 ### ✨ Features
@@ -280,7 +306,7 @@ Generated from published GitHub releases. Do not edit by hand.
 
 **Full Changelog**: https://github.com/kryoware/notifly/compare/v0.4.1...v0.5.0
 
-## [v0.4.1](https://github.com/kryoware/notifly/releases/tag/v0.4.1) — 2026-10-07
+## [v0.4.1](https://github.com/artamus-dev/notifly/releases/tag/v0.4.1) — 2026-10-07
 
 ## What's Changed
 * fix: restore changes lost to merge conflict resolution by @kryoware in https://github.com/kryoware/notifly/pull/36
@@ -291,7 +317,7 @@ Generated from published GitHub releases. Do not edit by hand.
 
 **Full Changelog**: https://github.com/kryoware/notifly/compare/v0.4.0...v0.4.1
 
-## [v0.4.0](https://github.com/kryoware/notifly/releases/tag/v0.4.0) — 2026-10-04
+## [v0.4.0](https://github.com/artamus-dev/notifly/releases/tag/v0.4.0) — 2026-10-04
 
 ## What's Changed
 * feat(ui): tablet list-detail panes for bills, settings and log by @kryoware in https://github.com/kryoware/notifly/pull/31
@@ -304,7 +330,7 @@ Generated from published GitHub releases. Do not edit by hand.
 
 **Full Changelog**: https://github.com/kryoware/notifly/compare/v0.3.0...v0.4.0
 
-## [v0.3.0](https://github.com/kryoware/notifly/releases/tag/v0.3.0) — 2026-10-04
+## [v0.3.0](https://github.com/artamus-dev/notifly/releases/tag/v0.3.0) — 2026-10-04
 
 ## What's Changed
 * chore: prepare open-source release (AGPL-3.0, README, APK releases) by @kryoware in https://github.com/kryoware/notifly/pull/28
