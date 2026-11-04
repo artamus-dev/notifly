@@ -777,6 +777,8 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
     val s by model.state.collectAsState()
     val recentSearches by model.recentSearches.collectAsState()
     val batchBusy by model.batchBusy.collectAsState()
+    val bulkCategories by model.bulkCategories.collectAsState()
+    var categoryDialog by rememberSaveable { mutableStateOf(false) }
     val read by model.readState.collectAsState()
     val listState = rememberLazyListState()
     var selectedIds by rememberSaveable(stateSaver = IdSetSaver) { mutableStateOf<Set<Long>>(emptySet()) }
@@ -833,6 +835,10 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                     IconTooltip("Confirm selected transactions") { IconButton(onClick = { model.confirmAll(selectedRows) { selectedIds = emptySet() } },
                         enabled = !batchBusy && selectedRows.any { it.status == TransactionStatus.NEEDS_REVIEW }) {
                         Icon(painterResource(Res.drawable.symbol_check), contentDescription = "Confirm selected transactions")
+                    } }
+                    IconTooltip("Change category") { IconButton(onClick = { categoryDialog = true },
+                        enabled = !batchBusy && selectedRows.any { it.type != TransactionType.TRANSFER }) {
+                        Icon(painterResource(Res.drawable.symbol_label), "Change category")
                     } }
                     IconTooltip("Delete selected transactions") { IconButton(onClick = { confirmBulkDelete = true }, enabled = !batchBusy) {
                         Icon(painterResource(Res.drawable.symbol_delete), contentDescription = "Delete selected transactions", tint = MaterialTheme.colorScheme.error)
@@ -967,6 +973,29 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
             }
         }
     }
+    }
+    if (categoryDialog) {
+        val types = selectedRows.map { it.type }.distinct().filter { it != TransactionType.TRANSFER }
+        var chosenType by rememberSaveable { mutableStateOf(types.firstOrNull()?.name ?: TransactionType.EXPENSE.name) }
+        val type = types.find { it.name == chosenType } ?: types.firstOrNull()
+        val choices = bulkCategories.filter { !it.archived && it.type == type }.nested()
+        var chosenId by rememberSaveable { mutableStateOf<Long?>(null) }
+        val category = choices.find { it.id == chosenId }
+        val count = selectedRows.count { it.type == type }
+        AlertDialog(onDismissRequest = { if (!batchBusy) categoryDialog = false },
+            title = { Text("Change category") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(Space.lg)) {
+                if (types.size > 1) ChoiceField("Transaction type", type?.filterLabel().orEmpty(), types,
+                    label = { it.filterLabel() }) { chosenType = it.name; chosenId = null }
+                Text("Applies to $count ${type?.filterLabel()?.lowercase().orEmpty()} transaction${if (count == 1) "" else "s"}. Review status stays unchanged." +
+                    if (count < selectedRows.size) " Other selected transactions stay unchanged." else "")
+                if (choices.isEmpty()) Text("No categories available for this transaction type.")
+                else ChoiceField("Category", category?.name ?: "Choose a category", choices, label = { it.name }) { chosenId = it.id }
+            } },
+            confirmButton = { TextButton(enabled = category != null && !batchBusy, onClick = {
+                category?.let { model.changeCategory(selectedRows, it.id) { categoryDialog = false; selectedIds = emptySet() } }
+            }) { Text(if (batchBusy) "Applying…" else "Apply category") } },
+            dismissButton = { TextButton(enabled = !batchBusy, onClick = { categoryDialog = false }) { Text("Cancel") } })
     }
     deleteTarget?.let { target -> AlertDialog(
         onDismissRequest = { deleteTarget = null },
@@ -1137,7 +1166,7 @@ internal fun DateTimeFields(date: String, time: String, onDate: (String) -> Unit
 
 /** Read-only facts of a confirmed transaction; nothing renders until it loads. */
 @Composable
-private fun TransactionDetails(s: EditorState, appLabels: Map<String, String>, modifier: Modifier, delete: () -> Unit) {
+private fun TransactionDetails(s: EditorState, appLabels: Map<String, String>, modifier: Modifier, duplicate: () -> Unit, delete: () -> Unit) {
     val t = s.original ?: return
     val local = t.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault())
     fun accountName(id: Long?) = s.accounts.find { it.id == id }?.name.orEmpty()
@@ -1164,6 +1193,7 @@ private fun TransactionDetails(s: EditorState, appLabels: Map<String, String>, m
                 Text("Source notification (device only): $it", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = Space.sm))
             }
+            TextButton(onClick = duplicate, modifier = Modifier.padding(top = Space.lg)) { Text("Duplicate transaction") }
             TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = delete, modifier = Modifier.padding(top = Space.lg)) {
                 Text("Delete transaction")
             }
@@ -1220,7 +1250,7 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
             Button(onClick = model::startEditing, enabled = s.original != null, modifier = WideButton) {
                 Text(if (s.type == TransactionType.TRANSFER) "Edit transfer" else "Edit transaction")
             }
-        }) { contentModifier -> TransactionDetails(s, appLabels, contentModifier) { delete = true } }
+        }) { contentModifier -> TransactionDetails(s, appLabels, contentModifier, { s.original?.let { model.navigate("duplicate/${it.id}") } }) { delete = true } }
     } else StickyActionScaffold(actions = {
             // Confirming is the one moment money starts to count, so it takes the confirmed tick's colour.
             Button(onClick = model::save, enabled = saveEnabled, modifier = WideButton,
@@ -1367,6 +1397,9 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                 s.error?.let { error -> Text(error, color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
             }
+        }
+        if (s.original != null) item {
+            TextButton(enabled = !s.saving && !s.dirty, onClick = { model.navigate("duplicate/${s.original!!.id}") }) { Text("Duplicate transaction") }
         }
         if (s.original != null) item {
             TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { delete = true }) {

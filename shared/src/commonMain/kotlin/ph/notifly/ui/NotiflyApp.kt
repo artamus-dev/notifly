@@ -625,6 +625,12 @@ fun NotiflyApp(
                         Box(Modifier.widthIn(max = FormWidth).fillMaxSize()) { AccountSetupScreen(m, done) }
                     } else AppDestination("Set up accounts", snackbar, onBack = done, maxWidth = FormWidth, sticky = true) { AccountSetupScreen(m, done) } }
                 composable("finance-apps") { settingsPaneBodies.getValue("finance-apps").invoke { if (!nav.popBackStack()) navigation.navigate("home") } }
+                composable("duplicate/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
+                    val id = it.arguments?.read { getLong("id") } ?: 0L
+                    val m = viewModel { EditorModel(transactions, 0, ledger = ledger, apps = apps, debts = debts, planner = planner,
+                        duplicateId = id, savedState = createSavedStateHandle()) }; Events(m, handle)
+                    EditorDestination("Duplicate transaction", snackbar, m, appLabels) { if (!nav.popBackStack()) navigation.navigate("transactions") }
+                }
                 composable("edit/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
                     val m = viewModel { EditorModel(transactions, id, captures, ledger = ledger, apps = apps, debts = debts, planner = planner, savedState = createSavedStateHandle()) }; Events(m, handle)
