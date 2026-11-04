@@ -22,6 +22,27 @@ When capture pairs the two sides of a transfer, it keeps the sending side's fee
 whether that side arrives first or second (`RawCaptureDao.recordDraft`). The fee
 is charged once to the sending account, on top of the amount received.
 
+## Reusing transactions and changing categories
+
+Open a transaction and choose **Duplicate transaction** to prefill a new manual
+entry with its description, exact amount, type, accounts, category and transfer
+fee. The date and time start at now and can be changed. Review the fields and save;
+opening or cancelling the duplicate records nothing. The original stays unchanged.
+Notification source text and identifiers, bill settlements and to-do tags are not
+copied. A payment toward a debt that is still open keeps that debt selected, so
+saving records another payment; choose **None** to save it unlinked. The original's
+own payment is untouched. Saving explicitly confirms the new entry. While an
+existing transaction has unsaved edits, save or discard them before duplicating.
+The duplicate copies the saved row.
+
+In **Transactions**, long-press a row, select more rows, then choose **Change
+category** in the action bar. Choose a category and **Apply category**. A mixed
+selection first lets you choose Expense or Income and shows the affected count;
+other types, including transfers, stay unchanged. Only active categories of the
+chosen type are offered. All matching rows change together, keeping their amounts,
+accounts, links and review status; rows already in that category are skipped. If a write fails, none change and selection
+remains available for retry.
+
 ## Categories from non-finance apps
 
 In **Settings → Allowed apps**, enable an app, then choose its **Category**. Food,

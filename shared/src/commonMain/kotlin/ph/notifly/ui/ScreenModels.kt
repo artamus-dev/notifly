@@ -552,11 +552,12 @@ internal fun transactionSearch(query: String, names: Map<Long, String>, labels: 
 data class TransactionsState(val rows: List<Transaction> = emptyList(), val filters: TransactionFilters = TransactionFilters(),
     val accountNames: Map<Long, String> = emptyMap(), val query: String = "", val accountIcons: Map<Long, String> = emptyMap(),
     val accountOptions: List<Long> = emptyList(), val categoryOptions: List<String> = emptyList(), val appOptions: List<String?> = emptyList())
-class TransactionsModel(private val repository: TransactionRepository, ledger: LedgerRepository,
+class TransactionsModel(private val repository: TransactionRepository, private val ledger: LedgerRepository,
                         private val bills: BillRepository? = null, initialFilters: TransactionFilters = TransactionFilters(),
                         private val debts: DebtRepository? = null, private val zone: TimeZone = TimeZone.currentSystemDefault(),
                         private val preferences: AppPreferences? = null,
                         computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
+    val bulkCategories = ledger.observeCategories().guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     private val sessionSearches = MutableStateFlow<List<String>>(emptyList())
     val recentSearches = preferences?.recentSearches?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()) ?: sessionSearches
     fun rememberSearch(value: String) = work {
@@ -640,6 +641,25 @@ class TransactionsModel(private val repository: TransactionRepository, ledger: L
         if (rows.isEmpty()) return work {}
         return deleteBatch(repository, mutableBatchBusy, onDone) { rows }
     }
+    /** Changes only matching rows; reload inside the transaction to preserve edits made since selection. */
+    fun changeCategory(rows: List<Transaction>, categoryId: Long, onDone: () -> Unit = {}): kotlinx.coroutines.Job {
+        if (rows.isEmpty() || !mutableBatchBusy.compareAndSet(false, true)) return work {}
+        return work {
+            val changed = repository.atomically {
+                val category = ledger.observeCategories().first().find { it.id == categoryId && !it.archived && it.type != TransactionType.TRANSFER }
+                requireNotNull(category) { "This category is no longer available. Choose another category." }
+                val current = rows.distinctBy { it.id }.map { requireNotNull(repository.byId(it.id)) { "A selected transaction no longer exists. Select again." } }
+                val matching = current.filter { it.type == category.type }
+                require(matching.isNotEmpty()) { "Select transactions matching this category's type." }
+                // Rows already in the category are skipped so they don't queue needless sync writes.
+                matching.filter { it.categoryId != category.id || it.category != category.name }
+                    .onEach { repository.upsert(it.copy(category = category.name, categoryId = category.id)) }.size
+            }
+            onDone()
+            mutableEvents.emit(UiEvent.Message(if (changed == 0) "Selected transactions already use this category"
+                else "Category updated for $changed transaction${if (changed == 1) "" else "s"}"))
+        }.releasingBatch()
+    }
     /** Clears [batchBusy] only once the job completes, so [work]'s failure message is emitted before the batch reads as idle. */
     private fun kotlinx.coroutines.Job.releasingBatch() = apply { invokeOnCompletion { mutableBatchBusy.value = false } }
 }
@@ -660,6 +680,8 @@ data class EditorState(
     val accounts: List<Account> = emptyList(), val categories: List<Category> = emptyList(), val apps: List<AllowedApp> = emptyList(),
     val fromDraft: Boolean = false, val accountError: String? = null, val toAccountError: String? = null,
     val fee: String = "", val feeError: String? = null,
+    /** Keeps a copied fee editable even while its field is cleared or contains a partial amount. */
+    val duplicateFeeAccountId: Long? = null,
     /** The debt this transaction pays, if any; only debts whose payment type matches [type] qualify. */
     val debtId: Long? = null, val debts: List<Debt> = emptyList(),
     /** The to-do an expense is tagged to, if any, and the to-dos it can be tagged to. */
@@ -695,7 +717,8 @@ data class EditorState(
     /** Income falls back to its category and a transfer to its accounts, so only an expense needs a description. */
     val titleRequired: Boolean get() = type == TransactionType.EXPENSE
     val feeRequired: Boolean get() = type == TransactionType.TRANSFER && accounts.find { it.id == accountId }?.let {
-        !it.freeTransfer || (original?.accountId == it.id && original.feeMinor > 0)
+        !it.freeTransfer || (original?.accountId == it.id && original.feeMinor > 0) ||
+            duplicateFeeAccountId == it.id
     } == true
 
 }
@@ -707,7 +730,8 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                   private val debts: DebtRepository? = null, private val payingDebtId: Long? = null,
                   private val planner: PlannerRepository? = null,
                   /** Where unsaved fields survive process death; [savedKey] names this editor's slot when several share one handle. */
-                  private val savedState: SavedStateHandle? = null, private val savedKey: String = "editor-draft") : ScreenModel() {
+                  private val savedState: SavedStateHandle? = null, private val savedKey: String = "editor-draft",
+                  private val duplicateId: Long? = null) : ScreenModel() {
     // Existing rows start read-only so the form doesn't flash, or grab focus, before a confirmed row loads.
     private val mutableState = MutableStateFlow(EditorState(viewing = id != 0L))
     val state = mutableState.asStateFlow()
@@ -730,8 +754,8 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                 if (!initialized) {
                     ledger.initialize()
                     val transactions = repository.observeAll().first()
-                    val t = if (id == 0L) null else repository.byId(id)
-                    mutableState.value = if (id != 0L && t == null) EditorState(error = "Transaction no longer exists.")
+                    val t = (duplicateId ?: id).takeIf { it != 0L }?.let { repository.byId(it) }
+                    mutableState.value = if ((id != 0L || duplicateId != null) && t == null) EditorState(error = "Transaction no longer exists.")
                     else {
                         val now = Clock.System.now()
                         val local = (t?.occurredAt ?: now).toLocalDateTime(TimeZone.currentSystemDefault())
@@ -802,12 +826,26 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     }
                     mutableState.value = state.value.copy(identifiers = t?.identifiers ?: draft?.identifiers)
                     val linkedCaptureId = captureId ?: draft?.captureId ?: t?.captureId
-                    if (linkedCaptureId != null) {
+                    if (linkedCaptureId != null && duplicateId == null) {
                         val capture = captures?.observeLog()?.first()?.find { it.id == linkedCaptureId }
                         mutableState.value = state.value.copy(sourceReason = capture?.reason, sourceText = capture?.body, identifiers = state.value.identifiers ?: capture?.identifiers, sourceApp = state.value.sourceApp ?: apps.observeAll().first().find { it.packageName == capture?.sourceApp || it.label == capture?.sourceApp }?.packageName, captureId = capture?.id ?: state.value.captureId)
                     }
+                    if (duplicateId != null && t != null) {
+                        val now = Clock.System.now()
+                        val local = now.toLocalDateTime(TimeZone.currentSystemDefault())
+                        // A duplicate is a manual entry, never another capture or bill settlement for the original occurrence.
+                        // A still-open debt stays preselected (visible and clearable) as a new payment toward it.
+                        val openDebt = debts?.let { repo -> linkedDebtId?.let { repo.byId(it) }?.takeIf { debt -> !debt.billedToCard &&
+                            !debtStatuses(listOf(debt), repo.observePayments().first(), transactions, localToday().first()).single().paidOff } }?.id
+                        linkedDebtId = null
+                        linkedCreditMinor = null
+                        mutableState.value = state.value.copy(original = null, viewing = false, sourceApp = null,
+                            duplicateFeeAccountId = t.accountId.takeIf { t.type == TransactionType.TRANSFER && t.feeMinor > 0 },
+                            sourceText = null, sourceReason = null, captureId = null, identifiers = null, debtId = openDebt, todoId = null,
+                            date = local.date.toString(), time = local.hour.toString().padStart(2, '0') + ":" + local.minute.toString().padStart(2, '0'), opened = now)
+                    }
                     mutableState.value = state.value.withBaseline()
-                    found = id == 0L || t != null
+                    found = if (duplicateId != null) t != null else id == 0L || t != null
                     // Fields typed before the process died go back over the freshly loaded row; the loaded values stay the dirty baseline.
                     if (found && state.value.error == null) savedState?.loadEditorDraft(savedKey)?.let { mutableState.value = state.value.withDraft(it) }
                     if (savedState != null) viewModelScope.launch {
