@@ -618,7 +618,7 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
                 supportingText = nameError?.let { { Text(it) } }) }
             if (s.categories.none { it.parentId == id && id != 0L } && original?.name != "Other") item {
                 val parents = s.categories.filter { it.type == type && it.parentId == null && it.id != id && (!it.archived || it.id == parentId) }
-                    .sortedWith(categoryOrder)
+                    .recommended(LocalCategoryChoices.current)
                 ChoiceField("Parent category", parents.find { it.id == parentId }?.name ?: "None", listOf<Category?>(null) + parents,
                     supporting = "Group this under another category. Its spend and budget roll up into the parent.",
                     label = { it?.name ?: "None" }) { parentId = it?.id }

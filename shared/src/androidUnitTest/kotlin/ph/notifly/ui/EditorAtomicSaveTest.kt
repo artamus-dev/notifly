@@ -35,7 +35,8 @@ internal class LedgerHarness(val db: AppDatabase) {
         override val data = state
         override suspend fun updateData(transform: suspend (Preferences) -> Preferences) = transform(state.value).also { state.value = it }
     }
-    val ledger = LedgerRepositoryImpl(db.ledgerDao(), AppPreferences(store))
+    val preferences = AppPreferences(store)
+    val ledger = LedgerRepositoryImpl(db.ledgerDao(), preferences)
     val transactions = TransactionRepositoryImpl(db.transactionDao(), ledger, db.billDao(), db)
     val bills = BillRepositoryImpl(db.billDao())
     val debts = DebtRepositoryImpl(db.debtDao())
@@ -45,7 +46,7 @@ internal class LedgerHarness(val db: AppDatabase) {
     suspend fun editor(id: Long = 0, draftId: Long? = null, billId: Long? = null, billDueOn: LocalDate? = null,
                        debts: DebtRepository = this.debts) =
         EditorModel(transactions, id, ledger = ledger, apps = apps, draftId = draftId, bills = bills, billId = billId,
-            billDueOn = billDueOn, debts = debts).also { editors += it; it.awaitReady() }
+            billDueOn = billDueOn, debts = debts, categoryPreferences = preferences).also { editors += it; it.awaitReady() }
 
     suspend fun EditorModel.awaitReady() = withContext(Dispatchers.Default) { withTimeout(15_000) { state.first { it.ready && it.loaded } } }
     suspend fun EditorModel.saveAndAwait(): EditorState {
@@ -75,6 +76,28 @@ class EditorAtomicSaveTest {
 
     private fun failingLink(real: DebtRepository) = object : DebtRepository by real {
         override suspend fun link(debtId: Long, transactionId: Long, creditedMinor: Long?): Long = throw IllegalStateException("link failed")
+    }
+
+    @Test fun categoryHistoryOnlyLearnsAcceptedExplicitEdits() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val h = harness()
+        try {
+            h.seed()
+            val cancelled = h.editor()
+            val choice = cancelled.state.value.categories.first { !it.archived && it.type == TransactionType.EXPENSE }
+            cancelled.chooseCategory(choice.name)
+            assertTrue(h.preferences.categoryChoices.first().isEmpty())
+            val editor = h.editor()
+            editor.edit(title = "[TEST] category", amount = "10.00", accountId = 1)
+            editor.chooseCategory(choice.name)
+            assertNull(with(h) { editor.saveAndAwait() }.error)
+            assertEquals(mapOf(choice.id to 1L), h.preferences.categoryChoices.first())
+            val unchanged = h.editor(h.transactions.observeAll().first().single().id)
+            unchanged.startEditing()
+            unchanged.edit(title = "[TEST] renamed")
+            assertNull(with(h) { unchanged.saveAndAwait() }.error)
+            assertEquals(mapOf(choice.id to 1L), h.preferences.categoryChoices.first())
+        } finally { h.close(); Dispatchers.resetMain() }
     }
 
     @Test fun failedDebtLinkKeepsTheDraftAndLeavesNothingBehind() = runTest {

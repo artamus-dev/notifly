@@ -286,7 +286,7 @@ private fun TodoEditorContent(model: TodoEditorModel) {
                 modifier = Modifier.fillMaxWidth().focusRequester(targetFocus))
             if (s.tracksSpending) {
                 ChoiceField("Category", s.categoryId?.let { id -> s.categories.find { it.id == id }?.name ?: "Removed category" } ?: "Any category",
-                    listOf<Long?>(null) + s.categories.map { it.id }, emptyLabel = "categories", searchable = s.categories.size > 8,
+                    listOf<Long?>(null) + s.categories.recommended(LocalCategoryChoices.current).map { it.id }, emptyLabel = "categories", searchable = s.categories.size > 8,
                     label = { id -> id?.let { s.categories.find { c -> c.id == it }?.name } ?: "Any category" }) { id -> model.edit { copy(categoryId = id) } }
                 ChoiceField("Account", s.accountId?.let { s.accounts[it] ?: "Removed account" } ?: "Any account", listOf<Long?>(null) + s.accounts.keys,
                     emptyLabel = "accounts", supporting = "Pick a card to track a card promo.",
