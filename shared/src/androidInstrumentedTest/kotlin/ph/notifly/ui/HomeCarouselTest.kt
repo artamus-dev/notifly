@@ -1,11 +1,17 @@
 package ph.notifly.ui
 
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
@@ -35,7 +41,7 @@ import ph.notifly.domain.repository.LedgerRepository
 import ph.notifly.ui.theme.NotiflyTheme
 import kotlin.time.Clock
 
-/** The Home carousel: Goals first, to-do and note cards swiped in beside them, with accessible next/previous actions. */
+/** The Home carousel: to-dos before Goals, then Notes, with accessible next/previous actions. */
 @RunWith(AndroidJUnit4::class)
 class HomeCarouselTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
@@ -53,11 +59,15 @@ class HomeCarouselTest {
     private val goal = GoalStatus(Goal(1, "[TEST] Goal", 100_000, GoalPlan.BY_CONTRIBUTION, perCadenceMinor = 1_000,
         createdAt = Clock.System.now(), startedOn = today), emptyList(), null, today)
 
-    private fun start(goals: List<GoalStatus>, goalsModel: GoalsModel? = null): HomeModel {
+    private fun start(goals: List<GoalStatus>, goalsModel: GoalsModel? = null, fontScale: Float = 1f): HomeModel {
         runBlocking { prefs.setHideAmounts(false) }
         val home = HomeModel(transactions, DemoAllowList(), prefs, ledger)
         val model = PlannerModel(planner, transactions, ledger, prefs)
-        compose.setContent { NotiflyTheme { HomeScreen(home, goals = goals, planner = model, goalsModel = goalsModel) } }
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                NotiflyTheme { HomeScreen(home, goals = goals, planner = model, goalsModel = goalsModel) }
+            }
+        }
         compose.waitUntil(5_000) { model.state.value.loaded && home.state.value.loaded }
         return home
     }
@@ -81,33 +91,87 @@ class HomeCarouselTest {
         compose.waitForIdle()
     }
 
-    @Test fun goalsLeadAndNextCardShowsToday() {
-        start(listOf(goal))
+    @Test fun todoPeriodsLeadGoalsAndNotesWithFiniteActions() {
+        start(listOf(goal), fontScale = 1.5f)
         carousel().performScrollTo()
-        carousel().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Goals, card 1 of 5"))
+        listOf("Today", "This week", "This month", "Goals", "Notes").forEachIndexed { index, title ->
+            carousel().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "$title, card ${index + 1} of 5"))
+            if (index == 0) assertEquals(listOf("Next card"), carouselActions())
+            if (index < 4) runAction("Next card")
+        }
+        assertEquals(listOf("Previous card"), carouselActions())
+        runAction("Previous card")
+        carousel().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Goals, card 4 of 5"))
+    }
+
+    private fun cards(vararg keys: String) = keys.map { key -> HomeCard(key, key) { Text(key) } }
+
+    @Test fun plannerLoadingDoesNotSelectGoalsBeforeTodosArrive() {
+        val goals: @androidx.compose.runtime.Composable () -> Unit = { Text("Goals") }
+        assertEquals(emptyList<String>(), homeCards(goals, PlannerState(), null, false) {}.map { it.key })
+        assertEquals(listOf("goals"), homeCards(goals, null, null, false) {}.map { it.key })
+        assertEquals(listOf("planner-start"), homeCards(null, PlannerState(loaded = true), null, false) {}.map { it.key })
+    }
+
+    @Test fun selectedCardSurvivesInsertionAndFallsBackWhenRemoved() {
+        val state = mutableStateOf(cards("Today", "Goals", "Notes"))
+        compose.setContent { NotiflyTheme { HomeCarousel(state.value) } }
         runAction("Next card")
-        carousel().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Today, card 2 of 5"))
-        compose.onNodeWithText("Log cash spending").assertIsDisplayed()
+        compose.runOnIdle { state.value = cards("Today", "This week", "Goals", "Notes") }
+        carousel().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Goals, card 3 of 4"))
+        runAction("Next card")
+        compose.runOnIdle { state.value = cards("Today", "Goals") }
+        carousel().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Goals, card 2 of 2"))
+        compose.runOnIdle { state.value = cards("Today") }
+        carousel().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Today, card 1 of 1"))
+        assertEquals(emptyList<String>(), carouselActions())
+    }
+
+    @Test fun restoredCardKeepsItsKeyWhenItsIndexChanges() {
+        var restoredCards = cards("Today", "Goals", "Notes")
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { NotiflyTheme { HomeCarousel(restoredCards) } }
+        runAction("Next card")
+        // Plain data changes only when the saved composition is recreated, as after data reload on launch.
+        restoredCards = cards("Today", "This week", "Goals", "Notes")
+        restoration.emulateSavedInstanceStateRestore()
+        carousel().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Goals, card 3 of 4"))
+    }
+
+    @Test fun emptyCarouselCanGainAndLoseItsOnlyCard() {
+        val state = mutableStateOf(emptyList<HomeCard>())
+        compose.setContent { NotiflyTheme { HomeCarousel(state.value) } }
+        carousel().assertDoesNotExist()
+        compose.runOnIdle { state.value = cards("Goals") }
+        carousel().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Goals, card 1 of 1"))
+        assertEquals(emptyList<String>(), carouselActions())
+        compose.runOnIdle { state.value = emptyList() }
+        carousel().assertDoesNotExist()
     }
 
     @Test fun everyCardIsAsTallAsTheTallestWithItsFooterAtTheBottom() {
         start(listOf(goal))
         carousel().performScrollTo()
         // Today holds one to-do and This month three, yet their Add to-do footers sit at the same height.
-        val footers = compose.onAllNodesWithText("Add to-do").fetchSemanticsNodes().map { it.boundsInRoot.top }
-        assertEquals(3, footers.size)
+        val nodes = compose.onAllNodesWithText("Add to-do")
+        assertEquals(3, nodes.fetchSemanticsNodes().size)
+        // Offscreen pages have clipped zero bounds; compare their actual layout positions instead.
+        val footers = (0..2).map { nodes[it].getUnclippedBoundsInRoot().top }
+        assertTrue(footers.first().value > 0f)
         assertEquals("footers at $footers", 1, footers.distinct().size)
     }
 
     @Test fun theStretchedGoalsCardStillOpensItsQuickMenu() {
         start(listOf(goal), GoalsModel(DemoGoals(), ledger, prefs))
         carousel().performScrollTo()
+        repeat(3) { runAction("Next card") }
         compose.onNodeWithText("[TEST] Goal").performClick()
         compose.onNodeWithText("Set aside").assertIsDisplayed()
     }
 
     @Test fun tickingATodayToDoMarksItDone() {
         start(emptyList())
+        compose.onNodeWithText("Current Balance").assertExists()
         carousel().performScrollTo()
         compose.onNode(hasContentDescription("Log cash spending") and isToggleable()).assertIsOff().performClick()
         compose.waitUntil(5_000) { runBlocking { planner.todo(3) }?.doneFor != null }

@@ -626,7 +626,7 @@ private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, locked: Lon
         color = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer) {
         Column(Modifier.padding(start = Space.xl, end = Space.md, top = Space.md, bottom = Space.xl)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Confirmed balance", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                Text("Current Balance", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                 IconTooltip("Hide amounts") {
                     IconToggleButton(checked = hidden, onCheckedChange = setHidden, enabled = loaded,
                         colors = IconButtonDefaults.iconToggleButtonColors(contentColor = scheme.onPrimaryContainer,
