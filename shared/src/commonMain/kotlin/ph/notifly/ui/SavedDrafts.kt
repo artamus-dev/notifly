@@ -22,6 +22,7 @@ import kotlinx.datetime.LocalDate
 internal data class EditorDraft(
     val title: String, val amount: String, val category: String, val type: TransactionType, val date: String, val time: String,
     val accountId: Long?, val toAccountId: Long?, val categoryId: Long?, val sourceApp: String?, val fee: String, val debtId: Long?,
+    val todoId: Long? = null,
     /** Validation messages showing when the process died, so the same fields stay flagged. */
     val errors: Map<String, String> = emptyMap(),
 )
@@ -29,7 +30,7 @@ internal data class EditorDraft(
 private const val TYPE = "type"
 
 internal fun EditorState.toDraft() = EditorDraft(title, amount, category, type, date, time, accountId, toAccountId, categoryId,
-    sourceApp, fee, debtId,
+    sourceApp, fee, debtId, todoId,
     listOfNotNull(error?.let { "error" to it }, titleError?.let { "title" to it }, amountError?.let { "amount" to it },
         dateError?.let { "date" to it }, timeError?.let { "time" to it }, accountError?.let { "account" to it },
         toAccountError?.let { "toAccount" to it }, feeError?.let { "fee" to it }).toMap())
@@ -37,7 +38,7 @@ internal fun EditorState.toDraft() = EditorDraft(title, amount, category, type, 
 /** Puts the draft's fields over [this]; the loaded baseline stays, so [EditorState.dirty] keeps comparing against the saved row. */
 internal fun EditorState.withDraft(d: EditorDraft) = copy(title = d.title, amount = d.amount, category = d.category, type = d.type,
     date = d.date, time = d.time, accountId = d.accountId, toAccountId = d.toAccountId, categoryId = d.categoryId,
-    sourceApp = d.sourceApp, fee = d.fee, debtId = d.debtId, viewing = false,
+    sourceApp = d.sourceApp, fee = d.fee, debtId = d.debtId, todoId = d.todoId, viewing = false,
     error = d.errors["error"], titleError = d.errors["title"], amountError = d.errors["amount"], dateError = d.errors["date"],
     timeError = d.errors["time"], accountError = d.errors["account"], toAccountError = d.errors["toAccount"], feeError = d.errors["fee"])
 
@@ -45,7 +46,7 @@ internal fun EditorDraft.toSavedState(): SavedState = savedState {
     putString("title", title); putString("amount", amount); putString("category", category); putString(TYPE, type.name)
     putString("date", date); putString("time", time); putString("fee", fee)
     accountId?.let { putLong("accountId", it) }; toAccountId?.let { putLong("toAccountId", it) }
-    categoryId?.let { putLong("categoryId", it) }; debtId?.let { putLong("debtId", it) }
+    categoryId?.let { putLong("categoryId", it) }; debtId?.let { putLong("debtId", it) }; todoId?.let { putLong("todoId", it) }
     sourceApp?.let { putString("sourceApp", it) }
     errors.forEach { (key, message) -> putString("e:$key", message) }
 }
@@ -59,6 +60,7 @@ internal fun SavedState.toEditorDraft(): EditorDraft? = read {
         if (contains("accountId")) getLong("accountId") else null, if (contains("toAccountId")) getLong("toAccountId") else null,
         if (contains("categoryId")) getLong("categoryId") else null, getStringOrNull("sourceApp"), getStringOrNull("fee") ?: "",
         if (contains("debtId")) getLong("debtId") else null,
+        if (contains("todoId")) getLong("todoId") else null,
         listOf("error", "title", "amount", "date", "time", "account", "toAccount", "fee")
             .mapNotNull { key -> getStringOrNull("e:$key")?.let { key to it } }.toMap())
 }

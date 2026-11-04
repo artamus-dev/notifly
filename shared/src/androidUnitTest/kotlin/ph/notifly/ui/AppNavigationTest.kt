@@ -27,6 +27,10 @@ class AppNavigationTest {
             listOf("edit/{id}", "bill/{id}", "debt/{id}", "debt-edit/{id}", "pay-debt/{id}", "goal/{id}", "goal-edit/{id}", "account/{id}").forEach { route ->
                 composable(route, arguments = listOf(navArgument("id") { type = NavType.LongType })) {}
             }
+            composable("planner?tab={tab}", arguments = listOf(navArgument("tab") { nullable = true; defaultValue = null })) {}
+            composable("todo-edit/{id}?period={period}", arguments = listOf(navArgument("id") { type = NavType.LongType },
+                navArgument("period") { nullable = true; defaultValue = null })) {}
+            composable("note-edit/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {}
         }
         return AppNavigation(controller, wide, mutableStateOf(null), mutableStateOf(null), mutableStateOf(null), mutableStateOf(null))
     }
@@ -54,6 +58,21 @@ class AppNavigationTest {
         assertEquals("budgets", nav.settingsPane.value)
         nav.closePane()
         assertNull(nav.settingsPane.value)
+    }
+
+    @Test fun plannerEditorsReturnToWhereTheyWereOpened() {
+        val nav = navigation()
+        val home = nav.controller.currentBackStackEntry
+        nav.open("todo-edit/0?period=WEEKLY")
+        assertEquals("todo-edit/{id}", nav.route)
+        nav.open("planner")
+        assertSame(home, nav.controller.currentBackStackEntry)
+        nav.open("planner")
+        val planner = nav.controller.currentBackStackEntry
+        assertEquals("planner", nav.route)
+        nav.open("note-edit/3")
+        nav.open("planner?tab=notes")
+        assertSame(planner, nav.controller.currentBackStackEntry)
     }
 
     @Test fun compactEditorsNavigateAndTopLevelDestinationsClearEarlierScreens() {

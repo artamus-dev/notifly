@@ -313,6 +313,22 @@ class CapturePersistenceTest {
             assertEquals(2, db.transactionDao().observeAll().first().size)
         } finally { db.close() }
     }
+    @Test fun sameAppAcrossDifferentAccountsDoesNotMerge() = runTest {
+        val db = transferDb()
+        try {
+            db.seedTestAccounts()
+            val captures = CaptureRepositoryImpl(db.rawCaptureDao())
+            val now = Clock.System.now()
+            val (c1, t1) = leg("Maya", "com.maya", TransactionType.EXPENSE, 50000, now, "multi-out")
+            val (c2, t2) = leg("Maya", "com.maya", TransactionType.INCOME, 50000, now + 30.seconds, "multi-in")
+            captures.recordParsed(c1, t1)
+            captures.recordParsed(c2, t2.copy(accountId = 2))
+            val rows = db.transactionDao().observeAll().first()
+            assertEquals(2, rows.size)
+            assertTrue(rows.all { it.status == "NEEDS_REVIEW" })
+        } finally { db.close() }
+    }
+
     @Test fun confirmedCandidateDoesNotMerge() = runTest {
         val db = transferDb()
         try {

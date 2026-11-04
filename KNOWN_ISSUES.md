@@ -460,6 +460,36 @@ the dialog and name the failing row and reason.
 
 ## Accepted
 
+### KI-034: Spending to-dos count gross purchases, not refunds
+
+- **Status:** Accepted
+- **Severity:** Low
+- **Area:** ledger
+- **Affects:** to-dos (unreleased), spending to-dos of type Count purchases or Spend total
+- **Found:** 2026-11-03
+- **Tracking:** none
+
+**Symptoms:** A `[TEST] ₱15,000 on groceries` to-do reaches its total after ₱15,000 of confirmed grocery expenses even if a ₱2,000 grocery refund was recorded as income later in the month.
+
+**Cause:** `todoProgress` (`shared/src/commonMain/kotlin/ph/notifly/domain/model/Planner.kt`) counts confirmed expenses only, the same rule card promos usually apply. Income and transfers never count, so card payments and refunds do not move it.
+
+**Workaround:** Edit the to-do's total, or delete the refunded expense instead of recording the refund separately.
+
+### KI-035: The To-dos widget has no static picker preview before Android 15
+
+- **Status:** Accepted
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** to-dos widget (unreleased), Android 14 and older launchers
+- **Found:** 2026-11-03
+- **Tracking:** none
+
+**Symptoms:** In the launcher's widget picker on Android 14 and older, To-dos shows the app icon instead of a sample widget. Android 15+ shows the generated preview.
+
+**Cause:** `widget_planner.xml` (`app/src/main/res/xml/`) has no `previewImage`. The other widgets' PNG previews were captured on a device, which this change did not have.
+
+**Workaround:** None needed; place the widget to see it.
+
 ### KI-030: An allowed SMS or chat app lets other people add fake review items
 
 - **Status:** Accepted

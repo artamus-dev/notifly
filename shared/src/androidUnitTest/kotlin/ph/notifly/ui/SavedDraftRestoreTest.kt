@@ -75,6 +75,32 @@ class SavedDraftRestoreTest {
         } finally { editor.viewModelScope.cancel(); Dispatchers.resetMain() }
     }
 
+    @Test fun aToDoTagSurvivesProcessDeathAndSavesOnTheExpense() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val transactions = DemoTransactions()
+        val planner = DemoPlanner()
+        val handle = SavedStateHandle()
+        val editor = EditorModel(transactions, 0L, ledger = DemoLedger(transactions), apps = DemoAllowList(), planner = planner, savedState = handle)
+        try {
+            runCurrent()
+            assertTrue(editor.state.value.todos.isNotEmpty())
+            editor.edit(title = "[TEST] internet", amount = "1699", accountId = 1, todoId = 5)
+            editor.edit(type = TransactionType.INCOME)
+            assertNull(editor.state.value.todoId, "only an expense can be tagged")
+            editor.edit(type = TransactionType.EXPENSE, todoId = 5)
+            runCurrent()
+            val restored = EditorModel(transactions, 0L, ledger = DemoLedger(transactions), apps = DemoAllowList(), planner = planner,
+                savedState = handle.afterProcessDeath())
+            try {
+                runCurrent()
+                assertEquals(5L, restored.state.value.todoId)
+                restored.save()
+                runCurrent()
+                assertEquals(5L, transactions.observeAll().first().single { it.title == "[TEST] internet" }.todoId)
+            } finally { restored.viewModelScope.cancel() }
+        } finally { editor.viewModelScope.cancel(); Dispatchers.resetMain() }
+    }
+
     @Test fun anEditedExistingTransactionRestoresOverTheStoredRowAndNeverKeepsRawNotificationText() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val transactions = DemoTransactions()

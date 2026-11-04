@@ -561,3 +561,47 @@ class DemoGoals : GoalRepository {
     override suspend fun setImage(goalId: Long, jpeg: ByteArray) { images.value = images.value + (goalId to jpeg) }
     override suspend fun clearImage(goalId: Long) { images.value = images.value - goalId }
 }
+
+/** Sample to-dos that track the demo ledger's fuel and food spending, plus two notes. */
+class DemoPlanner : PlannerRepository {
+    private val now = Clock.System.now()
+    private val today = now.toLocalDateTime(TimeZone.currentSystemDefault()).date
+    // DemoLedger numbers its categories in DEFAULT_EXPENSE_CATEGORIES order from 1.
+    private fun category(name: String) = DEFAULT_EXPENSE_CATEGORIES.indexOf(name) + 1L
+    private val todos = MutableStateFlow(listOf(
+        Todo(1, "Card promo: 5 fuel top-ups", TodoPeriod.MONTHLY, TodoKind.SPEND_COUNT, categoryId = category("Transport"),
+            targetCount = 5, minEachMinor = 50_000, startedOn = today, createdAt = now),
+        Todo(2, "Groceries for the month", TodoPeriod.MONTHLY, TodoKind.SPEND_TOTAL, categoryId = category("Food"),
+            targetMinor = 1_500_000, startedOn = today, createdAt = now),
+        Todo(3, "Log cash spending", TodoPeriod.DAILY, startedOn = today, createdAt = now),
+        Todo(4, "Confirm this week's captures", TodoPeriod.WEEKLY, startedOn = today, createdAt = now),
+        Todo(5, "Pay the internet bill", TodoPeriod.MONTHLY, repeats = false, startedOn = today, createdAt = now),
+    ))
+    private val notes = MutableStateFlow(listOf(
+        Note(1, "Rewards card promo", "Spend ₱500 or more on fuel five times this month to get ₱300 back.\nEnds on the 30th.",
+            pinned = true, createdAt = now, updatedAt = now),
+        Note(2, "Grocery list", "Rice, eggs, coffee, dish soap", createdAt = now - 2.days, updatedAt = now - 2.days),
+    ))
+    private var nextTodoId = todos.value.size + 1L
+    private var nextNoteId = notes.value.size + 1L
+    override fun observeTodos() = todos
+    override fun observeNotes() = notes.map { list -> list.sortedWith(compareByDescending<Note> { it.pinned }.thenByDescending { it.updatedAt }) }
+    override suspend fun todo(id: Long) = todos.value.find { it.id == id }
+    override suspend fun note(id: Long) = notes.value.find { it.id == id }
+    override suspend fun saveTodo(todo: Todo): Long {
+        todo.validate()
+        val id = todo.id.takeIf { it > 0 } ?: nextTodoId++
+        val saved = todo.copy(id = id, title = todo.title.trim())
+        todos.value = if (todos.value.any { it.id == id }) todos.value.map { if (it.id == id) saved else it } else (todos.value + saved).sortedBy { it.id }
+        return id
+    }
+    override suspend fun deleteTodo(id: Long) { todos.value = todos.value.filterNot { it.id == id } }
+    override suspend fun setDone(id: Long, periodStart: LocalDate?) { todos.value = todos.value.map { if (it.id == id) it.copy(doneFor = periodStart) else it } }
+    override suspend fun saveNote(note: Note): Long {
+        note.validate()
+        val id = note.id.takeIf { it > 0 } ?: nextNoteId++
+        notes.value = notes.value.filterNot { it.id == id } + note.copy(id = id, title = note.title.trim())
+        return id
+    }
+    override suspend fun deleteNote(id: Long) { notes.value = notes.value.filterNot { it.id == id } }
+}

@@ -211,6 +211,7 @@ suspend fun refreshWidgets(context: Context) {
     BudgetWidget().updateAll(context)
     GoalWidget().updateAll(context)
     GoalsWidget().updateAll(context)
+    PlannerWidget().updateAll(context)
     val midnight = today().plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone()).toEpochMilliseconds()
     context.getSystemService(AlarmManager::class.java).set(AlarmManager.RTC, midnight, PendingIntent.getBroadcast(context, 0,
         Intent(context, WidgetClockReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
@@ -226,7 +227,8 @@ suspend fun publishWidgetPreviews(context: Context) {
     val published = context.getSharedPreferences("widget_previews", Context.MODE_PRIVATE)
     if (published.getLong("installed", -1) == installed) return
     val manager = GlanceAppWidgetManager(context)
-    val results = listOf(CapturesWidgetReceiver::class, BillsWidgetReceiver::class, BudgetWidgetReceiver::class, GoalWidgetReceiver::class, GoalsWidgetReceiver::class)
+    val results = listOf(CapturesWidgetReceiver::class, BillsWidgetReceiver::class, BudgetWidgetReceiver::class, GoalWidgetReceiver::class, GoalsWidgetReceiver::class,
+        PlannerWidgetReceiver::class)
         .map { runCatching { manager.setWidgetPreviews(it) }.getOrNull() }
     if (results.all { it == GlanceAppWidgetManager.SET_WIDGET_PREVIEWS_RESULT_SUCCESS }) published.edit().putLong("installed", installed).apply()
 }

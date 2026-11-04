@@ -1,0 +1,96 @@
+package ph.notifly.ui
+
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
+import ph.notifly.domain.model.*
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.time.Instant
+
+private val ZONE = TimeZone.UTC
+private val EPOCH = Instant.fromEpochMilliseconds(0)
+private val TODAY = LocalDate(2026, 11, 3)
+private val FUEL = Category(1, "[TEST] Fuel", TransactionType.EXPENSE)
+private val CARD = Account(5, "[TEST] Card", AccountType.CARD)
+
+private fun spend(id: Long, minor: Long, status: TransactionStatus = TransactionStatus.CONFIRMED) =
+    Transaction(id = id, title = "[TEST] spend", amountMinor = minor, type = TransactionType.EXPENSE, status = status, category = "",
+        categoryId = FUEL.id, occurredAt = TODAY.atStartOfDayIn(ZONE), sourceApp = null, captureId = null, accountId = CARD.id)
+
+private fun state(todos: List<Todo>, rows: List<Transaction>, hidden: Boolean = false) =
+    plannerState(todos, emptyList(), rows, listOf(FUEL), listOf(CARD), hidden, TODAY, ZONE)
+
+class PlannerTextTest {
+    private val promo = Todo(1, "[TEST] Fuel promo", TodoPeriod.MONTHLY, TodoKind.SPEND_COUNT, categoryId = FUEL.id, accountId = CARD.id,
+        targetCount = 5, minEachMinor = 50_000, startedOn = TODAY, createdAt = EPOCH)
+    private val total = Todo(2, "[TEST] Groceries", TodoPeriod.MONTHLY, TodoKind.SPEND_TOTAL, categoryId = FUEL.id,
+        targetMinor = 1_500_000, startedOn = TODAY, createdAt = EPOCH)
+    private val check = Todo(3, "[TEST] Log cash", TodoPeriod.DAILY, startedOn = TODAY, createdAt = EPOCH)
+
+    @Test fun countLineNamesProgressScopeMinimumAndReviewApart() {
+        val s = state(listOf(promo), listOf(spend(1, 60_000), spend(2, 70_000), spend(3, 80_000, TransactionStatus.NEEDS_REVIEW)))
+        val p = s.todos.single()
+        assertEquals("[TEST] Fuel · [TEST] Card · ₱500.00+ each · 1 in review", todoLine(p, s.categories, s.accounts, hidden = false))
+        assertEquals("[TEST] Fuel · [TEST] Card · minimum each · 1 in review", todoLine(p, s.categories, s.accounts, hidden = true))
+        assertEquals("2/5", p.figure())
+        val bare = state(listOf(promo.copy(categoryId = null, accountId = null, minEachMinor = null)), emptyList()).todos.single()
+        assertEquals("Any expense", todoLine(bare, s.categories, s.accounts, hidden = false))
+    }
+
+    @Test fun totalLineHidesAmountsButKeepsThePercentage() {
+        val s = state(listOf(total), listOf(spend(1, 820_000), spend(2, 120_000, TransactionStatus.NEEDS_REVIEW)))
+        val p = s.todos.single()
+        assertEquals("₱8,200.00 of ₱15,000.00 · [TEST] Fuel · ₱1,200.00 in review", todoLine(p, s.categories, s.accounts, hidden = false))
+        val hiddenLine = todoLine(p, s.categories, s.accounts, hidden = true)
+        assertEquals("[TEST] Fuel · 1 in review", hiddenLine)
+        assertFalse(hiddenLine.contains("₱"))
+        assertEquals("54%", p.figure())
+        val huge = 100_000_000_000_000_000L
+        assertEquals("100%", state(listOf(total.copy(targetMinor = huge)), listOf(spend(1, huge))).todos.single().figure())
+        assertEquals("50%", state(listOf(total.copy(targetMinor = huge)), listOf(spend(1, huge / 2))).todos.single().figure())
+        assertEquals("0%", state(listOf(total), emptyList()).todos.single().figure())
+    }
+
+    @Test fun editingKeepsATickOnlyForTheSameCheckPeriod() {
+        val tickedFirst = check.copy(doneFor = LocalDate(2026, 11, 1))   // a Sunday, and the 1st of the month
+        val tickedMonday = check.copy(doneFor = LocalDate(2026, 11, 2))
+        assertEquals(LocalDate(2026, 11, 1), keptTick(tickedFirst, TodoKind.CHECK, TodoPeriod.DAILY))
+        assertNull(keptTick(tickedFirst, TodoKind.CHECK, TodoPeriod.MONTHLY))
+        assertNull(keptTick(tickedMonday, TodoKind.CHECK, TodoPeriod.WEEKLY))
+        assertNull(keptTick(tickedFirst, TodoKind.SPEND_COUNT, TodoPeriod.DAILY))
+        assertNull(keptTick(null, TodoKind.CHECK, TodoPeriod.DAILY))
+    }
+
+    @Test fun checkLineSaysWhetherItRepeatsAndOpenItemsComeFirst() {
+        val done = check.copy(id = 4, title = "[TEST] Done", doneFor = TODAY)
+        val oneOff = check.copy(id = 5, repeats = false)
+        val s = state(listOf(done, check, oneOff), emptyList())
+        assertEquals(listOf(3L, 5L, 4L), s.todos.map { it.todo.id })
+        assertEquals("To do · Every day", todoLine(s.todos[0], s.categories, s.accounts, false))
+        assertEquals("To do · Today only", todoLine(s.todos[1], s.categories, s.accounts, false))
+        assertEquals("Done · Every day", todoLine(s.todos[2], s.categories, s.accounts, false))
+        assertNull(s.todos[0].figure())
+    }
+
+    @Test fun endedOneOffsLeaveTheCurrentLists() {
+        val lastWeek = check.copy(period = TodoPeriod.WEEKLY, repeats = false, startedOn = LocalDate(2026, 10, 27))
+        val s = state(listOf(lastWeek, promo), emptyList())
+        assertEquals(listOf(promo.id), s.todos.map { it.todo.id })
+        assertEquals(listOf(lastWeek.id), s.ended.map { it.todo.id })
+        assertEquals(emptyList(), s.of(TodoPeriod.WEEKLY))
+    }
+
+    @Test fun removedCategoriesAndAccountsAreNamedAsRemoved() {
+        assertEquals("Removed category · Removed account", todoScope(promo, emptyMap(), emptyMap()))
+        assertEquals("Any expense", todoScope(promo.copy(categoryId = null, accountId = null), emptyMap(), emptyMap()))
+    }
+
+    @Test fun notePreviewSkipsTheLineUsedAsHeading() {
+        val untitled = Note(title = "", body = "Promo\nfive fuel top-ups\nby Friday", createdAt = EPOCH, updatedAt = EPOCH)
+        assertEquals("five fuel top-ups by Friday", untitled.preview())
+        assertEquals("Promo five fuel top-ups by Friday", untitled.copy(title = "Card").preview())
+    }
+}

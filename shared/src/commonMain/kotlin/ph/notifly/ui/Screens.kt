@@ -269,14 +269,16 @@ fun TransactionRow(
  * [listeningApps] contains display labels used in the empty state; [requestAccess] opens notification access setup.
  * [settled] is false while Home is entering or leaving, such as under a predictive-back preview.
  * [setupCard] sits below the review row and the next bill; callers pass it only while the setup guide has something to show.
+ * [planner] adds the to-do and note cards that swipe alongside Goals.
  */
 @Composable
 fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                snackbar: SnackbarHostState? = null, demo: Boolean = false,
                listeningApps: List<String> = emptyList(), accessOn: Boolean = true, requestAccess: () -> Unit = {},
                settled: Boolean = true, goals: List<GoalStatus> = emptyList(), animated: Boolean = true,
-               setupCard: (@Composable () -> Unit)? = null, goalsModel: GoalsModel? = null) {
+               setupCard: (@Composable () -> Unit)? = null, goalsModel: GoalsModel? = null, planner: PlannerModel? = null) {
     val s by model.state.collectAsState()
+    val plannerState = planner?.state?.collectAsState()?.value
     val read by model.readState.collectAsState()
     val saving by model.savingOrder.collectAsState(false)
     // Archived accounts keep naming their rows but get no tile; both totals still count them.
@@ -355,9 +357,12 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                 NextBillLine(s.nextBill, 0, s.hideAmounts) { model.navigate("bills") }
             }
             if (setupCard != null) item(key = "setup-guide", span = { GridItemSpan(maxLineSpan) }) { setupCard() }
-            if (goals.isNotEmpty()) item(key = "goals", span = { GridItemSpan(maxLineSpan) }) {
+            // Goals lead; to-do and note cards swipe in beside them.
+            val goalsCard: (@Composable () -> Unit)? = if (goals.isEmpty()) null else { {
                 HomeGoalsCard(goals.take(3), s.hideAmounts, animated, goalsModel?.takeIf { settled }) { model.navigate(it) }
-            }
+            } }
+            val cards = homeCards(goalsCard, plannerState?.copy(hideAmounts = s.hideAmounts), planner?.takeIf { settled }, animated, model::navigate)
+            if (cards.isNotEmpty()) item(key = "goals", span = { GridItemSpan(maxLineSpan) }) { HomeCarousel(cards) }
             if (accounts.isNotEmpty()) {
                 item(key = "accounts-heading", span = { GridItemSpan(maxLineSpan) }) {
                     AccountsHeader(s.net, s.hideAmounts, s.loaded, accounts.size >= 2, reordering,
@@ -430,25 +435,24 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
 
 @Composable
 private fun HomeGoalsCard(goals: List<GoalStatus>, hidden: Boolean, animated: Boolean, goalsModel: GoalsModel?, navigate: (String) -> Unit) {
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-        Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Goals", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                TextButton(onClick = { navigate("goals") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("See all") }
-            }
-            goals.forEach { status -> key(status.goal.id) {
-                // Without a goals model (previews, tests, or while Home is entering or leaving) a tap opens the goal directly;
-                // dropping the model also closes an open menu so its popup window never outlives Home.
-                var menu by remember(goalsModel) { mutableStateOf(false) }
-                Box {
-                    HomeGoalRow(status, hidden, animated, if (goalsModel != null) "Show actions" else "Open goal") {
-                        if (goalsModel != null) menu = true else navigate("goal/${status.goal.id}")
-                    }
-                    if (goalsModel != null) GoalQuickMenu(goalsModel, status, hidden, menu) { menu = false }
-                }
-            } }
+    HomeCardFrame("Goals", action = {
+        TextButton(onClick = { navigate("goals") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("See all") }
+    }, footer = {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = { navigate("goal-edit/0") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Add goal") }
         }
+    }) {
+        goals.forEach { status -> key(status.goal.id) {
+            // Without a goals model (previews, tests, or while Home is entering or leaving) a tap opens the goal directly;
+            // dropping the model also closes an open menu so its popup window never outlives Home.
+            var menu by remember(goalsModel) { mutableStateOf(false) }
+            Box {
+                HomeGoalRow(status, hidden, animated, if (goalsModel != null) "Show actions" else "Open goal") {
+                    if (goalsModel != null) menu = true else navigate("goal/${status.goal.id}")
+                }
+                if (goalsModel != null) GoalQuickMenu(goalsModel, status, hidden, menu) { menu = false }
+            }
+        } }
     }
 }
 
@@ -585,6 +589,8 @@ private fun HomeAddMenu(navigate: (String) -> Unit) {
                 Triple("Bill", "bill/0", Res.drawable.symbol_event_upcoming),
                 Triple("Debt", "debt-edit/0", Res.drawable.symbol_handshake),
                 Triple("Savings goal", "goal-edit/0", Res.drawable.symbol_savings),
+                Triple("To-do", "todo-edit/0", Res.drawable.symbol_checklist),
+                Triple("Note", "note-edit/0", Res.drawable.symbol_sticky_note_2),
                 Triple("Account", "account/0", Res.drawable.symbol_account_balance_wallet),
                 Triple("Category", "categories", Res.drawable.symbol_list),
                 Triple("Budget", "budgets", Res.drawable.symbol_pie_chart),
@@ -1148,6 +1154,7 @@ private fun TransactionDetails(s: EditorState, appLabels: Map<String, String>, m
                 Fact("Account", accountName(t.accountId), false, false)
                 Fact("Category", t.category, false, false)
                 s.debts.find { it.id == s.debtId }?.let { Fact("Debt", it.name, false, false) }
+                s.todos.find { it.id == s.todoId }?.takeIf { t.type == TransactionType.EXPENSE }?.let { Fact("To-do", it.title, false, false) }
             }
             Fact("Date", "${shortDate(local.date)}, ${local.date.year}", false, false)
             Fact("Time", formatTime(s.time, is24HourClock()), false, false)
@@ -1308,6 +1315,17 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                     ChoiceField("Debt", s.debts.find { it.id == s.debtId }?.name ?: "None", options,
                         supporting = if (s.type == TransactionType.EXPENSE) "Pays down a debt you owe" else "Repays money owed to you",
                         label = { it?.name ?: "None" }) { model.edit(debtId = it?.id) }
+                }
+                if (s.type == TransactionType.EXPENSE) {
+                    val today = remember { kotlin.time.Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date }
+                    val taggable = s.todos.filter { !it.endedBy(today) || it.id == s.todoId }
+                        .sortedWith(compareBy<Todo> { it.period }.thenBy { it.title.lowercase() })
+                    if (taggable.isNotEmpty() || s.todoId != null) {
+                        ChoiceField("To-do", s.todos.find { it.id == s.todoId }?.title ?: if (s.todoId != null) "Removed to-do" else "None",
+                            listOf<Todo?>(null) + taggable,
+                            supporting = "Counts toward that to-do in its period, whatever the category",
+                            label = { it?.let { todo -> "${todo.title} · ${todo.period.title()}" } ?: "None" }) { model.edit(todoId = it?.id) }
+                    }
                 }
             }
         }

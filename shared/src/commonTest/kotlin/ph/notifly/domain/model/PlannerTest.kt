@@ -1,0 +1,173 @@
+package ph.notifly.domain.model
+
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atTime
+import kotlinx.datetime.toInstant
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.time.Instant
+
+private val ZONE = TimeZone.of("Asia/Manila")
+private val EPOCH = Instant.fromEpochMilliseconds(0)
+private fun day(text: String) = LocalDate.parse(text)
+
+private val FUEL = Category(10, "[TEST] Fuel", TransactionType.EXPENSE)
+private val FUEL_PREMIUM = Category(11, "[TEST] Premium fuel", TransactionType.EXPENSE, parentId = 10)
+private val FOOD = Category(20, "[TEST] Food", TransactionType.EXPENSE)
+private val CATEGORIES = listOf(FUEL, FUEL_PREMIUM, FOOD)
+
+private fun spend(id: Long, minor: Long, on: String, categoryId: Long? = FUEL.id, category: String = "",
+                  status: TransactionStatus = TransactionStatus.CONFIRMED, accountId: Long = 1, at: LocalTime = LocalTime(12, 0),
+                  type: TransactionType = TransactionType.EXPENSE, todoId: Long? = null) =
+    Transaction(id = id, title = "[TEST] spend $id", amountMinor = minor, type = type, status = status, category = category,
+        categoryId = categoryId, occurredAt = day(on).atTime(at).toInstant(ZONE), sourceApp = null, captureId = null, accountId = accountId,
+        todoId = todoId)
+
+private fun todo(kind: TodoKind = TodoKind.CHECK, period: TodoPeriod = TodoPeriod.MONTHLY, startedOn: String = "2026-11-03",
+                 repeats: Boolean = true, categoryId: Long? = null, accountId: Long? = null, count: Int? = null,
+                 minEach: Long? = null, target: Long? = null, doneFor: LocalDate? = null) =
+    Todo(1, "[TEST] to-do", period, kind, categoryId, accountId, count, minEach, target, repeats, doneFor, day(startedOn), EPOCH)
+
+class PlannerTest {
+    @Test fun periodsStartOnMondayAndTheFirst() {
+        // 2026-11-03 is a Tuesday.
+        assertEquals(day("2026-11-03"), TodoPeriod.DAILY.start(day("2026-11-03")))
+        assertEquals(day("2026-11-02"), TodoPeriod.WEEKLY.start(day("2026-11-03")))
+        assertEquals(day("2026-11-08"), TodoPeriod.WEEKLY.end(day("2026-11-03")))
+        assertEquals(day("2026-11-02"), TodoPeriod.WEEKLY.start(day("2026-11-08")))
+        assertEquals(day("2026-11-01"), TodoPeriod.MONTHLY.start(day("2026-11-30")))
+        assertEquals(day("2028-02-29"), TodoPeriod.MONTHLY.end(day("2028-02-10")))
+    }
+
+    @Test fun oneOffsEndWithTheirPeriodAndRepeatingOnesNever() {
+        val oneOff = todo(period = TodoPeriod.WEEKLY, startedOn = "2026-11-03", repeats = false)
+        assertFalse(oneOff.endedBy(day("2026-11-08")))
+        assertTrue(oneOff.endedBy(day("2026-11-09")))
+        assertEquals(day("2026-11-02")..day("2026-11-08"), oneOff.windowOn(day("2026-12-25")))
+        val repeating = oneOff.copy(repeats = true)
+        assertFalse(repeating.endedBy(day("2027-01-01")))
+        assertEquals(day("2026-12-28")..day("2027-01-03"), repeating.windowOn(day("2027-01-01")))
+    }
+
+    @Test fun countingNeedsTheMinimumEachAndOnlyConfirmedCount() {
+        val promo = todo(TodoKind.SPEND_COUNT, categoryId = FUEL.id, count = 3, minEach = 50_000)
+        val rows = listOf(
+            spend(1, 50_000, "2026-11-01"),                                          // exactly the minimum counts
+            spend(2, 49_999, "2026-11-02"),                                          // a centavo short does not
+            spend(3, 80_000, "2026-11-03", status = TransactionStatus.NEEDS_REVIEW), // in review: shown, not counted
+            spend(4, 90_000, "2026-10-31"),                                          // last month
+            spend(5, 70_000, "2026-11-03", type = TransactionType.TRANSFER),         // transfers never count
+            spend(6, 60_000, "2026-11-04", categoryId = FOOD.id),                    // another category
+        )
+        val p = todoProgress(promo, rows, CATEGORIES, day("2026-11-05"), ZONE)
+        assertEquals(listOf(1L), p.counted.map { it.id })
+        assertEquals(listOf(3L), p.pending.map { it.id })
+        assertFalse(p.done)
+        assertEquals(2, p.countLeft)
+        assertEquals(0.333f, p.fraction)
+        val reached = todoProgress(promo, rows + spend(7, 50_000, "2026-11-05") + spend(8, 51_000, "2026-11-05"), CATEGORIES, day("2026-11-05"), ZONE)
+        assertTrue(reached.done)
+        assertEquals(1f, reached.fraction)
+    }
+
+    @Test fun totalsIncludeSubcategoriesAndNameOnlyRowsButNotOtherAccounts() {
+        val groceries = todo(TodoKind.SPEND_TOTAL, categoryId = FUEL.id, accountId = 1, target = 1_500_000)
+        val rows = listOf(
+            spend(1, 600_000, "2026-11-01"),
+            spend(2, 400_000, "2026-11-02", categoryId = FUEL_PREMIUM.id),
+            spend(3, 300_000, "2026-11-03", categoryId = null, category = "[test] fuel"),
+            spend(4, 900_000, "2026-11-03", accountId = 2),
+            spend(5, 100_000, "2026-11-03", categoryId = null, category = FOOD.name),
+        )
+        val p = todoProgress(groceries, rows, CATEGORIES, day("2026-11-05"), ZONE)
+        assertEquals(1_300_000, p.doneMinor)
+        assertEquals(200_000, p.leftMinor)
+        assertEquals(0.866f, p.fraction)
+        assertFalse(p.done)
+        assertTrue(todoProgress(groceries, rows + spend(6, 200_000, "2026-11-30"), CATEGORIES, day("2026-11-05"), ZONE).done)
+    }
+
+    @Test fun sharesStayExactForAmountsTooLargeToMultiply() {
+        val huge = 100_000_000_000_000_000L // ₱1 quadrillion: accepted, and ×1000 overflows a Long
+        val total = todo(TodoKind.SPEND_TOTAL, target = huge)
+        assertEquals(1f, todoProgress(total, listOf(spend(1, huge, "2026-11-03")), CATEGORIES, day("2026-11-05"), ZONE).fraction)
+        assertEquals(0.5f, todoProgress(total, listOf(spend(1, huge / 2, "2026-11-03")), CATEGORIES, day("2026-11-05"), ZONE).fraction)
+        assertEquals(0f, todoProgress(total, emptyList(), CATEGORIES, day("2026-11-05"), ZONE).fraction)
+        assertEquals(999, scaledShare(huge - 1, huge, 1000))
+        assertEquals(99, scaledShare(huge - 1, huge, 100))
+        assertEquals(499, scaledShare(Long.MAX_VALUE / 2, Long.MAX_VALUE, 1000))
+        assertEquals(1000, scaledShare(Long.MAX_VALUE, Long.MAX_VALUE, 1000))
+        assertEquals(1000, scaledShare(huge * 2, huge, 1000))
+        assertEquals(866, scaledShare(1_300_000, 1_500_000, 1000))
+        assertEquals(0, scaledShare(-5, huge, 1000))
+        assertEquals(0, scaledShare(5, 0, 1000))
+    }
+
+    @Test fun anExpenseLateOnTheLastDayCountsInTheLocalDay() {
+        val daily = todo(TodoKind.SPEND_COUNT, period = TodoPeriod.DAILY, count = 1)
+        val late = spend(1, 10_000, "2026-11-03", categoryId = null, at = LocalTime(23, 59))
+        assertTrue(todoProgress(daily, listOf(late), CATEGORIES, day("2026-11-03"), ZONE).done)
+        assertFalse(todoProgress(daily, listOf(late), CATEGORIES, day("2026-11-04"), ZONE).done)
+    }
+
+    @Test fun aTickLastsOnlyForThePeriodItWasGivenFor() {
+        val weekly = todo(period = TodoPeriod.WEEKLY, doneFor = day("2026-11-02"))
+        assertTrue(todoProgress(weekly, emptyList(), CATEGORIES, day("2026-11-08"), ZONE).done)
+        assertFalse(todoProgress(weekly, emptyList(), CATEGORIES, day("2026-11-09"), ZONE).done)
+    }
+
+    @Test fun aTaggedExpenseCountsWhateverItsCategoryOrAccountButOnlyInItsWindow() {
+        val promo = todo(TodoKind.SPEND_COUNT, categoryId = FUEL.id, accountId = 1, count = 5, minEach = 50_000)
+        val rows = listOf(
+            spend(1, 60_000, "2026-11-03", categoryId = FOOD.id, accountId = 2, todoId = 1),   // tagged: scope bypassed
+            spend(2, 40_000, "2026-11-03", categoryId = FOOD.id, todoId = 1),                  // tagged, under the minimum
+            spend(3, 60_000, "2026-10-31", todoId = 1),                                        // tagged, last month
+            spend(4, 60_000, "2026-11-03", type = TransactionType.TRANSFER, todoId = 1),       // tagged transfer
+            spend(5, 60_000, "2026-11-03", categoryId = FOOD.id, todoId = 2),                  // tagged elsewhere
+            spend(6, 60_000, "2026-11-04"),                                                    // untagged match
+        )
+        assertEquals(listOf(6L, 1L), todoProgress(promo, rows, CATEGORIES, day("2026-11-05"), ZONE).counted.map { it.id })
+    }
+
+    @Test fun aTaggedConfirmedExpenseTicksATickOffToDo() {
+        val bill = todo(period = TodoPeriod.MONTHLY)
+        val untagged = todoProgress(bill, listOf(spend(1, 169_900, "2026-11-03", categoryId = FOOD.id)), CATEGORIES, day("2026-11-05"), ZONE)
+        assertFalse(untagged.done)
+        val pending = todoProgress(bill, listOf(spend(1, 169_900, "2026-11-03", status = TransactionStatus.NEEDS_REVIEW, todoId = 1)),
+            CATEGORIES, day("2026-11-05"), ZONE)
+        assertFalse(pending.done)
+        assertEquals(1, pending.countPending)
+        val paid = todoProgress(bill, listOf(spend(1, 169_900, "2026-11-03", todoId = 1)), CATEGORIES, day("2026-11-05"), ZONE)
+        assertTrue(paid.done)
+        assertTrue(paid.doneByTag)
+        assertEquals(1f, paid.fraction)
+        assertFalse(todoProgress(bill, listOf(spend(1, 169_900, "2026-11-03", todoId = 1)), CATEGORIES, day("2026-12-01"), ZONE).done)
+    }
+
+    @Test fun validationRejectsMismatchedTargets() {
+        todo().validate()
+        todo(TodoKind.SPEND_COUNT, count = 5, minEach = 50_000).validate()
+        todo(TodoKind.SPEND_TOTAL, target = 1).validate()
+        assertFailsWith<IllegalArgumentException> { todo().copy(title = " ").validate() }
+        assertFailsWith<IllegalArgumentException> { todo().copy(title = "x".repeat(TODO_TITLE_MAX + 1)).validate() }
+        assertFailsWith<IllegalArgumentException> { todo(categoryId = FUEL.id).validate() }
+        assertFailsWith<IllegalArgumentException> { todo(TodoKind.SPEND_COUNT, count = 0).validate() }
+        assertFailsWith<IllegalArgumentException> { todo(TodoKind.SPEND_COUNT, count = TODO_COUNT_MAX + 1).validate() }
+        assertFailsWith<IllegalArgumentException> { todo(TodoKind.SPEND_COUNT, count = 2, minEach = 0).validate() }
+        assertFailsWith<IllegalArgumentException> { todo(TodoKind.SPEND_TOTAL, target = 0).validate() }
+        assertFailsWith<IllegalArgumentException> { todo(TodoKind.SPEND_TOTAL, target = 100, count = 2).validate() }
+    }
+
+    @Test fun notesNeedTextAndUseTheFirstLineWhenUntitled() {
+        val note = Note(title = "", body = "  Promo ends Friday\nSpend ₱500 on fuel", createdAt = EPOCH, updatedAt = EPOCH)
+        note.validate()
+        assertEquals("Promo ends Friday", note.heading)
+        assertFailsWith<IllegalArgumentException> { note.copy(body = " \n ").validate() }
+        assertFailsWith<IllegalArgumentException> { note.copy(body = "x".repeat(NOTE_BODY_MAX + 1)).validate() }
+    }
+}

@@ -30,6 +30,7 @@ fun TransactionEntity.toDomain() = Transaction(
     toApp = toApp,
     feeMinor = feeMinor,
     identifiers = decodeIdentifiers(identifiers),
+    todoId = todoId,
 )
 
 fun Transaction.toEntity() = TransactionEntity(
@@ -52,6 +53,7 @@ fun Transaction.toEntity() = TransactionEntity(
     toApp = toApp,
     feeMinor = feeMinor,
     identifiers = encodeIdentifiers(identifiers),
+    todoId = todoId,
 )
 
 fun RawCaptureEntity.toDomain() = RawCapture(

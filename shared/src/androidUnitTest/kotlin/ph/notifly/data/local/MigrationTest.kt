@@ -17,6 +17,67 @@ import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 class MigrationTest {
+    @Test fun upgradeFrom29AddsEmptyPlannerTablesAndKeepsGoals() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-29-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/29.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO goals(id,name,targetMinor,plan,cadence,remind,paused,createdAtMillis,startedOnDay) VALUES (1,'[TEST] Goal',100000,'BY_CONTRIBUTION','EVERY_PAYDAY',1,0,0,20000)")
+            sqlite.version = 29
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            assertEquals("[TEST] Goal", db.goalDao().byId(1)!!.name)
+            val dao = db.plannerDao()
+            assertEquals(emptyList(), dao.observeTodos().first())
+            assertEquals(emptyList(), dao.observeNotes().first())
+            val todoId = dao.upsertTodo(TodoEntity(title = "[TEST] Fuel promo", period = "MONTHLY", kind = "SPEND_COUNT", categoryId = 3,
+                accountId = null, targetCount = 5, minEachMinor = 50_000, targetMinor = null, repeats = true, doneForDay = null,
+                startedOnDay = 20_000, createdAtMillis = 1000))
+            dao.setDone(todoId, 20_001)
+            assertEquals(20_001, dao.todo(todoId)!!.doneForDay)
+            assertEquals(50_000, dao.todo(todoId)!!.toDomain().minEachMinor)
+            dao.upsertNote(NoteEntity(title = "", body = "[TEST] note", pinned = true, createdAtMillis = 1, updatedAtMillis = 2))
+            assertEquals("[TEST] note", dao.observeNotes().first().single().body)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
+    @Test fun upgradeFrom30LeavesTransactionsUntaggedAndStoresATag() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-30-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/30.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO accounts(id,name,nameKey,type,freeTransfer,balanceMinor,balanceAsOfMillis,archived,preferencesImported,excludedFromBalance) VALUES (1,'[TEST] Card','[test] card','CARD',0,0,0,0,1,0)")
+            sqlite.execSQL("INSERT INTO transactions(id,title,amountMinor,currency,type,status,category,occurredAtMillis,createdAtMillis,note,accountId) VALUES (7,'[TEST] Fuel',60000,'PHP','EXPENSE','CONFIRMED','Transport',1000,1000,'',1)")
+            sqlite.version = 30
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val dao = db.transactionDao()
+            val row = dao.byId(7)!!
+            assertEquals(null, row.todoId)
+            assertEquals(60_000, row.amountMinor)
+            dao.upsert(row.copy(todoId = 3))
+            assertEquals(3L, dao.byId(7)!!.toDomain().todoId)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
     @Test fun upgradeFrom24AddsEmptyGoalTablesAndKeepsDebts() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-24-${System.nanoTime()}.db"
