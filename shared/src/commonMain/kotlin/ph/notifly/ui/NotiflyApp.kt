@@ -685,7 +685,7 @@ fun NotiflyApp(
         val railExpanded = railState.targetValue == WideNavigationRailValue.Expanded
         // The rail carries the add action, so Transactions and Bills drop their own FAB beside it.
         val fabInRail = showRail && route in listOf("transactions", "bills")
-        val reviewCount by remember(transactions) { transactions.observeByStatus(TransactionStatus.NEEDS_REVIEW).map { it.size } }.collectAsState(0)
+        val reviewCount by remember(transactions) { transactions.observeAll().map { rows -> rows.count { it.status != TransactionStatus.CONFIRMED } } }.collectAsState(0)
         val draftCount by remember(ledger) { ledger.observeDrafts().map { it.size } }.collectAsState(0)
         val billCount by remember(bills) { bills.observeBills().combine(localToday(), ::billsNeedingAttention).flowOn(Dispatchers.Default) }.collectAsState(0)
         val debtCount by remember(debts, transactions) {

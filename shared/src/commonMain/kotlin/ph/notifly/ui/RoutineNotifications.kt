@@ -27,7 +27,7 @@ fun routineNotification(
     availableKinds: Set<RoutineNotificationKind> = RoutineNotificationKind.entries.toSet(),
 ): RoutineNotification? {
     if (lastRoutineDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.let { it >= today } == true) return null
-    val pending = rows.count { it.status == TransactionStatus.NEEDS_REVIEW } + drafts.size
+    val pending = rows.count { it.status != TransactionStatus.CONFIRMED } + drafts.size
     val monday = today.minus(today.dayOfWeek.ordinal, DateTimeUnit.DAY)
     val previousMonday = monday.minus(7, DateTimeUnit.DAY)
     if (settings.weeklySummary && RoutineNotificationKind.SUMMARY in availableKinds &&

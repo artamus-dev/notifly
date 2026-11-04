@@ -1,4 +1,13 @@
 <resources>
+    <string name="transaction_duplicate">Duplicate</string>
+    <string name="duplicate_review_title">Choose which transaction to keep</string>
+    <string name="duplicate_review_explanation">These records share an explicit Reference ID, amount and currency. Duplicate candidates are not counted. An already-confirmed record keeps counting until you resolve this group.</string>
+    <string name="duplicate_keep">Keep selected transaction</string>
+    <string name="duplicate_confirm_title">Keep this transaction?</string>
+    <string name="duplicate_confirm_body">The selected transaction will be confirmed. Other records in this group will be deleted using the usual bill and debt unlinking rules. Check each candidate before continuing. This cannot be undone.</string>
+    <string name="duplicate_resolve">Keep and delete others</string>
+    <string name="duplicate_cancel">Cancel</string>
+    <string name="duplicate_candidate_details">Selected candidate</string>
     <string name="bug_title">Report a bug</string>
     <string name="bug_intro">Tell us what went wrong so we can improve Notifly.</string>
     <string name="bug_description">What happened? (required)</string>

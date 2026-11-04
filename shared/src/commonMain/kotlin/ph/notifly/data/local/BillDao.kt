@@ -14,6 +14,7 @@ interface BillDao {
     @Query("SELECT * FROM bills WHERE id = :id") suspend fun byId(id: Long): BillEntity?
     @Query("SELECT * FROM bill_payments WHERE id = :id") suspend fun paymentById(id: Long): BillPaymentEntity?
     @Query("SELECT * FROM bill_payments WHERE billId = :id") suspend fun paymentsFor(id: Long): List<BillPaymentEntity>
+    @Query("SELECT status FROM transactions WHERE id = :id") suspend fun transactionStatus(id: Long): String?
     /** Returns one other confirmed bill with an exact app match and a case-insensitive name match, or null. */
     @Query("SELECT * FROM bills WHERE status = 'CONFIRMED' AND id != :excluding AND sourceApp = :sourceApp AND name = :name COLLATE NOCASE AND (repeats != 'ONCE' OR startsOnDay = :startsOnDay) LIMIT 1")
     suspend fun activeFrom(sourceApp: String, name: String, excluding: Long, startsOnDay: Long): BillEntity?
@@ -72,6 +73,9 @@ interface BillDao {
      */
     @androidx.room.Transaction
     suspend fun settle(billId: Long, dueOn: LocalDate, transactionId: Long?, settledAtMillis: Long): Long {
+        require(transactionId == null || transactionStatus(transactionId) != "DUPLICATE") {
+            "Resolve this duplicate group before linking a bill payment."
+        }
         val bill = byId(billId)?.toDomain() ?: return -1
         val paymentDays = paymentsFor(billId).map { it.dueOnDay }.toSet()
         val index = if (bill.repeat == ph.notifly.domain.model.BillRepeat.ONCE) {

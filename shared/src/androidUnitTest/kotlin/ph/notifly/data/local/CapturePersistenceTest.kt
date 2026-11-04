@@ -59,7 +59,8 @@ class CapturePersistenceTest {
             val (capture, tx) = leg("Maya", "com.maya", TransactionType.EXPENSE, 50000, now, "identifier-out")
             repository.recordParsed(capture.copy(identifiers = listOf(first)), tx.copy(identifiers = listOf(first)))
             val (incoming, inTx) = leg("MariBank", "com.maribank", TransactionType.INCOME, 50000, now + 30.seconds, "identifier-in")
-            repository.recordParsed(incoming.copy(identifiers = listOf(first, second)), inTx.copy(identifiers = listOf(first, second)))
+            // Distinct leg references still merge; an identical reference now requires explicit duplicate resolution.
+            repository.recordParsed(incoming.copy(identifiers = listOf(second)), inTx.copy(identifiers = listOf(second)))
             assertEquals(listOf(first, second), db.transactionDao().observeAll().first().single().toDomain().identifiers)
             val draft = CapturedDraft(title = "[TEST] unknown account", amountMinor = 10000,
                 type = TransactionType.EXPENSE, inbound = false, occurredAt = now, sourceApp = "com.test",
