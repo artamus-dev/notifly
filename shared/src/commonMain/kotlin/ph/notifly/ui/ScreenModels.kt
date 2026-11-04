@@ -558,6 +558,12 @@ class TransactionsModel(private val repository: TransactionRepository, private v
                         private val preferences: AppPreferences? = null,
                         computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
     val bulkCategories = ledger.observeCategories().guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val bulkAccounts = ledger.observeAccounts().map { it.filterNot { account -> account.archived } }.guarded()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val bulkBills = (bills?.observeBills() ?: flowOf(emptyList())).guarded()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val bulkPayments = (bills?.observePayments() ?: flowOf(emptyList())).guarded()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     private val sessionSearches = MutableStateFlow<List<String>>(emptyList())
     val recentSearches = preferences?.recentSearches?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()) ?: sessionSearches
     fun rememberSearch(value: String) = work {
@@ -627,10 +633,17 @@ class TransactionsModel(private val repository: TransactionRepository, private v
         val pending = rows.filter { it.status == TransactionStatus.NEEDS_REVIEW }
         if (pending.isEmpty() || !mutableBatchBusy.compareAndSet(false, true)) return work {}
         return work {
-            repository.atomically { pending.forEach { repository.upsert(it.copy(status = TransactionStatus.CONFIRMED)) } }
-            pending.forEach { recordConfirmation(it.sourceApp, it.type) }
+            val confirmed = repository.atomically {
+                val current = rows.distinctBy { it.id }.map { requireNotNull(repository.byId(it.id)) { "A selected transaction no longer exists. Select again." } }
+                val review = current.filter { it.status == TransactionStatus.NEEDS_REVIEW }
+                val all = repository.observeAll().first()
+                require(review.all { duplicateGroup(it, all).size == 1 }) { "Resolve matching reference groups individually before confirmation." }
+                review.forEach { repository.upsert(it.copy(status = TransactionStatus.CONFIRMED)) }
+                review
+            }
+            confirmed.forEach { recordConfirmation(it.sourceApp, it.type) }
             onDone()
-            mutableEvents.emit(UiEvent.Message("${pending.size} transactions confirmed"))
+            mutableEvents.emit(UiEvent.Message("${confirmed.size} transactions confirmed"))
         }.releasingBatch()
     }
     /**
@@ -660,6 +673,43 @@ class TransactionsModel(private val repository: TransactionRepository, private v
                 else "Category updated for $changed transaction${if (changed == 1) "" else "s"}"))
         }.releasingBatch()
     }
+    fun changeAccount(rows: List<Transaction>, accountId: Long, onDone: () -> Unit = {}): kotlinx.coroutines.Job {
+        if (rows.isEmpty() || !mutableBatchBusy.compareAndSet(false, true)) return work {}
+        return work {
+            val changed = repository.atomically {
+                require(ledger.observeAccounts().first().any { it.id == accountId && !it.archived }) { "Choose an active account." }
+                val current = rows.distinctBy { it.id }.map { requireNotNull(repository.byId(it.id)) { "A selected transaction no longer exists. Select again." } }
+                val compatible = current.filter { it.status == TransactionStatus.NEEDS_REVIEW && it.type != TransactionType.TRANSFER }
+                require(compatible.isNotEmpty()) { "Select income or expense transactions still in review. Transfers must be assigned individually." }
+                compatible.forEach { repository.upsert(it.copy(accountId = accountId)) }
+                compatible.size
+            }
+            onDone()
+            mutableEvents.emit(UiEvent.Message("Account assigned to $changed transactions; review status unchanged"))
+        }.releasingBatch()
+    }
+
+    fun assignBill(rows: List<Transaction>, billId: Long, onDone: () -> Unit = {}): kotlinx.coroutines.Job {
+        if (rows.size != 1 || !mutableBatchBusy.compareAndSet(false, true)) return work {}
+        return work {
+            val current = repository.atomically {
+                val transaction = requireNotNull(repository.byId(rows.single().id)) { "Transaction no longer exists." }
+                require(transaction.status == TransactionStatus.NEEDS_REVIEW && transaction.type == TransactionType.EXPENSE) { "Select one review expense." }
+                require(duplicateGroup(transaction, repository.observeAll().first()).size == 1) { "Resolve matching reference groups individually before assigning a bill." }
+                val repo = requireNotNull(bills) { "Bill assignment is unavailable." }
+                val bill = requireNotNull(repo.observeBills().first().find { it.id == billId && it.status == TransactionStatus.CONFIRMED }) { "Bill is no longer available." }
+                val due = requireNotNull(bill.nextDue) { "Bill has no unpaid occurrence." }
+                require(paymentCandidates(bill, due, listOf(transaction), repo.observePayments().first(), zone).isNotEmpty()) { "This transaction no longer matches that bill." }
+                check(repo.settle(bill.id, due, transaction.id) > 0) { "Bill occurrence is no longer available." }
+                repository.upsert(transaction.copy(status = TransactionStatus.CONFIRMED))
+                transaction
+            }
+            recordConfirmation(current.sourceApp, current.type)
+            onDone()
+            mutableEvents.emit(UiEvent.Message("Bill assigned and transaction confirmed"))
+        }.releasingBatch()
+    }
+
     /** Clears [batchBusy] only once the job completes, so [work]'s failure message is emitted before the batch reads as idle. */
     private fun kotlinx.coroutines.Job.releasingBatch() = apply { invokeOnCompletion { mutableBatchBusy.value = false } }
 }
@@ -1111,8 +1161,10 @@ data class BillsState(
     val summary = due.summary(today)
 }
 
+enum class BillReviewAction { DELETE, CONFIRM, ACCOUNT }
+
 class BillsModel(private val bills: BillRepository, private val transactions: TransactionRepository,
-                 ledger: LedgerRepository, private val preferences: AppPreferences, debts: DebtRepository? = null,
+                 private val ledger: LedgerRepository, private val preferences: AppPreferences, debts: DebtRepository? = null,
                  computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
     private val debtDues = debts?.let { repo ->
         combine(repo.observeDebts(), repo.observePayments(), transactions.observeAll(), localToday()) { d, p, t, today ->
@@ -1127,6 +1179,28 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
         .combine(preferences.billPromptDismissed) { s, dismissed -> s.copy(promptDismissed = dismissed) }
         .combine(localToday()) { s, day -> s.copy(today = day) }
         .flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BillsState())
+
+    val reviewAccounts = ledger.observeAccounts().map { it.filterNot { account -> account.archived } }.guarded()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val mutableReviewBusy = MutableStateFlow(false)
+    val reviewBusy = mutableReviewBusy.asStateFlow()
+    fun reviewBills(ids: Set<Long>, action: BillReviewAction, accountId: Long? = null, onDone: () -> Unit = {}): kotlinx.coroutines.Job {
+        if (ids.isEmpty() || !mutableReviewBusy.compareAndSet(false, true)) return work {}
+        return work {
+            transactions.atomically {
+                val current = bills.observeBills().first().associateBy { it.id }
+                val selected = ids.map { requireNotNull(current[it]?.takeIf { b -> b.status == TransactionStatus.NEEDS_REVIEW }) { "A selected bill changed. Select again." } }
+                if (action == BillReviewAction.ACCOUNT) require(ledger.observeAccounts().first().any { it.id == accountId && !it.archived }) { "Choose an active account." }
+                selected.forEach { bill -> when (action) {
+                    BillReviewAction.DELETE -> bills.delete(bill.id)
+                    BillReviewAction.CONFIRM -> bills.confirm(bill.id)
+                    BillReviewAction.ACCOUNT -> bills.save(bill.copy(accountId = accountId))
+                } }
+            }
+            onDone()
+            mutableEvents.emit(UiEvent.Message("${ids.size} bills updated"))
+        }.apply { invokeOnCompletion { mutableReviewBusy.value = false } }
+    }
 
     /** Asynchronously confirms or merges the bill and emits a success message; non-cancellation failures become UI messages. */
     fun confirm(bill: Bill) = work {

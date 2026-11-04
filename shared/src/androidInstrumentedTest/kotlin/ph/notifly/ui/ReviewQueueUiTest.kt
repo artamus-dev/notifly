@@ -1,0 +1,169 @@
+package ph.notifly.ui
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import ph.notifly.data.local.AppPreferences
+import ph.notifly.domain.model.*
+import ph.notifly.domain.repository.LedgerRepository
+import ph.notifly.ui.theme.NotiflyTheme
+import ph.notifly.ui.theme.ThemeMode
+import kotlin.time.Clock
+
+@RunWith(AndroidJUnit4::class)
+class ReviewQueueUiTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private fun prefs() = AppPreferences(object : DataStore<Preferences> {
+        private val state = MutableStateFlow(emptyPreferences())
+        override val data = state
+        override suspend fun updateData(transform: suspend (Preferences) -> Preferences) = transform(state.value).also { state.value = it }
+    })
+    private fun drafts() = MutableStateFlow((1L..2L).map { CapturedDraft(id = it, title = "[TEST] Draft $it",
+        amountMinor = 5_000, type = TransactionType.EXPENSE, inbound = false, occurredAt = Clock.System.now(), sourceApp = "[TEST] app") })
+    private fun ledger(source: DemoTransactions, drafts: MutableStateFlow<List<CapturedDraft>>) = object : LedgerRepository by DemoLedger(source) {
+        override fun observeDrafts() = drafts
+        override suspend fun deleteDraft(id: Long) { drafts.value = drafts.value.filterNot { it.id == id } }
+        override suspend fun confirmDraft(id: Long, transaction: Transaction): Long {
+            val saved = source.upsert(transaction)
+            deleteDraft(id)
+            return saved
+        }
+    }
+    private fun chooseAccount(name: String) {
+        compose.onNodeWithText("Choose an active account").performClick()
+        compose.onNodeWithText(name).performClick()
+    }
+
+    @Test fun draftDeletePrunesMissingRowsAndCancellationKeepsData() {
+        val source = DemoTransactions(emptyList())
+        val drafts = drafts()
+        val ledger = ledger(source, drafts)
+        val model = LedgerSettingsModel(ledger, DemoAllowList(), source)
+        compose.setContent { NotiflyTheme { AccountReviewScreen(model) } }
+        compose.waitUntil(5_000) { model.state.value.loaded }
+        compose.onNodeWithText("Select all").performScrollTo().performClick()
+        compose.onNodeWithText("2 selected").assertExists()
+        runBlocking { ledger.deleteDraft(2) }
+        compose.waitUntil(5_000) { model.state.value.drafts.size == 1 }
+        compose.onNodeWithText("1 selected").assertExists()
+        compose.onNodeWithContentDescription("Delete selected drafts").performClick()
+        compose.onNodeWithText("Delete 1 drafts?").assertExists()
+        compose.onNodeWithText("Cancel").performClick()
+        assertEquals(1, drafts.value.size)
+        compose.onNodeWithContentDescription("Delete selected drafts").performClick()
+        compose.onNodeWithText("Delete").performClick()
+        compose.waitUntil(5_000) { model.state.value.drafts.isEmpty() }
+        compose.onNodeWithText("No drafts need account assignment.").assertExists()
+    }
+
+    @Test fun darkLargeTextDraftAssignmentExplicitlyConfirms() {
+        val source = DemoTransactions(emptyList())
+        val drafts = drafts()
+        val model = LedgerSettingsModel(ledger(source, drafts), DemoAllowList(), source)
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1.5f)) {
+                NotiflyTheme(themeMode = ThemeMode.DARK) { AccountReviewScreen(model) }
+            }
+        }
+        compose.waitUntil(5_000) { model.state.value.loaded }
+        compose.onNodeWithText("Select all").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Assign selected drafts").performClick()
+        chooseAccount(model.state.value.accounts.first { !it.archived }.name)
+        compose.onNodeWithText("Assign and confirm").performClick()
+        compose.waitUntil(5_000) { model.state.value.drafts.isEmpty() }
+        assertEquals(2, runBlocking { source.observeAll().first() }.size)
+        assertTrue(runBlocking { source.observeAll().first() }.all { it.status == TransactionStatus.CONFIRMED })
+    }
+
+    @Test fun transferOnlyDraftSelectionCannotBeAssignedInBulk() {
+        val source = DemoTransactions(emptyList())
+        val drafts = drafts().also { it.value = listOf(it.value.first().copy(type = TransactionType.TRANSFER, toAccountId = 2)) }
+        val model = LedgerSettingsModel(ledger(source, drafts), DemoAllowList(), source)
+        compose.setContent { NotiflyTheme { AccountReviewScreen(model) } }
+        compose.waitUntil(5_000) { model.state.value.loaded }
+        compose.onNodeWithText("Select all").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Assign selected drafts").performClick()
+        chooseAccount(model.state.value.accounts.first { !it.archived }.name)
+        compose.onNodeWithText("Assign and confirm").assertIsNotEnabled()
+        compose.onNodeWithText("Cancel").performClick()
+        assertEquals(1, drafts.value.size)
+        assertTrue(runBlocking { source.observeAll().first() }.isEmpty())
+    }
+
+    @Test fun billAssignmentStaysInReviewUntilExplicitConfirmation() {
+        val source = DemoTransactions(emptyList())
+        val bills = DemoBills()
+        val now = Clock.System.now()
+        val day = now.toLocalDateTime(TimeZone.currentSystemDefault()).date
+        runBlocking {
+            bills.observeBills().first().forEach { bills.delete(it.id) }
+            (1..2).forEach { bills.save(Bill(name = "[TEST] Bill $it", amountMinor = 10_000,
+                startsOn = day, repeat = BillRepeat.MONTHLY, status = TransactionStatus.NEEDS_REVIEW, createdAt = now)) }
+        }
+        val model = BillsModel(bills, source, DemoLedger(source, bills), prefs())
+        compose.setContent { NotiflyTheme { BillReviewScreen(model) } }
+        compose.waitUntil(5_000) { model.state.value.loaded && model.reviewAccounts.value.size > 1 }
+        compose.onNodeWithText("Select all").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Assign account to bills").performClick()
+        val account = model.reviewAccounts.value.first { it.id == 2L }
+        chooseAccount(account.name)
+        compose.onNodeWithText("Assign").performClick()
+        compose.waitUntil(5_000) { model.state.value.bills.all { it.accountId == 2L } }
+        assertTrue(model.state.value.bills.all { it.status == TransactionStatus.NEEDS_REVIEW })
+        compose.onNodeWithText("Select all").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Confirm selected bills").performClick()
+        compose.waitUntil(5_000) { model.state.value.detected.isEmpty() }
+        assertTrue(runBlocking { bills.observePayments().first() }.isEmpty())
+    }
+
+    @Test fun transactionAccountAssignmentAndSingleCompatibleBillLink() {
+        val now = Clock.System.now()
+        val source = DemoTransactions((1L..2L).map { Transaction(it, "[TEST] Expense $it", 10_000,
+            type = TransactionType.EXPENSE, status = TransactionStatus.NEEDS_REVIEW, category = "Other",
+            occurredAt = now, sourceApp = null, captureId = null, accountId = 1) })
+        val bills = DemoBills()
+        val day = now.toLocalDateTime(TimeZone.currentSystemDefault()).date
+        val billId = runBlocking { bills.save(Bill(name = "[TEST] Match", amountMinor = 10_000,
+            startsOn = day, repeat = BillRepeat.MONTHLY, status = TransactionStatus.CONFIRMED, createdAt = now)) }
+        val model = TransactionsModel(source, DemoLedger(source, bills), bills, initialFilters = TransactionFilters(needsReview = true))
+        compose.setContent { NotiflyTheme { TransactionsScreen(model) } }
+        compose.waitUntil(5_000) { model.state.value.rows.size == 2 && model.bulkAccounts.value.size > 1 }
+        compose.onNode(hasContentDescription("[TEST] Expense 1", substring = true) and hasContentDescription("Needs review", substring = true)).performTouchInput { longClick() }
+        compose.onNodeWithContentDescription("Select all").performClick()
+        compose.onNodeWithContentDescription("More transaction actions").performClick()
+        compose.onNodeWithText("Assign bill").performClick()
+        compose.onNodeWithText("No compatible bill occurrence for this selection.").assertExists()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithContentDescription("More transaction actions").performClick()
+        compose.onNodeWithText("Assign account").performClick()
+        chooseAccount(model.bulkAccounts.value.first { it.id == 2L }.name)
+        compose.onNodeWithText("Assign").performClick()
+        compose.waitUntil(5_000) { runBlocking { source.observeAll().first() }.all { it.accountId == 2L } && !model.batchBusy.value }
+        assertTrue(runBlocking { source.observeAll().first() }.all { it.status == TransactionStatus.NEEDS_REVIEW })
+        compose.onNode(hasContentDescription("[TEST] Expense 1", substring = true) and hasContentDescription("Needs review", substring = true)).performTouchInput { longClick() }
+        compose.onNodeWithContentDescription("More transaction actions").performClick()
+        compose.onNodeWithText("Assign bill").performClick()
+        compose.onNodeWithText("Choose a bill").performClick()
+        compose.onNodeWithText("[TEST] Match · $day").performClick()
+        compose.onNodeWithText("Assign bill and confirm").performClick()
+        compose.waitUntil(5_000) { runBlocking { source.byId(1) }?.status == TransactionStatus.CONFIRMED }
+        assertEquals(1L, runBlocking { bills.observePayments().first().single { it.billId == billId } }.transactionId)
+        assertEquals(TransactionStatus.NEEDS_REVIEW, runBlocking { source.byId(2) }!!.status)
+    }
+}

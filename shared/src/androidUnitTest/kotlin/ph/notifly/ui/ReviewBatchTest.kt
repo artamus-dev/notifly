@@ -1,0 +1,212 @@
+package ph.notifly.ui
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.lifecycle.viewModelScope
+import androidx.room.Room
+import androidx.sqlite.driver.AndroidSQLiteDriver
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.test.*
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import ph.notifly.data.local.AppDatabase
+import ph.notifly.data.local.AppPreferences
+import ph.notifly.data.local.toEntity
+import ph.notifly.domain.model.*
+import ph.notifly.domain.repository.*
+import kotlin.test.*
+import kotlin.time.Clock
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+class ReviewBatchTest {
+    private val models = mutableListOf<ScreenModel>()
+    private fun <T : ScreenModel> track(model: T) = model.also { models += it }
+    private fun check(block: suspend (LedgerHarness) -> Unit) = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val h = LedgerHarness(Room.inMemoryDatabaseBuilder<AppDatabase>(ApplicationProvider.getApplicationContext())
+            .setDriver(AndroidSQLiteDriver()).build())
+        try {
+            h.seed()
+            h.ledger.saveAccount(Account(2, "[TEST] Second", AccountType.WALLET))
+            block(h)
+        } finally { models.forEach { it.viewModelScope.cancel() }; h.close(); Dispatchers.resetMain() }
+    }
+    private fun prefs() = AppPreferences(object : DataStore<Preferences> {
+        private val state = MutableStateFlow(emptyPreferences())
+        override val data = state
+        override suspend fun updateData(transform: suspend (Preferences) -> Preferences) = transform(state.value).also { state.value = it }
+    })
+    private suspend fun transaction(h: LedgerHarness, title: String = "[TEST] Expense"): Transaction {
+        val id = h.transactions.upsert(Transaction(title = title, amountMinor = 10_000, type = TransactionType.EXPENSE,
+            status = TransactionStatus.NEEDS_REVIEW, category = "Other", occurredAt = Clock.System.now(),
+            sourceApp = null, captureId = null, accountId = 1))
+        return h.transactions.byId(id)!!
+    }
+    private suspend fun bill(h: LedgerHarness, name: String, status: TransactionStatus = TransactionStatus.NEEDS_REVIEW): Bill {
+        val now = Clock.System.now()
+        val id = h.bills.save(Bill(name = name, amountMinor = 10_000, accountId = 1,
+            startsOn = now.toLocalDateTime(TimeZone.currentSystemDefault()).date,
+            repeat = BillRepeat.MONTHLY, status = status, createdAt = now))
+        return h.bills.observeBills().first().single { it.id == id }
+    }
+
+    @Test fun accountAssignmentKeepsReviewStatusAndRejectsStaleSelection() = check { h ->
+        val first = transaction(h)
+        val second = transaction(h, "[TEST] Second")
+        val model = track(TransactionsModel(h.transactions, h.ledger))
+        model.changeAccount(listOf(first, second), 2).join()
+        assertEquals(listOf(2L, 2L), h.transactions.observeAll().first().map { it.accountId })
+        assertTrue(h.transactions.observeAll().first().all { it.status == TransactionStatus.NEEDS_REVIEW })
+        assertEquals(0L, h.transactions.observeConfirmedNetMinor().first())
+        h.transactions.delete(second.id)
+        var done = false
+        model.changeAccount(listOf(first, second), 1) { done = true }.join()
+        assertFalse(done)
+        assertEquals(2L, h.transactions.byId(first.id)!!.accountId)
+        model.confirmAll(listOf(first, second)).join()
+        assertNull(h.transactions.byId(second.id))
+        assertEquals(TransactionStatus.NEEDS_REVIEW, h.transactions.byId(first.id)!!.status)
+    }
+
+    @Test fun assignmentFailureRollsBackAndRepeatedTapIsIgnored() = check { h ->
+        val rows = listOf(transaction(h), transaction(h, "[TEST] Second"))
+        var writes = 0
+        val failing = object : TransactionRepository by h.transactions {
+            override suspend fun upsert(transaction: Transaction): Long {
+                check(++writes != 2) { "[TEST] second write failed" }
+                return h.transactions.upsert(transaction)
+            }
+        }
+        val failedModel = track(TransactionsModel(failing, h.ledger))
+        var done = 0
+        failedModel.changeAccount(rows, 2) { done++ }.join()
+        assertEquals(0, done)
+        assertTrue(h.transactions.observeAll().first().all { it.accountId == 1L })
+        val gate = CompletableDeferred<Unit>()
+        val waiting = object : TransactionRepository by h.transactions {
+            override suspend fun <T> atomically(block: suspend () -> T): T { gate.await(); return h.transactions.atomically(block) }
+        }
+        val model = track(TransactionsModel(waiting, h.ledger))
+        val first = model.changeAccount(rows, 2) { done++ }
+        val second = model.changeAccount(rows, 2) { done++ }
+        assertTrue(model.batchBusy.value)
+        gate.complete(Unit)
+        first.join(); second.join()
+        assertEquals(1, done)
+        assertFalse(model.batchBusy.value)
+    }
+
+    @Test fun draftAssignmentSkipsTransfersAndFailureRestoresConsumedDrafts() = check { h ->
+        val first = h.draft()
+        val second = h.draft()
+        val transfer = h.db.ledgerDao().insertDraft(h.db.ledgerDao().draft(first)!!.copy(id = 0, type = "TRANSFER", toAccountId = 2))
+        var writes = 0
+        val failing = object : LedgerRepository by h.ledger {
+            override suspend fun confirmDraft(id: Long, transaction: Transaction): Long {
+                check(++writes != 2) { "[TEST] failed confirmation" }
+                return h.ledger.confirmDraft(id, transaction)
+            }
+        }
+        val model = track(LedgerSettingsModel(failing, h.apps, h.transactions))
+        var done = false
+        model.reviewDrafts(setOf(first, second), 2) { done = true }.join()
+        assertFalse(done)
+        assertEquals(3, h.ledger.observeDrafts().first().size)
+        assertTrue(h.transactions.observeAll().first().isEmpty())
+        val success = track(LedgerSettingsModel(h.ledger, h.apps, h.transactions))
+        success.reviewDrafts(setOf(first, second, transfer), 2).join()
+        assertEquals(listOf(transfer), h.ledger.observeDrafts().first().map { it.id })
+        assertEquals(2, h.transactions.observeAll().first().size)
+        assertTrue(h.transactions.observeAll().first().all { it.accountId == 2L && it.status == TransactionStatus.CONFIRMED })
+        success.reviewDrafts(setOf(transfer)).join()
+        assertTrue(h.ledger.observeDrafts().first().isEmpty())
+    }
+
+    @Test fun billReviewAssignmentKeepsReviewAndDeletionFailureRollsBack() = check { h ->
+        val first = bill(h, "[TEST] First")
+        val second = bill(h, "[TEST] Second")
+        val model = track(BillsModel(h.bills, h.transactions, h.ledger, prefs()))
+        model.reviewBills(setOf(first.id, second.id), BillReviewAction.ACCOUNT, 2).join()
+        assertTrue(h.bills.observeBills().first().all { it.accountId == 2L && it.status == TransactionStatus.NEEDS_REVIEW })
+        var deletes = 0
+        val failing = object : BillRepository by h.bills {
+            override suspend fun delete(id: Long) { check(++deletes != 2) { "[TEST] failed delete" }; h.bills.delete(id) }
+        }
+        val failed = track(BillsModel(failing, h.transactions, h.ledger, prefs()))
+        var done = false
+        failed.reviewBills(setOf(first.id, second.id), BillReviewAction.DELETE) { done = true }.join()
+        assertFalse(done)
+        assertEquals(2, h.bills.observeBills().first().size)
+        model.reviewBills(setOf(first.id, second.id), BillReviewAction.CONFIRM).join()
+        assertTrue(h.bills.observeBills().first().all { it.status == TransactionStatus.CONFIRMED })
+        assertTrue(h.bills.observePayments().first().isEmpty())
+        assertEquals(0L, h.transactions.observeConfirmedNetMinor().first())
+        done = false
+        model.reviewBills(setOf(first.id), BillReviewAction.DELETE) { done = true }.join()
+        assertFalse(done) // No longer in the visible review scope.
+    }
+
+    @Test fun billLinkRollbackAndExplicitConfirmation() = check { h ->
+        val row = transaction(h).copy(identifiers = listOf(NotificationIdentifier(IdentifierType.REFERENCE, "[TEST] unique")))
+        h.transactions.upsert(row)
+        val due = bill(h, "[TEST] Bill", TransactionStatus.CONFIRMED)
+        val failing = object : TransactionRepository by h.transactions {
+            override suspend fun upsert(transaction: Transaction): Long = error("[TEST] failed save")
+        }
+        val failed = track(TransactionsModel(failing, h.ledger, h.bills))
+        failed.assignBill(listOf(row), due.id).join()
+        assertTrue(h.bills.observePayments().first().isEmpty())
+        assertEquals(TransactionStatus.NEEDS_REVIEW, h.transactions.byId(row.id)!!.status)
+        val model = track(TransactionsModel(h.transactions, h.ledger, h.bills))
+        model.assignBill(listOf(row), due.id).join()
+        assertEquals(row.id, h.bills.observePayments().first().single().transactionId)
+        assertEquals(TransactionStatus.CONFIRMED, h.transactions.byId(row.id)!!.status)
+    }
+
+    @Test fun referencedRowsCannotBypassReviewAndEmptySelectionsDoNothing() = check { h ->
+        val original = transaction(h)
+        h.transactions.upsert(original.copy(identifiers = listOf(NotificationIdentifier(IdentifierType.REFERENCE, "[TEST] reference"))))
+        val other = transaction(h, "[TEST] matching reference")
+        h.transactions.upsert(other.copy(identifiers = listOf(NotificationIdentifier(IdentifierType.REFERENCE, "[TEST] reference"))))
+        val row = h.transactions.byId(original.id)!!
+        val model = track(TransactionsModel(h.transactions, h.ledger, h.bills))
+        model.confirmAll(listOf(row)).join()
+        assertEquals(TransactionStatus.NEEDS_REVIEW, h.transactions.byId(row.id)!!.status)
+        assertTrue(h.db.transactionDao().pendingChanges().isEmpty())
+        var done = false
+        model.changeAccount(emptyList(), 2) { done = true }.join()
+        model.assignBill(emptyList(), 1) { done = true }.join()
+        val drafts = track(LedgerSettingsModel(h.ledger, h.apps, h.transactions))
+        drafts.reviewDrafts(emptySet()) { done = true }.join()
+        val bills = track(BillsModel(h.bills, h.transactions, h.ledger, prefs()))
+        bills.reviewBills(emptySet(), BillReviewAction.DELETE) { done = true }.join()
+        assertFalse(done)
+    }
+
+    @Test fun uniqueDraftReferenceIsAllowedButMatchingCaptureDoesNotConfirmAgain() = check { h ->
+        val baseId = h.draft()
+        val template = h.db.ledgerDao().draft(baseId)!!
+        val encoded = Transaction(title = "[TEST] reference", amountMinor = template.amountMinor, type = TransactionType.EXPENSE,
+            status = TransactionStatus.NEEDS_REVIEW, category = "Other", occurredAt = Clock.System.now(),
+            sourceApp = null, captureId = null, accountId = 1,
+            identifiers = listOf(NotificationIdentifier(IdentifierType.REFERENCE, "[TEST] unique draft"))).toEntity().identifiers
+        val first = h.db.ledgerDao().insertDraft(template.copy(id = 0, identifiers = encoded))
+        val model = track(LedgerSettingsModel(h.ledger, h.apps, h.transactions))
+        model.reviewDrafts(setOf(first), 2).join()
+        assertNull(h.db.ledgerDao().draft(first))
+        assertEquals(1, h.transactions.observeAll().first().size)
+        val matching = h.db.ledgerDao().insertDraft(template.copy(id = 0, identifiers = encoded))
+        var done = false
+        model.reviewDrafts(setOf(matching), 2) { done = true }.join()
+        assertFalse(done)
+        assertNotNull(h.db.ledgerDao().draft(matching))
+        assertEquals(1, h.transactions.observeAll().first().size)
+    }
+}
