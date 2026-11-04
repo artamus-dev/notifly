@@ -44,6 +44,11 @@ class TransactionRepositoryImpl(
         return dao.saveLocally(transaction.toEntity())
     }
 
+    override suspend fun split(expected: Transaction, minor: Long): Long {
+        ledger?.initialize()
+        return dao.splitLocally(expected, minor)
+    }
+
     /**
      * Reverses linked bill settlements when a bill DAO is available, then deletes the transaction locally.
      * Confirmed transactions queue a sync deletion. Storage failures propagate; bill updates may already

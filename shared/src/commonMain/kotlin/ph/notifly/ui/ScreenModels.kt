@@ -896,6 +896,27 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
             feeError = null, debtId = keptDebt, todoId = todoId.takeIf { type == TransactionType.EXPENSE },
             accountError = null, toAccountError = null, error = null, titleError = null, amountError = null, dateError = null, timeError = null)
     }
+    fun splitTransaction(minor: Long) {
+        val s = state.value
+        val original = s.original ?: return
+        if (!s.ready || s.saving || s.dirty) return
+        mutableState.value = s.copy(saving = true)
+        work {
+            try {
+                require(s.debtId == null) { "Linked debt transactions cannot be split." }
+                val zone = TimeZone.currentSystemDefault()
+                val day = Clock.System.now().toLocalDateTime(zone).date
+                require(s.todos.filter { it.kind == TodoKind.SPEND_COUNT }.none {
+                    val progress = todoProgress(it, listOf(original), s.categories, day, zone)
+                    progress.counted.isNotEmpty() || progress.pending.isNotEmpty()
+                }) { "This purchase contributes to a count-based to-do and cannot be split." }
+                val id = repository.split(original, minor)
+                discardSavedDraft()
+                mutableEvents.emit(UiEvent.Navigate("edit/$id"))
+            } finally { mutableState.value = state.value.copy(saving = false) }
+        }
+    }
+
     /**
      * Validates the editor fields and asynchronously saves a confirmed transaction, then navigates
      * to Transactions, or to Bills after linking a bill payment. Bill payments offer Undo that removes

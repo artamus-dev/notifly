@@ -126,6 +126,14 @@ class DemoTransactions(initial: List<Transaction> = listOf(
             .take(limit)
     }
     override suspend fun byId(id: Long) = rows.value.find { it.id == id }
+    override suspend fun split(expected: Transaction, minor: Long): Long {
+        require(rows.value.firstOrNull { it.id == expected.id } == expected) { "Transaction changed. Reopen it before splitting." }
+        val part = expected.splitPart(minor)
+        val id = maxOf(nextId, (rows.value.maxOfOrNull { it.id } ?: 0) + 1)
+        nextId = id + 1
+        rows.value = rows.value.map { if (it.id == expected.id) it.copy(amountMinor = it.amountMinor - minor) else it } + part.copy(id = id)
+        return id
+    }
     override suspend fun importTransactions(transactions: List<Transaction>, onProgress: suspend (Int) -> Unit): Int {
         onProgress(0)
         val known = rows.value.map { it.copy(id = 0, captureId = null, status = TransactionStatus.NEEDS_REVIEW, identifiers = null) }.toMutableSet()

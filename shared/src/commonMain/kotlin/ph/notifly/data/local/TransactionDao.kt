@@ -8,6 +8,10 @@ import androidx.room.OnConflictStrategy
 import kotlinx.coroutines.flow.Flow
 import ph.notifly.domain.model.disbursementType
 import ph.notifly.domain.model.paymentType
+import ph.notifly.domain.model.splitPart
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import ph.notifly.domain.model.todoProgress
 
 @Dao
 interface TransactionDao {
@@ -66,6 +70,29 @@ interface TransactionDao {
     suspend fun debtPaymentDirections(id: Long): List<String>
     @Query("SELECT direction FROM debts WHERE disbursementTransactionId = :id")
     suspend fun debtDisbursementDirections(id: Long): List<String>
+
+    @Query("SELECT COUNT(*) FROM bill_payments WHERE transactionId = :id")
+    suspend fun billLinks(id: Long): Int
+    @Query("SELECT * FROM todos WHERE kind = 'SPEND_COUNT'")
+    suspend fun countingTodos(): List<TodoEntity>
+    @Query("SELECT * FROM categories") suspend fun splitCategories(): List<CategoryEntity>
+
+    @androidx.room.Transaction
+    suspend fun splitLocally(expected: ph.notifly.domain.model.Transaction, minor: Long): Long {
+        require(byId(expected.id)?.toDomain() == expected) { "Transaction changed. Reopen it before splitting." }
+        val part = expected.splitPart(minor)
+        require(billLinks(expected.id) == 0 && debtPaymentDirections(expected.id).isEmpty() &&
+            debtDisbursementDirections(expected.id).isEmpty()) { "Linked bill or debt transactions cannot be split." }
+        val zone = TimeZone.currentSystemDefault()
+        val day = kotlin.time.Clock.System.now().toLocalDateTime(zone).date
+        val categories = splitCategories().map { it.toDomain() }
+        require(countingTodos().none {
+            val progress = todoProgress(it.toDomain(), listOf(expected), categories, day, zone)
+            progress.counted.isNotEmpty() || progress.pending.isNotEmpty()
+        }) { "This purchase contributes to a count-based to-do and cannot be split." }
+        saveLocally(expected.copy(amountMinor = expected.amountMinor - minor).toEntity())
+        return saveLocally(part.toEntity())
+    }
 
     suspend fun categoryForName(name: String, type: String): CategoryEntity {
         val key = name.trim().lowercase()

@@ -1166,7 +1166,7 @@ internal fun DateTimeFields(date: String, time: String, onDate: (String) -> Unit
 
 /** Read-only facts of a confirmed transaction; nothing renders until it loads. */
 @Composable
-private fun TransactionDetails(s: EditorState, appLabels: Map<String, String>, modifier: Modifier, duplicate: () -> Unit, delete: () -> Unit) {
+private fun TransactionDetails(s: EditorState, appLabels: Map<String, String>, modifier: Modifier, duplicate: () -> Unit, split: () -> Unit, delete: () -> Unit) {
     val t = s.original ?: return
     val local = t.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault())
     fun accountName(id: Long?) = s.accounts.find { it.id == id }?.name.orEmpty()
@@ -1194,6 +1194,7 @@ private fun TransactionDetails(s: EditorState, appLabels: Map<String, String>, m
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = Space.sm))
             }
             TextButton(onClick = duplicate, modifier = Modifier.padding(top = Space.lg)) { Text("Duplicate transaction") }
+            TextButton(onClick = split, enabled = !s.saving, modifier = Modifier.heightIn(min = 48.dp)) { Text("Split transaction") }
             TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = delete, modifier = Modifier.padding(top = Space.lg)) {
                 Text("Delete transaction")
             }
@@ -1222,6 +1223,8 @@ fun EditorScreen(model: EditorModel, appLabels: Map<String, String> = emptyMap()
 private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, String> = emptyMap()) {
     val s by model.state.collectAsState()
     var delete by rememberSaveable { mutableStateOf(false) }
+    var split by rememberSaveable { mutableStateOf(false) }
+    var splitAmount by rememberSaveable { mutableStateOf("") }
     var sourceExpanded by rememberSaveable { mutableStateOf(false) }
     val titleFocus = remember { FocusRequester() }
     val amountFocus = remember { FocusRequester() }
@@ -1250,7 +1253,7 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
             Button(onClick = model::startEditing, enabled = s.original != null, modifier = WideButton) {
                 Text(if (s.type == TransactionType.TRANSFER) "Edit transfer" else "Edit transaction")
             }
-        }) { contentModifier -> TransactionDetails(s, appLabels, contentModifier, { s.original?.let { model.navigate("duplicate/${it.id}") } }) { delete = true } }
+        }) { contentModifier -> TransactionDetails(s, appLabels, contentModifier, { s.original?.let { model.navigate("duplicate/${it.id}") } }, { split = true }) { delete = true } }
     } else StickyActionScaffold(actions = {
             // Confirming is the one moment money starts to count, so it takes the confirmed tick's colour.
             Button(onClick = model::save, enabled = saveEnabled, modifier = WideButton,
@@ -1400,6 +1403,7 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
         }
         if (s.original != null) item {
             TextButton(enabled = !s.saving && !s.dirty, onClick = { model.navigate("duplicate/${s.original!!.id}") }) { Text("Duplicate transaction") }
+            TextButton(enabled = !s.saving && !s.dirty, onClick = { split = true }) { Text("Split transaction") }
         }
         if (s.original != null) item {
             TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { delete = true }) {
@@ -1407,6 +1411,23 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
             }
         }
     }
+    }
+    if (split) {
+        val amount = parseAmountMinor(splitAmount)
+        val original = s.original
+        val eligible = original != null && original.type != TransactionType.TRANSFER && original.todoId == null &&
+            original.identifiers.isNullOrEmpty() && s.debtId == null
+        AlertDialog(onDismissRequest = { split = false }, title = { Text("Split transaction") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
+                Text("Move part of the original amount into a new transaction. The total and review status stay the same. Bill/debt links, transfers, to-do tags, identifiers and purchases contributing to count-based to-dos are not supported.")
+                MoneyField(splitAmount, { splitAmount = it }, label = { Text("Amount to split off") })
+                if (amount != null && original != null && amount < original.amountMinor)
+                    Text("Original remainder: ${money(original.amountMinor - amount)}")
+                else Text("Enter an amount above zero and below the original amount.")
+            } },
+            confirmButton = { TextButton(enabled = eligible && !s.saving && amount != null && amount < (original?.amountMinor ?: 0),
+                onClick = { amount?.let(model::splitTransaction); split = false; splitAmount = "" }) { Text("Split") } },
+            dismissButton = { TextButton(onClick = { split = false }) { Text("Cancel") } })
     }
     if (delete) AlertDialog(onDismissRequest = { delete = false }, title = { Text("Delete transaction?") },
         text = { Text("You can undo this immediately after deleting.") },
