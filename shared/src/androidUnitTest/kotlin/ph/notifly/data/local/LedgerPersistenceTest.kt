@@ -210,6 +210,26 @@ class LedgerPersistenceTest {
         } finally { db.close() }
     }
 
+    @Test fun deletingCategoryPreservesTodoScopeAndRequiresReplacement() = runTest {
+        val db = database()
+        try {
+            db.seedTestAccounts()
+            val dao = db.ledgerDao()
+            val source = dao.saveCategory(Category(name = "[TEST] Promo", type = TransactionType.EXPENSE))
+            val destination = dao.categories().first { it.name == "Food" && it.type == "EXPENSE" }.id
+            val now = Clock.System.now()
+            val day = kotlinx.datetime.LocalDate(2026, 11, 4)
+            val todoId = db.plannerDao().upsertTodo(Todo(title = "[TEST] Spending", period = TodoPeriod.MONTHLY,
+                kind = TodoKind.SPEND_TOTAL, categoryId = source, targetMinor = 100,
+                startedOn = day, createdAt = now).toEntity())
+            assertFailsWith<IllegalArgumentException> { dao.deleteCategory(source, null) }
+            assertNotNull(dao.categoryById(source))
+            dao.deleteCategory(source, destination)
+            assertEquals(destination, db.plannerDao().todo(todoId)!!.categoryId)
+            assertNull(dao.categoryById(source))
+        } finally { db.close() }
+    }
+
     @Test fun unresolvedDraftsSurviveRawExpiryAndConfirmExactlyOnce() = runTest {
         val db = database()
         try {

@@ -86,6 +86,9 @@ interface LedgerDao : TransactionDao {
     @Query("UPDATE transactions SET categoryId = :destinationId, category = :destinationName WHERE type = :type AND (categoryId = :id OR (categoryId IS NULL AND category = :sourceName COLLATE NOCASE))")
     suspend fun moveCategoryTransactions(id: Long, sourceName: String, type: String, destinationId: Long, destinationName: String)
     @Query("UPDATE bills SET category = :destinationName WHERE category = :sourceName COLLATE NOCASE") suspend fun moveCategoryBills(sourceName: String, destinationName: String)
+    @Query("SELECT COUNT(*) FROM todos WHERE categoryId = :id") suspend fun categoryTodoCount(id: Long): Int
+    @Query("UPDATE todos SET categoryId = :destinationId WHERE categoryId = :id")
+    suspend fun moveCategoryTodos(id: Long, destinationId: Long)
     @Query("DELETE FROM categories WHERE id = :id") suspend fun removeCategory(id: Long)
     @Query("UPDATE categories SET parentId = NULL WHERE parentId = :id") suspend fun promoteSubcategories(id: Long)
     @Query("SELECT * FROM budget_groups ORDER BY id") fun observeBudgetGroups(): Flow<List<BudgetGroupEntity>>
@@ -289,6 +292,8 @@ interface LedgerDao : TransactionDao {
             affected.filter { it.status == "CONFIRMED" && it.currency == "PHP" }
                 .forEach { enqueue(PendingChangeEntity(transactionId = it.id, operation = "UPSERT")) }
         }
+        if (destination != null) moveCategoryTodos(id, destination.id)
+        else require(categoryTodoCount(id) == 0) { "A spending to-do uses this category. Change its category before deleting it." }
         promoteSubcategories(id)
         removeCategory(id)
     }
