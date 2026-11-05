@@ -247,6 +247,8 @@ fun TodoDetailScreen(model: PlannerModel, id: Long, appLabels: Map<String, Strin
             text = { Text("Attach ${candidate.title} to ${p.todo.title}? Transactions in review will not count until confirmed.") },
             confirmButton = { TextButton(onClick = { model.attach(id, candidate.id); candidateId = null; attaching = false }) { Text("Attach") } },
             dismissButton = { TextButton(onClick = { candidateId = null }) { Text("Cancel") } })
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+        val stackAmount = maxWidth < TransactionRowStackWidth
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             item {
                 Text(p.todo.title, style = MaterialTheme.typography.headlineSmall)
@@ -260,14 +262,16 @@ fun TodoDetailScreen(model: PlannerModel, id: Long, appLabels: Map<String, Strin
             item { Text("Counted (${p.countDone})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() }) }
             if (p.counted.isEmpty()) item { Text("No counted transactions in this period.") }
             items(p.counted, key = { "counted:${it.id}" }) { transaction ->
-                TransactionRow(transaction, appLabels, open = { model.navigate("edit/${transaction.id}") }, accountNames = s.accounts, hideAmount = s.hideAmounts)
+                TransactionRow(transaction, appLabels, open = { model.navigate("edit/${transaction.id}") }, accountNames = s.accounts, hideAmount = s.hideAmounts,
+                    stackAmount = stackAmount)
             }
             item {
                 Text("In review (${p.countPending})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
                 Text("These transactions do not count until confirmed.", style = MaterialTheme.typography.bodyMedium)
             }
             items(p.pending, key = { "pending:${it.id}" }) { transaction ->
-                TransactionRow(transaction, appLabels, open = { model.navigate("edit/${transaction.id}") }, accountNames = s.accounts, hideAmount = s.hideAmounts)
+                TransactionRow(transaction, appLabels, open = { model.navigate("edit/${transaction.id}") }, accountNames = s.accounts, hideAmount = s.hideAmounts,
+                    stackAmount = stackAmount)
             }
             item {
                 OutlinedButton(onClick = { attaching = !attaching }, modifier = Modifier.heightIn(min = 48.dp)) {
@@ -278,9 +282,11 @@ fun TodoDetailScreen(model: PlannerModel, id: Long, appLabels: Map<String, Strin
             if (attaching) {
                 if (candidates.isEmpty()) item { Text("No eligible untagged expenses in this period.") }
                 items(candidates, key = { "attach:${it.id}" }) { transaction ->
-                    TransactionRow(transaction, appLabels, open = { candidateId = transaction.id }, accountNames = s.accounts, hideAmount = s.hideAmounts)
+                    TransactionRow(transaction, appLabels, open = { candidateId = transaction.id }, accountNames = s.accounts, hideAmount = s.hideAmounts,
+                        stackAmount = stackAmount)
                 }
             }
+        }
         }
     }
 }

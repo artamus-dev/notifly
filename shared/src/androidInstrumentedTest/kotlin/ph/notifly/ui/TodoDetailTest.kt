@@ -1,7 +1,14 @@
 package ph.notifly.ui
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.*
@@ -15,6 +22,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -71,5 +80,52 @@ class TodoDetailTest {
         compose.onNodeWithText("Counted (1)").assertExists()
         runBlocking { transactions.delete(50) }
         compose.waitUntil(5_000) { model.state.value.progress(3)?.countDone == 0 }
+    }
+
+    @Test fun narrowLargeTextRowsStackVisibleAmounts() = stackedRows(hide = false)
+    @Test fun narrowLargeTextRowsStackHiddenAmounts() = stackedRows(hide = true)
+
+    // Below the stack width the amount moves under the supporting text so the title keeps its width.
+    private fun stackedRows(hide: Boolean) {
+        val title = "[TEST] A very long transaction title that names the merchant"
+        val now = Clock.System.now()
+        val today = now.toLocalDateTime(TimeZone.currentSystemDefault()).date
+        val transactions = DemoTransactions(listOf(Transaction(id = 60, title = title, amountMinor = 99_999_999_999L,
+            type = TransactionType.EXPENSE, status = TransactionStatus.NEEDS_REVIEW, category = "",
+            occurredAt = now, sourceApp = null, captureId = null, accountId = 1)))
+        val planner = DemoPlanner()
+        val prefs = AppPreferences(object : DataStore<Preferences> {
+            private val state = MutableStateFlow(emptyPreferences())
+            override val data = state
+            override suspend fun updateData(transform: suspend (Preferences) -> Preferences) =
+                transform(state.value).also { state.value = it }
+        })
+        runBlocking {
+            planner.saveTodo(Todo(4, "[TEST] Check", TodoPeriod.DAILY, startedOn = today, createdAt = now))
+            prefs.setHideAmounts(hide)
+        }
+        val model = PlannerModel(planner, transactions, DemoLedger(transactions), prefs)
+        var width by mutableStateOf(320.dp)
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1.5f)) {
+                NotiflyTheme { Box(Modifier.requiredWidth(width)) { TodoDetailScreen(model, 4, emptyMap()) } }
+            }
+        }
+        compose.waitUntil(5_000) { model.state.value.loaded && model.state.value.hideAmounts == hide }
+        compose.onNodeWithText("Attach existing transaction").performScrollTo().performClick()
+        val row = hasContentDescription(title, substring = true)
+        compose.onNode(hasScrollAction()).performScrollToNode(row)
+        val description = compose.onNode(row).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription].single()
+        assertEquals(hide, description.contains("Amount hidden"))
+        if (hide) assertFalse(description, description.contains("999"))
+        // Unmerged row children follow ListItem slots: avatar, title, supporting text, amount, then date and status.
+        fun titleAndAmount() = compose.onNode(row, useUnmergedTree = true).fetchSemanticsNode().children.let { it[1].boundsInRoot to it[3].boundsInRoot }
+        val (narrowTitle, narrowAmount) = titleAndAmount()
+        assertTrue("$narrowAmount should sit under $narrowTitle", narrowAmount.left == narrowTitle.left && narrowAmount.top >= narrowTitle.bottom)
+        compose.runOnIdle { width = 700.dp }
+        compose.onNode(hasScrollAction()).performScrollToNode(row)
+        val (wideTitle, wideAmount) = titleAndAmount()
+        assertTrue("$wideAmount should trail $wideTitle", wideAmount.left >= wideTitle.right)
     }
 }
