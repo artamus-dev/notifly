@@ -1010,14 +1010,17 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
             transaction != null && paymentCandidates(bill, due, listOf(transaction), bulkPayments).isNotEmpty()
         } == true }
         var chosenId by rememberSaveable { mutableStateOf<Long?>(null) }
-        val bill = choices.find { it.id == chosenId }
+        var chosenDue by rememberSaveable { mutableStateOf<String?>(null) }
+        val bill = choices.find { it.id == chosenId && it.nextDue?.toString() == chosenDue }
         AlertDialog(onDismissRequest = { if (!batchBusy) billDialog = false }, title = { Text("Assign bill") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.md)) {
                 Text("A bill occurrence takes one compatible review expense. Select one row; resolve duplicate groups individually. Linking confirms the expense and marks the occurrence paid.")
                 if (choices.isEmpty()) Text("No compatible bill occurrence for this selection.")
-                else ChoiceField("Bill", bill?.name ?: "Choose a bill", choices, label = { "${it.name} · ${it.nextDue}" }) { chosenId = it.id }
+                else ChoiceField("Bill", bill?.name ?: "Choose a bill", choices, label = { "${it.name} · ${it.nextDue}" }) {
+                    chosenId = it.id; chosenDue = it.nextDue?.toString()
+                }
             } }, confirmButton = { TextButton(enabled = bill != null && transaction != null && !batchBusy, onClick = {
-                bill?.let { model.assignBill(selectedRows, it.id) { billDialog = false; selectedIds = emptySet() } }
+                bill?.let { chosen -> chosen.nextDue?.let { due -> model.assignBill(selectedRows, chosen.id, due) { billDialog = false; selectedIds = emptySet() } } }
             }) { Text("Assign bill and confirm") } }, dismissButton = { TextButton(enabled = !batchBusy, onClick = { billDialog = false }) { Text("Cancel") } })
     }
     if (categoryDialog) {

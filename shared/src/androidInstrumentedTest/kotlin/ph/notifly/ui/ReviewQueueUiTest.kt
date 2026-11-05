@@ -186,6 +186,32 @@ class ReviewQueueUiTest {
         assertTrue(runBlocking { bills.observePayments().first() }.isEmpty())
     }
 
+    @Test fun largeTextBillDialogKeepsPickerReachable() {
+        val now = Clock.System.now()
+        val source = DemoTransactions(listOf(Transaction(1, "[TEST] Short-window expense", 10_000,
+            type = TransactionType.EXPENSE, status = TransactionStatus.NEEDS_REVIEW, category = "Other",
+            occurredAt = now, sourceApp = null, captureId = null, accountId = 1)))
+        val bills = DemoBills()
+        val day = now.toLocalDateTime(TimeZone.currentSystemDefault()).date
+        runBlocking { bills.save(Bill(name = "[TEST] Large-text match", amountMinor = 10_000,
+            startsOn = day, repeat = BillRepeat.WEEKLY, status = TransactionStatus.CONFIRMED, createdAt = now)) }
+        val model = TransactionsModel(source, DemoLedger(source, bills), bills, initialFilters = TransactionFilters(needsReview = true))
+        compose.setContent { NotiflyTheme {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1.5f)) {
+                TransactionsScreen(model)
+            }
+        } }
+        compose.waitUntil(5_000) { model.state.value.rows.size == 1 && model.bulkBills.value.any { it.name == "[TEST] Large-text match" } }
+        compose.onNode(hasContentDescription("[TEST] Short-window expense", substring = true) and
+            hasContentDescription("Needs review", substring = true)).performTouchInput { longClick() }
+        compose.onNodeWithContentDescription("More transaction actions").performClick()
+        compose.onNodeWithText("Assign bill").performClick()
+        compose.onNodeWithText("Choose a bill").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("[TEST] Large-text match · $day").performClick()
+        compose.onNodeWithText("Assign bill and confirm").assertIsEnabled()
+    }
+
     @Test fun transactionAccountAssignmentAndSingleCompatibleBillLink() {
         val now = Clock.System.now()
         val source = DemoTransactions((1L..2L).map { Transaction(it, "[TEST] Expense $it", 10_000,

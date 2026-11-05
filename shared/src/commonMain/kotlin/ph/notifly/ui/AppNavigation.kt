@@ -55,6 +55,11 @@ internal class AppNavigation(
     }
 
     fun navigate(target: String) {
+        if (target == "bills" && route == "bill/{id}" &&
+            controller.previousBackStackEntry?.destination?.route?.substringBefore('?') == "bill-review") {
+            controller.popBackStack()
+            return
+        }
         if (target == "todo-deleted") {
             if (route == "todo-edit/{id}") controller.popBackStack()
             if (route == "todo/{id}") {

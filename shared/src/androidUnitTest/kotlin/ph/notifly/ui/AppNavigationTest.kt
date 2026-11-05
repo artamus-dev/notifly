@@ -22,7 +22,7 @@ class AppNavigationTest {
         controller.setViewModelStore(ViewModelStore())
         controller.navigatorProvider.addNavigator(ComposeNavigator())
         controller.graph = controller.createGraph(startDestination = "home") {
-            listOf("home", "bills", "debts", "goals", "settings", "accounts", "categories", "budgets", "setup-guide").forEach { route -> composable(route) {} }
+            listOf("home", "bills", "bill-review", "debts", "goals", "settings", "accounts", "categories", "budgets", "setup-guide").forEach { route -> composable(route) {} }
             composable("onboarding/{page}") {}
             composable("transactions?filter={filter}", arguments = listOf(navArgument("filter") { nullable = true; defaultValue = null })) {}
             listOf("todo/{id}", "edit/{id}", "bill/{id}", "debt/{id}", "debt-edit/{id}", "pay-debt/{id}", "goal/{id}", "goal-edit/{id}", "account/{id}").forEach { route ->
@@ -36,6 +36,17 @@ class AppNavigationTest {
         return AppNavigation(controller, wide, mutableStateOf(null), mutableStateOf(null), mutableStateOf(null), mutableStateOf(null))
     }
     private val AppNavigation.route get() = controller.currentDestination?.route?.substringBefore('?')
+
+    @Test fun completedBillReviewReturnsToTheSameQueueEntry() {
+        for (wide in listOf(false, true)) {
+            val nav = navigation(wide)
+            nav.open("bill-review")
+            val queue = nav.controller.currentBackStackEntry
+            nav.open("bill/7")
+            nav.open("bills")
+            assertSame(queue, nav.controller.currentBackStackEntry)
+        }
+    }
 
     @Test fun deletingTodoSkipsDetailAndPreservesItsOriginalList() {
         for (origin in listOf("home", "planner")) {

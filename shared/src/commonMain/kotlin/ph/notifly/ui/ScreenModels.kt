@@ -705,7 +705,7 @@ class TransactionsModel(private val repository: TransactionRepository, private v
         }.releasingBatch()
     }
 
-    fun assignBill(rows: List<Transaction>, billId: Long, onDone: () -> Unit = {}): kotlinx.coroutines.Job {
+    fun assignBill(rows: List<Transaction>, billId: Long, due: LocalDate, onDone: () -> Unit = {}): kotlinx.coroutines.Job {
         if (rows.size != 1 || !mutableBatchBusy.compareAndSet(false, true)) return work {}
         return work {
             val current = repository.atomically {
@@ -714,7 +714,7 @@ class TransactionsModel(private val repository: TransactionRepository, private v
                 require(duplicateGroup(transaction, repository.observeAll().first()).size == 1) { "Resolve matching reference groups individually before assigning a bill." }
                 val repo = requireNotNull(bills) { "Bill assignment is unavailable." }
                 val bill = requireNotNull(repo.observeBills().first().find { it.id == billId && it.status == TransactionStatus.CONFIRMED }) { "Bill is no longer available." }
-                val due = requireNotNull(bill.nextDue) { "Bill has no unpaid occurrence." }
+                require(bill.nextDue == due) { "Bill occurrence changed. Choose the bill again." }
                 require(paymentCandidates(bill, due, listOf(transaction), repo.observePayments().first(), zone).isNotEmpty()) { "This transaction no longer matches that bill." }
                 check(repo.settle(bill.id, due, transaction.id) > 0) { "Bill occurrence is no longer available." }
                 repository.upsert(transaction.copy(status = TransactionStatus.CONFIRMED))

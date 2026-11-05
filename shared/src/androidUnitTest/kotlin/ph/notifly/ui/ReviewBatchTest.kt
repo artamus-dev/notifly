@@ -161,13 +161,30 @@ class ReviewBatchTest {
             override suspend fun upsert(transaction: Transaction): Long = error("[TEST] failed save")
         }
         val failed = track(TransactionsModel(failing, h.ledger, h.bills))
-        failed.assignBill(listOf(row), due.id).join()
+        failed.assignBill(listOf(row), due.id, due.nextDue!!).join()
         assertTrue(h.bills.observePayments().first().isEmpty())
         assertEquals(TransactionStatus.NEEDS_REVIEW, h.transactions.byId(row.id)!!.status)
         val model = track(TransactionsModel(h.transactions, h.ledger, h.bills))
-        model.assignBill(listOf(row), due.id).join()
+        model.assignBill(listOf(row), due.id, due.nextDue!!).join()
         assertEquals(row.id, h.bills.observePayments().first().single().transactionId)
         assertEquals(TransactionStatus.CONFIRMED, h.transactions.byId(row.id)!!.status)
+    }
+
+    @Test fun billAssignmentRejectsAnOccurrenceAdvancedAfterSelection() = check { h ->
+        val row = transaction(h)
+        val selected = bill(h, "[TEST] Weekly", TransactionStatus.CONFIRMED).copy(repeat = BillRepeat.WEEKLY)
+        h.bills.save(selected)
+        val due = selected.nextDue!!
+        h.bills.settle(selected.id, due, null)
+        val payments = h.bills.observePayments().first()
+        val queue = h.db.transactionDao().pendingChanges()
+        val model = track(TransactionsModel(h.transactions, h.ledger, h.bills))
+        var done = false
+        model.assignBill(listOf(row), selected.id, due) { done = true }.join()
+        assertFalse(done)
+        assertEquals(payments, h.bills.observePayments().first())
+        assertEquals(TransactionStatus.NEEDS_REVIEW, h.transactions.byId(row.id)!!.status)
+        assertEquals(queue, h.db.transactionDao().pendingChanges())
     }
 
     @Test fun referencedRowsCannotBypassReviewAndEmptySelectionsDoNothing() = check { h ->
@@ -182,7 +199,7 @@ class ReviewBatchTest {
         assertTrue(h.db.transactionDao().pendingChanges().isEmpty())
         var done = false
         model.changeAccount(emptyList(), 2) { done = true }.join()
-        model.assignBill(emptyList(), 1) { done = true }.join()
+        model.assignBill(emptyList(), 1, kotlinx.datetime.LocalDate(2026, 11, 5)) { done = true }.join()
         val drafts = track(LedgerSettingsModel(h.ledger, h.apps, h.transactions))
         drafts.reviewDrafts(emptySet()) { done = true }.join()
         val bills = track(BillsModel(h.bills, h.transactions, h.ledger, prefs()))
