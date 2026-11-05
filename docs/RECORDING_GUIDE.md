@@ -390,6 +390,15 @@ also protected, so one purchase cannot become two. Untagged spending-total to-do
 keep the same combined amount. Edit or categorize the new row through the normal
 editor after splitting.
 
+### To-do transaction details
+
+Open a to-do from Home or Planner to inspect the exact transactions counted in
+its period. Matching transactions in review appear separately and do not count
+until confirmed. **Attach existing transaction** lets you tag an eligible expense
+after confirmation; it keeps the transaction's amount and review status. Expenses
+already tagged to a to-do, or already listed for this one, are excluded. Use the transaction editor to change or
+remove an existing tag. Editing the to-do remains available from its detail view.
+
 | Situation | Type | Account(s) | Link to |
 |---|---|---|---|
 | Swipe a card at a shop | Expense | Card | (none) |

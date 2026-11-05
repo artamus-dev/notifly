@@ -227,7 +227,7 @@ class HomeCarouselTest {
         assertEquals("planner", runBlocking { withTimeout(5_000) { route.await() } })
     }
 
-    @Test fun thePlannerListsAnEndedToDoForEditing() {
+    @Test fun thePlannerOpensAnEndedToDoDetail() {
         val id = leaveOnlyAnEndedToDo()
         runBlocking { prefs.setHideAmounts(false) }
         val model = PlannerModel(planner, transactions, ledger, prefs)
@@ -236,6 +236,6 @@ class HomeCarouselTest {
         val route = nextRoute(model)
         compose.onNodeWithText("Show ended (1)").performClick()
         compose.onNodeWithText("[TEST] Last month's bill").performClick()
-        assertEquals("todo-edit/$id", runBlocking { withTimeout(5_000) { route.await() } })
+        assertEquals("todo/$id", runBlocking { withTimeout(5_000) { route.await() } })
     }
 }
