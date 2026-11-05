@@ -78,6 +78,13 @@ class InstalledAppsTest {
         assertEquals(7, repository.observeAll().first().single { it.packageName == bank }.capturedCount)
     }
 
+    @Test fun savedChoicesStayVisibleUntilTheFirstSnapshot() = runTest {
+        db.allowedAppDao().upsert(AllowedAppEntity(bank, "[TEST] Bank", "Bank", true, finance = true))
+        assertEquals(listOf(bank), repository.observeInstalled().first().map { it.packageName })
+        installed.refresh()
+        assertTrue(repository.observeInstalled().first().isEmpty())
+    }
+
     @Test fun replacementAndRepeatedRefreshPreserveConsentAndDoNotCreateDuplicateRows() = runTest {
         install(bank)
         installed.refresh()

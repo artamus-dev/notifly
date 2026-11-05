@@ -13,7 +13,8 @@ import kotlinx.coroutines.withContext
 
 class InstalledApps(private val context: Context, private val database: AppDatabase) {
     private val mutex = Mutex()
-    private val mutablePackages = MutableStateFlow<Set<String>>(emptySet())
+    // Null until the first successful refresh: unknown is not the same as nothing installed.
+    private val mutablePackages = MutableStateFlow<Set<String>?>(null)
     val packages = mutablePackages.asStateFlow()
 
     /** Reconciles presence separately from the saved consent and financial history. */

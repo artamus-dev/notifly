@@ -10,14 +10,15 @@ import ph.notifly.domain.repository.AllowListRepository
 
 class AllowListRepositoryImpl(
     private val dao: AllowedAppDao,
-    private val installedPackages: Flow<Set<String>>? = null,
+    /** Emits null until the first installed-app snapshot; saved rows stand in until then. */
+    private val installedPackages: Flow<Set<String>?>? = null,
 ) : AllowListRepository {
 
     override fun observeAll(): Flow<List<AllowedApp>> =
         dao.observeAll().map { entities -> entities.map { it.toDomain() } }
 
     override fun observeInstalled(): Flow<List<AllowedApp>> = installedPackages?.let { packages ->
-        combine(observeAll(), packages) { apps, installed -> apps.filter { it.packageName in installed } }
+        combine(observeAll(), packages) { apps, installed -> if (installed == null) apps else apps.filter { it.packageName in installed } }
     } ?: observeAll()
 
     override suspend fun isAllowed(packageName: String): Boolean =
