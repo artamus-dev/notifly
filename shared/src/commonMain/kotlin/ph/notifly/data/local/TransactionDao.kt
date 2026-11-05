@@ -111,7 +111,12 @@ interface TransactionDao {
             progress.counted.isNotEmpty() || progress.pending.isNotEmpty()
         }) { "This purchase contributes to a count-based to-do and cannot be split." }
         saveLocally(expected.copy(amountMinor = expected.amountMinor - minor).toEntity())
-        return saveLocally(part.toEntity())
+        // Validate inherited archived references as an edit of the checked source, then insert a new row.
+        // splitPart rejects reference identifiers and duplicate status, so this child cannot join a duplicate group.
+        val child = validated(part.toEntity().copy(id = expected.id)).copy(id = 0)
+        val id = upsert(child)
+        if (child.status == "CONFIRMED") enqueue(PendingChangeEntity(transactionId = id, operation = "UPSERT"))
+        return id
     }
 
     suspend fun categoryForName(name: String, type: String): CategoryEntity {

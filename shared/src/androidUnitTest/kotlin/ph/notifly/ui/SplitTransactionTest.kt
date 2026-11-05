@@ -20,6 +20,37 @@ import kotlin.time.Clock
 
 @RunWith(RobolectricTestRunner::class)
 class SplitTransactionTest {
+    @Test fun historicalSplitInheritsArchivedReferencesWithoutAllowingNewEntries() = runTest {
+        for (status in listOf(TransactionStatus.CONFIRMED, TransactionStatus.NEEDS_REVIEW)) {
+            val h = harness()
+            try {
+                h.seed()
+                val original = source(h, status = status)
+                val dao = h.db.transactionDao()
+                val account = dao.accountById(original.accountId)!!
+                val category = dao.categoryById(original.categoryId!!)!!
+                h.db.ledgerDao().upsertAccount(account.copy(archived = true))
+                h.db.ledgerDao().upsertCategory(category.copy(archived = true))
+                val net = h.transactions.observeConfirmedNetMinor().first()
+                val childId = h.transactions.split(original, 2_000)
+                val child = h.transactions.byId(childId)!!
+                assertEquals(original.accountId, child.accountId)
+                assertEquals(original.categoryId, child.categoryId)
+                assertEquals(status, child.status)
+                assertEquals(8_000L, h.transactions.byId(original.id)!!.amountMinor)
+                assertEquals(2_000L, child.amountMinor)
+                assertEquals(net, h.transactions.observeConfirmedNetMinor().first())
+                assertEquals(status == TransactionStatus.CONFIRMED, dao.pendingChanges().any { it.transactionId == childId })
+                val queue = dao.pendingChanges()
+                assertFailsWith<IllegalArgumentException> { h.transactions.upsert(child.copy(id = 0)) }
+                assertEquals(2, dao.all().size)
+                assertEquals(queue, dao.pendingChanges())
+                h.db.ledgerDao().upsertAccount(account)
+                assertFailsWith<IllegalArgumentException> { h.transactions.upsert(child.copy(id = 0)) }
+                assertEquals(2, dao.all().size)
+            } finally { h.close() }
+        }
+    }
     @Test fun futurePurchaseCannotBeSplitIntoTwoCountedPurchases() = runTest {
         val h = harness()
         try {
