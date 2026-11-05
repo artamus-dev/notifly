@@ -717,8 +717,14 @@ data class EditorState(
     private val baseline: List<Any?>? = null,
     val sourceReason: String? = null,
     val duplicateCandidates: List<Transaction> = emptyList(),
+    /** A confirmed member's group review, opened from its details; Back returns to those details. */
+    val reviewingDuplicates: Boolean = false,
 ) {
     private fun fields() = listOf(title, amount, category, type, date, time, accountId, toAccountId, sourceApp, fee, debtId, todoId)
+    private val confirmedMember get() = original?.status == TransactionStatus.CONFIRMED
+    /** An unconfirmed member can only be resolved, so its group review replaces the editor. */
+    val showsDuplicateReview get() = duplicateCandidates.isNotEmpty() && (reviewingDuplicates || !confirmedMember)
+    val duplicateReviewBack get() = showsDuplicateReview && confirmedMember
     val loaded get() = baseline != null
     val dirty get() = loaded && baseline != fields()
     internal fun withBaseline() = copy(baseline = fields())
@@ -1029,6 +1035,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         }
     }
     fun startEditing() { mutableState.value = state.value.copy(viewing = false) }
+    fun reviewDuplicates(open: Boolean) { mutableState.value = state.value.copy(reviewingDuplicates = open) }
     fun resolveDuplicates(keepId: Long, candidateIds: Set<Long>) {
         if (state.value.saving) return
         mutableState.value = state.value.copy(saving = true, error = null)

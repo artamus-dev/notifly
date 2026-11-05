@@ -20,7 +20,8 @@ it can count. Sharing an image and notification capture use the same DAO path.
 
 Open any unconfirmed member of an unresolved group to inspect candidates and
 choose one to keep. A confirmed member opens its usual details and editor, with
-a **Review duplicates** action for the group. The confirmation explains that the other rows will be deleted, including
+a **Review duplicates** action for the group; Back from that review returns to the
+details. A failed resolution shows its error beside the keep action. The confirmation explains that the other rows will be deleted, including
 their usual bill/debt link cleanup. This operation has no Undo. The existing
 **Duplicate transaction** action remains a separate manual copy action and clears
 identifiers/capture provenance as before.

@@ -1223,6 +1223,9 @@ internal fun DuplicateReview(s: EditorState, appLabels: Map<String, String>, res
     val names = s.accounts.associate { it.id to it.name }
     val is24Hour = is24HourClock()
     StickyActionScaffold(actions = {
+        // Beside the action that caused it, since the person has usually scrolled to the candidate facts.
+        s.error?.let { Text(it, color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(bottom = Space.sm).semantics { liveRegion = LiveRegionMode.Polite }) }
         Button(onClick = { inspectedIds = candidates.map { it.id } }, enabled = selected != null && !s.saving, modifier = WideButton) {
             Text(stringResource(Res.string.duplicate_keep))
         }
@@ -1234,7 +1237,6 @@ internal fun DuplicateReview(s: EditorState, appLabels: Map<String, String>, res
                 item {
                     Text(stringResource(Res.string.duplicate_review_title), style = MaterialTheme.typography.titleLarge)
                     Text(stringResource(Res.string.duplicate_review_explanation), style = MaterialTheme.typography.bodyMedium)
-                    s.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
                 items(candidates, key = { it.id }) { candidate ->
                     TransactionRow(candidate, appLabels, open = { selectedId = candidate.id }, selected = candidate.id == selectedId,
@@ -1293,9 +1295,8 @@ fun EditorScreen(model: EditorModel, appLabels: Map<String, String> = emptyMap()
 @Composable
 private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, String> = emptyMap()) {
     val s by model.state.collectAsState()
-    var reviewDuplicates by rememberSaveable { mutableStateOf(false) }
     // A confirmed member stays editable; its group review is one action away instead of replacing the editor.
-    if (s.duplicateCandidates.isNotEmpty() && (reviewDuplicates || s.original?.status != TransactionStatus.CONFIRMED)) {
+    if (s.showsDuplicateReview) {
         DuplicateReview(s, appLabels, model::resolveDuplicates)
         return
     }
@@ -1329,7 +1330,7 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                 Text(if (s.type == TransactionType.TRANSFER) "Edit transfer" else "Edit transaction")
             }
         }) { contentModifier -> TransactionDetails(s, appLabels, contentModifier, { s.original?.let { model.navigate("duplicate/${it.id}") } },
-            reviewDuplicates = { reviewDuplicates = true }) { delete = true } }
+            reviewDuplicates = { model.reviewDuplicates(true) }) { delete = true } }
     } else StickyActionScaffold(actions = {
             // Confirming is the one moment money starts to count, so it takes the confirmed tick's colour.
             Button(onClick = model::save, enabled = saveEnabled, modifier = WideButton,
