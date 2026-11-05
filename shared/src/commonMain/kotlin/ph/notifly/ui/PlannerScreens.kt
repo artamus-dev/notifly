@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.datetime.TimeZone
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.drop
 import notifly.shared.generated.resources.Res
@@ -94,7 +95,7 @@ fun PlannerScreen(model: PlannerModel, initialTab: PlannerTab, animated: Boolean
                         }
                         items(rows, key = { "todo:${it.todo.id}" }) { p ->
                             TodoRow(p, s, animated, { model.toggle(p) }, if (animated) Modifier.animateItem() else Modifier) {
-                                model.navigate("todo-edit/${p.todo.id}")
+                                model.navigate("todo/${p.todo.id}")
                             }
                         }
                     }
@@ -105,7 +106,7 @@ fun PlannerScreen(model: PlannerModel, initialTab: PlannerTab, animated: Boolean
                             }
                         }
                         if (showEnded) items(s.ended, key = { "todo:${it.todo.id}" }) { p ->
-                            TodoRow(p, s, animated, null, if (animated) Modifier.animateItem() else Modifier) { model.navigate("todo-edit/${p.todo.id}") }
+                            TodoRow(p, s, animated, null, if (animated) Modifier.animateItem() else Modifier) { model.navigate("todo/${p.todo.id}") }
                         }
                     }
                 }
@@ -227,6 +228,81 @@ private fun NoteRow(note: Note, pin: (Boolean) -> Unit, modifier: Modifier, open
             }
         },
     )
+}
+
+@Composable
+fun TodoDetailScreen(model: PlannerModel, id: Long, appLabels: Map<String, String>) {
+    val s by model.state.collectAsState()
+    var attaching by rememberSaveable(id) { mutableStateOf(false) }
+    var candidateId by rememberSaveable(id) { mutableStateOf<Long?>(null) }
+    ReadContent(model, Modifier.fillMaxSize()) {
+        val p = s.progress(id)
+        if (!s.loaded) return@ReadContent
+        if (p == null) {
+            Text("To-do no longer exists.", Modifier.padding(Space.lg))
+            return@ReadContent
+        }
+        val zone = TimeZone.currentSystemDefault()
+        val candidates = remember(attaching, p, s.transactions, zone) {
+            if (attaching) s.transactions.filter { p.canAttach(it, zone) }.sortedByDescending { it.occurredAt }
+            else emptyList()
+        }
+        val candidate = candidates.firstOrNull { it.id == candidateId }
+        if (candidate != null) AlertDialog(onDismissRequest = { candidateId = null },
+            title = { Text("Attach transaction?") },
+            text = { Text("Attach ${candidate.title} to ${p.todo.title}?" +
+                if (candidate.status == TransactionStatus.NEEDS_REVIEW) " It won't count until you confirm it." else "") },
+            confirmButton = { TextButton(onClick = { model.attach(id, candidate.id); candidateId = null; attaching = false }) { Text("Attach") } },
+            dismissButton = { TextButton(onClick = { candidateId = null }) { Text("Cancel") } })
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+        val stackAmount = maxWidth < TransactionRowStackWidth
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            item {
+                Text(p.todo.title, style = MaterialTheme.typography.headlineSmall)
+                Text(todoLine(p, s.categories, s.accounts, s.hideAmounts), style = MaterialTheme.typography.bodyMedium)
+                val (start, end) = p.window.start to p.window.endInclusive
+                val year = if (end.year != s.today.year) " ${end.year}" else ""
+                Text(if (start == end) shortDate(start) + year else "${shortDate(start)} – ${shortDate(end)}$year",
+                    style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { model.navigate("todo-edit/$id") }) { Text("Edit to-do") }
+                if (p.todo.kind == TodoKind.CHECK) TextButton(onClick = { model.toggle(p) }, enabled = !p.doneByTag && !p.todo.endedBy(s.today)) {
+                    Text(if (p.done) "Mark incomplete" else "Mark done")
+                }
+            }
+            item { Text("Counted (${p.countDone})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() }) }
+            if (p.counted.isEmpty()) item { Text("No counted transactions in this period.", style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            items(p.counted, key = { "counted:${it.id}" }) { transaction ->
+                TransactionRow(transaction, appLabels, open = { model.navigate("edit/${transaction.id}") }, accountNames = s.accounts, hideAmount = s.hideAmounts,
+                    stackAmount = stackAmount)
+            }
+            item {
+                Text("In review (${p.countPending})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+                Text("These transactions do not count until confirmed.", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items(p.pending, key = { "pending:${it.id}" }) { transaction ->
+                TransactionRow(transaction, appLabels, open = { model.navigate("edit/${transaction.id}") }, accountNames = s.accounts, hideAmount = s.hideAmounts,
+                    stackAmount = stackAmount)
+            }
+            item {
+                OutlinedButton(onClick = { attaching = !attaching }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(if (attaching) "Close attachment list" else "Attach existing transaction")
+                }
+                if (attaching) Text("Only eligible expenses in this period are shown. To change or remove an existing to-do tag, open the transaction editor.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (attaching) {
+                if (candidates.isEmpty()) item { Text("No other eligible expenses in this period.", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                items(candidates, key = { "attach:${it.id}" }) { transaction ->
+                    TransactionRow(transaction, appLabels, open = { candidateId = transaction.id }, accountNames = s.accounts, hideAmount = s.hideAmounts,
+                        stackAmount = stackAmount)
+                }
+            }
+        }
+        }
+    }
 }
 
 @Composable
@@ -490,7 +566,7 @@ private fun HomePeriodCard(period: TodoPeriod, rows: List<TodoProgress>, s: Plan
         }
     }) {
         rows.take(HOME_PLANNER_ROWS).forEach { p ->
-            key(p.todo.id) { HomeTodoRow(p, s, animated, model?.let { m -> { m.toggle(p) } }) { navigate("todo-edit/${p.todo.id}") } }
+            key(p.todo.id) { HomeTodoRow(p, s, animated, model?.let { m -> { m.toggle(p) } }) { navigate("todo/${p.todo.id}") } }
         }
     }
 }
@@ -504,7 +580,7 @@ private fun HomeTodoRow(p: TodoProgress, s: PlannerState, animated: Boolean, tog
         horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
         if (!tracked) Checkbox(checked = p.done, onCheckedChange = toggle?.let { { _ -> it() } }, enabled = toggle != null && !p.doneByTag,
             modifier = Modifier.semantics { contentDescription = p.todo.title })
-        Column(Modifier.weight(1f).clickableWithLabel("Edit to-do", open).padding(vertical = Space.xs)) {
+        Column(Modifier.weight(1f).clickableWithLabel("Open to-do", open).padding(vertical = Space.xs)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
                 Text(p.todo.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),

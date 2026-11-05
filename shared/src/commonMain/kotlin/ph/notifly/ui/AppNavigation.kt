@@ -55,6 +55,14 @@ internal class AppNavigation(
     }
 
     fun navigate(target: String) {
+        if (target == "todo-deleted") {
+            if (route == "todo-edit/{id}") controller.popBackStack()
+            if (route == "todo/{id}") {
+                if (controller.popBackStack()) return
+            } else if (route != null) return
+            navigate("planner")
+            return
+        }
         if (route == target) return
         if (target == "goals" && route == "goal/{id}") {
             if (!controller.popBackStack("goals", inclusive = false)) {

@@ -499,6 +499,11 @@ fun NotiflyApp(
                     AppDestination("To-dos & notes", snackbar, onBack = { if (!nav.popBackStack()) navigation.navigate("home") }, maxWidth = FormWidth) {
                         PlannerScreen(m, tab, animationsEnabled)
                     } }
+                composable("todo/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
+                    val id = it.arguments?.read { getLong("id") } ?: 0L
+                    val m = viewModel { PlannerModel(planner, transactions, ledger, preferences) }; Events(m, handle)
+                    AppDestination("To-do", snackbar, maxWidth = FormWidth,
+                        onBack = { if (!nav.popBackStack()) navigation.navigate("planner") }) { TodoDetailScreen(m, id, appLabels) } }
                 composable("todo-edit/{id}?period={period}", arguments = listOf(navArgument("id") { type = NavType.LongType },
                     navArgument("period") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
