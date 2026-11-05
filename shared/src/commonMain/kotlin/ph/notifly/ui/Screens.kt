@@ -1528,7 +1528,8 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.md)) {
                 Text("Move part of the original amount into a new transaction. The total and review status stay the same. Bill/debt links, transfers, to-do tags, identifiers and purchases contributing to count-based to-dos are not supported.")
                 MoneyField(splitAmount, { splitAmount = it }, label = { Text("Amount to split off") })
-                if (amount != null && original != null && amount < original.amountMinor)
+                if (!eligible) Text("This transaction cannot be split. Linked transactions, transfers and transactions with identifiers are not supported.")
+                else if (amount != null && original != null && amount < original.amountMinor)
                     Text("Original remainder: ${money(original.amountMinor - amount)}")
                 else Text("Enter an amount above zero and below the original amount.")
             } },
