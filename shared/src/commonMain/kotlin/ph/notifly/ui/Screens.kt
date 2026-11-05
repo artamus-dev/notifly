@@ -1194,7 +1194,7 @@ private fun TransactionDetails(s: EditorState, appLabels: Map<String, String>, m
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = Space.sm))
             }
             TextButton(onClick = duplicate, modifier = Modifier.padding(top = Space.lg)) { Text("Duplicate transaction") }
-            TextButton(onClick = split, enabled = !s.saving, modifier = Modifier.heightIn(min = 48.dp)) { Text("Split transaction") }
+            TextButton(onClick = split, enabled = s.ready && !s.saving, modifier = Modifier.heightIn(min = 48.dp)) { Text("Split transaction") }
             TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = delete, modifier = Modifier.padding(top = Space.lg)) {
                 Text("Delete transaction")
             }
@@ -1403,7 +1403,7 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
         }
         if (s.original != null) item {
             TextButton(enabled = !s.saving && !s.dirty, onClick = { model.navigate("duplicate/${s.original!!.id}") }) { Text("Duplicate transaction") }
-            TextButton(enabled = !s.saving && !s.dirty, onClick = { split = true }) { Text("Split transaction") }
+            TextButton(enabled = s.ready && !s.saving && !s.dirty, onClick = { split = true }) { Text("Split transaction") }
         }
         if (s.original != null) item {
             TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { delete = true }) {
@@ -1418,14 +1418,14 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
         val eligible = original != null && original.type != TransactionType.TRANSFER && original.todoId == null &&
             original.identifiers.isNullOrEmpty() && s.debtId == null
         AlertDialog(onDismissRequest = { split = false }, title = { Text("Split transaction") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.md)) {
                 Text("Move part of the original amount into a new transaction. The total and review status stay the same. Bill/debt links, transfers, to-do tags, identifiers and purchases contributing to count-based to-dos are not supported.")
                 MoneyField(splitAmount, { splitAmount = it }, label = { Text("Amount to split off") })
                 if (amount != null && original != null && amount < original.amountMinor)
                     Text("Original remainder: ${money(original.amountMinor - amount)}")
                 else Text("Enter an amount above zero and below the original amount.")
             } },
-            confirmButton = { TextButton(enabled = eligible && !s.saving && amount != null && amount < (original?.amountMinor ?: 0),
+            confirmButton = { TextButton(enabled = eligible && s.ready && !s.saving && !s.dirty && amount != null && amount < (original?.amountMinor ?: 0),
                 onClick = { amount?.let(model::splitTransaction); split = false; splitAmount = "" }) { Text("Split") } },
             dismissButton = { TextButton(onClick = { split = false }) { Text("Cancel") } })
     }
