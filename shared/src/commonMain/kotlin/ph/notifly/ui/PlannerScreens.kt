@@ -42,6 +42,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.drop
 import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.*
 import org.jetbrains.compose.resources.painterResource
@@ -350,7 +352,7 @@ private fun TodoEditorContent(model: TodoEditorModel) {
                 modifier = Modifier.fillMaxWidth().focusRequester(targetFocus))
             if (s.tracksSpending) {
                 ChoiceField("Category", s.categoryId?.let { id -> s.categories.find { it.id == id }?.name ?: "Removed category" } ?: "Any category",
-                    listOf<Long?>(null) + s.categories.map { it.id }, emptyLabel = "categories", searchable = s.categories.size > 8,
+                    listOf<Long?>(null) + s.categories.recommended(LocalCategoryChoices.current).map { it.id }, emptyLabel = "categories", searchable = s.categories.size > 8,
                     label = { id -> id?.let { s.categories.find { c -> c.id == it }?.name } ?: "Any category" }) { id -> model.edit { copy(categoryId = id) } }
                 ChoiceField("Account", s.accountId?.let { s.accounts[it] ?: "Removed account" } ?: "Any account", listOf<Long?>(null) + s.accounts.keys,
                     emptyLabel = "accounts", supporting = "Pick a card to track a card promo.",
@@ -435,17 +437,22 @@ private fun NoteEditorContent(model: NoteEditorModel) {
 internal class HomeCard(val key: String, val title: String, val content: @Composable () -> Unit)
 
 /**
- * Goals, then Today, This week, This month and Notes, as cards swiped sideways. A period or Notes card appears only
+ * Today, This week, This month, Goals and Notes, as finite cards swiped sideways. A period or Notes card appears only
  * when it has something in it; with no to-dos or notes yet, a starter card offers to add them.
  */
 internal fun homeCards(goals: (@Composable () -> Unit)?, planner: PlannerState?, model: PlannerModel?, animated: Boolean,
                        navigate: (String) -> Unit): List<HomeCard> = buildList {
-    if (goals != null) add(HomeCard("goals", "Goals", goals))
-    if (planner == null || !planner.loaded) return@buildList
+    // Wait for planner data so a temporary Goals-only page does not become the initial selection.
+    if (planner != null && !planner.loaded) return@buildList
+    if (planner == null) {
+        if (goals != null) add(HomeCard("goals", "Goals", goals))
+        return@buildList
+    }
     TodoPeriod.entries.forEach { period ->
         val rows = planner.of(period)
         if (rows.isNotEmpty()) add(HomeCard("todo:$period", period.title()) { HomePeriodCard(period, rows, planner, model, animated, navigate) })
     }
+    if (goals != null) add(HomeCard("goals", "Goals", goals))
     if (planner.notes.isNotEmpty()) add(HomeCard("notes", "Notes") { HomeNotesCard(planner.notes, navigate) })
     if (planner.todos.isEmpty() && planner.notes.isEmpty()) add(HomeCard("planner-start", "To-dos and notes") { HomePlannerStart(planner.ended.size, navigate) })
 }
@@ -458,11 +465,17 @@ internal fun HomeCarousel(cards: List<HomeCard>, modifier: Modifier = Modifier) 
     val initial = cards.indexOfFirst { it.key == selectedKey }.coerceAtLeast(0)
     val pager = rememberPagerState(initial) { cards.size }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(pager.settledPage, cards.size) { cards.getOrNull(pager.settledPage)?.let { selectedKey = it.key } }
-    // A card that disappears (its last to-do deleted) leaves the pager on the nearest remaining one.
+    // Not saved: after recreation a restored key may wait for its card, such as Goals loading after the planner.
+    var keyShown by remember { mutableStateOf(false) }
+    // Restore the logical key before observing pages; otherwise the restored index can overwrite the saved key.
     LaunchedEffect(cards.map { it.key }) {
         val index = cards.indexOfFirst { it.key == selectedKey }
-        if (index >= 0 && index != pager.currentPage) pager.scrollToPage(index)
+        if (index >= 0) keyShown = true
+        val target = if (index >= 0) index else pager.currentPage.coerceIn(0, cards.lastIndex)
+        if (target != pager.currentPage) pager.scrollToPage(target)
+        // Until that card first appears only a swipe replaces the key; once shown, a removed card falls back to its neighbour.
+        snapshotFlow { pager.settledPage }.drop(if (keyShown) 0 else 1)
+            .collect { page -> cards.getOrNull(page)?.let { selectedKey = it.key; keyShown = true } }
     }
     val current = pager.currentPage.coerceIn(0, cards.lastIndex)
     // Every card is composed and stretched to the tallest one's natural height, so swiping never reflows Home and each

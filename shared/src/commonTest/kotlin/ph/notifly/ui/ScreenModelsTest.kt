@@ -141,10 +141,12 @@ class ScreenModelsTest {
     }
     @Test fun reviewDoesNotMoveBalanceAndInvalidEditsDoNotWrite() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        var model: EditorModel? = null
         try {
             val repository = DemoTransactions()
             assertEquals(4_800_000_000L, repository.observeConfirmedNetMinor().first())
             val editor = EditorModel(repository, 2, ledger = DemoLedger(repository), apps = DemoAllowList())
+            model = editor
             runCurrent()
             editor.edit(title = "", amount = "0")
             editor.save()
@@ -162,7 +164,7 @@ class ScreenModelsTest {
             assertEquals(4_799_998_766L, repository.observeConfirmedNetMinor().first())
             repository.delete(2)
             assertEquals(4_800_000_000L, repository.observeConfirmedNetMinor().first())
-        } finally { Dispatchers.resetMain() }
+        } finally { model?.viewModelScope?.cancel(); runCurrent(); Dispatchers.resetMain() }
     }
     @Test fun timePickerEditIsPreservedOnSave() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))

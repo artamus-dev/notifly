@@ -8,6 +8,8 @@ import ph.notifly.domain.model.TRANSFER_WINDOW
 import ph.notifly.domain.model.inboundLeg
 import ph.notifly.domain.model.TransactionType
 import ph.notifly.domain.model.isTransferPairWith
+import ph.notifly.domain.model.duplicateReferences
+import ph.notifly.domain.model.requiresDuplicateResolution
 
 @Dao
 interface RawCaptureDao : LedgerDao {
@@ -90,13 +92,21 @@ interface RawCaptureDao : LedgerDao {
             toAccountId = draft.toAccountId?.takeIf { accountById(it)?.archived == false })
         val accountId = incoming.accountId
         val inbound = incoming.inbound
+        val references = decodeIdentifiers(incoming.identifiers).duplicateReferences()
+        val referenceMatch = references.isNotEmpty() && (referenceCandidates(incoming.amountMinor, "PHP").any {
+            decodeIdentifiers(it.identifiers).duplicateReferences().any { reference -> reference in references }
+        } || drafts().any { it.amountMinor == incoming.amountMinor &&
+            decodeIdentifiers(it.identifiers).duplicateReferences().any { reference -> reference in references } })
         val window = TRANSFER_WINDOW.inWholeMilliseconds
-        val candidates = if (accountId == null || inbound == null || incoming.toAccountId != null) emptyList()
-        else needsReviewCandidates(incoming.amountMinor, "PHP", incoming.occurredAtMillis - window).map { it.toDomain() }.filter {
+        val candidates = if (referenceMatch || accountId == null || inbound == null || incoming.toAccountId != null) emptyList()
+        else needsReviewCandidates(incoming.amountMinor, "PHP", incoming.occurredAtMillis - window)
+            // Confirming a member of an unresolved group is rejected, which would roll back this unrelated capture.
+            .filterNot { candidate -> duplicateGroupFor(candidate).map { it.toDomain() }.requiresDuplicateResolution() }
+            .map { it.toDomain() }.filter {
             it.captureId != null && (it.sourceApp != incoming.sourceApp || it.type == TransactionType.TRANSFER && incoming.type == "TRANSFER") && it.accountId != accountId && accountById(it.accountId)?.archived == false && it.inboundLeg == !inbound &&
                 (it.occurredAt.toEpochMilliseconds() - incoming.occurredAtMillis) in -window..window
         }
-        val pending = if (accountId == null || inbound == null || incoming.toAccountId != null) emptyList()
+        val pending = if (referenceMatch || accountId == null || inbound == null || incoming.toAccountId != null) emptyList()
         else drafts().filter { (it.sourceApp != incoming.sourceApp || it.type == "TRANSFER" && incoming.type == "TRANSFER") && it.accountId != null && it.accountId != accountId && it.inbound == !inbound &&
             it.toAccountId == null && accountById(it.accountId!!)?.archived == false && it.amountMinor == incoming.amountMinor &&
             (it.occurredAtMillis - incoming.occurredAtMillis) in -window..window }

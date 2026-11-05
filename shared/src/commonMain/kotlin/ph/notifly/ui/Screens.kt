@@ -4,6 +4,7 @@ package ph.notifly.ui
 
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.*
 import com.mikepenz.aboutlibraries.ui.compose.m3.LibrariesContainer
@@ -105,6 +106,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlin.math.abs
 import kotlin.time.Instant
@@ -171,7 +174,7 @@ fun TransactionRow(
     selectionMode: Boolean = false,
     selected: Boolean = false,
     onToggleSelection: () -> Unit = {},
-    onLongClick: () -> Unit = {},
+    onLongClick: (() -> Unit)? = null,
     accountNames: Map<Long, String> = emptyMap(),
     hideAmount: Boolean = false,
     accountIcons: Map<Long, String> = emptyMap(),
@@ -183,7 +186,12 @@ fun TransactionRow(
         TransactionType.TRANSFER -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val accountName = accountNames[transaction.accountId].orEmpty()
-    val needsReview = transaction.status == TransactionStatus.NEEDS_REVIEW
+    val needsReview = transaction.status != TransactionStatus.CONFIRMED
+    val statusLabel = when (transaction.status) {
+        TransactionStatus.DUPLICATE -> stringResource(Res.string.transaction_duplicate)
+        TransactionStatus.NEEDS_REVIEW -> "Needs review"
+        TransactionStatus.CONFIRMED -> "Confirmed"
+    }
     val sourceApp = transaction.sourceApp?.let { appLabels[it] ?: it }
     val occurredOn = transaction.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault()).date
     // Manual rows show the app's mark; others show the account, so only a transfer's destination needs naming in text.
@@ -199,7 +207,7 @@ fun TransactionRow(
         transaction.toAccountId?.let { "$accountName to ${accountNames[it].orEmpty()}" } ?: accountName.takeIf { it.isNotBlank() },
         transaction.category.takeIf { it.isNotBlank() && transaction.toAccountId == null },
         shortDate(occurredOn),
-        if (needsReview) "Needs review" else "Confirmed",
+        statusLabel,
     ).joinToString(", ")
     val leading: @Composable () -> Unit = {
         Crossfade(selected, Modifier.clearAndSetSemantics {}, label = "avatar") { checked ->
@@ -225,7 +233,7 @@ fun TransactionRow(
                 append(supportingText)
                 if (needsReview) {
                     if (supportingText.isNotEmpty()) append(" · ")
-                    withStyle(SpanStyle(color = tertiary)) { append("Needs review") }
+                    withStyle(SpanStyle(color = tertiary)) { append(statusLabel) }
                 }
             }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.clearAndSetSemantics {}, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -284,7 +292,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
     // Archived accounts keep naming their rows but get no tile; both totals still count them.
     val homeAccounts = remember(s.accounts) { s.accounts.filterNot { it.account.archived } }
     val currentAccounts by rememberUpdatedState(homeAccounts)
-    val pendingRows = s.rows.filter { it.status == TransactionStatus.NEEDS_REVIEW }
+    val pendingRows = s.rows.filter { it.status != TransactionStatus.CONFIRMED }
     val pendingTotal = pendingNet(pendingRows, s.accounts)
     val gridState = rememberLazyGridState()
     val drag = remember(gridState) { HomeAccountDrag(gridState) }
@@ -357,7 +365,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                 NextBillLine(s.nextBill, 0, s.hideAmounts) { model.navigate("bills") }
             }
             if (setupCard != null) item(key = "setup-guide", span = { GridItemSpan(maxLineSpan) }) { setupCard() }
-            // Goals lead; to-do and note cards swipe in beside them.
+            // To-do periods lead, then Goals and Notes; see homeCards.
             val goalsCard: (@Composable () -> Unit)? = if (goals.isEmpty()) null else { {
                 HomeGoalsCard(goals.take(3), s.hideAmounts, animated, goalsModel?.takeIf { settled }) { model.navigate(it) }
             } }
@@ -626,7 +634,7 @@ private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, locked: Lon
         color = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer) {
         Column(Modifier.padding(start = Space.xl, end = Space.md, top = Space.md, bottom = Space.xl)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Confirmed balance", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                Text("Current Balance", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                 IconTooltip("Hide amounts") {
                     IconToggleButton(checked = hidden, onCheckedChange = setHidden, enabled = loaded,
                         colors = IconButtonDefaults.iconToggleButtonColors(contentColor = scheme.onPrimaryContainer,
@@ -833,7 +841,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                             else selectedIds + s.rows.map { it.id }
                     }) { Icon(painterResource(if (allSelected) Res.drawable.symbol_deselect else Res.drawable.symbol_select_all), selectLabel) } }
                     IconTooltip("Confirm selected transactions") { IconButton(onClick = { model.confirmAll(selectedRows) { selectedIds = emptySet() } },
-                        enabled = !batchBusy && selectedRows.any { it.status == TransactionStatus.NEEDS_REVIEW }) {
+                        enabled = !batchBusy && selectedRows.any { it.status == TransactionStatus.NEEDS_REVIEW && it.id !in s.duplicateIds }) {
                         Icon(painterResource(Res.drawable.symbol_check), contentDescription = "Confirm selected transactions")
                     } }
                     IconTooltip("Change category") { IconButton(onClick = { categoryDialog = true },
@@ -926,7 +934,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                     val row: @Composable (Modifier) -> Unit = { rowModifier ->
                         TransactionRow(
                             t, appLabels, { model.navigate("edit/${t.id}") },
-                            confirm = if (t.status == TransactionStatus.NEEDS_REVIEW) { { model.confirm(t) } } else null,
+                            confirm = if (t.status == TransactionStatus.NEEDS_REVIEW && t.id !in s.duplicateIds) { { model.confirm(t) } } else null,
                             modifier = rowModifier.clip(RoundedCornerShape(rowCorner)), stackAmount = stackAmount,
                             accountNames = s.accountNames, accountIcons = s.accountIcons, selectionMode = selectionMode,
                             selected = t.id in selectedIds,
@@ -945,7 +953,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                         }
                         SwipeToDismissBox(
                             state = dismissState,
-                            enableDismissFromStartToEnd = t.status == TransactionStatus.NEEDS_REVIEW,
+                            enableDismissFromStartToEnd = t.status == TransactionStatus.NEEDS_REVIEW && t.id !in s.duplicateIds,
                             onDismiss = { direction ->
                                 scope.launch {
                                     // Reset before confirmation removes the swipe anchor from this row.
@@ -959,7 +967,9 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                             },
                             modifier = Modifier.animateItem().semantics {
                                 customActions = buildList {
-                                    if (t.status == TransactionStatus.NEEDS_REVIEW)
+                                    if (t.id in s.duplicateIds)
+                                        add(CustomAccessibilityAction("Review duplicate group") { model.navigate("edit/${t.id}"); true })
+                                    else if (t.status == TransactionStatus.NEEDS_REVIEW)
                                         add(CustomAccessibilityAction("Confirm transaction") { model.confirm(t); true })
                                     add(CustomAccessibilityAction("Delete transaction") { deleteTarget = t; true })
                                 }
@@ -978,7 +988,8 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
         val types = selectedRows.map { it.type }.distinct().filter { it != TransactionType.TRANSFER }
         var chosenType by rememberSaveable { mutableStateOf(types.firstOrNull()?.name ?: TransactionType.EXPENSE.name) }
         val type = types.find { it.name == chosenType } ?: types.firstOrNull()
-        val choices = bulkCategories.filter { !it.archived && it.type == type }.nested()
+        val counts = LocalCategoryChoices.current
+        val choices = bulkCategories.filter { !it.archived && it.type == type }.recommended(counts)
         var chosenId by rememberSaveable { mutableStateOf<Long?>(null) }
         val category = choices.find { it.id == chosenId }
         val count = selectedRows.count { it.type == type }
@@ -990,7 +1001,12 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                 Text("Applies to $count ${type?.filterLabel()?.lowercase().orEmpty()} transaction${if (count == 1) "" else "s"}. Review status stays unchanged." +
                     if (count < selectedRows.size) " Other selected transactions stay unchanged." else "")
                 if (choices.isEmpty()) Text("No categories available for this transaction type.")
-                else ChoiceField("Category", category?.name ?: "Choose a category", choices, label = { it.name }) { chosenId = it.id }
+                else {
+                    val names = choices.associate { it.id to it.name }
+                    CategoryField(category?.name ?: "Choose a category", choices.map { it.name },
+                        choices.mapNotNull { c -> names[c.parentId]?.let { c.name to it } }.toMap(),
+                        choices.associate { it.name to it.id }, includeCurrent = false) { name -> chosenId = choices.find { it.name == name }?.id }
+                }
             } },
             confirmButton = { TextButton(enabled = category != null && !batchBusy, onClick = {
                 category?.let { model.changeCategory(selectedRows, it.id) { categoryDialog = false; selectedIds = emptySet() } }
@@ -1044,10 +1060,29 @@ private fun TransactionSearchResults(s: TransactionsState, appLabels: Map<String
  * A name in [parentOf] (sub name to parent name) is listed as "Parent › Sub"; the value stays the plain name.
  */
 @Composable
-internal fun CategoryField(value: String, categories: List<String>, parentOf: Map<String, String> = emptyMap(), onValueChange: (String) -> Unit) {
-    val options = if (value in categories) categories else categories + value
-    ChoiceField("Category", value, options, searchable = true, emptyLabel = "categories",
-        label = { name -> parentOf[name]?.let { "$it › $name" } ?: name }) { onValueChange(it) }
+internal fun CategoryField(value: String, categories: List<String>, parentOf: Map<String, String> = emptyMap(),
+                           categoryIds: Map<String, Long> = emptyMap(),
+                           suggestionIds: Set<Long> = categoryIds.values.toSet(), includeCurrent: Boolean = true, onValueChange: (String) -> Unit) {
+    val counts = LocalCategoryChoices.current
+    val records = categories.distinct().map { name -> Category(id = categoryIds[name] ?: 0L, name = name,
+        type = TransactionType.EXPENSE, parentId = parentOf[name]?.let { categoryIds[it] }) }
+    val ordered = records.recommended(counts).map { it.name }
+    val options = if (!includeCurrent || value in ordered || value.isBlank()) ordered else ordered + value
+    fun label(name: String) = parentOf[name]?.let { "$it › $name" } ?: name
+    Column {
+        ChoiceField("Category", value, options, searchable = true, emptyLabel = "categories",
+            label = ::label, choose = onValueChange)
+        val suggestion = records.filter { it.id in suggestionIds }.topSuggestion(counts)?.takeIf { it.name != value }
+        suggestion?.let { CategorySuggestion(label(it.name)) { onValueChange(it.name) } }
+    }
+}
+
+@Composable
+internal fun CategorySuggestion(name: String, enabled: Boolean = true, onClick: () -> Unit) {
+    TextButton(onClick = onClick, enabled = enabled) {
+        Icon(painterResource(Res.drawable.symbol_auto_awesome), null, Modifier.padding(end = Space.sm).size(18.dp))
+        Text("Suggested: $name")
+    }
 }
 
 /**
@@ -1166,7 +1201,8 @@ internal fun DateTimeFields(date: String, time: String, onDate: (String) -> Unit
 
 /** Read-only facts of a confirmed transaction; nothing renders until it loads. */
 @Composable
-private fun TransactionDetails(s: EditorState, appLabels: Map<String, String>, modifier: Modifier, duplicate: () -> Unit, delete: () -> Unit) {
+private fun TransactionDetails(s: EditorState, appLabels: Map<String, String>, modifier: Modifier, duplicate: () -> Unit,
+                               reviewDuplicates: () -> Unit, delete: () -> Unit) {
     val t = s.original ?: return
     val local = t.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault())
     fun accountName(id: Long?) = s.accounts.find { it.id == id }?.name.orEmpty()
@@ -1193,11 +1229,74 @@ private fun TransactionDetails(s: EditorState, appLabels: Map<String, String>, m
                 Text("Source notification (device only): $it", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = Space.sm))
             }
+            if (s.duplicateCandidates.isNotEmpty())
+                TextButton(onClick = reviewDuplicates, modifier = Modifier.padding(top = Space.lg)) { Text(stringResource(Res.string.duplicate_review_open)) }
             TextButton(onClick = duplicate, modifier = Modifier.padding(top = Space.lg)) { Text("Duplicate transaction") }
             TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = delete, modifier = Modifier.padding(top = Space.lg)) {
                 Text("Delete transaction")
             }
         }
+    }
+}
+
+@Composable
+internal fun DuplicateReview(s: EditorState, appLabels: Map<String, String>, resolve: (Long, Set<Long>) -> Unit) {
+    val candidates = s.duplicateCandidates
+    var selectedId by rememberSaveable(s.original?.id) { mutableStateOf(s.original?.id) }
+    var inspectedIds by rememberSaveable { mutableStateOf<List<Long>?>(null) }
+    val selected = candidates.find { it.id == selectedId }
+    val names = s.accounts.associate { it.id to it.name }
+    val is24Hour = is24HourClock()
+    StickyActionScaffold(actions = {
+        // Beside the action that caused it, since the person has usually scrolled to the candidate facts.
+        s.error?.let { Text(it, color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(bottom = Space.sm).semantics { liveRegion = LiveRegionMode.Polite }) }
+        Button(onClick = { inspectedIds = candidates.map { it.id } }, enabled = selected != null && !s.saving, modifier = WideButton) {
+            Text(stringResource(Res.string.duplicate_keep))
+        }
+    }) { contentModifier ->
+        BoxWithConstraints(contentModifier) {
+            val stackAmount = maxWidth < TransactionRowStackWidth
+            LazyColumn(Modifier.fillMaxSize().padding(horizontal = Space.lg).selectableGroup(), contentPadding = PaddingValues(vertical = Space.lg),
+                verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                item {
+                    Text(stringResource(Res.string.duplicate_review_title), style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(Res.string.duplicate_review_explanation), style = MaterialTheme.typography.bodyMedium)
+                }
+                items(candidates, key = { it.id }) { candidate ->
+                    TransactionRow(candidate, appLabels, open = { selectedId = candidate.id }, selected = candidate.id == selectedId,
+                        accountNames = names, accountIcons = accountIcons(s.accounts), stackAmount = stackAmount,
+                        modifier = Modifier.semantics {
+                            role = androidx.compose.ui.semantics.Role.RadioButton
+                            this.selected = candidate.id == selectedId
+                        })
+                }
+                selected?.let { candidate -> item {
+                    Text(stringResource(Res.string.duplicate_candidate_details), style = MaterialTheme.typography.titleMedium)
+                    Fact("Description", candidate.title, false, false)
+                    Fact("Account", names[candidate.accountId].orEmpty(), false, false)
+                    candidate.toAccountId?.let { Fact("To account", names[it].orEmpty(), false, false) }
+                    Fact("Category", candidate.category, false, false)
+                    Fact("Source", candidate.sourceApp?.let { appLabels[it] ?: it } ?: "Manual", false, false)
+                    Fact("Captured", localDateTimeLabel(candidate.createdAt, is24Hour), false, false)
+                    Fact("Occurred", localDateTimeLabel(candidate.occurredAt, is24Hour), false, false)
+                    candidate.identifiers.orEmpty().forEach { Fact("${it.type.label} ID", it.value, false, false) }
+                    if (candidate.note.isNotBlank()) Fact("Note", candidate.note, false, false)
+                    if (candidate.type == TransactionType.TRANSFER) Fact("Transfer fee", money(candidate.feeMinor), true, false)
+                } }
+            }
+        }
+    }
+    inspectedIds?.let { ids ->
+        AlertDialog(onDismissRequest = { if (!s.saving) inspectedIds = null },
+            title = { Text(stringResource(Res.string.duplicate_confirm_title)) },
+            text = { Text(stringResource(Res.string.duplicate_confirm_body)) },
+            confirmButton = { TextButton(enabled = selected != null && !s.saving, onClick = {
+                selected?.let { resolve(it.id, ids.toSet()) }; inspectedIds = null
+            }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                Text(stringResource(Res.string.duplicate_resolve))
+            } },
+            dismissButton = { TextButton(enabled = !s.saving, onClick = { inspectedIds = null }) { Text(stringResource(Res.string.duplicate_cancel)) } })
     }
 }
 
@@ -1221,6 +1320,11 @@ fun EditorScreen(model: EditorModel, appLabels: Map<String, String> = emptyMap()
 @Composable
 private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, String> = emptyMap()) {
     val s by model.state.collectAsState()
+    // A confirmed member stays editable; its group review is one action away instead of replacing the editor.
+    if (s.showsDuplicateReview) {
+        DuplicateReview(s, appLabels, model::resolveDuplicates)
+        return
+    }
     var delete by rememberSaveable { mutableStateOf(false) }
     var sourceExpanded by rememberSaveable { mutableStateOf(false) }
     val titleFocus = remember { FocusRequester() }
@@ -1250,7 +1354,8 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
             Button(onClick = model::startEditing, enabled = s.original != null, modifier = WideButton) {
                 Text(if (s.type == TransactionType.TRANSFER) "Edit transfer" else "Edit transaction")
             }
-        }) { contentModifier -> TransactionDetails(s, appLabels, contentModifier, { s.original?.let { model.navigate("duplicate/${it.id}") } }) { delete = true } }
+        }) { contentModifier -> TransactionDetails(s, appLabels, contentModifier, { s.original?.let { model.navigate("duplicate/${it.id}") } },
+            reviewDuplicates = { model.reviewDuplicates(true) }) { delete = true } }
     } else StickyActionScaffold(actions = {
             // Confirming is the one moment money starts to count, so it takes the confirmed tick's colour.
             Button(onClick = model::save, enabled = saveEnabled, modifier = WideButton,
@@ -1338,7 +1443,9 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                 val choices = s.categories.filter { it.type == s.type && (!it.archived || it.id == s.original?.categoryId) }.nested()
                 val names = choices.associate { it.id to it.name }
                 CategoryField(s.category, choices.map { it.name },
-                    choices.mapNotNull { c -> c.parentId?.let { names[it] }?.let { c.name to it } }.toMap()) { model.edit(category = it) }
+                    choices.mapNotNull { c -> c.parentId?.let { names[it] }?.let { c.name to it } }.toMap(),
+                    choices.associate { it.name to it.id },
+                    suggestionIds = choices.filterNot { it.archived }.map { it.id }.toSet()) { model.chooseCategory(it) }
                 val payable = s.debts.filter { it.direction.paymentType == s.type && !it.billedToCard && (it.paidOffAt == null || it.id == s.debtId) }
                 if (payable.isNotEmpty() || s.debtId != null) {
                     val options = listOf<Debt?>(null) + payable
@@ -1425,6 +1532,11 @@ internal fun SettingsSection(title: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 20.dp, bottom = 12.dp).semantics { heading() },
     )
+}
+
+internal fun localDateTimeLabel(instant: Instant, is24Hour: Boolean, zone: TimeZone = TimeZone.currentSystemDefault()): String {
+    val local = instant.toLocalDateTime(zone)
+    return "${shortDate(local.date)}, ${local.date.year}, ${formatTime("${local.hour}:${local.minute}", is24Hour)}"
 }
 
 private fun formatTime(value: String, is24Hour: Boolean): String {
@@ -1976,9 +2088,11 @@ fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
         AlertDialog(onDismissRequest = { if (!saving) categoryApp = null }, title = { Text("Category for ${selectedApp.label}") },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Text("Used for new expense captures. You can change each transaction during review.")
-                ChoiceField("Category", category ?: "No app category", s.categories.map { it.name } + listOfNotNull(suggestion).filter { name -> s.categories.none { it.name == name } },
+                val counts = LocalCategoryChoices.current
+                ChoiceField("Category", category ?: "No app category", s.categories.recommended(counts).map { it.name } + listOfNotNull(suggestion).filter { name -> s.categories.none { it.name == name } },
                     error = categoryError, searchable = true, emptyLabel = "categories", label = { it }) { if (!saving) { category = it; categoryError = null } }
-                if (suggestion != null && mapped == null) TextButton(onClick = { category = suggestion; categoryError = null }, enabled = !saving) { Text("Suggested: $suggestion") }
+                val suggested = (suggestion ?: s.categories.topSuggestion(counts)?.name)?.takeIf { it != category }
+                if (suggested != null) CategorySuggestion(suggested, enabled = !saving) { category = suggested; categoryError = null }
                 TextButton(onClick = { category = null; categoryError = null }, enabled = !saving,
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove app category") }
             } },

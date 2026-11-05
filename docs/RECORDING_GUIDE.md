@@ -24,6 +24,15 @@ is charged once to the sending account, on top of the amount received.
 
 ## Reusing transactions and changing categories
 
+When a captured transaction has the same explicit Reference ID, exact amount and
+currency as an existing record, the incoming row is labelled **Duplicate** and
+does not count. An already-confirmed record stays confirmed. Open a member of the
+group, inspect every candidate, then choose **Keep selected transaction**. After
+confirmation, the chosen row counts and the others are deleted with their usual
+bill/debt unlinking rules. Bulk confirmation skips unresolved groups. This is
+separate from the manual copy action below. See [Duplicate review](DUPLICATE_REVIEW.md)
+for normalization, import behavior and the atomic resolution contract.
+
 Open a transaction and choose **Duplicate transaction** to prefill a new manual
 entry with its description, exact amount, type, accounts, category and transfer
 fee. The date and time start at now and can be changed. Review the fields and save;

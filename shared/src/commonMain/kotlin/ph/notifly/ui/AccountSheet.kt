@@ -165,6 +165,7 @@ private fun AccountHistoryRow(item: AccountHistoryItem.Row, account: Account, ac
         else -> "To ${t.toAccountId?.let(accountNames::get).orEmpty()}" + if (t.feeMinor > 0 && !hidden) " · incl. ${money(t.feeMinor)} fee" else ""
     }
     val status = when {
+        t.status == TransactionStatus.DUPLICATE -> "Duplicate · not counted"
         pending -> "Needs review · not counted"
         item.balanceAfter == null -> "Before set balance · not counted"
         else -> null
