@@ -374,6 +374,24 @@ which is how a card promo is tracked.
 
 ## Quick reference
 
+### Split a transaction
+
+Open an ordinary income or expense and choose **Split transaction**. Enter an
+amount above zero and below the original amount. Splitting reduces the original
+and creates a new row for that exact amount in one database transaction. Both
+retain their date, account, category and review status; the combined amount and
+confirmed balance remain unchanged. The new row opens in the editor and has no
+copied capture or reference identity. Cancelling writes nothing. A changed or
+already-split source must be reopened before another split.
+
+Transfers, linked bill/debt records, explicit to-do tags and transactions carrying
+identifiers cannot be split. Purchases contributing to a count-based to-do are
+also protected, so one purchase cannot become two. Untagged spending-total to-dos
+keep the same combined amount. Edit or categorize the new row through the normal
+editor after splitting.
+
+### To-do transaction details
+
 Open a to-do from Home or Planner to inspect the exact transactions counted in
 its period. Matching transactions in review appear separately and do not count
 until confirmed. **Attach existing transaction** lets you tag an eligible expense

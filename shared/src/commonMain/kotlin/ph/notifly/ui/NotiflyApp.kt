@@ -124,10 +124,10 @@ class AppSessionModel : ViewModel() {
 class DemoDataModel : ViewModel() {
     class Data(val seed: Int) {
         val captures = DemoCaptures()
-        val transactions = DemoTransactions(demoRows(kotlin.random.Random(seed)))
         val bills = DemoBills(demoRows(kotlin.random.Random(seed)))
-        val ledger = DemoLedger(transactions, bills)
         val debts = DemoDebts(demoRows(kotlin.random.Random(seed)))
+        val transactions = DemoTransactions(demoRows(kotlin.random.Random(seed)), bills, debts)
+        val ledger = DemoLedger(transactions, bills)
         val goals = DemoGoals()
         val planner = DemoPlanner()
         val apps = DemoAllowList()

@@ -115,7 +115,7 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         category = "Income", occurredAt = Clock.System.now(), sourceApp = "GCash", captureId = null, accountId = 1),
     Transaction(2, "SM Supermarket", 245050, type = TransactionType.EXPENSE, status = TransactionStatus.NEEDS_REVIEW,
         category = "Shopping", occurredAt = Clock.System.now(), sourceApp = "GCash", captureId = null, accountId = 1),
-)) : TransactionRepository {
+), private val bills: BillRepository? = null, private val debts: DebtRepository? = null) : TransactionRepository {
     private val rows = MutableStateFlow(initial)
     private var nextId = rows.value.size + 1L
     override fun observeAll() = rows
@@ -126,6 +126,19 @@ class DemoTransactions(initial: List<Transaction> = listOf(
             .take(limit)
     }
     override suspend fun byId(id: Long) = rows.value.find { it.id == id }
+    override suspend fun split(expected: Transaction, minor: Long): Long {
+        require(rows.value.firstOrNull { it.id == expected.id } == expected) { "Transaction changed. Reopen it before splitting." }
+        require(bills?.observePayments()?.first().orEmpty().none { it.transactionId == expected.id } &&
+            debts?.observePayments()?.first().orEmpty().none { it.transactionId == expected.id } &&
+            debts?.observeDebts()?.first().orEmpty().none { it.disbursementTransactionId == expected.id }) {
+            "Linked bill or debt transactions cannot be split."
+        }
+        val part = expected.splitPart(minor)
+        val id = maxOf(nextId, (rows.value.maxOfOrNull { it.id } ?: 0) + 1)
+        nextId = id + 1
+        rows.value = rows.value.map { if (it.id == expected.id) it.copy(amountMinor = it.amountMinor - minor) else it } + part.copy(id = id)
+        return id
+    }
     override suspend fun resolveDuplicates(keepId: Long, candidateIds: Set<Long>): Long {
         val kept = requireNotNull(byId(keepId)) { "This group changed. Reopen it and choose again." }
         val group = duplicateGroup(kept, rows.value)
