@@ -17,7 +17,7 @@ NAMES = (
     "handshake", "link", "link_off", "more_vert",
     "date_range", "payments", "close", "select_all", "deselect", "history", "star", "info",
     "savings", "celebration", "remove", "edit", "pause", "play_arrow", "bar_chart", "insert_chart",
-    "checklist", "sticky_note_2", "push_pin", "label",
+    "auto_awesome", "checklist", "sticky_note_2", "push_pin", "label",
 )
 FILLED_NAMES = ("home", "pie_chart", "receipt_long", "event_upcoming", "handshake", "star", "bar_chart", "insert_chart", "push_pin")
 # Home-screen widgets render through RemoteViews, which load Android resources only.

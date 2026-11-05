@@ -978,7 +978,8 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
         val types = selectedRows.map { it.type }.distinct().filter { it != TransactionType.TRANSFER }
         var chosenType by rememberSaveable { mutableStateOf(types.firstOrNull()?.name ?: TransactionType.EXPENSE.name) }
         val type = types.find { it.name == chosenType } ?: types.firstOrNull()
-        val choices = bulkCategories.filter { !it.archived && it.type == type }.nested()
+        val counts = LocalCategoryChoices.current
+        val choices = bulkCategories.filter { !it.archived && it.type == type }.recommended(counts)
         var chosenId by rememberSaveable { mutableStateOf<Long?>(null) }
         val category = choices.find { it.id == chosenId }
         val count = selectedRows.count { it.type == type }
@@ -990,7 +991,12 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                 Text("Applies to $count ${type?.filterLabel()?.lowercase().orEmpty()} transaction${if (count == 1) "" else "s"}. Review status stays unchanged." +
                     if (count < selectedRows.size) " Other selected transactions stay unchanged." else "")
                 if (choices.isEmpty()) Text("No categories available for this transaction type.")
-                else ChoiceField("Category", category?.name ?: "Choose a category", choices, label = { it.name }) { chosenId = it.id }
+                else {
+                    val names = choices.associate { it.id to it.name }
+                    CategoryField(category?.name ?: "Choose a category", choices.map { it.name },
+                        choices.mapNotNull { c -> names[c.parentId]?.let { c.name to it } }.toMap(),
+                        choices.associate { it.name to it.id }, includeCurrent = false) { name -> chosenId = choices.find { it.name == name }?.id }
+                }
             } },
             confirmButton = { TextButton(enabled = category != null && !batchBusy, onClick = {
                 category?.let { model.changeCategory(selectedRows, it.id) { categoryDialog = false; selectedIds = emptySet() } }
@@ -1044,10 +1050,29 @@ private fun TransactionSearchResults(s: TransactionsState, appLabels: Map<String
  * A name in [parentOf] (sub name to parent name) is listed as "Parent › Sub"; the value stays the plain name.
  */
 @Composable
-internal fun CategoryField(value: String, categories: List<String>, parentOf: Map<String, String> = emptyMap(), onValueChange: (String) -> Unit) {
-    val options = if (value in categories) categories else categories + value
-    ChoiceField("Category", value, options, searchable = true, emptyLabel = "categories",
-        label = { name -> parentOf[name]?.let { "$it › $name" } ?: name }) { onValueChange(it) }
+internal fun CategoryField(value: String, categories: List<String>, parentOf: Map<String, String> = emptyMap(),
+                           categoryIds: Map<String, Long> = emptyMap(),
+                           suggestionIds: Set<Long> = categoryIds.values.toSet(), includeCurrent: Boolean = true, onValueChange: (String) -> Unit) {
+    val counts = LocalCategoryChoices.current
+    val records = categories.distinct().map { name -> Category(id = categoryIds[name] ?: 0L, name = name,
+        type = TransactionType.EXPENSE, parentId = parentOf[name]?.let { categoryIds[it] }) }
+    val ordered = records.recommended(counts).map { it.name }
+    val options = if (!includeCurrent || value in ordered || value.isBlank()) ordered else ordered + value
+    fun label(name: String) = parentOf[name]?.let { "$it › $name" } ?: name
+    Column {
+        ChoiceField("Category", value, options, searchable = true, emptyLabel = "categories",
+            label = ::label, choose = onValueChange)
+        val suggestion = records.filter { it.id in suggestionIds }.topSuggestion(counts)?.takeIf { it.name != value }
+        suggestion?.let { CategorySuggestion(label(it.name)) { onValueChange(it.name) } }
+    }
+}
+
+@Composable
+internal fun CategorySuggestion(name: String, enabled: Boolean = true, onClick: () -> Unit) {
+    TextButton(onClick = onClick, enabled = enabled) {
+        Icon(painterResource(Res.drawable.symbol_auto_awesome), null, Modifier.padding(end = Space.sm).size(18.dp))
+        Text("Suggested: $name")
+    }
 }
 
 /**
@@ -1338,7 +1363,9 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                 val choices = s.categories.filter { it.type == s.type && (!it.archived || it.id == s.original?.categoryId) }.nested()
                 val names = choices.associate { it.id to it.name }
                 CategoryField(s.category, choices.map { it.name },
-                    choices.mapNotNull { c -> c.parentId?.let { names[it] }?.let { c.name to it } }.toMap()) { model.edit(category = it) }
+                    choices.mapNotNull { c -> c.parentId?.let { names[it] }?.let { c.name to it } }.toMap(),
+                    choices.associate { it.name to it.id },
+                    suggestionIds = choices.filterNot { it.archived }.map { it.id }.toSet()) { model.chooseCategory(it) }
                 val payable = s.debts.filter { it.direction.paymentType == s.type && !it.billedToCard && (it.paidOffAt == null || it.id == s.debtId) }
                 if (payable.isNotEmpty() || s.debtId != null) {
                     val options = listOf<Debt?>(null) + payable
@@ -1976,9 +2003,11 @@ fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
         AlertDialog(onDismissRequest = { if (!saving) categoryApp = null }, title = { Text("Category for ${selectedApp.label}") },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Text("Used for new expense captures. You can change each transaction during review.")
-                ChoiceField("Category", category ?: "No app category", s.categories.map { it.name } + listOfNotNull(suggestion).filter { name -> s.categories.none { it.name == name } },
+                val counts = LocalCategoryChoices.current
+                ChoiceField("Category", category ?: "No app category", s.categories.recommended(counts).map { it.name } + listOfNotNull(suggestion).filter { name -> s.categories.none { it.name == name } },
                     error = categoryError, searchable = true, emptyLabel = "categories", label = { it }) { if (!saving) { category = it; categoryError = null } }
-                if (suggestion != null && mapped == null) TextButton(onClick = { category = suggestion; categoryError = null }, enabled = !saving) { Text("Suggested: $suggestion") }
+                val suggested = (suggestion ?: s.categories.topSuggestion(counts)?.name)?.takeIf { it != category }
+                if (suggested != null) CategorySuggestion(suggested, enabled = !saving) { category = suggested; categoryError = null }
                 TextButton(onClick = { category = null; categoryError = null }, enabled = !saving,
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove app category") }
             } },

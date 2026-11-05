@@ -517,7 +517,7 @@ private fun BillEditorScreenContent(model: BillEditorModel, appLabels: Map<Strin
                 Segments(BillRepeat.entries.map { if (it == BillRepeat.ONCE) "Once" else it.label() },
                     BillRepeat.entries.indexOf(s.repeat)) { model.edit(repeat = BillRepeat.entries[it]) }
             }
-            item { CategoryField(s.category, s.categories) { model.edit(category = it) } }
+            item { CategoryField(s.category, s.categories, parentOf = s.categoryParents, categoryIds = s.categoryIds) { model.chooseCategory(it) } }
             item {
                 ChoiceField("Pay from account", s.accounts.find { it.id == s.accountId }?.name ?: "Any account", listOf<Account?>(null) + s.accounts.sortedByDescending { it.pinned },
                     label = { it?.name ?: "Any account" }) { model.edit(accountId = it?.id) }

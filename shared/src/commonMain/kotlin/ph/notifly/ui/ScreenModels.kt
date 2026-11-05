@@ -655,6 +655,7 @@ class TransactionsModel(private val repository: TransactionRepository, private v
                 matching.filter { it.categoryId != category.id || it.category != category.name }
                     .onEach { repository.upsert(it.copy(category = category.name, categoryId = category.id)) }.size
             }
+            preferences.rememberCategory(categoryId)
             onDone()
             mutableEvents.emit(UiEvent.Message(if (changed == 0) "Selected transactions already use this category"
                 else "Category updated for $changed transaction${if (changed == 1) "" else "s"}"))
@@ -731,7 +732,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                   private val planner: PlannerRepository? = null,
                   /** Where unsaved fields survive process death; [savedKey] names this editor's slot when several share one handle. */
                   private val savedState: SavedStateHandle? = null, private val savedKey: String = "editor-draft",
-                  private val duplicateId: Long? = null) : ScreenModel() {
+                  private val duplicateId: Long? = null, private val categoryPreferences: AppPreferences? = null) : ScreenModel() {
     // Existing rows start read-only so the form doesn't flash, or grab focus, before a confirmed row loads.
     private val mutableState = MutableStateFlow(EditorState(viewing = id != 0L))
     val state = mutableState.asStateFlow()
@@ -745,6 +746,18 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
     /** Off once the editor's work is committed or deleted, so a leftover draft can't come back. */
     private var keepDraft = true
     private fun discardSavedDraft() { keepDraft = false; savedState?.storeEditorDraft(savedKey, null) }
+    private var explicitCategory: String? = null
+    /** Unsaved work, or a pending explicit category choice, which keeps a draft without making the form dirty. */
+    private fun draftOf(s: EditorState, found: Boolean) = s.toDraft(explicitCategory)
+        .takeIf { found && (s.dirty || it.errors.isNotEmpty() || it.explicitCategory == s.category) }
+    fun chooseCategory(name: String) {
+        // Marked before the edit so the draft written for that state change carries the choice.
+        explicitCategory = name
+        edit(category = name)
+        // Re-picking the current category changes no state, so the collector below would not record the choice.
+        val s = state.value
+        if (keepDraft && s.loaded && s.ready) savedState?.storeEditorDraft(savedKey, draftOf(s, true))
+    }
     private var initialized = false
     init {
         var known: Set<Long>? = null
@@ -847,9 +860,9 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     mutableState.value = state.value.withBaseline()
                     found = if (duplicateId != null) t != null else id == 0L || t != null
                     // Fields typed before the process died go back over the freshly loaded row; the loaded values stay the dirty baseline.
-                    if (found && state.value.error == null) savedState?.loadEditorDraft(savedKey)?.let { mutableState.value = state.value.withDraft(it) }
+                    if (found && state.value.error == null) savedState?.loadEditorDraft(savedKey)?.let { mutableState.value = state.value.withDraft(it); explicitCategory = it.explicitCategory }
                     if (savedState != null) viewModelScope.launch {
-                        state.filter { it.loaded }.map { s -> s.toDraft().takeIf { found && (s.dirty || it.errors.isNotEmpty()) } }.distinctUntilChanged()
+                        state.filter { it.loaded }.map { draftOf(it, found) }.distinctUntilChanged()
                             .collect { if (keepDraft) savedState.storeEditorDraft(savedKey, it) }
                     }
                     initialized = true
@@ -968,6 +981,10 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     val paymentId = if (billId != null && due != null && bills != null) bills.settle(billId, due, savedId) else -1L
                     require(billId == null || paymentId >= 0) { "This bill occurrence changed. No payment was recorded; please try again." }
                     savedId to paymentId
+                }
+                if (explicitCategory == s.category && s.type != TransactionType.TRANSFER) {
+                    categoryPreferences.rememberCategory(s.categoryId)
+                    explicitCategory = null
                 }
                 discardSavedDraft()
                 if (s.original?.status == TransactionStatus.NEEDS_REVIEW || draftId != null) {
@@ -1179,6 +1196,8 @@ data class BillEditorState(
     val nameError: String? = null, val amountError: String? = null, val error: String? = null,
     val ready: Boolean = false, val saving: Boolean = false,
     val categories: List<String> = emptyList(), val accounts: List<Account> = emptyList(),
+    val categoryIds: Map<String, Long> = emptyMap(),
+    val categoryParents: Map<String, String> = emptyMap(),
     /** The linked capture's body; null when it was not retained or the bill has no capture. Never saved with drafts. */
     val sourceText: String? = null,
 ) {
@@ -1187,11 +1206,20 @@ data class BillEditorState(
 
 class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepository, id: Long, prefillDue: LocalDate? = null,
                       private val savedState: SavedStateHandle? = null, private val savedKey: String = "bill-draft:$id",
-                      private val captures: CaptureRepository? = null) : ScreenModel() {
+                      private val captures: CaptureRepository? = null, private val categoryPreferences: AppPreferences? = null) : ScreenModel() {
     private val mutableState = MutableStateFlow(BillEditorState())
     val state = mutableState.asStateFlow()
     private var keepDraft = true
     private fun discardSavedDraft() { keepDraft = false; savedState?.remove<SavedState>(savedKey) }
+    private var explicitCategory: String? = null
+    private var categoryRecords: List<Category> = emptyList()
+    fun chooseCategory(name: String) {
+        // Marked before the edit so the draft written for that state change carries the choice.
+        explicitCategory = name
+        edit(category = name)
+        // Re-picking the current category changes no state, so the collector below would not record the choice.
+        if (keepDraft && state.value.ready) savedState?.set(savedKey, state.value.toSavedDraft(explicitCategory))
+    }
     private var initialized = false
     init {
         viewModelScope.launch {
@@ -1203,7 +1231,12 @@ class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepositor
                     mutableState.value = BillEditorState(bill, bill?.name.orEmpty(), bill?.let { amountText(it.amountMinor) }.orEmpty(),
                         due = bill?.let { it.nextDue ?: it.startsOn } ?: prefillDue ?: today(), repeat = bill?.repeat ?: BillRepeat.MONTHLY,
                         category = bill?.category ?: "Bills", accountId = bill?.accountId, ready = true)
-                    savedState?.get<SavedState>(savedKey)?.let { mutableState.value = state.value.withSavedDraft(it) }
+                    savedState?.get<SavedState>(savedKey)?.let { draft ->
+                        val loaded = state.value
+                        mutableState.value = loaded.withSavedDraft(draft)
+                        // withSavedDraft hands back the same instance when it rejects the draft; its choice is dropped with it.
+                        if (state.value !== loaded) explicitCategory = draft.explicitBillCategory()
+                    }
                     // Follows the log so a purged capture or turning raw-text retention off hides the body immediately.
                     val linked = bill?.captureId
                     if (linked != null && captures != null) viewModelScope.launch {
@@ -1211,14 +1244,16 @@ class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepositor
                             .collect { body -> mutableState.update { it.copy(sourceText = body) } }
                     }
                     if (savedState != null) viewModelScope.launch {
-                        state.filter { it.ready }.collect { if (keepDraft) savedState[savedKey] = it.toSavedDraft() }
+                        state.filter { it.ready }.collect { if (keepDraft) savedState[savedKey] = it.toSavedDraft(explicitCategory) }
                     }
                     initialized = true
                 }
                 combine(ledger.observeCategories(), ledger.observeAccounts()) { categories, accounts ->
-                    categories.filter { it.type == TransactionType.EXPENSE && !it.archived }.map { it.name } to accounts
+                    categoryRecords = categories.filter { it.type == TransactionType.EXPENSE && !it.archived }
+                    categoryRecords.map { it.name } to accounts
                 }.collect { (categories, accounts) ->
-                    mutableState.value = state.value.copy(categories = categories, accounts = accounts.filter { !it.archived || it.id == state.value.accountId })
+                    mutableState.value = state.value.copy(categories = categories, categoryIds = categoryRecords.associate { it.name to it.id },
+                        categoryParents = categoryRecords.mapNotNull { c -> categoryRecords.find { it.id == c.parentId }?.let { c.name to it.name } }.toMap(), accounts = accounts.filter { !it.archived || it.id == state.value.accountId })
                     emit(Unit)
                 }
             }.guarded().collect()
@@ -1263,6 +1298,10 @@ class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepositor
         work {
             try {
                 val text = action(bill)
+                if (explicitCategory == bill.category) {
+                    categoryPreferences.rememberCategory(categoryRecords.find { it.name == bill.category }?.id)
+                    explicitCategory = null
+                }
                 discardSavedDraft()
                 mutableEvents.emit(UiEvent.Navigate("bills"))
                 mutableEvents.emit(UiEvent.Message(text))
@@ -1301,7 +1340,7 @@ private data class AppSearch(val query: String = "", val selectedPackage: String
 /** In finance mode, only allowed apps are eligible, including search suggestions. */
 @OptIn(kotlinx.coroutines.FlowPreview::class)
 class AllowListModel(private val repository: AllowListRepository, private val catalog: AppCatalogRepository,
-    private val finance: Boolean = false, private val ledger: LedgerRepository? = null) : ScreenModel() {
+    private val finance: Boolean = false, private val ledger: LedgerRepository? = null, private val categoryPreferences: AppPreferences? = null) : ScreenModel() {
     private val search = MutableStateFlow(AppSearch())
     // Keep initial enabled packages pinned until this model is recreated.
     private var pinned: Set<String>? = null
@@ -1340,6 +1379,7 @@ class AllowListModel(private val repository: AllowListRepository, private val ca
                     }
             }
             repository.setCategory(packageName, category)
+            if (category != app.categoryId) categoryPreferences.rememberCategory(category)
             onResult(null)
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
@@ -1379,4 +1419,12 @@ class OnboardingModel(private val preferences: AppPreferences) : ScreenModel() {
         preferences.completeOnboarding()
         mutableEvents.emit(UiEvent.Navigate(if (manual) "account/0" else "home"))
     }
+}
+
+/** Recommendation storage must never turn a committed ledger operation into a failed save. */
+private suspend fun AppPreferences?.rememberCategory(id: Long?) {
+    if (this == null || id == null) return
+    try { rememberCategoryChoice(id) }
+    catch (e: CancellationException) { throw e }
+    catch (_: Exception) { /* The ledger save has already committed; leave history unchanged. */ }
 }
