@@ -7,6 +7,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -36,12 +38,17 @@ internal fun ReviewQueue(rows: List<ReviewQueueItem>, busy: Boolean, intro: Stri
     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = selected.isNotEmpty(),
         onBackCompleted = { if (!busy) selected = emptySet() })
     Column(Modifier.fillMaxSize()) {
-        if (selected.isNotEmpty()) TopAppBar(title = { Text("${selected.size} selected") },
+        if (selected.isNotEmpty()) TopAppBar(title = { Text(selected.size.toString(),
+            Modifier.semantics { contentDescription = "${selected.size} selected" }, maxLines = 1) },
             navigationIcon = { IconButton(enabled = !busy, onClick = { selected = emptySet() }) {
                 Icon(painterResource(Res.drawable.symbol_clear), "Clear selection")
             } }, actions = {
-                IconTooltip("Select all") { IconButton(enabled = !busy, onClick = { selected = rows.map { it.id }.toSet() }) {
-                    Icon(painterResource(Res.drawable.symbol_select_all), "Select all")
+                val allSelected = rows.all { it.id in selected }
+                val selectLabel = if (allSelected) "Clear all" else "Select all"
+                IconTooltip(selectLabel) { IconButton(enabled = !busy, onClick = {
+                    selected = if (allSelected) emptySet() else rows.map { it.id }.toSet()
+                }) {
+                    Icon(painterResource(if (allSelected) Res.drawable.symbol_deselect else Res.drawable.symbol_select_all), selectLabel)
                 } }
                 actions(selected) { selected = emptySet() }
             }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceVariant))
@@ -78,7 +85,7 @@ internal fun ReviewAccountDialog(accounts: List<Account>, busy: Boolean, note: S
     var selected by rememberSaveable { mutableStateOf<Long?>(null) }
     val account = accounts.find { it.id == selected && !it.archived }
     AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text("Assign account") },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             Text(note)
             ChoiceField("Account", account?.name ?: "Choose an active account", accounts.filterNot { it.archived }, label = { it.name }) { selected = it.id }
         } }, confirmButton = { TextButton(enabled = account != null && !busy && canApply, onClick = { account?.let { apply(it.id) } }) { Text(confirm) } },
@@ -87,7 +94,7 @@ internal fun ReviewAccountDialog(accounts: List<Account>, busy: Boolean, note: S
 
 @Composable
 private fun ReviewDeleteDialog(count: Int, kind: String, busy: Boolean, dismiss: () -> Unit, delete: () -> Unit) {
-    AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text("Delete $count $kind?") },
+    AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text("Delete $count ${if (count == 1) kind else "${kind}s"}?") },
         text = { Text("This action cannot be undone.") },
         confirmButton = { TextButton(enabled = !busy, onClick = delete,
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") } },
@@ -123,7 +130,7 @@ fun AccountReviewScreen(model: LedgerSettingsModel) {
                 ReviewAccountDialog(s.accounts, busy, "Assign and confirm $count income/expense drafts in Other category. Transfers stay unchanged. Matching reference groups require individual review.",
                     "Assign and confirm", { assigning = false }, canApply = count > 0) { account -> model.reviewDrafts(ids, account) { assigning = false; clear() } }
             }
-            if (deleting) ReviewDeleteDialog(ids.size, "drafts", busy, { deleting = false }) {
+            if (deleting) ReviewDeleteDialog(ids.size, "draft", busy, { deleting = false }) {
                 model.reviewDrafts(ids) { deleting = false; clear() }
             }
         }
@@ -159,7 +166,7 @@ fun BillReviewScreen(model: BillsModel) {
             if (assigning) ReviewAccountDialog(accounts, busy, "Assign an account to ${ids.size} bills. They stay in review.", "Assign", { assigning = false }) {
                 model.reviewBills(ids, BillReviewAction.ACCOUNT, it) { assigning = false; clear() }
             }
-            if (deleting) ReviewDeleteDialog(ids.size, "bills", busy, { deleting = false }) {
+            if (deleting) ReviewDeleteDialog(ids.size, "bill", busy, { deleting = false }) {
                 model.reviewBills(ids, BillReviewAction.DELETE) { deleting = false; clear() }
             }
         }

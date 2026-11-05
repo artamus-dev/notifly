@@ -1,6 +1,12 @@
 package ph.notifly.ui
 
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -28,6 +34,19 @@ import kotlin.time.Clock
 @RunWith(AndroidJUnit4::class)
 class ReviewQueueUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private fun capture(name: String, dialog: Boolean = false) {
+        compose.waitForIdle()
+        val runId = InstrumentationRegistry.getArguments().getString("evidenceRunId") ?: "manual"
+        require(runId.matches(Regex("[A-Za-z0-9_-]+")))
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val directory = File(context.getExternalFilesDir(null), "evidence/$runId").apply { mkdirs() }
+        // Compose's multi-window redraw can time out on a dialog above an otherwise empty Activity.
+        val image = if (dialog) checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+            else compose.onRoot().captureToImage().asAndroidBitmap()
+        File(directory, "$name.png").outputStream().use {
+            check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
+    }
     private fun prefs() = AppPreferences(object : DataStore<Preferences> {
         private val state = MutableStateFlow(emptyPreferences())
         override val data = state
@@ -57,18 +76,51 @@ class ReviewQueueUiTest {
         compose.setContent { NotiflyTheme { AccountReviewScreen(model) } }
         compose.waitUntil(5_000) { model.state.value.loaded }
         compose.onNodeWithText("Select all").performScrollTo().performClick()
-        compose.onNodeWithText("2 selected").assertExists()
+        compose.onNodeWithContentDescription("2 selected").assertExists()
         runBlocking { ledger.deleteDraft(2) }
         compose.waitUntil(5_000) { model.state.value.drafts.size == 1 }
-        compose.onNodeWithText("1 selected").assertExists()
+        compose.onNodeWithContentDescription("1 selected").assertExists()
         compose.onNodeWithContentDescription("Delete selected drafts").performClick()
-        compose.onNodeWithText("Delete 1 drafts?").assertExists()
+        compose.onNodeWithText("Delete 1 draft?").assertExists()
         compose.onNodeWithText("Cancel").performClick()
         assertEquals(1, drafts.value.size)
         compose.onNodeWithContentDescription("Delete selected drafts").performClick()
         compose.onNodeWithText("Delete").performClick()
         compose.waitUntil(5_000) { model.state.value.drafts.isEmpty() }
         compose.onNodeWithText("No drafts need account assignment.").assertExists()
+    }
+
+    @Test fun selectingEveryDraftOffersClearAllWithoutChangingData() {
+        val source = DemoTransactions(emptyList())
+        val drafts = drafts()
+        val model = LedgerSettingsModel(ledger(source, drafts), DemoAllowList(), source)
+        compose.setContent { NotiflyTheme { AccountReviewScreen(model) } }
+        compose.waitUntil(5_000) { model.state.value.loaded }
+        compose.onNodeWithText("Select all").performScrollTo().performClick()
+        capture("review-drafts-selected-light")
+        compose.onNodeWithContentDescription("Clear all").performClick()
+        compose.onNodeWithContentDescription("2 selected").assertDoesNotExist()
+        compose.onNodeWithText("Select all").assertExists()
+        assertEquals(2, drafts.value.size)
+    }
+
+    @Test fun longAssignmentExplanationKeepsAccountPickerReachableAtLargeText() {
+        val source = DemoTransactions(emptyList())
+        val accounts = runBlocking { DemoLedger(source).observeAccounts().first() }
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1.5f)) {
+                NotiflyTheme(themeMode = ThemeMode.DARK) {
+                    ReviewAccountDialog(accounts, busy = false,
+                        note = "[TEST] Review the selected drafts before confirming. ".repeat(30),
+                        confirm = "Assign and confirm", dismiss = {}, apply = {})
+                }
+            }
+        }
+        compose.onNodeWithText("Choose an active account").performScrollTo().assertIsDisplayed()
+        chooseAccount(accounts.first { !it.archived }.name)
+        compose.onNodeWithText("Assign and confirm").assertIsEnabled()
+        capture("review-account-dialog-dark-large", dialog = true)
     }
 
     @Test fun darkLargeTextDraftAssignmentExplicitlyConfirms() {
@@ -78,11 +130,12 @@ class ReviewQueueUiTest {
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, 1.5f)) {
-                NotiflyTheme(themeMode = ThemeMode.DARK) { AccountReviewScreen(model) }
+                NotiflyTheme(themeMode = ThemeMode.DARK) { Surface { AccountReviewScreen(model) } }
             }
         }
         compose.waitUntil(5_000) { model.state.value.loaded }
         compose.onNodeWithText("Select all").performScrollTo().performClick()
+        capture("review-drafts-selected-dark-large")
         compose.onNodeWithContentDescription("Assign selected drafts").performClick()
         chooseAccount(model.state.value.accounts.first { !it.archived }.name)
         compose.onNodeWithText("Assign and confirm").performClick()
@@ -120,6 +173,7 @@ class ReviewQueueUiTest {
         compose.setContent { NotiflyTheme { BillReviewScreen(model) } }
         compose.waitUntil(5_000) { model.state.value.loaded && model.reviewAccounts.value.size > 1 }
         compose.onNodeWithText("Select all").performScrollTo().performClick()
+        capture("review-bills-selected-light")
         compose.onNodeWithContentDescription("Assign account to bills").performClick()
         val account = model.reviewAccounts.value.first { it.id == 2L }
         chooseAccount(account.name)
