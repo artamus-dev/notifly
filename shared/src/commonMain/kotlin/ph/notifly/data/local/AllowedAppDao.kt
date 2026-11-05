@@ -20,6 +20,18 @@ interface AllowedAppDao {
     @androidx.room.Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE)
     suspend fun addInstalled(entities: List<AllowedAppEntity>)
 
+    @Query("SELECT packageName FROM allowed_apps WHERE listening = 1")
+    suspend fun listeningPackages(): List<String>
+
+    /** Keep saved rows and account links; an observed uninstall revokes listening consent. */
+    @androidx.room.Transaction
+    suspend fun reconcileInstalled(entities: List<AllowedAppEntity>, installedPackages: Set<String>) {
+        addInstalled(entities)
+        listeningPackages().filter { it !in installedPackages }.forEach {
+            setListening(it, false)
+        }
+    }
+
     @Query("UPDATE allowed_apps SET listening = :listening WHERE packageName = :packageName")
     suspend fun setListening(packageName: String, listening: Boolean)
 

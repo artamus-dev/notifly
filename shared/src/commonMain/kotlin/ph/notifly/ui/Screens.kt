@@ -357,7 +357,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                 NextBillLine(s.nextBill, 0, s.hideAmounts) { model.navigate("bills") }
             }
             if (setupCard != null) item(key = "setup-guide", span = { GridItemSpan(maxLineSpan) }) { setupCard() }
-            // Goals lead; to-do and note cards swipe in beside them.
+            // To-do periods lead, then Goals and Notes; see homeCards.
             val goalsCard: (@Composable () -> Unit)? = if (goals.isEmpty()) null else { {
                 HomeGoalsCard(goals.take(3), s.hideAmounts, animated, goalsModel?.takeIf { settled }) { model.navigate(it) }
             } }
@@ -626,7 +626,7 @@ private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, locked: Lon
         color = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer) {
         Column(Modifier.padding(start = Space.xl, end = Space.md, top = Space.md, bottom = Space.xl)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Confirmed balance", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                Text("Current Balance", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                 IconTooltip("Hide amounts") {
                     IconToggleButton(checked = hidden, onCheckedChange = setHidden, enabled = loaded,
                         colors = IconButtonDefaults.iconToggleButtonColors(contentColor = scheme.onPrimaryContainer,

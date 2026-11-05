@@ -5,6 +5,8 @@ import ph.notifly.domain.model.AllowedApp
 
 interface AllowListRepository {
     fun observeAll(): Flow<List<AllowedApp>>
+    /** Currently installed choices; saved rows remain available through [observeAll] for history. */
+    fun observeInstalled(): Flow<List<AllowedApp>> = observeAll()
     suspend fun isAllowed(packageName: String): Boolean
     suspend fun setListening(packageName: String, listening: Boolean)
     /** Marks an existing package as eligible for account linking without changing listening. */

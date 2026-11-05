@@ -1344,10 +1344,10 @@ class AllowListModel(private val repository: AllowListRepository, private val ca
     private val search = MutableStateFlow(AppSearch())
     // Keep initial enabled packages pinned until this model is recreated.
     private var pinned: Set<String>? = null
-    val state = combine(repository.observeAll(), search,
+    val state = combine(repository.observeInstalled(), search,
         search.debounce { if (it.query.isBlank() || it.selectedPackage != null) 0L else 150L }, catalog.observe()) { all, current, settled, known ->
         val apps = if (finance) all.filter { it.listening } else all
-        val p = pinned ?: apps.filter { it.isChecked() }.map { it.packageName }.toSet().also { pinned = it }
+        val p = pinned ?: apps.filter { it.isChecked() }.map { it.packageName }.toSet().also { if (apps.isNotEmpty()) pinned = it }
         val q = settled.query.trim()
         val matching = apps.filter { q.isBlank() || it.label.contains(q, true) || it.packageName.contains(q, true) }
         val visible = if (current.selectedPackage != null) apps.filter { it.packageName == current.selectedPackage } else matching
