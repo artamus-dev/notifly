@@ -48,6 +48,17 @@ class AppNavigationTest {
         }
     }
 
+    @Test fun billsTabFromReviewedBillOpensBillsOnTheFirstTap() {
+        for (wide in listOf(false, true)) {
+            val nav = navigation(wide)
+            nav.open("bill-review")
+            nav.open("bill/7")
+            nav.navigate("bills")
+            assertEquals("bills", nav.route)
+            assertNull(nav.controller.previousBackStackEntry)
+        }
+    }
+
     @Test fun deletingTodoSkipsDetailAndPreservesItsOriginalList() {
         for (origin in listOf("home", "planner")) {
             val nav = navigation()
