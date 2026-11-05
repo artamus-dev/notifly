@@ -2,6 +2,26 @@
 
 Generated from published GitHub releases. Do not edit by hand.
 
+## [v0.14.0](https://github.com/artamus-dev/notifly/releases/tag/v0.14.0) — 2026-11-05
+
+<!-- Release notes generated using configuration in .github/release.yml at v0.14.0 -->
+
+## What's Changed
+### ✨ Features
+* feat(home): clarify balance and prioritize to-dos (NOT-0) by @bijsumatra in https://github.com/artamus-dev/notifly/pull/171
+* feat(categories): learn frequent choices and mark suggestions (NOT-0) by @bijsumatra in https://github.com/artamus-dev/notifly/pull/173
+* feat(review): resolve reference duplicate groups (NOT-0) by @bijsumatra in https://github.com/artamus-dev/notifly/pull/174
+* feat(planner): show to-do transactions and attach expenses (NOT-0) by @bijsumatra in https://github.com/artamus-dev/notifly/pull/175
+* feat(transactions): split exact amounts atomically (NOT-0) by @bijsumatra in https://github.com/artamus-dev/notifly/pull/176
+* feat(review): add Home queue bulk actions (NOT-0) by @bijsumatra in https://github.com/artamus-dev/notifly/pull/177
+### 🐛 Fixes
+* fix(apps): reconcile installed app lists (NOT-0) by @bijsumatra in https://github.com/artamus-dev/notifly/pull/172
+### 🛠️ Other Changes
+* ci: skip expensive Android jobs on draft PRs (GH-179) by @bijsumatra in https://github.com/artamus-dev/notifly/pull/179
+
+
+**Full Changelog**: https://github.com/artamus-dev/notifly/compare/v0.13.0...v0.14.0
+
 ## [v0.13.0](https://github.com/artamus-dev/notifly/releases/tag/v0.13.0) — 2026-11-04
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.13.0 -->
