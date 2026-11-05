@@ -249,8 +249,8 @@ class AccountRoutingRecoveryTest {
         val appA = CatalogApp("ph.test.a", "Bank A", listOf(CatalogAccount(AccountType.WALLET, "Wallet A")))
         val appB = CatalogApp("ph.test.b", "Bank B", listOf(CatalogAccount(AccountType.WALLET, "Wallet B")))
         val allowList = FakeAllowListRepository().apply {
-            seed(AllowedApp(appA.packageName, appA.label, "Bank", listening = true, finance = true))
-            seed(AllowedApp(appB.packageName, appB.label, "Bank", listening = true, finance = true))
+            seed(AllowedApp(appA.packageName, appA.label, "Bank", listening = true, finance = true),
+                AllowedApp(appB.packageName, appB.label, "Bank", listening = true, finance = true))
         }
         val model = AccountSetupModel(StaticAppCatalog(listOf(appA, appB)), ledger, allowList, setOf(appA.packageName, appB.packageName))
         val collector = launch { model.state.collect {} }

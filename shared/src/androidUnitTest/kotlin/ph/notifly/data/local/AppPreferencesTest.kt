@@ -30,6 +30,22 @@ import okio.FileSystem
 import okio.Path.Companion.toOkioPath
 
 class AppPreferencesTest {
+    @Test fun categoryChoiceCountsSurviveRecreationAndStayOutOfBackup() = runBlocking {
+        val store = memoryStore()
+        val prefs = AppPreferences(store)
+        assertEquals(emptyMap(), prefs.categoryChoices.first())
+        repeat(5) { prefs.categoryChoices.first() }
+        assertEquals(emptyMap(), prefs.categoryChoices.first())
+        prefs.rememberCategoryChoice(4)
+        prefs.rememberCategoryChoice(4)
+        prefs.rememberCategoryChoice(7)
+        prefs.rememberCategoryChoice(0)
+        assertEquals(mapOf(4L to 2L, 7L to 1L), AppPreferences(store).categoryChoices.first())
+        val restored = AppPreferences(memoryStore())
+        restored.restore(prefs.backup())
+        assertEquals(emptyMap(), restored.categoryChoices.first())
+    }
+
     @Test fun notificationSettingsPersistAndBackupExcludesDeliveryHistory() = runBlocking {
         val store = memoryStore()
         val prefs = AppPreferences(store)

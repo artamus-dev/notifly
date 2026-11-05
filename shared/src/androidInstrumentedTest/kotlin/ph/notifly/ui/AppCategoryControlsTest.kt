@@ -31,6 +31,7 @@ class AppCategoryControlsTest {
         var failSave = true
         val apps = object : AllowListRepository by DemoAllowList() {
             override fun observeAll() = rows
+            override fun observeInstalled() = rows
             override suspend fun setCategory(packageName: String, categoryId: Long?) {
                 require(!failSave) { "[TEST] Cannot save category" }
                 rows.value = rows.value.map { if (it.packageName == packageName) it.copy(categoryId = categoryId) else it }
