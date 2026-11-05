@@ -238,12 +238,18 @@ class HomeModel(
         mutableEvents.emit(UiEvent.Message("Balance adjustment recorded", onUndo = { repository.delete(saved) }))
     }
     fun confirm(t: Transaction) = work {
+        if (duplicateGroup(requireNotNull(repository.byId(t.id)), repository.observeAll().first()).requiresDuplicateResolution()) {
+            mutableEvents.emit(UiEvent.Navigate("edit/${t.id}")); return@work
+        }
         repository.upsert(t.copy(status = TransactionStatus.CONFIRMED))
         if (t.status == TransactionStatus.NEEDS_REVIEW) recordConfirmation(t.sourceApp, t.type)
         mutableEvents.emit(UiEvent.Message("Transaction confirmed", undo = t))
     }
     /** Like [confirm], but Undo restores the row without leaving Home, so an open account sheet stays put. */
     fun confirmInPlace(t: Transaction) = work {
+        if (duplicateGroup(requireNotNull(repository.byId(t.id)), repository.observeAll().first()).requiresDuplicateResolution()) {
+            mutableEvents.emit(UiEvent.Navigate("edit/${t.id}")); return@work
+        }
         repository.upsert(t.copy(status = TransactionStatus.CONFIRMED))
         if (t.status == TransactionStatus.NEEDS_REVIEW) recordConfirmation(t.sourceApp, t.type)
         mutableEvents.emit(UiEvent.Message("Transaction confirmed", onUndo = { repository.upsert(t) }))
@@ -524,7 +530,7 @@ data class TransactionFilters(
     val searchCount get() = listOf(accountIds.isNotEmpty(), categories.isNotEmpty(), sourceApps.isNotEmpty(), dates != null).count { it }
     fun clearSearch() = copy(accountIds = emptySet(), categories = emptySet(), sourceApps = emptySet(), dates = null)
     fun matches(t: Transaction, zone: TimeZone) =
-        (!needsReview || t.status == TransactionStatus.NEEDS_REVIEW) && (types.isEmpty() || t.type in types) &&
+        (!needsReview || t.status != TransactionStatus.CONFIRMED) && (types.isEmpty() || t.type in types) &&
             (!hideRewards || needsReview || !t.isReward()) &&
             (accountIds.isEmpty() || t.accountId in accountIds || t.toAccountId in accountIds) &&
             (categories.isEmpty() || t.category in categories) && (sourceApps.isEmpty() || t.sourceApp in sourceApps) &&
@@ -551,7 +557,8 @@ internal fun transactionSearch(query: String, names: Map<Long, String>, labels: 
 /** Filter options come from every row, so narrowing one dimension never hides another's choices. */
 data class TransactionsState(val rows: List<Transaction> = emptyList(), val filters: TransactionFilters = TransactionFilters(),
     val accountNames: Map<Long, String> = emptyMap(), val query: String = "", val accountIcons: Map<Long, String> = emptyMap(),
-    val accountOptions: List<Long> = emptyList(), val categoryOptions: List<String> = emptyList(), val appOptions: List<String?> = emptyList())
+    val accountOptions: List<Long> = emptyList(), val categoryOptions: List<String> = emptyList(), val appOptions: List<String?> = emptyList(),
+    val duplicateIds: Set<Long> = emptySet())
 class TransactionsModel(private val repository: TransactionRepository, private val ledger: LedgerRepository,
                         private val bills: BillRepository? = null, initialFilters: TransactionFilters = TransactionFilters(),
                         private val debts: DebtRepository? = null, private val zone: TimeZone = TimeZone.currentSystemDefault(),
@@ -581,6 +588,7 @@ class TransactionsModel(private val repository: TransactionRepository, private v
     private val catalog = combine(repository.observeAll(), ledger.observeAccounts(), appLabels) { rows, accounts, labels ->
         val names = accounts.associate { it.id to it.name }
         TransactionsState(rows = rows, accountNames = names, accountIcons = accountIcons(accounts),
+            duplicateIds = rows.filter { it.status == TransactionStatus.DUPLICATE }.flatMap { duplicateGroup(it, rows) }.map { it.id }.toSet(),
             accountOptions = rows.flatMap { listOfNotNull(it.accountId, it.toAccountId) }.distinct().sortedBy { names[it]?.lowercase() },
             categoryOptions = rows.map { it.category }.distinct().sortedBy { it.lowercase() },
             appOptions = rows.map { it.sourceApp }.distinct().sortedWith(compareBy(nullsLast()) { app -> app?.let { labels[it] ?: it }?.lowercase() })) to labels
@@ -598,9 +606,15 @@ class TransactionsModel(private val repository: TransactionRepository, private v
         if (preferences != null) work { preferences.setHideRewards(value.hideRewards) } else sessionHideRewards.value = value.hideRewards
     }
     fun confirm(t: Transaction) = work {
-        repository.upsert(t.copy(status = TransactionStatus.CONFIRMED))
-        if (t.status == TransactionStatus.NEEDS_REVIEW) recordConfirmation(t.sourceApp, t.type)
-        mutableEvents.emit(UiEvent.Message("Transaction confirmed", undo = t))
+        val previous = repository.atomically {
+            val current = requireNotNull(repository.byId(t.id)) { "This transaction no longer exists." }
+            if (duplicateGroup(current, repository.observeAll().first()).requiresDuplicateResolution()) null
+            else current.also { repository.upsert(it.copy(status = TransactionStatus.CONFIRMED)) }
+        }
+        if (previous == null) mutableEvents.emit(UiEvent.Navigate("edit/${t.id}")) else {
+            if (previous.status == TransactionStatus.NEEDS_REVIEW) recordConfirmation(previous.sourceApp, previous.type)
+            mutableEvents.emit(UiEvent.Message("Transaction confirmed", undo = previous))
+        }
     }
     fun delete(t: Transaction) = work {
         val linkedPayments = bills?.observePayments()?.first().orEmpty().filter { it.transactionId == t.id }
@@ -627,10 +641,19 @@ class TransactionsModel(private val repository: TransactionRepository, private v
         val pending = rows.filter { it.status == TransactionStatus.NEEDS_REVIEW }
         if (pending.isEmpty() || !mutableBatchBusy.compareAndSet(false, true)) return work {}
         return work {
-            repository.atomically { pending.forEach { repository.upsert(it.copy(status = TransactionStatus.CONFIRMED)) } }
-            pending.forEach { recordConfirmation(it.sourceApp, it.type) }
+            val confirmed = repository.atomically {
+                val all = repository.observeAll().first()
+                val current = pending.distinctBy { it.id }.filter { selected ->
+                    repository.byId(selected.id)?.let { it.status != TransactionStatus.DUPLICATE &&
+                        !duplicateGroup(it, all).requiresDuplicateResolution() } == true
+                }
+                current.forEach { repository.upsert(it.copy(status = TransactionStatus.CONFIRMED)) }
+                current
+            }
+            confirmed.forEach { recordConfirmation(it.sourceApp, it.type) }
             onDone()
-            mutableEvents.emit(UiEvent.Message("${pending.size} transactions confirmed"))
+            mutableEvents.emit(UiEvent.Message("${confirmed.size} transactions confirmed" +
+                if (confirmed.size < pending.size) ". Resolve duplicate groups separately." else ""))
         }.releasingBatch()
     }
     /**
@@ -694,8 +717,15 @@ data class EditorState(
     /** Field values as loaded; null until loading finishes. */
     private val baseline: List<Any?>? = null,
     val sourceReason: String? = null,
+    val duplicateCandidates: List<Transaction> = emptyList(),
+    /** A confirmed member's group review, opened from its details; Back returns to those details. */
+    val reviewingDuplicates: Boolean = false,
 ) {
     private fun fields() = listOf(title, amount, category, type, date, time, accountId, toAccountId, sourceApp, fee, debtId, todoId)
+    private val confirmedMember get() = original?.status == TransactionStatus.CONFIRMED
+    /** An unconfirmed member can only be resolved, so its group review replaces the editor. */
+    val showsDuplicateReview get() = duplicateCandidates.isNotEmpty() && (reviewingDuplicates || !confirmedMember)
+    val duplicateReviewBack get() = showsDuplicateReview && confirmedMember
     val loaded get() = baseline != null
     val dirty get() = loaded && baseline != fields()
     internal fun withBaseline() = copy(baseline = fields())
@@ -871,11 +901,18 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     Triple(accounts, categories, allowed)
                 }.combine(debts?.observeDebts() ?: flowOf(emptyList())) { lookups, debtRows -> lookups to debtRows }
                     .combine(planner?.observeTodos() ?: flowOf(emptyList())) { lookups, todoRows -> lookups to todoRows }
-                    .collect { (lookups, todoRows) ->
+                    .combine(repository.observeAll()) { lookups, rows -> lookups to rows }
+                    .collect { (lookupsWithTodos, rows) ->
+                        val (lookups, todoRows) = lookupsWithTodos
                         val (accounts, categories, allowed) = lookups.first
                         // Saving waits for accounts, since validation and the transfer fee depend on them.
+                        val current = rows.find { it.id == id }
+                        val group = current?.let { duplicateGroup(it, rows) }.orEmpty()
+                            .takeIf { it.requiresDuplicateResolution() }.orEmpty()
                         var next = state.value.copy(accounts = accounts, categories = categories, apps = allowed, debts = lookups.second,
-                            todos = todoRows, ready = found)
+                            duplicateCandidates = group,
+                            todos = todoRows, ready = found && (id == 0L || current != null),
+                            error = if (id != 0L && current == null) "Transaction no longer exists." else state.value.error)
                         // An account created from this editor's "Create an account" link is picked for it.
                         val added = known?.let { ids -> accounts.filter { it.id !in ids && !it.archived } }.orEmpty()
                         known = accounts.map { it.id }.toSet()
@@ -921,6 +958,11 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
     fun save() {
         val s = state.value
         if (!s.ready || s.saving) return
+        // A confirmed member keeps counting and stays editable; only an unconfirmed one needs the group resolved first.
+        if (s.duplicateCandidates.isNotEmpty() && s.original?.status != TransactionStatus.CONFIRMED) {
+            mutableState.value = s.copy(error = "Choose which duplicate transaction to keep before confirming.")
+            return
+        }
         val amount = parseAmountMinor(s.amount)
         val date = runCatching { LocalDate.parse(s.date) }.getOrNull()
         val time = runCatching { LocalTime.parse(s.time) }.getOrNull()
@@ -1010,6 +1052,23 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         }
     }
     fun startEditing() { mutableState.value = state.value.copy(viewing = false) }
+    fun reviewDuplicates(open: Boolean) { mutableState.value = state.value.copy(reviewingDuplicates = open) }
+    fun resolveDuplicates(keepId: Long, candidateIds: Set<Long>) {
+        if (state.value.saving) return
+        mutableState.value = state.value.copy(saving = true, error = null)
+        work {
+            try {
+                repository.resolveDuplicates(keepId, candidateIds)
+                discardSavedDraft()
+                mutableEvents.emit(UiEvent.Navigate("transactions"))
+                mutableEvents.emit(UiEvent.Message("Duplicate group resolved"))
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                mutableState.value = state.value.copy(error = (e as? IllegalArgumentException)?.message
+                    ?: "Couldn't resolve this group. Please try again.")
+            } finally { mutableState.value = state.value.copy(saving = false) }
+        }
+    }
     fun delete() = work {
         val t = state.value.original ?: return@work
         val restoreDebt = debtLinkRestorer(debts, t.id)
@@ -1111,7 +1170,7 @@ data class BillsState(
     val today: LocalDate = today(),
     val bills: List<Bill> = emptyList(),
     val payments: List<BillPayment> = emptyList(),
-    /** Every status: a NEEDS_REVIEW expense is still a candidate payment, and linking it confirms it. */
+    /** A NEEDS_REVIEW expense can be linked and confirmed; duplicate groups must be resolved first. */
     val transactions: List<Transaction> = emptyList(),
     val accountNames: Map<Long, String> = emptyMap(),
     /** True until the saved preference arrives, so the placeholder frame never shows figures. */
@@ -1137,7 +1196,8 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
         }
     } ?: flowOf(emptyList())
     val state = combine(bills.observeBills(), bills.observePayments(), transactions.observeAll(), ledger.observeAccounts()) { b, p, t, a ->
-        BillsState(bills = b, payments = p, transactions = t, accountNames = a.associate { it.id to it.name }, loaded = true)
+        val unresolved = t.filter { it.status == TransactionStatus.DUPLICATE }.flatMap { duplicateGroup(it, t) }.map { it.id }.toSet()
+        BillsState(bills = b, payments = p, transactions = t.filter { it.id !in unresolved }, accountNames = a.associate { it.id to it.name }, loaded = true)
     }.combine(debtDues) { s, d -> s.copy(debtDues = d) }
         .combine(preferences.hideAmounts) { s, hide -> s.copy(hideAmounts = hide) }
         .combine(preferences.billReminderDays) { s, days -> s.copy(reminderDays = days) }
@@ -1157,6 +1217,10 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
     }
     /** The user's tap is the confirmation, so a NEEDS_REVIEW expense is confirmed as it is linked. */
     fun link(bill: Bill, due: LocalDate, transaction: Transaction) = work {
+        val current = requireNotNull(transactions.byId(transaction.id)) { "This transaction no longer exists." }
+        require(!duplicateGroup(current, transactions.observeAll().first()).requiresDuplicateResolution()) {
+            "Resolve this duplicate group before linking a bill payment."
+        }
         val review = transaction.status == TransactionStatus.NEEDS_REVIEW
         val paymentId = bills.settle(bill.id, due, transaction.id)
         if (paymentId < 0) return@work

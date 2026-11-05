@@ -686,7 +686,7 @@ fun NotiflyApp(
         val railExpanded = railState.targetValue == WideNavigationRailValue.Expanded
         // The rail carries the add action, so Transactions and Bills drop their own FAB beside it.
         val fabInRail = showRail && route in listOf("transactions", "bills")
-        val reviewCount by remember(transactions) { transactions.observeByStatus(TransactionStatus.NEEDS_REVIEW).map { it.size } }.collectAsState(0)
+        val reviewCount by remember(transactions) { transactions.observeAll().map { rows -> rows.count { it.status != TransactionStatus.CONFIRMED } } }.collectAsState(0)
         val draftCount by remember(ledger) { ledger.observeDrafts().map { it.size } }.collectAsState(0)
         val billCount by remember(bills) { bills.observeBills().combine(localToday(), ::billsNeedingAttention).flowOn(Dispatchers.Default) }.collectAsState(0)
         val debtCount by remember(debts, transactions) {
@@ -943,12 +943,14 @@ private fun AppDestination(
 
 /** Both the top-bar arrow and system Back ask before throwing away edits. */
 @Composable
-private fun EditorDestination(title: String, snackbar: SnackbarHostState, model: EditorModel,
+internal fun EditorDestination(title: String, snackbar: SnackbarHostState, model: EditorModel,
                               appLabels: Map<String, String>, paneBack: Boolean = false, exit: () -> Unit) {
     val s by model.state.collectAsState()
     var discard by rememberSaveable { mutableStateOf(false) }
-    NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = s.dirty || paneBack, onBackCompleted = { if (s.dirty) discard = true else exit() })
-    AppDestination(if (s.viewing) "Transaction" else title, snackbar, maxWidth = FormWidth, sticky = true, onBack = { if (s.dirty) discard = true else exit() }) { EditorScreen(model, appLabels) }
+    fun back() { if (s.duplicateReviewBack) model.reviewDuplicates(false) else if (s.dirty) discard = true else exit() }
+    NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = s.dirty || paneBack || s.duplicateReviewBack, onBackCompleted = ::back)
+    AppDestination(if (s.showsDuplicateReview) stringResource(Res.string.duplicate_review_open) else if (s.viewing) "Transaction" else title,
+        snackbar, maxWidth = FormWidth, sticky = true, onBack = ::back) { EditorScreen(model, appLabels) }
     if (discard) AlertDialog(onDismissRequest = { discard = false }, title = { Text("Discard changes?") },
         text = { Text("Your edits to this transaction will be lost.") },
         confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { discard = false; exit() }) { Text("Discard") } },

@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.update
 import ph.notifly.domain.model.Transaction
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.TransactionType
+import ph.notifly.domain.model.duplicateGroup
+import ph.notifly.domain.model.hasDuplicateReference
 import kotlin.time.Instant
 
 class FakeTransactionRepository : TransactionRepository {
@@ -31,7 +33,8 @@ class FakeTransactionRepository : TransactionRepository {
 
     override suspend fun upsert(transaction: Transaction): Long {
         val id = if (transaction.id == 0L) nextId++ else transaction.id
-        val updated = transaction.copy(id = id)
+        val updated = transaction.copy(id = id, status = if (transaction.id == 0L && store.value.any { transaction.hasDuplicateReference(it) })
+            TransactionStatus.DUPLICATE else transaction.status)
         store.update { list ->
             list.filterNot { it.id == id } + updated
         }
@@ -42,10 +45,25 @@ class FakeTransactionRepository : TransactionRepository {
         store.update { list -> list.filterNot { it.id == id } }
     }
 
+    override suspend fun resolveDuplicates(keepId: Long, candidateIds: Set<Long>): Long {
+        val kept = requireNotNull(byId(keepId))
+        val group = duplicateGroup(kept, store.value)
+        if (group.size == 1 && kept.status == TransactionStatus.CONFIRMED && candidateIds.filter { it != keepId }.none { byId(it) != null }) return keepId
+        require(keepId in candidateIds && group.map { it.id }.toSet() == candidateIds && group.any { it.status == TransactionStatus.DUPLICATE })
+        store.value = store.value.filterNot { it.id in candidateIds } + kept.copy(status = TransactionStatus.CONFIRMED,
+            identifiers = group.flatMap { it.identifiers.orEmpty() }.distinct().takeIf { it.isNotEmpty() })
+        return keepId
+    }
+
     override suspend fun importTransactions(transactions: List<Transaction>, onProgress: suspend (Int) -> Unit): Int {
         onProgress(0)
-        val known = store.value.map { it.copy(id = 0, captureId = null, status = TransactionStatus.NEEDS_REVIEW, identifiers = null) }.toMutableSet()
-        val added = transactions.map { it.copy(id = 0, captureId = null, status = TransactionStatus.NEEDS_REVIEW) }.filter { known.add(it.copy(identifiers = null)) }
+        val known = store.value.map { it.copy(id = 0, captureId = null, status = TransactionStatus.NEEDS_REVIEW) }.toMutableSet()
+        val legacy = known.map { it.copy(identifiers = null) }.toMutableSet()
+        val added = transactions.map { it.copy(id = 0, captureId = null, status = TransactionStatus.NEEDS_REVIEW) }.filter {
+            val fresh = if (it.identifiers.orEmpty().none { id -> id.type == ph.notifly.domain.model.IdentifierType.REFERENCE && id.value.isNotBlank() })
+                legacy.add(it.copy(identifiers = null)) else known.add(it)
+            known.add(it); legacy.add(it.copy(identifiers = null)); fresh
+        }
         added.forEach { upsert(it) }
         transactions.indices.forEach { onProgress(it + 1) }
         return added.size

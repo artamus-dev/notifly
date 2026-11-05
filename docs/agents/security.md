@@ -99,6 +99,11 @@ that enforces it. Each line gives the control, where it lives, and why it exists
   (`TransactionCsv.decodeEntries`, `decodeBudge`, `TransactionDao`), so untrusted input can't
   move the balance. The exception is transfers between the user's own accounts:
   `TransactionDao.validated` confirms them, and that includes imported transfers.
+- Reference/amount/currency matches start as `DUPLICATE` instead, including matching
+  transfers. They remain outside balances, progress and sync until explicit atomic
+  group resolution; detection never demotes a confirmed match. Normal/bulk
+  confirmation cannot bypass resolution (`TransactionDao.saveLocally`). See
+  [Duplicate review](../DUPLICATE_REVIEW.md) for the public contract and backup/CSV behavior.
 - The app catalog (`AndroidAppCatalog.kt`) is fetched with a bare GET at most daily and carries no
   user data. The remote copy is untrusted: it is capped at 64 KB and 300 apps, must be version 1, and
   invalid packages, types or names are dropped. A catalog only suggests apps and offers accounts; nothing

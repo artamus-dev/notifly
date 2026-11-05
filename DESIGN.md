@@ -302,6 +302,14 @@ The Goals destination groups In progress, Reached, and optionally Archived. Stab
 
 ### Transactions
 
+Reference matches show **Duplicate** beside the unconfirmed ring. Opening a member
+of an unresolved reference group shows the existing transaction rows as a
+single-choice list, selected candidate facts and a sticky **Keep selected
+transaction** action. A destructive confirmation explains removal of the other
+records and their links. Confirmed matches keep their filled tick and count until
+the person explicitly resolves the group. Needs review includes duplicate rows;
+ordinary and bulk confirmation never choose a winner. See `docs/DUPLICATE_REVIEW.md`.
+
 The ledger starts with Material search, then All, Needs review, and Filters. Expanded search shows recent searches or live matches; compact windows use the full-screen search surface and wider windows use docked search. A row leads with the account/app avatar, then description and supporting context, with signed exact money, date, and review state. Below 420dp the amount moves beneath the supporting text. Confirmation remains a labelled 48dp action; long press opens contextual selection with count and bulk actions. Swipes and TalkBack custom actions offer the same operations, and deleting one transaction always opens the same confirmation dialog before its undoable deletion.
 
 Preserve selection tint, avatar-to-check crossfade, and keyed row placement rather than adding entrance choreography. Confirmation changes review state immediately; only confirmed transactions count. Search, filters, bulk actions, and empty/read-error recovery keep their existing behavior.
