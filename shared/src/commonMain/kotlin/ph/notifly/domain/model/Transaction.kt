@@ -7,10 +7,11 @@ enum class TransactionType { INCOME, EXPENSE, TRANSFER }
 /**
  * CONFIRMED    — the user has seen and accepted it. Counts toward the headline balance.
  * NEEDS_REVIEW — parsed but unconfirmed. Shown separately; excluded from the headline balance.
- *                Own-account transfers are always CONFIRMED (see AGENTS.md invariants).
+ *                Own-account transfers are CONFIRMED unless detected as DUPLICATE.
+ * DUPLICATE    — reference/amount/currency match; excluded until explicit grouped resolution.
  * UNRECOGNIZED — never becomes a Transaction. See [RawCapture] instead.
  */
-enum class TransactionStatus { CONFIRMED, NEEDS_REVIEW }
+enum class TransactionStatus { CONFIRMED, NEEDS_REVIEW, DUPLICATE }
 
 /** A split is another ordinary row, with no copied capture or reference identity. */
 fun Transaction.splitPart(minor: Long): Transaction {

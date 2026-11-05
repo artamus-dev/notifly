@@ -58,6 +58,14 @@ class SplitTransactionTest {
                 h.seed()
                 val original = source(h, Long.MAX_VALUE, type, status)
                 val net = h.transactions.observeConfirmedNetMinor().first()
+                if (status == TransactionStatus.DUPLICATE) {
+                    val queue = h.db.transactionDao().pendingChanges()
+                    assertFailsWith<IllegalArgumentException> { h.transactions.split(original, 1) }
+                    assertEquals(listOf(original), h.transactions.observeAll().first())
+                    assertEquals(net, h.transactions.observeConfirmedNetMinor().first())
+                    assertEquals(queue, h.db.transactionDao().pendingChanges())
+                    continue
+                }
                 val childId = h.transactions.split(original, 1)
                 val remainder = h.transactions.byId(original.id)!!
                 val child = h.transactions.byId(childId)!!

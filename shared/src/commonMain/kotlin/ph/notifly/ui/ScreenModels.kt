@@ -238,12 +238,18 @@ class HomeModel(
         mutableEvents.emit(UiEvent.Message("Balance adjustment recorded", onUndo = { repository.delete(saved) }))
     }
     fun confirm(t: Transaction) = work {
+        if (duplicateGroup(requireNotNull(repository.byId(t.id)), repository.observeAll().first()).requiresDuplicateResolution()) {
+            mutableEvents.emit(UiEvent.Navigate("edit/${t.id}")); return@work
+        }
         repository.upsert(t.copy(status = TransactionStatus.CONFIRMED))
         if (t.status == TransactionStatus.NEEDS_REVIEW) recordConfirmation(t.sourceApp, t.type)
         mutableEvents.emit(UiEvent.Message("Transaction confirmed", undo = t))
     }
     /** Like [confirm], but Undo restores the row without leaving Home, so an open account sheet stays put. */
     fun confirmInPlace(t: Transaction) = work {
+        if (duplicateGroup(requireNotNull(repository.byId(t.id)), repository.observeAll().first()).requiresDuplicateResolution()) {
+            mutableEvents.emit(UiEvent.Navigate("edit/${t.id}")); return@work
+        }
         repository.upsert(t.copy(status = TransactionStatus.CONFIRMED))
         if (t.status == TransactionStatus.NEEDS_REVIEW) recordConfirmation(t.sourceApp, t.type)
         mutableEvents.emit(UiEvent.Message("Transaction confirmed", onUndo = { repository.upsert(t) }))
@@ -524,7 +530,7 @@ data class TransactionFilters(
     val searchCount get() = listOf(accountIds.isNotEmpty(), categories.isNotEmpty(), sourceApps.isNotEmpty(), dates != null).count { it }
     fun clearSearch() = copy(accountIds = emptySet(), categories = emptySet(), sourceApps = emptySet(), dates = null)
     fun matches(t: Transaction, zone: TimeZone) =
-        (!needsReview || t.status == TransactionStatus.NEEDS_REVIEW) && (types.isEmpty() || t.type in types) &&
+        (!needsReview || t.status != TransactionStatus.CONFIRMED) && (types.isEmpty() || t.type in types) &&
             (!hideRewards || needsReview || !t.isReward()) &&
             (accountIds.isEmpty() || t.accountId in accountIds || t.toAccountId in accountIds) &&
             (categories.isEmpty() || t.category in categories) && (sourceApps.isEmpty() || t.sourceApp in sourceApps) &&
@@ -551,7 +557,8 @@ internal fun transactionSearch(query: String, names: Map<Long, String>, labels: 
 /** Filter options come from every row, so narrowing one dimension never hides another's choices. */
 data class TransactionsState(val rows: List<Transaction> = emptyList(), val filters: TransactionFilters = TransactionFilters(),
     val accountNames: Map<Long, String> = emptyMap(), val query: String = "", val accountIcons: Map<Long, String> = emptyMap(),
-    val accountOptions: List<Long> = emptyList(), val categoryOptions: List<String> = emptyList(), val appOptions: List<String?> = emptyList())
+    val accountOptions: List<Long> = emptyList(), val categoryOptions: List<String> = emptyList(), val appOptions: List<String?> = emptyList(),
+    val duplicateIds: Set<Long> = emptySet())
 class TransactionsModel(private val repository: TransactionRepository, private val ledger: LedgerRepository,
                         private val bills: BillRepository? = null, initialFilters: TransactionFilters = TransactionFilters(),
                         private val debts: DebtRepository? = null, private val zone: TimeZone = TimeZone.currentSystemDefault(),
@@ -581,6 +588,7 @@ class TransactionsModel(private val repository: TransactionRepository, private v
     private val catalog = combine(repository.observeAll(), ledger.observeAccounts(), appLabels) { rows, accounts, labels ->
         val names = accounts.associate { it.id to it.name }
         TransactionsState(rows = rows, accountNames = names, accountIcons = accountIcons(accounts),
+            duplicateIds = rows.filter { it.status == TransactionStatus.DUPLICATE }.flatMap { duplicateGroup(it, rows) }.map { it.id }.toSet(),
             accountOptions = rows.flatMap { listOfNotNull(it.accountId, it.toAccountId) }.distinct().sortedBy { names[it]?.lowercase() },
             categoryOptions = rows.map { it.category }.distinct().sortedBy { it.lowercase() },
             appOptions = rows.map { it.sourceApp }.distinct().sortedWith(compareBy(nullsLast()) { app -> app?.let { labels[it] ?: it }?.lowercase() })) to labels
@@ -598,9 +606,15 @@ class TransactionsModel(private val repository: TransactionRepository, private v
         if (preferences != null) work { preferences.setHideRewards(value.hideRewards) } else sessionHideRewards.value = value.hideRewards
     }
     fun confirm(t: Transaction) = work {
-        repository.upsert(t.copy(status = TransactionStatus.CONFIRMED))
-        if (t.status == TransactionStatus.NEEDS_REVIEW) recordConfirmation(t.sourceApp, t.type)
-        mutableEvents.emit(UiEvent.Message("Transaction confirmed", undo = t))
+        val previous = repository.atomically {
+            val current = requireNotNull(repository.byId(t.id)) { "This transaction no longer exists." }
+            if (duplicateGroup(current, repository.observeAll().first()).requiresDuplicateResolution()) null
+            else current.also { repository.upsert(it.copy(status = TransactionStatus.CONFIRMED)) }
+        }
+        if (previous == null) mutableEvents.emit(UiEvent.Navigate("edit/${t.id}")) else {
+            if (previous.status == TransactionStatus.NEEDS_REVIEW) recordConfirmation(previous.sourceApp, previous.type)
+            mutableEvents.emit(UiEvent.Message("Transaction confirmed", undo = previous))
+        }
     }
     fun delete(t: Transaction) = work {
         val linkedPayments = bills?.observePayments()?.first().orEmpty().filter { it.transactionId == t.id }
@@ -627,10 +641,19 @@ class TransactionsModel(private val repository: TransactionRepository, private v
         val pending = rows.filter { it.status == TransactionStatus.NEEDS_REVIEW }
         if (pending.isEmpty() || !mutableBatchBusy.compareAndSet(false, true)) return work {}
         return work {
-            repository.atomically { pending.forEach { repository.upsert(it.copy(status = TransactionStatus.CONFIRMED)) } }
-            pending.forEach { recordConfirmation(it.sourceApp, it.type) }
+            val confirmed = repository.atomically {
+                val all = repository.observeAll().first()
+                val current = pending.distinctBy { it.id }.filter { selected ->
+                    repository.byId(selected.id)?.let { it.status != TransactionStatus.DUPLICATE &&
+                        !duplicateGroup(it, all).requiresDuplicateResolution() } == true
+                }
+                current.forEach { repository.upsert(it.copy(status = TransactionStatus.CONFIRMED)) }
+                current
+            }
+            confirmed.forEach { recordConfirmation(it.sourceApp, it.type) }
             onDone()
-            mutableEvents.emit(UiEvent.Message("${pending.size} transactions confirmed"))
+            mutableEvents.emit(UiEvent.Message("${confirmed.size} transactions confirmed" +
+                if (confirmed.size < pending.size) ". Resolve duplicate groups separately." else ""))
         }.releasingBatch()
     }
     /**
@@ -655,6 +678,7 @@ class TransactionsModel(private val repository: TransactionRepository, private v
                 matching.filter { it.categoryId != category.id || it.category != category.name }
                     .onEach { repository.upsert(it.copy(category = category.name, categoryId = category.id)) }.size
             }
+            preferences.rememberCategory(categoryId)
             onDone()
             mutableEvents.emit(UiEvent.Message(if (changed == 0) "Selected transactions already use this category"
                 else "Category updated for $changed transaction${if (changed == 1) "" else "s"}"))
@@ -693,8 +717,15 @@ data class EditorState(
     /** Field values as loaded; null until loading finishes. */
     private val baseline: List<Any?>? = null,
     val sourceReason: String? = null,
+    val duplicateCandidates: List<Transaction> = emptyList(),
+    /** A confirmed member's group review, opened from its details; Back returns to those details. */
+    val reviewingDuplicates: Boolean = false,
 ) {
     private fun fields() = listOf(title, amount, category, type, date, time, accountId, toAccountId, sourceApp, fee, debtId, todoId)
+    private val confirmedMember get() = original?.status == TransactionStatus.CONFIRMED
+    /** An unconfirmed member can only be resolved, so its group review replaces the editor. */
+    val showsDuplicateReview get() = duplicateCandidates.isNotEmpty() && (reviewingDuplicates || !confirmedMember)
+    val duplicateReviewBack get() = showsDuplicateReview && confirmedMember
     val loaded get() = baseline != null
     val dirty get() = loaded && baseline != fields()
     internal fun withBaseline() = copy(baseline = fields())
@@ -731,7 +762,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                   private val planner: PlannerRepository? = null,
                   /** Where unsaved fields survive process death; [savedKey] names this editor's slot when several share one handle. */
                   private val savedState: SavedStateHandle? = null, private val savedKey: String = "editor-draft",
-                  private val duplicateId: Long? = null) : ScreenModel() {
+                  private val duplicateId: Long? = null, private val categoryPreferences: AppPreferences? = null) : ScreenModel() {
     // Existing rows start read-only so the form doesn't flash, or grab focus, before a confirmed row loads.
     private val mutableState = MutableStateFlow(EditorState(viewing = id != 0L))
     val state = mutableState.asStateFlow()
@@ -745,6 +776,18 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
     /** Off once the editor's work is committed or deleted, so a leftover draft can't come back. */
     private var keepDraft = true
     private fun discardSavedDraft() { keepDraft = false; savedState?.storeEditorDraft(savedKey, null) }
+    private var explicitCategory: String? = null
+    /** Unsaved work, or a pending explicit category choice, which keeps a draft without making the form dirty. */
+    private fun draftOf(s: EditorState, found: Boolean) = s.toDraft(explicitCategory)
+        .takeIf { found && (s.dirty || it.errors.isNotEmpty() || it.explicitCategory == s.category) }
+    fun chooseCategory(name: String) {
+        // Marked before the edit so the draft written for that state change carries the choice.
+        explicitCategory = name
+        edit(category = name)
+        // Re-picking the current category changes no state, so the collector below would not record the choice.
+        val s = state.value
+        if (keepDraft && s.loaded && s.ready) savedState?.storeEditorDraft(savedKey, draftOf(s, true))
+    }
     private var initialized = false
     init {
         var known: Set<Long>? = null
@@ -847,9 +890,9 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     mutableState.value = state.value.withBaseline()
                     found = if (duplicateId != null) t != null else id == 0L || t != null
                     // Fields typed before the process died go back over the freshly loaded row; the loaded values stay the dirty baseline.
-                    if (found && state.value.error == null) savedState?.loadEditorDraft(savedKey)?.let { mutableState.value = state.value.withDraft(it) }
+                    if (found && state.value.error == null) savedState?.loadEditorDraft(savedKey)?.let { mutableState.value = state.value.withDraft(it); explicitCategory = it.explicitCategory }
                     if (savedState != null) viewModelScope.launch {
-                        state.filter { it.loaded }.map { s -> s.toDraft().takeIf { found && (s.dirty || it.errors.isNotEmpty()) } }.distinctUntilChanged()
+                        state.filter { it.loaded }.map { draftOf(it, found) }.distinctUntilChanged()
                             .collect { if (keepDraft) savedState.storeEditorDraft(savedKey, it) }
                     }
                     initialized = true
@@ -858,11 +901,18 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     Triple(accounts, categories, allowed)
                 }.combine(debts?.observeDebts() ?: flowOf(emptyList())) { lookups, debtRows -> lookups to debtRows }
                     .combine(planner?.observeTodos() ?: flowOf(emptyList())) { lookups, todoRows -> lookups to todoRows }
-                    .collect { (lookups, todoRows) ->
+                    .combine(repository.observeAll()) { lookups, rows -> lookups to rows }
+                    .collect { (lookupsWithTodos, rows) ->
+                        val (lookups, todoRows) = lookupsWithTodos
                         val (accounts, categories, allowed) = lookups.first
                         // Saving waits for accounts, since validation and the transfer fee depend on them.
+                        val current = rows.find { it.id == id }
+                        val group = current?.let { duplicateGroup(it, rows) }.orEmpty()
+                            .takeIf { it.requiresDuplicateResolution() }.orEmpty()
                         var next = state.value.copy(accounts = accounts, categories = categories, apps = allowed, debts = lookups.second,
-                            todos = todoRows, ready = found)
+                            duplicateCandidates = group,
+                            todos = todoRows, ready = found && (id == 0L || current != null),
+                            error = if (id != 0L && current == null) "Transaction no longer exists." else state.value.error)
                         // An account created from this editor's "Create an account" link is picked for it.
                         val added = known?.let { ids -> accounts.filter { it.id !in ids && !it.archived } }.orEmpty()
                         known = accounts.map { it.id }.toSet()
@@ -929,6 +979,11 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
     fun save() {
         val s = state.value
         if (!s.ready || s.saving) return
+        // A confirmed member keeps counting and stays editable; only an unconfirmed one needs the group resolved first.
+        if (s.duplicateCandidates.isNotEmpty() && s.original?.status != TransactionStatus.CONFIRMED) {
+            mutableState.value = s.copy(error = "Choose which duplicate transaction to keep before confirming.")
+            return
+        }
         val amount = parseAmountMinor(s.amount)
         val date = runCatching { LocalDate.parse(s.date) }.getOrNull()
         val time = runCatching { LocalTime.parse(s.time) }.getOrNull()
@@ -990,6 +1045,10 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     require(billId == null || paymentId >= 0) { "This bill occurrence changed. No payment was recorded; please try again." }
                     savedId to paymentId
                 }
+                if (explicitCategory == s.category && s.type != TransactionType.TRANSFER) {
+                    categoryPreferences.rememberCategory(s.categoryId)
+                    explicitCategory = null
+                }
                 discardSavedDraft()
                 if (s.original?.status == TransactionStatus.NEEDS_REVIEW || draftId != null) {
                     recordConfirmation(transaction.sourceApp, transaction.type)
@@ -1014,6 +1073,23 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         }
     }
     fun startEditing() { mutableState.value = state.value.copy(viewing = false) }
+    fun reviewDuplicates(open: Boolean) { mutableState.value = state.value.copy(reviewingDuplicates = open) }
+    fun resolveDuplicates(keepId: Long, candidateIds: Set<Long>) {
+        if (state.value.saving) return
+        mutableState.value = state.value.copy(saving = true, error = null)
+        work {
+            try {
+                repository.resolveDuplicates(keepId, candidateIds)
+                discardSavedDraft()
+                mutableEvents.emit(UiEvent.Navigate("transactions"))
+                mutableEvents.emit(UiEvent.Message("Duplicate group resolved"))
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                mutableState.value = state.value.copy(error = (e as? IllegalArgumentException)?.message
+                    ?: "Couldn't resolve this group. Please try again.")
+            } finally { mutableState.value = state.value.copy(saving = false) }
+        }
+    }
     fun delete() = work {
         val t = state.value.original ?: return@work
         val restoreDebt = debtLinkRestorer(debts, t.id)
@@ -1115,7 +1191,7 @@ data class BillsState(
     val today: LocalDate = today(),
     val bills: List<Bill> = emptyList(),
     val payments: List<BillPayment> = emptyList(),
-    /** Every status: a NEEDS_REVIEW expense is still a candidate payment, and linking it confirms it. */
+    /** A NEEDS_REVIEW expense can be linked and confirmed; duplicate groups must be resolved first. */
     val transactions: List<Transaction> = emptyList(),
     val accountNames: Map<Long, String> = emptyMap(),
     /** True until the saved preference arrives, so the placeholder frame never shows figures. */
@@ -1141,7 +1217,8 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
         }
     } ?: flowOf(emptyList())
     val state = combine(bills.observeBills(), bills.observePayments(), transactions.observeAll(), ledger.observeAccounts()) { b, p, t, a ->
-        BillsState(bills = b, payments = p, transactions = t, accountNames = a.associate { it.id to it.name }, loaded = true)
+        val unresolved = t.filter { it.status == TransactionStatus.DUPLICATE }.flatMap { duplicateGroup(it, t) }.map { it.id }.toSet()
+        BillsState(bills = b, payments = p, transactions = t.filter { it.id !in unresolved }, accountNames = a.associate { it.id to it.name }, loaded = true)
     }.combine(debtDues) { s, d -> s.copy(debtDues = d) }
         .combine(preferences.hideAmounts) { s, hide -> s.copy(hideAmounts = hide) }
         .combine(preferences.billReminderDays) { s, days -> s.copy(reminderDays = days) }
@@ -1161,6 +1238,10 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
     }
     /** The user's tap is the confirmation, so a NEEDS_REVIEW expense is confirmed as it is linked. */
     fun link(bill: Bill, due: LocalDate, transaction: Transaction) = work {
+        val current = requireNotNull(transactions.byId(transaction.id)) { "This transaction no longer exists." }
+        require(!duplicateGroup(current, transactions.observeAll().first()).requiresDuplicateResolution()) {
+            "Resolve this duplicate group before linking a bill payment."
+        }
         val review = transaction.status == TransactionStatus.NEEDS_REVIEW
         val paymentId = bills.settle(bill.id, due, transaction.id)
         if (paymentId < 0) return@work
@@ -1200,6 +1281,8 @@ data class BillEditorState(
     val nameError: String? = null, val amountError: String? = null, val error: String? = null,
     val ready: Boolean = false, val saving: Boolean = false,
     val categories: List<String> = emptyList(), val accounts: List<Account> = emptyList(),
+    val categoryIds: Map<String, Long> = emptyMap(),
+    val categoryParents: Map<String, String> = emptyMap(),
     /** The linked capture's body; null when it was not retained or the bill has no capture. Never saved with drafts. */
     val sourceText: String? = null,
 ) {
@@ -1208,11 +1291,20 @@ data class BillEditorState(
 
 class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepository, id: Long, prefillDue: LocalDate? = null,
                       private val savedState: SavedStateHandle? = null, private val savedKey: String = "bill-draft:$id",
-                      private val captures: CaptureRepository? = null) : ScreenModel() {
+                      private val captures: CaptureRepository? = null, private val categoryPreferences: AppPreferences? = null) : ScreenModel() {
     private val mutableState = MutableStateFlow(BillEditorState())
     val state = mutableState.asStateFlow()
     private var keepDraft = true
     private fun discardSavedDraft() { keepDraft = false; savedState?.remove<SavedState>(savedKey) }
+    private var explicitCategory: String? = null
+    private var categoryRecords: List<Category> = emptyList()
+    fun chooseCategory(name: String) {
+        // Marked before the edit so the draft written for that state change carries the choice.
+        explicitCategory = name
+        edit(category = name)
+        // Re-picking the current category changes no state, so the collector below would not record the choice.
+        if (keepDraft && state.value.ready) savedState?.set(savedKey, state.value.toSavedDraft(explicitCategory))
+    }
     private var initialized = false
     init {
         viewModelScope.launch {
@@ -1224,7 +1316,12 @@ class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepositor
                     mutableState.value = BillEditorState(bill, bill?.name.orEmpty(), bill?.let { amountText(it.amountMinor) }.orEmpty(),
                         due = bill?.let { it.nextDue ?: it.startsOn } ?: prefillDue ?: today(), repeat = bill?.repeat ?: BillRepeat.MONTHLY,
                         category = bill?.category ?: "Bills", accountId = bill?.accountId, ready = true)
-                    savedState?.get<SavedState>(savedKey)?.let { mutableState.value = state.value.withSavedDraft(it) }
+                    savedState?.get<SavedState>(savedKey)?.let { draft ->
+                        val loaded = state.value
+                        mutableState.value = loaded.withSavedDraft(draft)
+                        // withSavedDraft hands back the same instance when it rejects the draft; its choice is dropped with it.
+                        if (state.value !== loaded) explicitCategory = draft.explicitBillCategory()
+                    }
                     // Follows the log so a purged capture or turning raw-text retention off hides the body immediately.
                     val linked = bill?.captureId
                     if (linked != null && captures != null) viewModelScope.launch {
@@ -1232,14 +1329,16 @@ class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepositor
                             .collect { body -> mutableState.update { it.copy(sourceText = body) } }
                     }
                     if (savedState != null) viewModelScope.launch {
-                        state.filter { it.ready }.collect { if (keepDraft) savedState[savedKey] = it.toSavedDraft() }
+                        state.filter { it.ready }.collect { if (keepDraft) savedState[savedKey] = it.toSavedDraft(explicitCategory) }
                     }
                     initialized = true
                 }
                 combine(ledger.observeCategories(), ledger.observeAccounts()) { categories, accounts ->
-                    categories.filter { it.type == TransactionType.EXPENSE && !it.archived }.map { it.name } to accounts
+                    categoryRecords = categories.filter { it.type == TransactionType.EXPENSE && !it.archived }
+                    categoryRecords.map { it.name } to accounts
                 }.collect { (categories, accounts) ->
-                    mutableState.value = state.value.copy(categories = categories, accounts = accounts.filter { !it.archived || it.id == state.value.accountId })
+                    mutableState.value = state.value.copy(categories = categories, categoryIds = categoryRecords.associate { it.name to it.id },
+                        categoryParents = categoryRecords.mapNotNull { c -> categoryRecords.find { it.id == c.parentId }?.let { c.name to it.name } }.toMap(), accounts = accounts.filter { !it.archived || it.id == state.value.accountId })
                     emit(Unit)
                 }
             }.guarded().collect()
@@ -1284,6 +1383,10 @@ class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepositor
         work {
             try {
                 val text = action(bill)
+                if (explicitCategory == bill.category) {
+                    categoryPreferences.rememberCategory(categoryRecords.find { it.name == bill.category }?.id)
+                    explicitCategory = null
+                }
                 discardSavedDraft()
                 mutableEvents.emit(UiEvent.Navigate("bills"))
                 mutableEvents.emit(UiEvent.Message(text))
@@ -1322,14 +1425,14 @@ private data class AppSearch(val query: String = "", val selectedPackage: String
 /** In finance mode, only allowed apps are eligible, including search suggestions. */
 @OptIn(kotlinx.coroutines.FlowPreview::class)
 class AllowListModel(private val repository: AllowListRepository, private val catalog: AppCatalogRepository,
-    private val finance: Boolean = false, private val ledger: LedgerRepository? = null) : ScreenModel() {
+    private val finance: Boolean = false, private val ledger: LedgerRepository? = null, private val categoryPreferences: AppPreferences? = null) : ScreenModel() {
     private val search = MutableStateFlow(AppSearch())
     // Keep initial enabled packages pinned until this model is recreated.
     private var pinned: Set<String>? = null
-    val state = combine(repository.observeAll(), search,
+    val state = combine(repository.observeInstalled(), search,
         search.debounce { if (it.query.isBlank() || it.selectedPackage != null) 0L else 150L }, catalog.observe()) { all, current, settled, known ->
         val apps = if (finance) all.filter { it.listening } else all
-        val p = pinned ?: apps.filter { it.isChecked() }.map { it.packageName }.toSet().also { pinned = it }
+        val p = pinned ?: apps.filter { it.isChecked() }.map { it.packageName }.toSet().also { if (apps.isNotEmpty()) pinned = it }
         val q = settled.query.trim()
         val matching = apps.filter { q.isBlank() || it.label.contains(q, true) || it.packageName.contains(q, true) }
         val visible = if (current.selectedPackage != null) apps.filter { it.packageName == current.selectedPackage } else matching
@@ -1361,6 +1464,7 @@ class AllowListModel(private val repository: AllowListRepository, private val ca
                     }
             }
             repository.setCategory(packageName, category)
+            if (category != app.categoryId) categoryPreferences.rememberCategory(category)
             onResult(null)
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
@@ -1400,4 +1504,12 @@ class OnboardingModel(private val preferences: AppPreferences) : ScreenModel() {
         preferences.completeOnboarding()
         mutableEvents.emit(UiEvent.Navigate(if (manual) "account/0" else "home"))
     }
+}
+
+/** Recommendation storage must never turn a committed ledger operation into a failed save. */
+private suspend fun AppPreferences?.rememberCategory(id: Long?) {
+    if (this == null || id == null) return
+    try { rememberCategoryChoice(id) }
+    catch (e: CancellationException) { throw e }
+    catch (_: Exception) { /* The ledger save has already committed; leave history unchanged. */ }
 }

@@ -11,6 +11,7 @@ import ph.notifly.data.local.TransactionDao
 import ph.notifly.data.local.BillDao
 import ph.notifly.data.local.toDomain
 import ph.notifly.data.local.toEntity
+import ph.notifly.data.local.encodeIdentifiers
 import ph.notifly.domain.model.Transaction
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.repository.TransactionRepository
@@ -71,6 +72,26 @@ class TransactionRepositoryImpl(
         ledger?.initialize()
         if (database == null) return block()
         return database.useWriterConnection { connection -> connection.withTransaction(SQLiteTransactionType.IMMEDIATE) { block() } }
+    }
+
+    override suspend fun resolveDuplicates(keepId: Long, candidateIds: Set<Long>): Long {
+        // Deletions must share the writer transaction, including bill/debt link cleanup and sync operations.
+        checkNotNull(database) { "Resolving duplicates requires the shared database." }
+        return atomically {
+            require(keepId in candidateIds && candidateIds.isNotEmpty()) { "Choose a transaction from this group." }
+            val kept = requireNotNull(dao.byId(keepId)) { "This group changed. Reopen it and choose again." }
+            val group = dao.duplicateGroupFor(kept)
+            val currentIds = group.map { it.id }.toSet()
+            if (currentIds == setOf(keepId) && kept.status == "CONFIRMED" &&
+                candidateIds.filter { it != keepId }.none { dao.byId(it) != null }) return@atomically keepId
+            require(currentIds == candidateIds && group.any { it.status == "DUPLICATE" }) {
+                "This group changed. Reopen it and choose again."
+            }
+            // Validate the retained record before removing anything; deletion still uses the normal repository path.
+            dao.validated(kept.copy(status = "CONFIRMED"))
+            group.filter { it.id != keepId }.forEach { delete(it.id) }
+            dao.retainDuplicate(kept.copy(identifiers = encodeIdentifiers(group.flatMap { it.toDomain().identifiers.orEmpty() }.distinct())))
+        }
     }
 
     override suspend fun importTransactions(transactions: List<Transaction>, onProgress: suspend (Int) -> Unit): Int {

@@ -69,6 +69,25 @@ internal fun decodePaySchedule(text: String): PaySchedule? = runCatching {
 }.getOrNull()
 
 class AppPreferences(private val store: DataStore<Preferences>) {
+    private val categoryChoicePrefix = "category_choice_count:"
+    val categoryChoices = store.data.catch { if (it is IOException) emit(emptyPreferences()) else throw it }.map { prefs ->
+        prefs.asMap().mapNotNull { (key, value) ->
+            key.name.removePrefix(categoryChoicePrefix).toLongOrNull()
+                ?.takeIf { key.name.startsWith(categoryChoicePrefix) && it > 0 }
+                ?.let { id -> (value as? Long)?.takeIf { it > 0 }?.let { id to it } }
+        }.toMap()
+    }.distinctUntilChanged()
+
+    /** Called only after a committed explicit choice. Counters stay local and out of backups. */
+    suspend fun rememberCategoryChoice(id: Long) {
+        if (id <= 0) return
+        store.edit { prefs ->
+            val key = longPreferencesKey("$categoryChoicePrefix$id")
+            val count = prefs[key] ?: 0L
+            prefs[key] = if (count == Long.MAX_VALUE) count else count + 1
+        }
+    }
+
     private val recentSearchesKey = stringPreferencesKey("recent_transaction_searches")
     private fun readSearches(prefs: Preferences): List<String> = prefs[recentSearchesKey]?.split(',')?.mapNotNull {
         runCatching { Base64.decode(it).decodeToString() }.getOrNull()?.takeIf(String::isNotBlank)

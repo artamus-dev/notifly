@@ -12,6 +12,10 @@ import ph.notifly.domain.model.splitPart
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import ph.notifly.domain.model.todoProgress
+import ph.notifly.domain.model.duplicateGroup
+import ph.notifly.domain.model.hasDuplicateReference
+import ph.notifly.domain.model.requiresDuplicateResolution
+import ph.notifly.domain.model.duplicateReferences
 
 @Dao
 interface TransactionDao {
@@ -34,12 +38,24 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions")
     suspend fun all(): List<TransactionEntity>
 
+    @Query("SELECT * FROM transactions WHERE amountMinor = :amountMinor AND currency = :currency")
+    suspend fun referenceCandidates(amountMinor: Long, currency: String): List<TransactionEntity>
+
+    suspend fun duplicateGroupFor(entity: TransactionEntity): List<TransactionEntity> {
+        if (decodeIdentifiers(entity.identifiers).duplicateReferences().isEmpty())
+            return if (entity.id == 0L) emptyList() else listOf(entity)
+        val candidates = referenceCandidates(entity.amountMinor, entity.currency)
+        val ids = duplicateGroup(entity.toDomain(), candidates.map { it.toDomain() }).map { it.id }.toSet()
+        return candidates.filter { it.id in ids }
+    }
+
     @androidx.room.Transaction
     suspend fun importDrafts(entities: List<TransactionEntity>, onProgress: suspend (Int) -> Unit = {}): Int {
         onProgress(0)
         fun TransactionEntity.draft() = copy(id = 0, captureId = null, status = "NEEDS_REVIEW")
         // ponytail: dedupe loads the ledger into memory; persist import fingerprints if large ledgers make this costly.
-        val known = all().map { it.draft().copy(identifiers = null) }.toMutableSet()
+        val known = all().map { it.draft() }.toMutableSet()
+        val withoutIdentifiers = known.map { it.copy(identifiers = null) }.toMutableSet()
         var inserted = 0
         entities.forEachIndexed { index, entity ->
             val draft = try {
@@ -51,9 +67,13 @@ interface TransactionDao {
                 val reason = e.message?.takeIf { it != "Failed requirement." } ?: "Check its fields."
                 throw IllegalArgumentException("Transaction ${index + 1} of ${entities.size} can't be imported. $reason", e)
             }
-            if (known.add(draft.draft().copy(identifiers = null))) {
-                val id = upsert(draft)
-                if (draft.status == "CONFIRMED") enqueue(PendingChangeEntity(transactionId = id, operation = "UPSERT"))
+            val fingerprint = draft.draft()
+            val fresh = if (decodeIdentifiers(draft.identifiers).duplicateReferences().isEmpty())
+                withoutIdentifiers.add(fingerprint.copy(identifiers = null)) else known.add(fingerprint)
+            if (fresh) {
+                saveLocally(draft, importing = true)
+                known.add(fingerprint)
+                withoutIdentifiers.add(fingerprint.copy(identifiers = null))
                 inserted++
             }
             onProgress(index + 1)
@@ -107,7 +127,7 @@ interface TransactionDao {
         require(entity.type in listOf("INCOME", "EXPENSE", "TRANSFER"))
         require(entity.feeMinor >= 0 && entity.amountMinor <= Long.MAX_VALUE - entity.feeMinor)
         require(entity.type == "TRANSFER" || entity.feeMinor == 0L)
-        require(entity.status in listOf("CONFIRMED", "NEEDS_REVIEW"))
+        require(entity.status in listOf("CONFIRMED", "NEEDS_REVIEW", "DUPLICATE"))
         val previous = if (entity.id != 0L) byId(entity.id) else null
         if (previous != null && previous.type != entity.type) {
             val linked = debtPaymentDirections(entity.id).any { ph.notifly.domain.model.DebtDirection.valueOf(it).paymentType.name != entity.type } ||
@@ -121,7 +141,8 @@ interface TransactionDao {
             require(to.id != account.id) { "From and To accounts must differ." }
             require(!to.archived || previous?.toAccountId == to.id)
             // A transfer between the user's own accounts is already processed, so it is never awaiting review.
-            return entity.copy(category = "Transfer", categoryId = null, status = "CONFIRMED")
+            return entity.copy(category = "Transfer", categoryId = null,
+                status = if (entity.status == "DUPLICATE") "DUPLICATE" else "CONFIRMED")
         }
         require(entity.toAccountId == null)
         val category = if (entity.categoryId != null) requireNotNull(categoryById(entity.categoryId)) { "Choose an existing category." }
@@ -155,15 +176,33 @@ interface TransactionDao {
      * @throws IllegalArgumentException if the title is blank or the amount is not positive.
      */
     @androidx.room.Transaction
-    suspend fun saveLocally(entity: TransactionEntity): Long {
+    suspend fun saveLocally(entity: TransactionEntity, importing: Boolean = false): Long {
         require(entity.title.isNotBlank() && entity.amountMinor > 0)
         val previous = if (entity.id != 0L) byId(entity.id) else null
-        val valid = validated(entity)
+        val matches = duplicateGroupFor(previous ?: entity)
+        val candidate = if (previous == null && matches.any { entity.toDomain().hasDuplicateReference(it.toDomain()) })
+            entity.copy(status = "DUPLICATE") else entity
+        val valid = validated(candidate, importing)
+        require(previous == null || previous.status == "CONFIRMED" || valid.status != "CONFIRMED" ||
+            !matches.map { it.toDomain() }.requiresDuplicateResolution()) {
+            "Choose which duplicate transaction to keep before confirming."
+        }
+        require(previous?.status != "DUPLICATE" || valid.status == "DUPLICATE") {
+            "Choose which duplicate transaction to keep before confirming."
+        }
         val inserted = upsert(valid)
         val id = if (entity.id == 0L) inserted else entity.id
         if (valid.status == "CONFIRMED") enqueue(PendingChangeEntity(transactionId = id, operation = "UPSERT"))
         else if (previous?.status == "CONFIRMED") enqueue(PendingChangeEntity(transactionId = id, operation = "DELETE"))
         return id
+    }
+
+    /** Called only after the repository has checked the inspected group inside its writer transaction. */
+    suspend fun retainDuplicate(entity: TransactionEntity): Long {
+        val valid = validated(entity.copy(status = "CONFIRMED"))
+        upsert(valid)
+        enqueue(PendingChangeEntity(transactionId = entity.id, operation = "UPSERT"))
+        return entity.id
     }
 
     /** Deletes an existing row and queues deletion only if it was confirmed; missing IDs are ignored. */

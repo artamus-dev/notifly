@@ -134,10 +134,25 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         rows.value = rows.value.map { if (it.id == expected.id) it.copy(amountMinor = it.amountMinor - minor) else it } + part.copy(id = id)
         return id
     }
+    override suspend fun resolveDuplicates(keepId: Long, candidateIds: Set<Long>): Long {
+        val kept = requireNotNull(byId(keepId)) { "This group changed. Reopen it and choose again." }
+        val group = duplicateGroup(kept, rows.value)
+        if (group.size == 1 && kept.status == TransactionStatus.CONFIRMED && candidateIds.filter { it != keepId }.none { byId(it) != null }) return keepId
+        require(keepId in candidateIds && group.map { it.id }.toSet() == candidateIds && group.requiresDuplicateResolution()) {
+            "This group changed. Reopen it and choose again."
+        }
+        rows.value = rows.value.filterNot { it.id in candidateIds } + kept.copy(status = TransactionStatus.CONFIRMED,
+            identifiers = group.flatMap { it.identifiers.orEmpty() }.distinct().takeIf { it.isNotEmpty() })
+        return keepId
+    }
     override suspend fun importTransactions(transactions: List<Transaction>, onProgress: suspend (Int) -> Unit): Int {
         onProgress(0)
-        val known = rows.value.map { it.copy(id = 0, captureId = null, status = TransactionStatus.NEEDS_REVIEW, identifiers = null) }.toMutableSet()
-        val added = transactions.map { it.copy(id = 0, captureId = null, status = TransactionStatus.NEEDS_REVIEW) }.filter { known.add(it.copy(identifiers = null)) }
+        val known = rows.value.map { it.copy(id = 0, captureId = null, status = TransactionStatus.NEEDS_REVIEW) }.toMutableSet()
+        val legacy = known.map { it.copy(identifiers = null) }.toMutableSet()
+        val added = transactions.map { it.copy(id = 0, captureId = null, status = TransactionStatus.NEEDS_REVIEW) }.filter {
+            val fresh = if (it.identifiers.duplicateReferences().isEmpty()) legacy.add(it.copy(identifiers = null)) else known.add(it)
+            known.add(it); legacy.add(it.copy(identifiers = null)); fresh
+        }
         added.forEach { upsert(it) }
         transactions.indices.forEach { onProgress(it + 1) }
         return added.size
@@ -147,8 +162,16 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         require(transaction.type != TransactionType.TRANSFER || (transaction.toAccountId != null && transaction.toAccountId != transaction.accountId))
         require(transaction.feeMinor >= 0 && transaction.amountMinor <= Long.MAX_VALUE - transaction.feeMinor)
         require(transaction.type == TransactionType.TRANSFER || transaction.feeMinor == 0L)
+        val previous = byId(transaction.id)
+        require(previous?.status != TransactionStatus.DUPLICATE || transaction.status == TransactionStatus.DUPLICATE) {
+            "Choose which duplicate transaction to keep before confirming."
+        }
+        require(previous == null || previous.status == TransactionStatus.CONFIRMED || transaction.status != TransactionStatus.CONFIRMED ||
+            !duplicateGroup(previous, rows.value).requiresDuplicateResolution()) { "Choose which duplicate transaction to keep before confirming." }
         val id = transaction.id.takeIf { it != 0L } ?: nextId++
-        val status = if (transaction.type == TransactionType.TRANSFER) TransactionStatus.CONFIRMED else transaction.status
+        val matching = transaction.id == 0L && rows.value.any { transaction.hasDuplicateReference(it) }
+        val status = if (matching) TransactionStatus.DUPLICATE
+            else if (transaction.type == TransactionType.TRANSFER && transaction.status != TransactionStatus.DUPLICATE) TransactionStatus.CONFIRMED else transaction.status
         rows.value = (rows.value.filterNot { it.id == id } + transaction.copy(id = id, status = status))
             .sortedWith(compareByDescending<Transaction> { it.occurredAt }.thenByDescending { it.createdAt })
         return id
