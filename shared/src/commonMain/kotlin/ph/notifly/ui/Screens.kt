@@ -357,7 +357,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                 NextBillLine(s.nextBill, 0, s.hideAmounts) { model.navigate("bills") }
             }
             if (setupCard != null) item(key = "setup-guide", span = { GridItemSpan(maxLineSpan) }) { setupCard() }
-            // Goals lead; to-do and note cards swipe in beside them.
+            // To-do periods lead, then Goals and Notes; see homeCards.
             val goalsCard: (@Composable () -> Unit)? = if (goals.isEmpty()) null else { {
                 HomeGoalsCard(goals.take(3), s.hideAmounts, animated, goalsModel?.takeIf { settled }) { model.navigate(it) }
             } }
