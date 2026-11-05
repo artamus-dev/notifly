@@ -242,7 +242,11 @@ fun TodoDetailScreen(model: PlannerModel, id: Long, appLabels: Map<String, Strin
             Text("To-do no longer exists.", Modifier.padding(Space.lg))
             return@ReadContent
         }
-        val candidates = s.transactions.filter { p.canAttach(it, TimeZone.currentSystemDefault()) }.sortedByDescending { it.occurredAt }
+        val zone = TimeZone.currentSystemDefault()
+        val candidates = remember(attaching, p, s.transactions, zone) {
+            if (attaching) s.transactions.filter { p.canAttach(it, zone) }.sortedByDescending { it.occurredAt }
+            else emptyList()
+        }
         val candidate = candidates.firstOrNull { it.id == candidateId }
         if (candidate != null) AlertDialog(onDismissRequest = { candidateId = null },
             title = { Text("Attach transaction?") },
@@ -576,7 +580,7 @@ private fun HomeTodoRow(p: TodoProgress, s: PlannerState, animated: Boolean, tog
         horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
         if (!tracked) Checkbox(checked = p.done, onCheckedChange = toggle?.let { { _ -> it() } }, enabled = toggle != null && !p.doneByTag,
             modifier = Modifier.semantics { contentDescription = p.todo.title })
-        Column(Modifier.weight(1f).clickableWithLabel("Edit to-do", open).padding(vertical = Space.xs)) {
+        Column(Modifier.weight(1f).clickableWithLabel("Open to-do", open).padding(vertical = Space.xs)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
                 Text(p.todo.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),

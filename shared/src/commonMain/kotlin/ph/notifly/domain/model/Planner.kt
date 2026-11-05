@@ -115,6 +115,7 @@ data class TodoProgress(
     val pending: List<Transaction> = emptyList(),
 ) {
     val countDone: Int get() = counted.size
+    internal val listedIds: Set<Long> by lazy { (counted.asSequence() + pending.asSequence()).map { it.id }.toSet() }
     val countPending: Int get() = pending.size
     val doneMinor: Long get() = counted.sumOf { it.amountMinor }
     val pendingMinor: Long get() = pending.sumOf { it.amountMinor }
@@ -186,9 +187,10 @@ const val NOTE_TITLE_MAX = 80
  */
 fun TodoProgress.canAttach(transaction: Transaction, zone: TimeZone): Boolean {
     if (todo.id == 0L || transaction.todoId != null || transaction.amountMinor <= 0L) return false
+    if (transaction.id in listedIds) return false
     val proposed = todoProgress(todo, listOf(transaction.copy(todoId = todo.id)), emptyList(), window.start, zone)
     if (proposed.counted.isEmpty() && proposed.pending.isEmpty()) return false
-    return counted.none { it.id == transaction.id } && pending.none { it.id == transaction.id }
+    return true
 }
 
 const val NOTE_BODY_MAX = 10_000

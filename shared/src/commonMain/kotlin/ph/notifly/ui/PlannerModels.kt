@@ -284,7 +284,7 @@ class TodoEditorModel(private val planner: PlannerRepository, ledger: LedgerRepo
             planner.deleteTodo(todo.id)
             keepDraft = false
             savedState?.remove<SavedState>(savedKey)
-            mutableEvents.emit(UiEvent.Navigate("planner"))
+            mutableEvents.emit(UiEvent.Navigate("todo-deleted"))
             mutableEvents.emit(UiEvent.Message("${todo.title} deleted", onUndo = { planner.saveTodo(todo) }))
         }
     }
