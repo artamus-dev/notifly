@@ -25,15 +25,18 @@ internal data class EditorDraft(
     val todoId: Long? = null,
     /** Validation messages showing when the process died, so the same fields stay flagged. */
     val errors: Map<String, String> = emptyMap(),
+    /** The category the user explicitly picked, so a restored save still counts that choice; absent in older drafts. */
+    val explicitCategory: String? = null,
 )
 
 private const val TYPE = "type"
+private const val EXPLICIT_CATEGORY = "explicitCategory"
 
-internal fun EditorState.toDraft() = EditorDraft(title, amount, category, type, date, time, accountId, toAccountId, categoryId,
+internal fun EditorState.toDraft(explicitCategory: String? = null) = EditorDraft(title, amount, category, type, date, time, accountId, toAccountId, categoryId,
     sourceApp, fee, debtId, todoId,
     listOfNotNull(error?.let { "error" to it }, titleError?.let { "title" to it }, amountError?.let { "amount" to it },
         dateError?.let { "date" to it }, timeError?.let { "time" to it }, accountError?.let { "account" to it },
-        toAccountError?.let { "toAccount" to it }, feeError?.let { "fee" to it }).toMap())
+        toAccountError?.let { "toAccount" to it }, feeError?.let { "fee" to it }).toMap(), explicitCategory)
 
 /** Puts the draft's fields over [this]; the loaded baseline stays, so [EditorState.dirty] keeps comparing against the saved row. */
 internal fun EditorState.withDraft(d: EditorDraft) = copy(title = d.title, amount = d.amount, category = d.category, type = d.type,
@@ -48,6 +51,7 @@ internal fun EditorDraft.toSavedState(): SavedState = savedState {
     accountId?.let { putLong("accountId", it) }; toAccountId?.let { putLong("toAccountId", it) }
     categoryId?.let { putLong("categoryId", it) }; debtId?.let { putLong("debtId", it) }; todoId?.let { putLong("todoId", it) }
     sourceApp?.let { putString("sourceApp", it) }
+    explicitCategory?.let { putString(EXPLICIT_CATEGORY, it) }
     errors.forEach { (key, message) -> putString("e:$key", message) }
 }
 
@@ -62,7 +66,8 @@ internal fun SavedState.toEditorDraft(): EditorDraft? = read {
         if (contains("debtId")) getLong("debtId") else null,
         if (contains("todoId")) getLong("todoId") else null,
         listOf("error", "title", "amount", "date", "time", "account", "toAccount", "fee")
-            .mapNotNull { key -> getStringOrNull("e:$key")?.let { key to it } }.toMap())
+            .mapNotNull { key -> getStringOrNull("e:$key")?.let { key to it } }.toMap(),
+        getStringOrNull(EXPLICIT_CATEGORY))
 }
 
 internal fun SavedStateHandle.loadEditorDraft(key: String): EditorDraft? = get<SavedState>(key)?.toEditorDraft()
@@ -103,17 +108,21 @@ internal fun SavedStateHandle.storeBudgetsDraft(key: String, draft: BudgetsDraft
 }
 
 /** Only editable draft fields and validation messages; original records and lookup data reload. */
-internal fun BillEditorState.toSavedDraft(): SavedState = savedState {
+internal fun BillEditorState.toSavedDraft(explicitCategory: String? = null): SavedState = savedState {
     putString("name", name)
     putString("amount", amount)
     putString("due", due.toString())
     putString("repeat", repeat.name)
     putString("category", category)
+    explicitCategory?.let { putString(EXPLICIT_CATEGORY, it) }
     accountId?.let { putLong("accountId", it) }
     nameError?.let { putString("e:name", it) }
     amountError?.let { putString("e:amount", it) }
     error?.let { putString("e:error", it) }
 }
+
+/** The explicit category choice saved by [toSavedDraft]; null for older drafts. */
+internal fun SavedState.explicitBillCategory(): String? = read { getStringOrNull(EXPLICIT_CATEGORY) }
 
 internal fun BillEditorState.withSavedDraft(draft: SavedState): BillEditorState = draft.read {
     val name = getStringOrNull("name") ?: return@read this@withSavedDraft

@@ -747,7 +747,8 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
     private var keepDraft = true
     private fun discardSavedDraft() { keepDraft = false; savedState?.storeEditorDraft(savedKey, null) }
     private var explicitCategory: String? = null
-    fun chooseCategory(name: String) { edit(category = name); explicitCategory = name }
+    // Marked before the edit so the draft written for that state change carries the choice.
+    fun chooseCategory(name: String) { explicitCategory = name; edit(category = name) }
     private var initialized = false
     init {
         var known: Set<Long>? = null
@@ -850,9 +851,9 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     mutableState.value = state.value.withBaseline()
                     found = if (duplicateId != null) t != null else id == 0L || t != null
                     // Fields typed before the process died go back over the freshly loaded row; the loaded values stay the dirty baseline.
-                    if (found && state.value.error == null) savedState?.loadEditorDraft(savedKey)?.let { mutableState.value = state.value.withDraft(it) }
+                    if (found && state.value.error == null) savedState?.loadEditorDraft(savedKey)?.let { mutableState.value = state.value.withDraft(it); explicitCategory = it.explicitCategory }
                     if (savedState != null) viewModelScope.launch {
-                        state.filter { it.loaded }.map { s -> s.toDraft().takeIf { found && (s.dirty || it.errors.isNotEmpty()) } }.distinctUntilChanged()
+                        state.filter { it.loaded }.map { s -> s.toDraft(explicitCategory).takeIf { found && (s.dirty || it.errors.isNotEmpty()) } }.distinctUntilChanged()
                             .collect { if (keepDraft) savedState.storeEditorDraft(savedKey, it) }
                     }
                     initialized = true
@@ -1203,7 +1204,8 @@ class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepositor
     private fun discardSavedDraft() { keepDraft = false; savedState?.remove<SavedState>(savedKey) }
     private var explicitCategory: String? = null
     private var categoryRecords: List<Category> = emptyList()
-    fun chooseCategory(name: String) { edit(category = name); explicitCategory = name }
+    // Marked before the edit so the draft written for that state change carries the choice.
+    fun chooseCategory(name: String) { explicitCategory = name; edit(category = name) }
     private var initialized = false
     init {
         viewModelScope.launch {
@@ -1215,7 +1217,12 @@ class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepositor
                     mutableState.value = BillEditorState(bill, bill?.name.orEmpty(), bill?.let { amountText(it.amountMinor) }.orEmpty(),
                         due = bill?.let { it.nextDue ?: it.startsOn } ?: prefillDue ?: today(), repeat = bill?.repeat ?: BillRepeat.MONTHLY,
                         category = bill?.category ?: "Bills", accountId = bill?.accountId, ready = true)
-                    savedState?.get<SavedState>(savedKey)?.let { mutableState.value = state.value.withSavedDraft(it) }
+                    savedState?.get<SavedState>(savedKey)?.let { draft ->
+                        val loaded = state.value
+                        mutableState.value = loaded.withSavedDraft(draft)
+                        // withSavedDraft hands back the same instance when it rejects the draft; its choice is dropped with it.
+                        if (state.value !== loaded) explicitCategory = draft.explicitBillCategory()
+                    }
                     // Follows the log so a purged capture or turning raw-text retention off hides the body immediately.
                     val linked = bill?.captureId
                     if (linked != null && captures != null) viewModelScope.launch {
@@ -1223,7 +1230,7 @@ class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepositor
                             .collect { body -> mutableState.update { it.copy(sourceText = body) } }
                     }
                     if (savedState != null) viewModelScope.launch {
-                        state.filter { it.ready }.collect { if (keepDraft) savedState[savedKey] = it.toSavedDraft() }
+                        state.filter { it.ready }.collect { if (keepDraft) savedState[savedKey] = it.toSavedDraft(explicitCategory) }
                     }
                     initialized = true
                 }

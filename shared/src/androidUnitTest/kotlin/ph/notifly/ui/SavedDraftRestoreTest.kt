@@ -3,11 +3,15 @@ package ph.notifly.ui
 import android.os.Bundle
 import android.os.Parcel
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -17,6 +21,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.model.TransactionType
 import kotlin.test.*
 
@@ -73,6 +78,105 @@ class SavedDraftRestoreTest {
                 assertFalse(restored.state.value.dirty)
             } finally { restored.viewModelScope.cancel() }
         } finally { editor.viewModelScope.cancel(); Dispatchers.resetMain() }
+    }
+
+    private fun preferences() = AppPreferences(object : DataStore<Preferences> {
+        private val state = MutableStateFlow(emptyPreferences())
+        override val data = state
+        override suspend fun updateData(transform: suspend (Preferences) -> Preferences) = transform(state.value).also { state.value = it }
+    })
+
+    @Test fun anExplicitTransactionCategoryChoiceSurvivesProcessDeathAndCountsOnce() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val transactions = DemoTransactions()
+        val ledger = DemoLedger(transactions)
+        val prefs = preferences()
+        fun editor(handle: SavedStateHandle) = EditorModel(transactions, 0L, ledger = ledger, apps = DemoAllowList(), savedState = handle,
+            categoryPreferences = prefs)
+        val models = mutableListOf<EditorModel>()
+        try {
+            val handle = SavedStateHandle()
+            val chooser = editor(handle).also { models += it }
+            runCurrent()
+            val choice = chooser.state.value.categories.first { it.type == TransactionType.EXPENSE && it.name != chooser.state.value.category }
+            chooser.edit(title = "[TEST] chosen", amount = "10.00", accountId = 1)
+            chooser.chooseCategory(choice.name)
+            runCurrent()
+            val restoredHandle = handle.afterProcessDeath()
+            val restored = editor(restoredHandle).also { models += it }
+            runCurrent()
+            assertEquals(choice.name, restored.state.value.category)
+            restored.save()
+            runCurrent()
+            assertEquals(mapOf(choice.id to 1L), prefs.categoryChoices.first())
+            assertFalse(restoredHandle.afterProcessDeath().contains("editor-draft"), "a committed save clears the draft and its choice")
+
+            // Untouched category and an older draft whose category differs but carries no choice both leave history alone.
+            val untouched = SavedStateHandle()
+            val untouchedSource = editor(untouched).also { models += it }
+            runCurrent()
+            untouchedSource.edit(title = "[TEST] untouched", amount = "11.00", accountId = 1)
+            runCurrent()
+            val older = SavedStateHandle()
+            val olderSource = editor(older).also { models += it }
+            runCurrent()
+            olderSource.edit(title = "[TEST] older", amount = "12.00", accountId = 1, category = choice.name)
+            runCurrent()
+            val legacy = older.loadEditorDraft("editor-draft")!!
+            assertNull(legacy.explicitCategory)
+            older.storeEditorDraft("editor-draft", legacy)
+            for (h in listOf(untouched, older)) {
+                editor(h.afterProcessDeath()).also { models += it }.let { runCurrent(); it.save(); runCurrent() }
+            }
+            assertEquals(3, transactions.observeAll().first().count { it.title.startsWith("[TEST] ") })
+            assertEquals(mapOf(choice.id to 1L), prefs.categoryChoices.first())
+        } finally { models.forEach { it.viewModelScope.cancel() }; Dispatchers.resetMain() }
+    }
+
+    @Test fun anExplicitBillCategoryChoiceSurvivesProcessDeathAndCountsOnce() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val transactions = DemoTransactions()
+        val bills = DemoBills()
+        val ledger = DemoLedger(transactions, bills)
+        val prefs = preferences()
+        fun editor(handle: SavedStateHandle) = BillEditorModel(bills, ledger, 0, savedState = handle, categoryPreferences = prefs)
+        val models = mutableListOf<BillEditorModel>()
+        try {
+            val handle = SavedStateHandle()
+            val chooser = editor(handle).also { models += it }
+            runCurrent()
+            val choice = chooser.state.value.categories.first { it != chooser.state.value.category }
+            val choiceId = chooser.state.value.categoryIds.getValue(choice)
+            chooser.edit(name = "[TEST] chosen bill", amount = "10.00")
+            chooser.chooseCategory(choice)
+            runCurrent()
+            val restoredHandle = handle.afterProcessDeath()
+            val restored = editor(restoredHandle).also { models += it }
+            runCurrent()
+            assertEquals(choice, restored.state.value.category)
+            restored.save()
+            runCurrent()
+            assertEquals(mapOf(choiceId to 1L), prefs.categoryChoices.first())
+            assertFalse(restoredHandle.afterProcessDeath().contains("bill-draft:0"), "a committed save clears the draft and its choice")
+
+            val untouched = SavedStateHandle()
+            val untouchedSource = editor(untouched).also { models += it }
+            runCurrent()
+            untouchedSource.edit(name = "[TEST] untouched bill", amount = "11.00")
+            runCurrent()
+            // An older draft: the category differs from the default, but nothing records that the user chose it.
+            val older = SavedStateHandle()
+            val olderSource = editor(older).also { models += it }
+            runCurrent()
+            olderSource.edit(name = "[TEST] older bill", amount = "12.00", category = choice)
+            runCurrent()
+            older["bill-draft:0"] = olderSource.state.value.toSavedDraft()
+            for (h in listOf(untouched, older)) {
+                editor(h.afterProcessDeath()).also { models += it }.let { runCurrent(); it.save(); runCurrent() }
+            }
+            assertEquals(3, bills.observeBills().first().count { it.name.startsWith("[TEST] ") })
+            assertEquals(mapOf(choiceId to 1L), prefs.categoryChoices.first())
+        } finally { models.forEach { it.viewModelScope.cancel() }; Dispatchers.resetMain() }
     }
 
     @Test fun aToDoTagSurvivesProcessDeathAndSavesOnTheExpense() = runTest {
