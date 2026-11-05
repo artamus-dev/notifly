@@ -22,6 +22,25 @@ class CategorySuggestionsTest {
     @get:Rule val compose = createComposeRule()
     @Test fun lightSuggestionIsOptionalAndEditable() = suggestion(ThemeMode.LIGHT, 1f)
     @Test fun darkSuggestionAtLargeTextIsOptionalAndEditable() = suggestion(ThemeMode.DARK, 1.5f)
+
+    @Test fun acceptedSuggestionIsNotReplacedByTheRunnerUp() {
+        var value by mutableStateOf("Other")
+        compose.setContent {
+            NotiflyTheme(themeMode = ThemeMode.LIGHT) {
+                CompositionLocalProvider(LocalCategoryChoices provides mapOf(1L to 4L, 3L to 2L)) {
+                    Column(Modifier.width(320.dp)) {
+                        CategoryField(value, listOf("Other", "Food", "Shopping"),
+                            categoryIds = mapOf("Food" to 1L, "Other" to 2L, "Shopping" to 3L)) { value = it }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Suggested: Food").performClick()
+        compose.runOnIdle { assertEquals("Food", value) }
+        compose.onAllNodesWithText("Suggested:", substring = true).assertCountEquals(0)
+        compose.runOnIdle { value = "Shopping" }
+        compose.onNodeWithText("Suggested: Food").assertIsDisplayed()
+    }
     private fun suggestion(mode: ThemeMode, scale: Float) {
         var value by mutableStateOf("Other")
         val counts = mapOf(1L to 4L)

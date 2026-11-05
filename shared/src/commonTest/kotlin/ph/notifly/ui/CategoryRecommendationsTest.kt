@@ -19,6 +19,14 @@ class CategoryRecommendationsTest {
         assertEquals(mapOf(1L to 2L, 2L to 2L, 3L to 9L), counts)
     }
 
+    @Test fun suggestionIsOnlyTheMostChosenCategory() {
+        val rows = listOf(category(1, "Food"), category(2, "Shopping"), category(3, "Bills"))
+        assertEquals(null, rows.topSuggestion(emptyMap()))
+        assertEquals(1L, rows.topSuggestion(mapOf(1L to 4L, 2L to 2L))?.id)
+        assertEquals(3L, rows.topSuggestion(mapOf(1L to 2L, 3L to 2L))?.id)
+        assertEquals(null, rows.filterNot { it.id == 1L }.topSuggestion(mapOf(1L to 4L)))
+    }
+
     @Test fun emptyHistoryDeletedAndArchivedCategoriesCannotAddOptions() {
         assertEquals(emptyList(), emptyList<Category>().recommended(mapOf(99L to 100L)))
         val active = listOf(category(1, "Orphan", 99), category(2, "Alpha"))

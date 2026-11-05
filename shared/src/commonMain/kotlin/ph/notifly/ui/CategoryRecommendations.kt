@@ -15,3 +15,7 @@ internal fun List<Category>.recommended(counts: Map<Long, Long>): List<Category>
         listOf(it) + children[it.id].orEmpty().sortedWith(order)
     }
 }
+
+/** The most-chosen category; callers hide it when it is already the value, so a runner-up never replaces it. */
+internal fun List<Category>.topSuggestion(counts: Map<Long, Long>): Category? = filter { (counts[it.id] ?: 0L) > 0 }
+    .maxWithOrNull(compareBy<Category> { counts[it.id] ?: 0L }.thenByDescending { it.name.lowercase() })

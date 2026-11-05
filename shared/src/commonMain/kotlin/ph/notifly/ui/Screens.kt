@@ -1062,8 +1062,7 @@ internal fun CategoryField(value: String, categories: List<String>, parentOf: Ma
     Column {
         ChoiceField("Category", value, options, searchable = true, emptyLabel = "categories",
             label = ::label, choose = onValueChange)
-        val suggestion = records.filter { it.id in suggestionIds && it.name != value && (counts[it.id] ?: 0) > 0 }
-            .maxWithOrNull(compareBy<Category> { counts[it.id] ?: 0 }.thenByDescending { it.name.lowercase() })
+        val suggestion = records.filter { it.id in suggestionIds }.topSuggestion(counts)?.takeIf { it.name != value }
         suggestion?.let { CategorySuggestion(label(it.name)) { onValueChange(it.name) } }
     }
 }
@@ -2004,12 +2003,10 @@ fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
         AlertDialog(onDismissRequest = { if (!saving) categoryApp = null }, title = { Text("Category for ${selectedApp.label}") },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Text("Used for new expense captures. You can change each transaction during review.")
-                ChoiceField("Category", category ?: "No app category", s.categories.recommended(LocalCategoryChoices.current).map { it.name } + listOfNotNull(suggestion).filter { name -> s.categories.none { it.name == name } },
+                val counts = LocalCategoryChoices.current
+                ChoiceField("Category", category ?: "No app category", s.categories.recommended(counts).map { it.name } + listOfNotNull(suggestion).filter { name -> s.categories.none { it.name == name } },
                     error = categoryError, searchable = true, emptyLabel = "categories", label = { it }) { if (!saving) { category = it; categoryError = null } }
-                val learned = s.categories.recommended(LocalCategoryChoices.current).firstOrNull {
-                    it.name != category && (LocalCategoryChoices.current[it.id] ?: 0) > 0
-                }?.name
-                val suggested = suggestion?.takeIf { it != category } ?: learned
+                val suggested = (suggestion ?: s.categories.topSuggestion(counts)?.name)?.takeIf { it != category }
                 if (suggested != null) CategorySuggestion(suggested, enabled = !saving) { category = suggested; categoryError = null }
                 TextButton(onClick = { category = null; categoryError = null }, enabled = !saving,
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove app category") }
