@@ -8,6 +8,7 @@ import androidx.navigation.compose.ComposeNavigator
 import androidx.navigation.compose.composable
 import androidx.navigation.createGraph
 import androidx.navigation.navArgument
+import androidx.savedstate.read
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -101,6 +102,21 @@ class AppNavigationTest {
         nav.open("edit/7")
         nav.navigate("transactions")
         assertEquals("home", nav.route)
+    }
+
+    @Test fun editorOpeningAnotherTransactionReplacesItselfWithAFreshEntry() {
+        val nav = navigation()
+        nav.navigate("transactions")
+        nav.open("edit/7")
+        val source = nav.controller.currentBackStackEntry!!
+        val sourceStore = source.viewModelStore
+        nav.open("edit/9")
+        val child = nav.controller.currentBackStackEntry!!
+        assertNotEquals(source.id, child.id)
+        assertNotSame(sourceStore, child.viewModelStore)
+        assertEquals(9L, child.arguments?.read { getLong("id") })
+        nav.controller.popBackStack()
+        assertEquals("transactions", nav.route)
     }
 
     @Test fun accountSaveReturnsToSettingsOrItsOriginalScreen() {

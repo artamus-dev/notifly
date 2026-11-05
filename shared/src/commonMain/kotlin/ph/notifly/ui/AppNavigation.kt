@@ -80,6 +80,12 @@ internal class AppNavigation(
         if (target.startsWith("planner") && route in listOf("todo-edit/{id}", "note-edit/{id}")) {
             if (controller.popBackStack()) return
         }
+        // Single-top would reuse this entry and its loaded editor; a split's child needs a fresh one.
+        if (target.startsWith("edit/") && route == "edit/{id}") {
+            controller.popBackStack()
+            controller.navigate(target)
+            return
+        }
         if (target.startsWith("goal/") && route == "goal-edit/{id}") {
             controller.popBackStack()
             controller.navigate(target) { launchSingleTop = true; popUpTo("goal/{id}") { inclusive = true } }
