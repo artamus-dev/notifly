@@ -104,7 +104,7 @@ interface TransactionDao {
         require(billLinks(expected.id) == 0 && debtPaymentDirections(expected.id).isEmpty() &&
             debtDisbursementDirections(expected.id).isEmpty()) { "Linked bill or debt transactions cannot be split." }
         val zone = TimeZone.currentSystemDefault()
-        val day = kotlin.time.Clock.System.now().toLocalDateTime(zone).date
+        val day = expected.occurredAt.toLocalDateTime(zone).date
         val categories = splitCategories().map { it.toDomain() }
         require(countingTodos().none {
             val progress = todoProgress(it.toDomain(), listOf(expected), categories, day, zone)

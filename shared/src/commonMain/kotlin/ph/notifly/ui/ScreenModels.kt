@@ -955,7 +955,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
             try {
                 require(s.debtId == null) { "Linked debt transactions cannot be split." }
                 val zone = TimeZone.currentSystemDefault()
-                val day = Clock.System.now().toLocalDateTime(zone).date
+                val day = original.occurredAt.toLocalDateTime(zone).date
                 require(s.todos.filter { it.kind == TodoKind.SPEND_COUNT }.none {
                     val progress = todoProgress(it, listOf(original), s.categories, day, zone)
                     progress.counted.isNotEmpty() || progress.pending.isNotEmpty()

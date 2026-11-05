@@ -20,6 +20,24 @@ import kotlin.time.Clock
 
 @RunWith(RobolectricTestRunner::class)
 class SplitTransactionTest {
+    @Test fun futurePurchaseCannotBeSplitIntoTwoCountedPurchases() = runTest {
+        val h = harness()
+        try {
+            h.seed()
+            val zone = TimeZone.currentSystemDefault()
+            val future = Clock.System.now() + kotlin.time.Duration.parse("60d")
+            val id = h.transactions.upsert(source(h).copy(occurredAt = future))
+            val original = h.transactions.byId(id)!!
+            val day = Clock.System.now().toLocalDateTime(zone).date
+            h.db.plannerDao().upsertTodo(Todo(1, "[TEST] Monthly purchases", TodoPeriod.MONTHLY,
+                TodoKind.SPEND_COUNT, targetCount = 2, startedOn = day, createdAt = Clock.System.now()).toEntity())
+            val queue = h.db.transactionDao().pendingChanges()
+            assertFailsWith<IllegalArgumentException> { h.transactions.split(original, 5_000) }
+            assertEquals(original, h.transactions.byId(id))
+            assertEquals(1, h.db.transactionDao().all().size)
+            assertEquals(queue, h.db.transactionDao().pendingChanges())
+        } finally { h.close() }
+    }
     @Test fun spendingTotalIsPreservedAndPurchaseCountingRejectsSplit() = runTest {
         val h = harness()
         try {
