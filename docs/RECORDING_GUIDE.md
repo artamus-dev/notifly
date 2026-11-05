@@ -374,6 +374,31 @@ which is how a card promo is tracked.
 
 ## Quick reference
 
+### Home review batches
+
+Open a Home review shortcut and long-press a row, or use **Select all**, to work
+on the visible queue. Clear selection or cancel a confirmation to leave data
+unchanged. Bulk deletion shows the affected count and has no Undo.
+
+- **Accounts:** assign an active account and explicitly **Assign and confirm**
+  selected income/expense drafts using the Other category. Transfers stay
+  unchanged; matching reference groups need individual review. Draft deletion is
+  available for every selected type.
+- **Bills:** assign an account while leaving detected bills in review, confirm
+  the detected bills, or delete them. Confirmation does not record a payment.
+- **Transactions:** the contextual menu offers category and account assignment.
+  Account assignment changes only review income/expense rows; their review
+  status stays unchanged. Transfers and confirmed rows stay unchanged. A bill
+  occurrence can take one compatible review expense;
+  **Assign bill and confirm** explicitly confirms that expense and marks the
+  occurrence paid. Multiple selected rows cannot share one occurrence.
+
+Writes in a batch commit together. Deleted or changed review rows are rechecked
+before applying; a failure keeps the selection and reports an error. Matching
+reference/amount/currency groups require individual duplicate resolution before
+bulk confirmation, draft assignment or bill assignment. Unique references remain
+eligible.
+
 ### Split a transaction
 
 Open an ordinary income or expense and choose **Split transaction**. Enter an

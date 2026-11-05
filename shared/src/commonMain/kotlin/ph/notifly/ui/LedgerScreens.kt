@@ -53,7 +53,8 @@ import ph.notifly.domain.repository.*
 import kotlin.time.Clock
 import ph.notifly.ui.theme.Space
 
-class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListRepository) : ScreenModel() {
+class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListRepository,
+                          private val transactions: TransactionRepository? = null) : ScreenModel() {
     data class State(val accounts: List<Account> = emptyList(), val categories: List<Category> = emptyList(),
         val apps: List<AllowedApp> = emptyList(), val drafts: List<CapturedDraft> = emptyList(), val loaded: Boolean = false,
         val installedPackages: Set<String> = emptySet())
@@ -103,6 +104,40 @@ class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListR
         val draft = ledger.observeDrafts().first().find { it.id == id }
         ledger.deleteDraft(id)
         draft?.let { recordDiscard(it.sourceApp, it.type) }
+    }
+    fun reviewDrafts(ids: Set<Long>, accountId: Long? = null, onDone: () -> Unit = {}) : kotlinx.coroutines.Job {
+        if (ids.isEmpty() || !mutableBusy.compareAndSet(false, true)) return work {}
+        return work {
+            val repository = requireNotNull(transactions) { "Batch assignment is unavailable." }
+            val changed = repository.atomically {
+                val current = ledger.observeDrafts().first().associateBy { it.id }
+                val selected = ids.map { requireNotNull(current[it]) { "A selected draft no longer exists. Select again." } }
+                if (accountId == null) selected.forEach { ledger.deleteDraft(it.id) }
+                else {
+                    require(ledger.observeAccounts().first().any { it.id == accountId && !it.archived }) { "Choose an active account." }
+                    val compatible = selected.filter { it.type != TransactionType.TRANSFER }
+                    require(compatible.isNotEmpty()) { "Transfers must be assigned individually." }
+                    fun confirmed(draft: CapturedDraft) = Transaction(title = draft.title,
+                        amountMinor = draft.amountMinor, type = draft.type, status = TransactionStatus.CONFIRMED,
+                        category = "Other", occurredAt = draft.occurredAt, sourceApp = draft.sourceApp,
+                        captureId = draft.captureId, accountId = accountId, identifiers = draft.identifiers)
+                    val proposed = compatible.map { it to confirmed(it) }
+                    // Every draft counts, selected or not, so narrowing the selection cannot split a matching group.
+                    val pending = current.values.map { it to confirmed(it) }
+                    val existing = repository.observeAll().first()
+                    require(proposed.none { (draft, transaction) -> existing.any { transaction.hasDuplicateReference(it) } ||
+                        pending.any { (other, candidate) -> other.id != draft.id && transaction.hasDuplicateReference(candidate) } }) {
+                        "Resolve matching reference groups individually before assigning and confirming."
+                    }
+                    proposed.forEach { (draft, transaction) -> ledger.confirmDraft(draft.id, transaction) }
+                    return@atomically compatible
+                }
+                selected
+            }
+            changed.forEach { if (accountId == null) recordDiscard(it.sourceApp, it.type) else recordConfirmation(it.sourceApp, it.type) }
+            onDone()
+            mutableEvents.emit(UiEvent.Message("${changed.size} drafts ${if (accountId == null) "discarded" else "assigned and confirmed"}"))
+        }.apply { invokeOnCompletion { mutableBusy.value = false } }
     }
 }
 
@@ -682,34 +717,6 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
             }
         }
     }
-}
-
-@Composable
-fun AccountReviewScreen(model: LedgerSettingsModel) {
-    val s by model.state.collectAsState()
-    val read by model.readState.collectAsState()
-    var discard by remember { mutableStateOf<CapturedDraft?>(null) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-        item { ReadErrorBanner(read.failed && read.loaded, model::retryRead) }
-        if (!s.loaded && read.failed) item { ReadErrorState(model::retryRead) }
-        item { Text("Select an account and check the details before confirming. These drafts are not counted in your balance.",
-            Modifier.padding(vertical = Space.sm), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        if (s.loaded && s.drafts.isEmpty()) item { Text("No drafts need account assignment.") }
-        items(s.drafts, key = { it.id }) { draft ->
-            SettingsGroup {
-                SettingsRow(draft.title, "${money(draft.amountMinor)} · ${draft.type.name.lowercase().replaceFirstChar { it.uppercase() }}" + (draft.accountHint?.let { " · Ending $it" } ?: ""),
-                    onClick = { model.navigate("draft/${draft.id}") },
-                    trailingContent = { IconTooltip("Discard draft") {
-                        IconButton(onClick = { discard = draft }, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
-                            Icon(painterResource(Res.drawable.symbol_delete), "Discard ${draft.title}", tint = MaterialTheme.colorScheme.error)
-                        }
-                    } })
-            }
-        }
-    }
-    discard?.let { draft -> AlertDialog(onDismissRequest = { discard = null }, title = { Text("Discard draft?") }, text = { Text(draft.title) },
-        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { model.discardDraft(draft.id); discard = null }) { Text("Discard") } },
-        dismissButton = { TextButton(onClick = { discard = null }) { Text("Cancel") } }) }
 }
 
 /** Pre-checked catalog accounts per app. Skipping, or finishing with nothing missing, creates nothing. */

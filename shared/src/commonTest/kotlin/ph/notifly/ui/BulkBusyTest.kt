@@ -57,7 +57,8 @@ class BulkBusyTest {
             runCurrent()
             assertEquals(1, cleared)
             assertTrue(review.all { demo.byId(it)!!.status == TransactionStatus.CONFIRMED })
-            assertEquals("4 transactions confirmed", (events.last() as UiEvent.Message).text)
+            // This deliberately non-atomic fake kept the first two writes; only two rows still need confirmation.
+            assertEquals("2 transactions confirmed", (events.last() as UiEvent.Message).text)
         } finally { collector.cancel(); model.viewModelScope.cancel(); runCurrent(); Dispatchers.resetMain() }
     }
 }

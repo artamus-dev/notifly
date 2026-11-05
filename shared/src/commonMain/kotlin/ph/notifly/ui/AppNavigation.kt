@@ -41,6 +41,11 @@ internal class AppNavigation(
     }
 
     fun open(target: String) {
+        if (target == "bills" && route == "bill/{id}" &&
+            controller.previousBackStackEntry?.destination?.route?.substringBefore('?') == "bill-review") {
+            controller.popBackStack()
+            return
+        }
         when {
             wide && route == "transactions" && target.startsWith("edit/") -> transactionPane.value = target.removePrefix("edit/").toLongOrNull()
             route == "transactions" && target == "transactions" -> transactionPane.value = null

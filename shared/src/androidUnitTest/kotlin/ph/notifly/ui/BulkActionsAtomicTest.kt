@@ -39,18 +39,24 @@ class BulkActionsAtomicTest {
     @Test fun thirdRowFailureRollsBackTheWholeConfirmAndKeepsTheSelection() = runTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         val h = harness()
-        val model = TransactionsModel(h.transactions, h.ledger, h.bills, debts = h.debts)
+        val failing = object : TransactionRepository by h.transactions {
+            var writes = 0
+            override suspend fun upsert(transaction: Transaction): Long {
+                check(++writes != 3) { "[TEST] third write failed" }
+                return h.transactions.upsert(transaction)
+            }
+        }
+        val model = TransactionsModel(failing, h.ledger, h.bills, debts = h.debts)
         try {
             h.seed()
             val ids = (1..3).map { h.transactions.upsert(row("[TEST] review $it", TransactionStatus.NEEDS_REVIEW)) }
             val rows = ids.map { h.transactions.byId(it)!! }
-            // The third row's account has vanished since the list loaded, so saving it is rejected.
-            val stale = rows.take(2) + rows[2].copy(accountId = 999)
+            // Reloading now protects stale selections; inject a storage failure after two real writes.
             val events = mutableListOf<UiEvent>()
             val collector = backgroundScopeLaunch(model, events)
             var done = 0
 
-            model.confirmAll(stale) { done++ }
+            model.confirmAll(rows) { done++ }
             model.awaitIdle()
 
             assertEquals(0, done, "selection must stay when the batch fails")
@@ -58,7 +64,7 @@ class BulkActionsAtomicTest {
             assertTrue(h.db.transactionDao().pendingChanges().isEmpty())
             assertEquals(0L, h.transactions.observeConfirmedNetMinor().first())
             assertEquals(1, events.size)
-            assertEquals("Choose an account.", (events.single() as UiEvent.Message).text)
+            assertEquals("Couldn't save or load data. Please try again.", (events.single() as UiEvent.Message).text)
 
             model.confirmAll(rows) { done++ }
             model.awaitIdle()

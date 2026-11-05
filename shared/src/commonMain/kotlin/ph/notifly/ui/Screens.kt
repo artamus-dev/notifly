@@ -520,7 +520,7 @@ private fun HomeRecent(s: LedgerState, appLabels: Map<String, String>, accessOn:
 @Composable
 private fun HomeReviews(transactions: Int, bills: Int, accounts: Int, navigate: (String) -> Unit) {
     val shortcuts = listOf(Triple("Transactions", transactions, "transactions?filter=review") to Res.drawable.symbol_receipt_long,
-        Triple("Bills", bills, "bills") to Res.drawable.symbol_event_upcoming,
+        Triple("Bills", bills, "bill-review") to Res.drawable.symbol_event_upcoming,
         Triple("Accounts", accounts, "account-review") to Res.drawable.symbol_account_balance_wallet)
     Column {
         SectionHeader("Review")
@@ -787,6 +787,14 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
     val batchBusy by model.batchBusy.collectAsState()
     val bulkCategories by model.bulkCategories.collectAsState()
     var categoryDialog by rememberSaveable { mutableStateOf(false) }
+    val bulkAccounts by model.bulkAccounts.collectAsState()
+    val bulkBills by model.bulkBills.collectAsState()
+    val bulkPayments by model.bulkPayments.collectAsState()
+    var assignmentMenu by remember { mutableStateOf(false) }
+    var accountDialog by rememberSaveable { mutableStateOf(false) }
+    var billDialog by rememberSaveable { mutableStateOf(false) }
+    val assignmentLocked = LocalAppLocked.current
+    LaunchedEffect(assignmentLocked) { if (assignmentLocked) { assignmentMenu = false; accountDialog = false; billDialog = false } }
     val read by model.readState.collectAsState()
     val listState = rememberLazyListState()
     var selectedIds by rememberSaveable(stateSaver = IdSetSaver) { mutableStateOf<Set<Long>>(emptySet()) }
@@ -794,6 +802,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
     var deleteTarget by remember { mutableStateOf<Transaction?>(null) }
     val selectionMode = selectedIds.isNotEmpty()
     val selectedRows = s.rows.filter { it.id in selectedIds }
+    LaunchedEffect(selectedIds) { if (selectedIds.isEmpty()) { assignmentMenu = false; accountDialog = false; billDialog = false } }
     LaunchedEffect(s.rows) { selectedIds = selectedIds.intersect(s.rows.map { it.id }.toSet()) }
     LaunchedEffect(appLabels) { model.appLabels(appLabels) }
     // Seeded from the model, which outlives a fold that recreates this screen in the other pane layout.
@@ -844,10 +853,17 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                         enabled = !batchBusy && selectedRows.any { it.status == TransactionStatus.NEEDS_REVIEW && it.id !in s.duplicateIds }) {
                         Icon(painterResource(Res.drawable.symbol_check), contentDescription = "Confirm selected transactions")
                     } }
-                    IconTooltip("Change category") { IconButton(onClick = { categoryDialog = true },
-                        enabled = !batchBusy && selectedRows.any { it.type != TransactionType.TRANSFER }) {
-                        Icon(painterResource(Res.drawable.symbol_label), "Change category")
-                    } }
+                    Box {
+                        IconTooltip("More transaction actions") { IconButton(enabled = !batchBusy, onClick = { assignmentMenu = true }) {
+                            Icon(painterResource(Res.drawable.symbol_more_vert), "More transaction actions")
+                        } }
+                        DropdownMenu(expanded = assignmentMenu, onDismissRequest = { assignmentMenu = false }) {
+                            DropdownMenuItem(text = { Text("Change category") }, enabled = selectedRows.any { it.type != TransactionType.TRANSFER },
+                                onClick = { assignmentMenu = false; categoryDialog = true })
+                            DropdownMenuItem(text = { Text("Assign account") }, onClick = { assignmentMenu = false; accountDialog = true })
+                            DropdownMenuItem(text = { Text("Assign bill") }, onClick = { assignmentMenu = false; billDialog = true })
+                        }
+                    }
                     IconTooltip("Delete selected transactions") { IconButton(onClick = { confirmBulkDelete = true }, enabled = !batchBusy) {
                         Icon(painterResource(Res.drawable.symbol_delete), contentDescription = "Delete selected transactions", tint = MaterialTheme.colorScheme.error)
                     } }
@@ -983,6 +999,29 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
             }
         }
     }
+    }
+    if (accountDialog) ReviewAccountDialog(bulkAccounts, batchBusy,
+        "Assign an account to ${selectedRows.count { it.status == TransactionStatus.NEEDS_REVIEW && it.type != TransactionType.TRANSFER }} review income/expense transactions. Review status stays unchanged; transfers and confirmed rows stay unchanged.",
+        "Assign", { accountDialog = false }, canApply = selectedRows.any { it.status == TransactionStatus.NEEDS_REVIEW && it.type != TransactionType.TRANSFER }) {
+            account -> model.changeAccount(selectedRows, account) { accountDialog = false; selectedIds = emptySet() } }
+    if (billDialog) {
+        val transaction = selectedRows.singleOrNull()?.takeIf { it.status == TransactionStatus.NEEDS_REVIEW && it.type == TransactionType.EXPENSE }
+        val choices = bulkBills.filter { bill -> bill.status == TransactionStatus.CONFIRMED && bill.nextDue?.let { due ->
+            transaction != null && paymentCandidates(bill, due, listOf(transaction), bulkPayments).isNotEmpty()
+        } == true }
+        var chosenId by rememberSaveable { mutableStateOf<Long?>(null) }
+        var chosenDue by rememberSaveable { mutableStateOf<String?>(null) }
+        val bill = choices.find { it.id == chosenId && it.nextDue?.toString() == chosenDue }
+        AlertDialog(onDismissRequest = { if (!batchBusy) billDialog = false }, title = { Text("Assign bill") },
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+                Text("A bill occurrence takes one compatible review expense. Select one row; resolve duplicate groups individually. Linking confirms the expense and marks the occurrence paid.")
+                if (choices.isEmpty()) Text("No compatible bill occurrence for this selection.")
+                else ChoiceField("Bill", bill?.name ?: "Choose a bill", choices, label = { "${it.name} · ${it.nextDue}" }) {
+                    chosenId = it.id; chosenDue = it.nextDue?.toString()
+                }
+            } }, confirmButton = { TextButton(enabled = bill != null && transaction != null && !batchBusy, onClick = {
+                bill?.let { chosen -> chosen.nextDue?.let { due -> model.assignBill(selectedRows, chosen.id, due) { billDialog = false; selectedIds = emptySet() } } }
+            }) { Text("Assign bill and confirm") } }, dismissButton = { TextButton(enabled = !batchBusy, onClick = { billDialog = false }) { Text("Cancel") } })
     }
     if (categoryDialog) {
         val types = selectedRows.map { it.type }.distinct().filter { it != TransactionType.TRANSFER }

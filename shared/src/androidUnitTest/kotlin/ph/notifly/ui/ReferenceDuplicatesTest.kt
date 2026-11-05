@@ -144,7 +144,7 @@ class ReferenceDuplicatesTest {
         } finally { h.close() }
     }
 
-    @Test fun bulkConfirmationSkipsDuplicateGroupsAndFiltersKeepThemVisible() = runTest {
+    @Test fun bulkConfirmationRejectsDuplicateGroupsAtomicallyAndFiltersKeepThemVisible() = runTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         val h = harness()
         val model = TransactionsModel(h.transactions, h.ledger)
@@ -154,10 +154,12 @@ class ReferenceDuplicatesTest {
             val second = h.transactions.upsert(row())
             val ordinary = h.transactions.upsert(row(ref = "TEST/OTHER"))
             val selected = h.transactions.observeAll().first()
+            val queue = h.db.transactionDao().pendingChanges()
             model.confirmAll(selected).join()
             assertEquals(TransactionStatus.NEEDS_REVIEW, h.transactions.byId(first)!!.status)
             assertEquals(TransactionStatus.DUPLICATE, h.transactions.byId(second)!!.status)
-            assertEquals(TransactionStatus.CONFIRMED, h.transactions.byId(ordinary)!!.status)
+            assertEquals(TransactionStatus.NEEDS_REVIEW, h.transactions.byId(ordinary)!!.status)
+            assertEquals(queue, h.db.transactionDao().pendingChanges())
             assertTrue(TransactionFilters(needsReview = true).matches(h.transactions.byId(second)!!, kotlinx.datetime.TimeZone.UTC))
         } finally { model.viewModelScope.cancel(); h.close(); Dispatchers.resetMain() }
     }

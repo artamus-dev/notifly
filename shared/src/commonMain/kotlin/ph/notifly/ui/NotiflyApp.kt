@@ -342,7 +342,7 @@ fun NotiflyApp(
                 AppDestination("Pay schedule", snackbar, onBack = onBack, sticky = true, maxWidth = FormWidth) { PayScheduleScreen(m) }
             },
             "account-review" to { onBack ->
-                val m = viewModel(key = "settings-pane-account-review") { LedgerSettingsModel(ledger, apps) }; Events(m, handle)
+                val m = viewModel(key = "settings-pane-account-review") { LedgerSettingsModel(ledger, apps, transactions) }; Events(m, handle)
                 AppDestination("Assign accounts", snackbar, onBack = onBack, maxWidth = FormWidth) { AccountReviewScreen(m) }
             },
             "allow-list" to { onBack ->
@@ -521,6 +521,10 @@ fun NotiflyApp(
                     val id = it.arguments?.read { getLong("id") } ?: 0L
                     val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, debts = debts, planner = planner, payingDebtId = id, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences) }; Events(m, handle)
                     EditorDestination("Record payment", snackbar, m, appLabels) { if (!nav.popBackStack()) navigation.navigate("debts") } }
+                composable("bill-review") {
+                    val m = viewModel { BillsModel(bills, transactions, ledger, preferences, debts) }; Events(m, handle)
+                    AppDestination("Review bills", snackbar, maxWidth = FormWidth,
+                        onBack = { if (!nav.popBackStack()) navigation.navigate("home") }) { BillReviewScreen(m) } }
                 composable("bills") { val m = viewModel { BillsModel(bills, transactions, ledger, preferences, debts) }; Events(m, handle)
                     val editors = viewModel(key = "bill-editors") { PaneEditors(createSavedStateHandle()) }
                     val listHolder = rememberSaveableStateHolder()
