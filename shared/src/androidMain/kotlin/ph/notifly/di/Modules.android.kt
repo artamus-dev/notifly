@@ -16,6 +16,9 @@ import ph.notifly.domain.source.TransactionSource
 
 actual val androidModule: Module = module {
     single { ph.notifly.data.local.InstalledApps(get(), get()) }
+    single<ph.notifly.domain.repository.AllowListRepository> {
+        ph.notifly.data.repository.AllowListRepositoryImpl(get<AppDatabase>().allowedAppDao(), get<ph.notifly.data.local.InstalledApps>().packages)
+    }
     single { ph.notifly.data.local.appPreferences(get()) }
     single { ModelNotificationParser(get(), get()) }
     single<TransactionSource> { NotificationTransactionSource(get(), get(), get(), get(), get(), get(), get()) }
