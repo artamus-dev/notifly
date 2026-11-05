@@ -209,4 +209,32 @@ class ReviewBatchTest {
         assertNotNull(h.db.ledgerDao().draft(matching))
         assertEquals(1, h.transactions.observeAll().first().size)
     }
+
+    @Test fun unselectedMatchingDraftsBlockAssignment() = check { h ->
+        val template = h.db.ledgerDao().draft(h.draft())!!
+        fun reference(value: String) = Transaction(title = "[TEST] reference", amountMinor = template.amountMinor, type = TransactionType.EXPENSE,
+            status = TransactionStatus.NEEDS_REVIEW, category = "Other", occurredAt = Clock.System.now(), sourceApp = null,
+            captureId = null, accountId = 1, identifiers = listOf(NotificationIdentifier(IdentifierType.REFERENCE, value))).toEntity().identifiers
+        val selected = h.db.ledgerDao().insertDraft(template.copy(id = 0, identifiers = reference("[TEST] shared")))
+        val unselected = h.db.ledgerDao().insertDraft(template.copy(id = 0, identifiers = reference(" [TEST] shared ")))
+        val model = track(LedgerSettingsModel(h.ledger, h.apps, h.transactions))
+        suspend fun assertRejected() {
+            var done = false
+            model.reviewDrafts(setOf(selected), 2) { done = true }.join()
+            assertFalse(done)
+            assertFalse(model.busy.value)
+            assertNotNull(h.db.ledgerDao().draft(selected))
+            assertTrue(h.transactions.observeAll().first().isEmpty())
+            assertTrue(h.db.transactionDao().pendingChanges().isEmpty())
+        }
+        assertRejected()
+        h.ledger.deleteDraft(unselected)
+        h.db.ledgerDao().insertDraft(template.copy(id = 0, type = "TRANSFER", toAccountId = 2, identifiers = reference("[TEST] shared")))
+        assertRejected()
+        h.ledger.observeDrafts().first().filter { it.type == TransactionType.TRANSFER }.forEach { h.ledger.deleteDraft(it.id) }
+        h.db.ledgerDao().insertDraft(template.copy(id = 0, identifiers = reference("[TEST] Shared")))
+        model.reviewDrafts(setOf(selected), 2).join()
+        assertNull(h.db.ledgerDao().draft(selected))
+        assertEquals(1, h.transactions.observeAll().first().size)
+    }
 }

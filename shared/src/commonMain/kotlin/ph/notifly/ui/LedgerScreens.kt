@@ -114,13 +114,16 @@ class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListR
                     require(ledger.observeAccounts().first().any { it.id == accountId && !it.archived }) { "Choose an active account." }
                     val compatible = selected.filter { it.type != TransactionType.TRANSFER }
                     require(compatible.isNotEmpty()) { "Transfers must be assigned individually." }
-                    val proposed = compatible.map { draft -> draft to Transaction(title = draft.title,
+                    fun confirmed(draft: CapturedDraft) = Transaction(title = draft.title,
                         amountMinor = draft.amountMinor, type = draft.type, status = TransactionStatus.CONFIRMED,
                         category = "Other", occurredAt = draft.occurredAt, sourceApp = draft.sourceApp,
-                        captureId = draft.captureId, accountId = accountId, identifiers = draft.identifiers) }
+                        captureId = draft.captureId, accountId = accountId, identifiers = draft.identifiers)
+                    val proposed = compatible.map { it to confirmed(it) }
+                    // Every draft counts, selected or not, so narrowing the selection cannot split a matching group.
+                    val pending = current.values.map { it to confirmed(it) }
                     val existing = repository.observeAll().first()
                     require(proposed.none { (draft, transaction) -> existing.any { transaction.hasDuplicateReference(it) } ||
-                        proposed.any { (other, candidate) -> other.id != draft.id && transaction.hasDuplicateReference(candidate) } }) {
+                        pending.any { (other, candidate) -> other.id != draft.id && transaction.hasDuplicateReference(candidate) } }) {
                         "Resolve matching reference groups individually before assigning and confirming."
                     }
                     proposed.forEach { (draft, transaction) -> ledger.confirmDraft(draft.id, transaction) }
