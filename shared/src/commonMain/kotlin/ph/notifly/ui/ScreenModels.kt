@@ -939,7 +939,8 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
     fun save() {
         val s = state.value
         if (!s.ready || s.saving) return
-        if (s.duplicateCandidates.isNotEmpty()) {
+        // A confirmed member keeps counting and stays editable; only an unconfirmed one needs the group resolved first.
+        if (s.duplicateCandidates.isNotEmpty() && s.original?.status != TransactionStatus.CONFIRMED) {
             mutableState.value = s.copy(error = "Choose which duplicate transaction to keep before confirming.")
             return
         }

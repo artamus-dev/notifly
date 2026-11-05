@@ -12,6 +12,7 @@ import org.junit.runner.RunWith
 import ph.notifly.domain.model.*
 import ph.notifly.ui.theme.NotiflyTheme
 import ph.notifly.ui.theme.ThemeMode
+import kotlinx.coroutines.runBlocking
 import kotlin.test.assertEquals
 import kotlin.time.Instant
 
@@ -21,6 +22,22 @@ class DuplicateReviewUiTest {
 
     @Test fun threeCandidatesRequireExplicitChoiceAndConfirmationInLightTheme() = check(ThemeMode.LIGHT, 1f)
     @Test fun threeCandidatesRemainUsableInDarkThemeAtLargeText() = check(ThemeMode.DARK, 1.5f)
+
+    @Test fun confirmedMemberOpensItsEditorAndCanStillReviewTheGroup() {
+        val source = DemoTransactions(emptyList())
+        val ids = listOf(TransactionStatus.CONFIRMED, TransactionStatus.NEEDS_REVIEW).map { status -> runBlocking {
+            source.upsert(Transaction(title = "[TEST] Original", amountMinor = 12_345, type = TransactionType.EXPENSE, status = status,
+                category = "Other", occurredAt = Instant.fromEpochMilliseconds(1_700_000_000_000), sourceApp = null, captureId = null,
+                accountId = 1, identifiers = listOf(NotificationIdentifier(IdentifierType.REFERENCE, "TEST/001"))))
+        } }
+        val model = EditorModel(source, ids.first(), ledger = DemoLedger(source), apps = DemoAllowList())
+        compose.setContent { NotiflyTheme { EditorScreen(model) } }
+        compose.waitUntil(15_000) { model.state.value.duplicateCandidates.size == 2 }
+        compose.onNodeWithText("Edit transaction").assertIsDisplayed()
+        compose.onNodeWithText("Review duplicates").performScrollTo().performClick()
+        compose.onNodeWithText("Choose which transaction to keep").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(TransactionStatus.DUPLICATE, runBlocking { source.byId(ids.last()) }!!.status) }
+    }
 
     private fun check(theme: ThemeMode, fontScale: Float) {
         val candidates = (1L..3L).map { id -> Transaction(id = id, title = "[TEST] Candidate $id", amountMinor = 12_345,

@@ -203,6 +203,33 @@ class CapturePersistenceTest {
         } finally { db.close() }
     }
 
+    @Test fun unresolvedDuplicateGroupNeverPairsWithAnUnrelatedTransferLeg() = runTest {
+        val db = transferDb()
+        try {
+            db.seedTestAccounts()
+            val captures = CaptureRepositoryImpl(db.rawCaptureDao(), database = db)
+            val now = Clock.System.now()
+            val x = listOf(NotificationIdentifier(IdentifierType.REFERENCE, "TEST/X"))
+            val y = listOf(NotificationIdentifier(IdentifierType.REFERENCE, "TEST/Y"))
+            val (aCapture, aTx) = leg("Maya", "com.maya", TransactionType.EXPENSE, 50000, now, "dup-a")
+            captures.recordParsed(aCapture.copy(identifiers = x), aTx.copy(identifiers = x))
+            captures.recordParsed(aCapture.copy(fingerprint = "dup-b", identifiers = x), aTx.copy(title = "[TEST] B", identifiers = x))
+            val queue = db.transactionDao().pendingChanges()
+            val (cCapture, cTx) = leg("MariBank", "com.maribank", TransactionType.INCOME, 50000, now + 30.seconds, "dup-c")
+            assertTrue(captures.recordParsed(cCapture.copy(identifiers = y), cTx.copy(identifiers = y)) > 0)
+            val rows = db.transactionDao().observeAll().first().map { it.toDomain() }
+            assertEquals(3, rows.size)
+            assertEquals(TransactionStatus.NEEDS_REVIEW, rows.single { it.title == "Payment" && it.type == TransactionType.EXPENSE }.status)
+            assertEquals(TransactionStatus.DUPLICATE, rows.single { it.title == "[TEST] B" }.status)
+            val c = rows.single { it.type == TransactionType.INCOME }
+            assertEquals(TransactionStatus.NEEDS_REVIEW, c.status)
+            assertEquals(y, c.identifiers)
+            assertEquals(3, captures.observeLog().first().size)
+            assertEquals(queue, db.transactionDao().pendingChanges())
+            assertEquals(0L, db.transactionDao().observeConfirmedNetMinor().first())
+        } finally { db.close() }
+    }
+
     @Test fun mergedTransferKeepsOutboundFeeInEitherArrivalOrder() = runTest {
         for (outboundFirst in listOf(true, false)) {
             val db = transferDb()

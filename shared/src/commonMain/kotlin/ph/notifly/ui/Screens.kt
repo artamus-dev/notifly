@@ -1176,7 +1176,8 @@ internal fun DateTimeFields(date: String, time: String, onDate: (String) -> Unit
 
 /** Read-only facts of a confirmed transaction; nothing renders until it loads. */
 @Composable
-private fun TransactionDetails(s: EditorState, appLabels: Map<String, String>, modifier: Modifier, duplicate: () -> Unit, delete: () -> Unit) {
+private fun TransactionDetails(s: EditorState, appLabels: Map<String, String>, modifier: Modifier, duplicate: () -> Unit,
+                               reviewDuplicates: () -> Unit, delete: () -> Unit) {
     val t = s.original ?: return
     val local = t.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault())
     fun accountName(id: Long?) = s.accounts.find { it.id == id }?.name.orEmpty()
@@ -1203,6 +1204,8 @@ private fun TransactionDetails(s: EditorState, appLabels: Map<String, String>, m
                 Text("Source notification (device only): $it", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = Space.sm))
             }
+            if (s.duplicateCandidates.isNotEmpty())
+                TextButton(onClick = reviewDuplicates, modifier = Modifier.padding(top = Space.lg)) { Text(stringResource(Res.string.duplicate_review_open)) }
             TextButton(onClick = duplicate, modifier = Modifier.padding(top = Space.lg)) { Text("Duplicate transaction") }
             TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = delete, modifier = Modifier.padding(top = Space.lg)) {
                 Text("Delete transaction")
@@ -1218,6 +1221,7 @@ internal fun DuplicateReview(s: EditorState, appLabels: Map<String, String>, res
     var inspectedIds by rememberSaveable { mutableStateOf<List<Long>?>(null) }
     val selected = candidates.find { it.id == selectedId }
     val names = s.accounts.associate { it.id to it.name }
+    val is24Hour = is24HourClock()
     StickyActionScaffold(actions = {
         Button(onClick = { inspectedIds = candidates.map { it.id } }, enabled = selected != null && !s.saving, modifier = WideButton) {
             Text(stringResource(Res.string.duplicate_keep))
@@ -1247,8 +1251,8 @@ internal fun DuplicateReview(s: EditorState, appLabels: Map<String, String>, res
                     candidate.toAccountId?.let { Fact("To account", names[it].orEmpty(), false, false) }
                     Fact("Category", candidate.category, false, false)
                     Fact("Source", candidate.sourceApp?.let { appLabels[it] ?: it } ?: "Manual", false, false)
-                    Fact("Captured", candidate.createdAt.toString(), false, false)
-                    Fact("Occurred", candidate.occurredAt.toString(), false, false)
+                    Fact("Captured", localDateTimeLabel(candidate.createdAt, is24Hour), false, false)
+                    Fact("Occurred", localDateTimeLabel(candidate.occurredAt, is24Hour), false, false)
                     candidate.identifiers.orEmpty().forEach { Fact("${it.type.label} ID", it.value, false, false) }
                     if (candidate.note.isNotBlank()) Fact("Note", candidate.note, false, false)
                     if (candidate.type == TransactionType.TRANSFER) Fact("Transfer fee", money(candidate.feeMinor), true, false)
@@ -1289,7 +1293,9 @@ fun EditorScreen(model: EditorModel, appLabels: Map<String, String> = emptyMap()
 @Composable
 private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, String> = emptyMap()) {
     val s by model.state.collectAsState()
-    if (s.duplicateCandidates.isNotEmpty()) {
+    var reviewDuplicates by rememberSaveable { mutableStateOf(false) }
+    // A confirmed member stays editable; its group review is one action away instead of replacing the editor.
+    if (s.duplicateCandidates.isNotEmpty() && (reviewDuplicates || s.original?.status != TransactionStatus.CONFIRMED)) {
         DuplicateReview(s, appLabels, model::resolveDuplicates)
         return
     }
@@ -1322,7 +1328,8 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
             Button(onClick = model::startEditing, enabled = s.original != null, modifier = WideButton) {
                 Text(if (s.type == TransactionType.TRANSFER) "Edit transfer" else "Edit transaction")
             }
-        }) { contentModifier -> TransactionDetails(s, appLabels, contentModifier, { s.original?.let { model.navigate("duplicate/${it.id}") } }) { delete = true } }
+        }) { contentModifier -> TransactionDetails(s, appLabels, contentModifier, { s.original?.let { model.navigate("duplicate/${it.id}") } },
+            reviewDuplicates = { reviewDuplicates = true }) { delete = true } }
     } else StickyActionScaffold(actions = {
             // Confirming is the one moment money starts to count, so it takes the confirmed tick's colour.
             Button(onClick = model::save, enabled = saveEnabled, modifier = WideButton,
@@ -1497,6 +1504,11 @@ internal fun SettingsSection(title: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 20.dp, bottom = 12.dp).semantics { heading() },
     )
+}
+
+internal fun localDateTimeLabel(instant: Instant, is24Hour: Boolean, zone: TimeZone = TimeZone.currentSystemDefault()): String {
+    val local = instant.toLocalDateTime(zone)
+    return "${shortDate(local.date)}, ${local.date.year}, ${formatTime("${local.hour}:${local.minute}", is24Hour)}"
 }
 
 private fun formatTime(value: String, is24Hour: Boolean): String {

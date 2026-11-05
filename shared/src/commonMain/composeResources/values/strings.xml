@@ -8,6 +8,7 @@
     <string name="duplicate_resolve">Keep and delete others</string>
     <string name="duplicate_cancel">Cancel</string>
     <string name="duplicate_candidate_details">Selected candidate</string>
+    <string name="duplicate_review_open">Review duplicates</string>
     <string name="bug_title">Report a bug</string>
     <string name="bug_intro">Tell us what went wrong so we can improve Notifly.</string>
     <string name="bug_description">What happened? (required)</string>

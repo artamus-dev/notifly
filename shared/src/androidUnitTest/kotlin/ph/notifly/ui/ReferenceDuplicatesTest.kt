@@ -162,6 +162,39 @@ class ReferenceDuplicatesTest {
         } finally { model.viewModelScope.cancel(); h.close(); Dispatchers.resetMain() }
     }
 
+    @Test fun confirmedGroupMemberStaysEditableWhileUnconfirmedMembersStillNeedResolution() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val h = harness()
+        try {
+            h.seed()
+            val original = h.transactions.upsert(row(TransactionStatus.CONFIRMED))
+            val peer = h.transactions.upsert(row().copy(title = "[TEST] repeat"))
+            suspend fun EditorModel.awaitGroup() = withContext(Dispatchers.Default) {
+                withTimeout(15_000) { state.first { it.duplicateCandidates.size == 2 } } }
+            val editor = h.editor(original).also { it.awaitGroup() }
+            editor.edit(title = "[TEST] corrected", category = "Food")
+            assertNull(with(h) { editor.saveAndAwait() }.error)
+            val saved = h.transactions.byId(original)!!
+            assertEquals("[TEST] corrected" to "Food", saved.title to saved.category)
+            assertEquals(TransactionStatus.CONFIRMED, saved.status)
+            assertEquals(TransactionStatus.DUPLICATE, h.transactions.byId(peer)!!.status)
+            assertEquals(2, h.transactions.observeAll().first().size)
+            assertEquals(-12_345L, h.transactions.observeConfirmedNetMinor().first())
+
+            val duplicate = h.editor(peer).also { it.awaitGroup() }
+            duplicate.edit(title = "[TEST] promoted")
+            duplicate.save()
+            assertEquals("Choose which duplicate transaction to keep before confirming.", duplicate.state.value.error)
+            assertEquals(TransactionStatus.DUPLICATE, h.transactions.byId(peer)!!.status)
+        } finally { h.close(); Dispatchers.resetMain() }
+    }
+
+    @Test fun duplicateTimestampsUseTheLocalZone() {
+        val at = Instant.parse("2023-11-14T22:13:20Z")
+        assertEquals("Nov 15, 2023, 6:13 AM", localDateTimeLabel(at, is24Hour = false, kotlinx.datetime.TimeZone.of("Asia/Manila")))
+        assertEquals("Nov 14, 2023, 22:13", localDateTimeLabel(at, is24Hour = true, kotlinx.datetime.TimeZone.UTC))
+    }
+
     @Test fun assigningACapturedDraftStillDetectsItsReferenceBeforeConfirmation() = runTest {
         val h = harness()
         try {

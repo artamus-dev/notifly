@@ -18,8 +18,9 @@ the existing optional retention policy. An unassigned captured draft remains a
 draft outside the ledger; assigning its account runs the same detection before
 it can count. Sharing an image and notification capture use the same DAO path.
 
-Open any member of an unresolved group to inspect candidates and choose one to
-keep. The confirmation explains that the other rows will be deleted, including
+Open any unconfirmed member of an unresolved group to inspect candidates and
+choose one to keep. A confirmed member opens its usual details and editor, with
+a **Review duplicates** action for the group. The confirmation explains that the other rows will be deleted, including
 their usual bill/debt link cleanup. This operation has no Undo. The existing
 **Duplicate transaction** action remains a separate manual copy action and clears
 identifiers/capture provenance as before.
@@ -48,6 +49,8 @@ identifiers/capture provenance as before.
   candidates. New rows with references are detected here, including imported rows
   and assigned drafts. Transfer duplicates stay unconfirmed until resolution;
   ordinary own-account transfers retain their existing confirmation behavior.
+  Automatic transfer pairing skips existing rows in an unresolved group, so a
+  later unrelated leg is saved on its own instead of failing its capture.
 
 Home bulk review and future split actions must use this contract rather than
 promoting `DUPLICATE`, or selecting a group winner as a side effect of bulk confirm.
