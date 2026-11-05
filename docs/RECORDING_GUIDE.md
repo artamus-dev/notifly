@@ -24,6 +24,15 @@ is charged once to the sending account, on top of the amount received.
 
 ## Reusing transactions and changing categories
 
+When a captured transaction has the same explicit Reference ID, exact amount and
+currency as an existing record, the incoming row is labelled **Duplicate** and
+does not count. An already-confirmed record stays confirmed. Open a member of the
+group, inspect every candidate, then choose **Keep selected transaction**. After
+confirmation, the chosen row counts and the others are deleted with their usual
+bill/debt unlinking rules. Bulk confirmation skips unresolved groups. This is
+separate from the manual copy action below. See [Duplicate review](DUPLICATE_REVIEW.md)
+for normalization, import behavior and the atomic resolution contract.
+
 Open a transaction and choose **Duplicate transaction** to prefill a new manual
 entry with its description, exact amount, type, accounts, category and transfer
 fee. The date and time start at now and can be changed. Review the fields and save;
@@ -389,6 +398,31 @@ before applying; a failure keeps the selection and reports an error. Matching
 reference/amount/currency groups require individual duplicate resolution before
 bulk confirmation, draft assignment or bill assignment. Unique references remain
 eligible.
+
+### Split a transaction
+
+Open an ordinary income or expense and choose **Split transaction**. Enter an
+amount above zero and below the original amount. Splitting reduces the original
+and creates a new row for that exact amount in one database transaction. Both
+retain their date, account, category and review status; the combined amount and
+confirmed balance remain unchanged. The new row opens in the editor and has no
+copied capture or reference identity. Cancelling writes nothing. A changed or
+already-split source must be reopened before another split.
+
+Transfers, linked bill/debt records, explicit to-do tags and transactions carrying
+identifiers cannot be split. Purchases contributing to a count-based to-do are
+also protected, so one purchase cannot become two. Untagged spending-total to-dos
+keep the same combined amount. Edit or categorize the new row through the normal
+editor after splitting.
+
+### To-do transaction details
+
+Open a to-do from Home or Planner to inspect the exact transactions counted in
+its period. Matching transactions in review appear separately and do not count
+until confirmed. **Attach existing transaction** lets you tag an eligible expense
+after confirmation; it keeps the transaction's amount and review status. Expenses
+already tagged to a to-do, or already listed for this one, are excluded. Use the transaction editor to change or
+remove an existing tag. Editing the to-do remains available from its detail view.
 
 | Situation | Type | Account(s) | Link to |
 |---|---|---|---|

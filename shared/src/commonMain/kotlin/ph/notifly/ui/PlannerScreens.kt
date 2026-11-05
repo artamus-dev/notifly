@@ -41,6 +41,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.datetime.TimeZone
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.drop
 import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.*
 import org.jetbrains.compose.resources.painterResource
@@ -92,7 +95,7 @@ fun PlannerScreen(model: PlannerModel, initialTab: PlannerTab, animated: Boolean
                         }
                         items(rows, key = { "todo:${it.todo.id}" }) { p ->
                             TodoRow(p, s, animated, { model.toggle(p) }, if (animated) Modifier.animateItem() else Modifier) {
-                                model.navigate("todo-edit/${p.todo.id}")
+                                model.navigate("todo/${p.todo.id}")
                             }
                         }
                     }
@@ -103,7 +106,7 @@ fun PlannerScreen(model: PlannerModel, initialTab: PlannerTab, animated: Boolean
                             }
                         }
                         if (showEnded) items(s.ended, key = { "todo:${it.todo.id}" }) { p ->
-                            TodoRow(p, s, animated, null, if (animated) Modifier.animateItem() else Modifier) { model.navigate("todo-edit/${p.todo.id}") }
+                            TodoRow(p, s, animated, null, if (animated) Modifier.animateItem() else Modifier) { model.navigate("todo/${p.todo.id}") }
                         }
                     }
                 }
@@ -228,6 +231,81 @@ private fun NoteRow(note: Note, pin: (Boolean) -> Unit, modifier: Modifier, open
 }
 
 @Composable
+fun TodoDetailScreen(model: PlannerModel, id: Long, appLabels: Map<String, String>) {
+    val s by model.state.collectAsState()
+    var attaching by rememberSaveable(id) { mutableStateOf(false) }
+    var candidateId by rememberSaveable(id) { mutableStateOf<Long?>(null) }
+    ReadContent(model, Modifier.fillMaxSize()) {
+        val p = s.progress(id)
+        if (!s.loaded) return@ReadContent
+        if (p == null) {
+            Text("To-do no longer exists.", Modifier.padding(Space.lg))
+            return@ReadContent
+        }
+        val zone = TimeZone.currentSystemDefault()
+        val candidates = remember(attaching, p, s.transactions, zone) {
+            if (attaching) s.transactions.filter { p.canAttach(it, zone) }.sortedByDescending { it.occurredAt }
+            else emptyList()
+        }
+        val candidate = candidates.firstOrNull { it.id == candidateId }
+        if (candidate != null) AlertDialog(onDismissRequest = { candidateId = null },
+            title = { Text("Attach transaction?") },
+            text = { Text("Attach ${candidate.title} to ${p.todo.title}?" +
+                if (candidate.status == TransactionStatus.NEEDS_REVIEW) " It won't count until you confirm it." else "") },
+            confirmButton = { TextButton(onClick = { model.attach(id, candidate.id); candidateId = null; attaching = false }) { Text("Attach") } },
+            dismissButton = { TextButton(onClick = { candidateId = null }) { Text("Cancel") } })
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+        val stackAmount = maxWidth < TransactionRowStackWidth
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            item {
+                Text(p.todo.title, style = MaterialTheme.typography.headlineSmall)
+                Text(todoLine(p, s.categories, s.accounts, s.hideAmounts), style = MaterialTheme.typography.bodyMedium)
+                val (start, end) = p.window.start to p.window.endInclusive
+                val year = if (end.year != s.today.year) " ${end.year}" else ""
+                Text(if (start == end) shortDate(start) + year else "${shortDate(start)} – ${shortDate(end)}$year",
+                    style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { model.navigate("todo-edit/$id") }) { Text("Edit to-do") }
+                if (p.todo.kind == TodoKind.CHECK) TextButton(onClick = { model.toggle(p) }, enabled = !p.doneByTag && !p.todo.endedBy(s.today)) {
+                    Text(if (p.done) "Mark incomplete" else "Mark done")
+                }
+            }
+            item { Text("Counted (${p.countDone})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() }) }
+            if (p.counted.isEmpty()) item { Text("No counted transactions in this period.", style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            items(p.counted, key = { "counted:${it.id}" }) { transaction ->
+                TransactionRow(transaction, appLabels, open = { model.navigate("edit/${transaction.id}") }, accountNames = s.accounts, hideAmount = s.hideAmounts,
+                    stackAmount = stackAmount)
+            }
+            item {
+                Text("In review (${p.countPending})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+                Text("These transactions do not count until confirmed.", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items(p.pending, key = { "pending:${it.id}" }) { transaction ->
+                TransactionRow(transaction, appLabels, open = { model.navigate("edit/${transaction.id}") }, accountNames = s.accounts, hideAmount = s.hideAmounts,
+                    stackAmount = stackAmount)
+            }
+            item {
+                OutlinedButton(onClick = { attaching = !attaching }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(if (attaching) "Close attachment list" else "Attach existing transaction")
+                }
+                if (attaching) Text("Only eligible expenses in this period are shown. To change or remove an existing to-do tag, open the transaction editor.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (attaching) {
+                if (candidates.isEmpty()) item { Text("No other eligible expenses in this period.", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                items(candidates, key = { "attach:${it.id}" }) { transaction ->
+                    TransactionRow(transaction, appLabels, open = { candidateId = transaction.id }, accountNames = s.accounts, hideAmount = s.hideAmounts,
+                        stackAmount = stackAmount)
+                }
+            }
+        }
+        }
+    }
+}
+
+@Composable
 fun TodoEditorScreen(model: TodoEditorModel) {
     ReadContent(model, Modifier.fillMaxSize()) { TodoEditorContent(model) }
 }
@@ -286,7 +364,7 @@ private fun TodoEditorContent(model: TodoEditorModel) {
                 modifier = Modifier.fillMaxWidth().focusRequester(targetFocus))
             if (s.tracksSpending) {
                 ChoiceField("Category", s.categoryId?.let { id -> s.categories.find { it.id == id }?.name ?: "Removed category" } ?: "Any category",
-                    listOf<Long?>(null) + s.categories.map { it.id }, emptyLabel = "categories", searchable = s.categories.size > 8,
+                    listOf<Long?>(null) + s.categories.recommended(LocalCategoryChoices.current).map { it.id }, emptyLabel = "categories", searchable = s.categories.size > 8,
                     label = { id -> id?.let { s.categories.find { c -> c.id == it }?.name } ?: "Any category" }) { id -> model.edit { copy(categoryId = id) } }
                 ChoiceField("Account", s.accountId?.let { s.accounts[it] ?: "Removed account" } ?: "Any account", listOf<Long?>(null) + s.accounts.keys,
                     emptyLabel = "accounts", supporting = "Pick a card to track a card promo.",
@@ -371,17 +449,22 @@ private fun NoteEditorContent(model: NoteEditorModel) {
 internal class HomeCard(val key: String, val title: String, val content: @Composable () -> Unit)
 
 /**
- * Goals, then Today, This week, This month and Notes, as cards swiped sideways. A period or Notes card appears only
+ * Today, This week, This month, Goals and Notes, as finite cards swiped sideways. A period or Notes card appears only
  * when it has something in it; with no to-dos or notes yet, a starter card offers to add them.
  */
 internal fun homeCards(goals: (@Composable () -> Unit)?, planner: PlannerState?, model: PlannerModel?, animated: Boolean,
                        navigate: (String) -> Unit): List<HomeCard> = buildList {
-    if (goals != null) add(HomeCard("goals", "Goals", goals))
-    if (planner == null || !planner.loaded) return@buildList
+    // Wait for planner data so a temporary Goals-only page does not become the initial selection.
+    if (planner != null && !planner.loaded) return@buildList
+    if (planner == null) {
+        if (goals != null) add(HomeCard("goals", "Goals", goals))
+        return@buildList
+    }
     TodoPeriod.entries.forEach { period ->
         val rows = planner.of(period)
         if (rows.isNotEmpty()) add(HomeCard("todo:$period", period.title()) { HomePeriodCard(period, rows, planner, model, animated, navigate) })
     }
+    if (goals != null) add(HomeCard("goals", "Goals", goals))
     if (planner.notes.isNotEmpty()) add(HomeCard("notes", "Notes") { HomeNotesCard(planner.notes, navigate) })
     if (planner.todos.isEmpty() && planner.notes.isEmpty()) add(HomeCard("planner-start", "To-dos and notes") { HomePlannerStart(planner.ended.size, navigate) })
 }
@@ -394,11 +477,17 @@ internal fun HomeCarousel(cards: List<HomeCard>, modifier: Modifier = Modifier) 
     val initial = cards.indexOfFirst { it.key == selectedKey }.coerceAtLeast(0)
     val pager = rememberPagerState(initial) { cards.size }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(pager.settledPage, cards.size) { cards.getOrNull(pager.settledPage)?.let { selectedKey = it.key } }
-    // A card that disappears (its last to-do deleted) leaves the pager on the nearest remaining one.
+    // Not saved: after recreation a restored key may wait for its card, such as Goals loading after the planner.
+    var keyShown by remember { mutableStateOf(false) }
+    // Restore the logical key before observing pages; otherwise the restored index can overwrite the saved key.
     LaunchedEffect(cards.map { it.key }) {
         val index = cards.indexOfFirst { it.key == selectedKey }
-        if (index >= 0 && index != pager.currentPage) pager.scrollToPage(index)
+        if (index >= 0) keyShown = true
+        val target = if (index >= 0) index else pager.currentPage.coerceIn(0, cards.lastIndex)
+        if (target != pager.currentPage) pager.scrollToPage(target)
+        // Until that card first appears only a swipe replaces the key; once shown, a removed card falls back to its neighbour.
+        snapshotFlow { pager.settledPage }.drop(if (keyShown) 0 else 1)
+            .collect { page -> cards.getOrNull(page)?.let { selectedKey = it.key; keyShown = true } }
     }
     val current = pager.currentPage.coerceIn(0, cards.lastIndex)
     // Every card is composed and stretched to the tallest one's natural height, so swiping never reflows Home and each
@@ -477,7 +566,7 @@ private fun HomePeriodCard(period: TodoPeriod, rows: List<TodoProgress>, s: Plan
         }
     }) {
         rows.take(HOME_PLANNER_ROWS).forEach { p ->
-            key(p.todo.id) { HomeTodoRow(p, s, animated, model?.let { m -> { m.toggle(p) } }) { navigate("todo-edit/${p.todo.id}") } }
+            key(p.todo.id) { HomeTodoRow(p, s, animated, model?.let { m -> { m.toggle(p) } }) { navigate("todo/${p.todo.id}") } }
         }
     }
 }
@@ -491,7 +580,7 @@ private fun HomeTodoRow(p: TodoProgress, s: PlannerState, animated: Boolean, tog
         horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
         if (!tracked) Checkbox(checked = p.done, onCheckedChange = toggle?.let { { _ -> it() } }, enabled = toggle != null && !p.doneByTag,
             modifier = Modifier.semantics { contentDescription = p.todo.title })
-        Column(Modifier.weight(1f).clickableWithLabel("Edit to-do", open).padding(vertical = Space.xs)) {
+        Column(Modifier.weight(1f).clickableWithLabel("Open to-do", open).padding(vertical = Space.xs)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
                 Text(p.todo.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),

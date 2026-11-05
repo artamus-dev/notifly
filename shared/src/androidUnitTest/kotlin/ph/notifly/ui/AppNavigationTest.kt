@@ -8,6 +8,7 @@ import androidx.navigation.compose.ComposeNavigator
 import androidx.navigation.compose.composable
 import androidx.navigation.createGraph
 import androidx.navigation.navArgument
+import androidx.savedstate.read
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,7 +25,7 @@ class AppNavigationTest {
             listOf("home", "bills", "debts", "goals", "settings", "accounts", "categories", "budgets", "setup-guide").forEach { route -> composable(route) {} }
             composable("onboarding/{page}") {}
             composable("transactions?filter={filter}", arguments = listOf(navArgument("filter") { nullable = true; defaultValue = null })) {}
-            listOf("edit/{id}", "bill/{id}", "debt/{id}", "debt-edit/{id}", "pay-debt/{id}", "goal/{id}", "goal-edit/{id}", "account/{id}").forEach { route ->
+            listOf("todo/{id}", "edit/{id}", "bill/{id}", "debt/{id}", "debt-edit/{id}", "pay-debt/{id}", "goal/{id}", "goal-edit/{id}", "account/{id}").forEach { route ->
                 composable(route, arguments = listOf(navArgument("id") { type = NavType.LongType })) {}
             }
             composable("planner?tab={tab}", arguments = listOf(navArgument("tab") { nullable = true; defaultValue = null })) {}
@@ -35,6 +36,28 @@ class AppNavigationTest {
         return AppNavigation(controller, wide, mutableStateOf(null), mutableStateOf(null), mutableStateOf(null), mutableStateOf(null))
     }
     private val AppNavigation.route get() = controller.currentDestination?.route?.substringBefore('?')
+
+    @Test fun deletingTodoSkipsDetailAndPreservesItsOriginalList() {
+        for (origin in listOf("home", "planner")) {
+            val nav = navigation()
+            nav.navigate(origin)
+            val entry = nav.controller.currentBackStackEntry
+            nav.open("todo/7")
+            nav.open("todo-edit/7")
+            nav.open("todo-deleted")
+            assertSame(entry, nav.controller.currentBackStackEntry)
+            assertEquals(origin, nav.route)
+        }
+    }
+
+    @Test fun savingTodoStillReturnsToItsDetail() {
+        val nav = navigation()
+        nav.open("todo/7")
+        val detail = nav.controller.currentBackStackEntry
+        nav.open("todo-edit/7")
+        nav.open("planner")
+        assertSame(detail, nav.controller.currentBackStackEntry)
+    }
 
     @Test fun adaptiveSelectionsUsePanesAndReturnToTheirLists() {
         val nav = navigation(wide = true)
@@ -101,6 +124,21 @@ class AppNavigationTest {
         nav.open("edit/7")
         nav.navigate("transactions")
         assertEquals("home", nav.route)
+    }
+
+    @Test fun editorOpeningAnotherTransactionReplacesItselfWithAFreshEntry() {
+        val nav = navigation()
+        nav.navigate("transactions")
+        nav.open("edit/7")
+        val source = nav.controller.currentBackStackEntry!!
+        val sourceStore = source.viewModelStore
+        nav.open("edit/9")
+        val child = nav.controller.currentBackStackEntry!!
+        assertNotEquals(source.id, child.id)
+        assertNotSame(sourceStore, child.viewModelStore)
+        assertEquals(9L, child.arguments?.read { getLong("id") })
+        nav.controller.popBackStack()
+        assertEquals("transactions", nav.route)
     }
 
     @Test fun accountSaveReturnsToSettingsOrItsOriginalScreen() {

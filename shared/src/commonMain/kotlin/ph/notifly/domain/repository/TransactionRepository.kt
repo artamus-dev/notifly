@@ -15,9 +15,18 @@ interface TransactionRepository {
     fun observeConfirmedSince(since: Instant, limit: Int): Flow<List<Transaction>>
     suspend fun byId(id: Long): Transaction?
     suspend fun upsert(transaction: Transaction): Long
+    /** Atomically splits the unchanged source; stale/retried requests fail without writing. */
+    suspend fun split(expected: Transaction, minor: Long): Long =
+        throw IllegalArgumentException("Splitting is unavailable in this transaction store.")
     /** Atomically appends drafts, skipping exact duplicates. Progress counts processed rows, starting at zero; only return means committed. */
     suspend fun importTransactions(transactions: List<Transaction>, onProgress: suspend (Int) -> Unit = {}): Int
     suspend fun delete(id: Long)
+    /**
+     * Confirms [keepId] and deletes the other inspected candidates in one commit, using normal deletion/link rules.
+     * [candidateIds] must be the complete current reference group: a concurrent capture forces a reload.
+     * Retrying the same retained ID after success is a no-op; a competing choice fails without writing.
+     */
+    suspend fun resolveDuplicates(keepId: Long, candidateIds: Set<Long>): Long
     /**
      * Runs [block] so every write it makes through this app's repositories commits together or not at all.
      * A throw or cancellation inside [block] rolls all of them back, including sync-queue entries.

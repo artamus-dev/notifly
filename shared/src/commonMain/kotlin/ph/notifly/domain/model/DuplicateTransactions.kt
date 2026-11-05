@@ -24,3 +24,5 @@ fun duplicateGroup(transaction: Transaction, rows: List<Transaction>): List<Tran
     return group.sortedBy { it.id }
 }
 
+/** Ordinary confirmation must never choose a winner implicitly, including the original review row. */
+fun List<Transaction>.requiresDuplicateResolution(): Boolean = any { it.status == TransactionStatus.DUPLICATE }

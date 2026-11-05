@@ -1,6 +1,10 @@
 package ph.notifly.ui
 
 import kotlin.random.Random
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import kotlin.test.assertFailsWith
+import ph.notifly.domain.model.linkedToDebts
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -8,6 +12,26 @@ import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.TransactionType
 
 class DemoRowsTest {
+    @Test fun demoSplitRejectsLiveBillAndDebtLinksWithoutChangingRows() = runTest {
+        val rows = demoRows(Random(7))
+        val bills = DemoBills(rows)
+        val debts = DemoDebts(rows)
+        val transactions = DemoTransactions(rows, bills, debts)
+        val linked = linkedToDebts(debts.observeDebts().first(), debts.observePayments().first()) +
+            bills.observePayments().first().mapNotNull { it.transactionId }
+        assertTrue(linked.isNotEmpty())
+        for (row in rows.filter { it.id in linked }) {
+            assertFailsWith<IllegalArgumentException> { transactions.split(row, 1) }
+            assertEquals(rows, transactions.observeAll().first())
+        }
+        val payment = bills.observePayments().first().first { it.transactionId != null }
+        bills.unsettle(payment.id)
+        val row = rows.first { it.id == payment.transactionId }
+        if (row.id !in linkedToDebts(debts.observeDebts().first(), debts.observePayments().first())) {
+            transactions.split(row, 1)
+            assertEquals(rows.size + 1, transactions.observeAll().first().size)
+        }
+    }
     @Test fun everySeedShowsReviewIncomeAndUniqueIds() {
         repeat(50) { seed ->
             val rows = demoRows(Random(seed))

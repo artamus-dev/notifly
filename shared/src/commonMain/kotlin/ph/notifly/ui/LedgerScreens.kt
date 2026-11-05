@@ -56,9 +56,12 @@ import ph.notifly.ui.theme.Space
 class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListRepository,
                           private val transactions: TransactionRepository? = null) : ScreenModel() {
     data class State(val accounts: List<Account> = emptyList(), val categories: List<Category> = emptyList(),
-        val apps: List<AllowedApp> = emptyList(), val drafts: List<CapturedDraft> = emptyList(), val loaded: Boolean = false)
+        val apps: List<AllowedApp> = emptyList(), val drafts: List<CapturedDraft> = emptyList(), val loaded: Boolean = false,
+        val installedPackages: Set<String> = emptySet())
     val state = combine(ledger.observeAccounts(), ledger.observeCategories(), apps.observeAll(), ledger.observeDrafts()) { a, c, apps, drafts ->
         State(a, c, apps, drafts, true)
+    }.combine(apps.observeInstalled()) { state, installed ->
+        state.copy(installedPackages = installed.mapTo(mutableSetOf()) { it.packageName })
     }.guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), State())
     private val mutableBusy = MutableStateFlow(false)
     val busy = mutableBusy.asStateFlow()
@@ -168,8 +171,8 @@ class AccountSetupModel(private val catalog: AppCatalogRepository, private val l
     } ?: legacyExcluded.associateWith { "SKIP" to null })
     private val mutableBusy = MutableStateFlow(false)
     val busy = mutableBusy.asStateFlow()
-    val state = combine(catalog.observe(), ledger.observeAccounts(), apps.observeAll(), choices) { known, accounts, allowed, selected ->
-        val wanted = packages ?: allowed.filter { it.listening && it.finance }.map { it.packageName }.toSet()
+    val state = combine(catalog.observe(), ledger.observeAccounts(), apps.observeInstalled(), choices) { known, accounts, allowed, selected ->
+        val wanted = allowed.filter { if (packages == null) it.listening && it.finance else it.packageName in packages }.map { it.packageName }.toSet()
         State(known.filter { it.finance && it.packageName in wanted }.map { app ->
             Group(app, app.accounts.map { wanted ->
                 val linked = accounts.any { !it.archived && it.type == wanted.type && app.packageName in it.linkedApps }
@@ -529,7 +532,7 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
                 SettingsRow("Free transfers", "Otherwise, a transfer fee is required when recording transfers", checked = free, onCheckedChange = { free = it })
                 SettingsRow("Pin to top of account lists", "Show this account first in lists and pickers", checked = pinned, onCheckedChange = { pinned = it })
             } }
-            val linkable = s.apps.filter { it.finance || it.packageName in links }
+            val linkable = s.apps.filter { it.packageName in links || (it.finance && it.packageName in s.installedPackages) }
             item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Linked finance apps", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 if (linkable.isNotEmpty()) TextButton(onClick = { changeLinks = !changeLinks }) { Text(if (changeLinks) "Done" else "Change") }
@@ -538,7 +541,7 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
                 val names = linkable.filter { it.packageName in links }.joinToString { it.label }
                 Text(names.ifBlank { "No apps selected" }, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (s.apps.none { it.finance || it.packageName in links }) item {
+            if (linkable.isEmpty()) item {
                 TextButton(onClick = { model.navigate("finance-apps") }) { Text("Choose finance apps") }
             }
             if (linkable.isNotEmpty() && changeLinks) item { SettingsGroup {
@@ -653,7 +656,7 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
                 supportingText = nameError?.let { { Text(it) } }) }
             if (s.categories.none { it.parentId == id && id != 0L } && original?.name != "Other") item {
                 val parents = s.categories.filter { it.type == type && it.parentId == null && it.id != id && (!it.archived || it.id == parentId) }
-                    .sortedWith(categoryOrder)
+                    .recommended(LocalCategoryChoices.current)
                 ChoiceField("Parent category", parents.find { it.id == parentId }?.name ?: "None", listOf<Category?>(null) + parents,
                     supporting = "Group this under another category. Its spend and budget roll up into the parent.",
                     label = { it?.name ?: "None" }) { parentId = it?.id }
