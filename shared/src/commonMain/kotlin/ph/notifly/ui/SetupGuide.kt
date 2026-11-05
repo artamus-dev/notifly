@@ -118,7 +118,7 @@ class SetupGuideModel(
     private val preferences: AppPreferences, ledger: LedgerRepository, apps: AllowListRepository,
     bills: BillRepository, debts: DebtRepository, goals: GoalRepository,
 ) : ScreenModel() {
-    private val ledgerFacts = combine(ledger.observeAccounts(), apps.observeAll(), ledger.observeFinancialConfiguration(),
+    private val ledgerFacts = combine(ledger.observeAccounts(), apps.observeInstalled(), ledger.observeFinancialConfiguration(),
         ledger.observeCategories(), ledger.observeBudgetGroups()) { accounts, allowed, config, categories, groups ->
         val open = accounts.filterNot { it.archived }
         val listening = allowed.filter { it.listening }

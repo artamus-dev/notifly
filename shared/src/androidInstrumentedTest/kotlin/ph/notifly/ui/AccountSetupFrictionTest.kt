@@ -17,12 +17,15 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import ph.notifly.data.catalog.StaticAppCatalog
 import ph.notifly.domain.model.Account
 import ph.notifly.domain.model.AccountType
+import ph.notifly.domain.model.AllowedApp
+import ph.notifly.domain.repository.AllowListRepository
 import ph.notifly.domain.model.CatalogAccount
 import ph.notifly.domain.model.CatalogApp
 import ph.notifly.ui.theme.NotiflyTheme
@@ -43,7 +46,9 @@ class AccountSetupFrictionTest {
         }
         val app = CatalogApp(packageName, "A very long bank and wallet provider label", listOf(
             CatalogAccount(AccountType.WALLET, accountName)))
-        val allowed = DemoAllowList()
+        val allowed = object : AllowListRepository by DemoAllowList() {
+            override fun observeInstalled() = flowOf(listOf(AllowedApp(packageName, "[TEST] Provider", "Wallet", true, finance = true)))
+        }
         val model = AccountSetupModel(StaticAppCatalog(listOf(app)), ledger, allowed, setOf(packageName))
         model.linkExisting(app, app.accounts.single(), existingId)
 

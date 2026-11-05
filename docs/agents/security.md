@@ -66,6 +66,12 @@ that enforces it. Each line gives the control, where it lives, and why it exists
 - The allow-list check uses `sbn.packageName`, which the system supplies and the sending app
   can't spoof (`NotificationCaptureService.toEvent`). Notification text is read only after the
   source accepts the package.
+- `InstalledApps.refresh` reconciles package presence on activity resume, with `QUERY_ALL_PACKAGES`
+  required on Android 11+. An observed uninstall revokes listening consent without deleting the
+  saved app, capture counts, account links or transactions. Selection and setup use the current
+  installed snapshot, or saved choices until the first refresh succeeds; catalog recommendations
+  remain separate. Replacements that remain installed keep their choices, and newly discovered
+  packages start with listening off.
 - `NotificationTransactionSource` hashes the system notification key, raw `postedAtMillis`
   and combined title/body. `RawCaptureDao.recordOnce` reserves that fingerprint atomically
   with the capture. Replaying an unchanged posting creates no extra capture; a later posting
