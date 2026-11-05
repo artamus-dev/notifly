@@ -179,6 +179,71 @@ class SavedDraftRestoreTest {
         } finally { models.forEach { it.viewModelScope.cancel() }; Dispatchers.resetMain() }
     }
 
+    @Test fun reselectingTheCurrentCategoryIsRememberedAcrossProcessDeath() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val transactions = DemoTransactions()
+        val bills = DemoBills()
+        val ledger = DemoLedger(transactions, bills)
+        val prefs = preferences()
+        val models = mutableListOf<androidx.lifecycle.ViewModel>()
+        try {
+            // A changed transaction form is already saved as a draft before the current category is picked again.
+            val handle = SavedStateHandle()
+            val editor = EditorModel(transactions, 0L, ledger = ledger, apps = DemoAllowList(), savedState = handle,
+                categoryPreferences = prefs).also { models += it }
+            runCurrent()
+            editor.edit(title = "[TEST] reselected", amount = "10.00", accountId = 1)
+            runCurrent()
+            assertNull(handle.loadEditorDraft("editor-draft")!!.explicitCategory)
+            val current = editor.state.value
+            editor.chooseCategory(current.category)
+            runCurrent()
+            val restored = EditorModel(transactions, 0L, ledger = ledger, apps = DemoAllowList(), savedState = handle.afterProcessDeath(),
+                categoryPreferences = prefs).also { models += it }
+            runCurrent()
+            restored.save()
+            runCurrent()
+            assertEquals(mapOf(current.categoryId!! to 1L), prefs.categoryChoices.first())
+
+            // An unchanged existing row: the choice survives without marking any field as edited.
+            val row = transactions.observeAll().first().single { it.title == "[TEST] reselected" }
+            assertEquals(current.categoryId, row.categoryId)
+            val rowHandle = SavedStateHandle()
+            val pristine = EditorModel(transactions, row.id, ledger = ledger, apps = DemoAllowList(), savedState = rowHandle,
+                categoryPreferences = prefs).also { models += it }
+            runCurrent()
+            pristine.chooseCategory(row.category)
+            runCurrent()
+            assertFalse(pristine.state.value.dirty)
+            val restoredRow = EditorModel(transactions, row.id, ledger = ledger, apps = DemoAllowList(), savedState = rowHandle.afterProcessDeath(),
+                categoryPreferences = prefs).also { models += it }
+            runCurrent()
+            assertFalse(restoredRow.state.value.dirty, "a remembered choice is not a financial edit")
+            restoredRow.save()
+            runCurrent()
+            assertEquals(mapOf(current.categoryId!! to 2L), prefs.categoryChoices.first())
+
+            // A changed bill form, then the current category picked again.
+            val billHandle = SavedStateHandle()
+            val bill = BillEditorModel(bills, ledger, 0, savedState = billHandle, categoryPreferences = prefs).also { models += it }
+            runCurrent()
+            bill.edit(name = "[TEST] reselected bill", amount = "10.00")
+            runCurrent()
+            assertNull(billHandle.get<androidx.savedstate.SavedState>("bill-draft:0")!!.explicitBillCategory())
+            val billCategory = bill.state.value.category
+            val billCategoryId = bill.state.value.categoryIds.getValue(billCategory)
+            bill.chooseCategory(billCategory)
+            runCurrent()
+            val restoredBill = BillEditorModel(bills, ledger, 0, savedState = billHandle.afterProcessDeath(), categoryPreferences = prefs)
+                .also { models += it }
+            runCurrent()
+            restoredBill.save()
+            runCurrent()
+            assertEquals(listOf(current.categoryId!!, row.categoryId!!, billCategoryId).groupingBy { it }.eachCount().mapValues { it.value.toLong() },
+                prefs.categoryChoices.first(), "each explicit choice counts exactly once")
+        } finally { models.forEach { it.viewModelScope.cancel() }; Dispatchers.resetMain() }
+    }
+
     @Test fun aToDoTagSurvivesProcessDeathAndSavesOnTheExpense() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val transactions = DemoTransactions()

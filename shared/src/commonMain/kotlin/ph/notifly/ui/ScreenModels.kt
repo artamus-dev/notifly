@@ -747,8 +747,17 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
     private var keepDraft = true
     private fun discardSavedDraft() { keepDraft = false; savedState?.storeEditorDraft(savedKey, null) }
     private var explicitCategory: String? = null
-    // Marked before the edit so the draft written for that state change carries the choice.
-    fun chooseCategory(name: String) { explicitCategory = name; edit(category = name) }
+    /** Unsaved work, or a pending explicit category choice, which keeps a draft without making the form dirty. */
+    private fun draftOf(s: EditorState, found: Boolean) = s.toDraft(explicitCategory)
+        .takeIf { found && (s.dirty || it.errors.isNotEmpty() || it.explicitCategory == s.category) }
+    fun chooseCategory(name: String) {
+        // Marked before the edit so the draft written for that state change carries the choice.
+        explicitCategory = name
+        edit(category = name)
+        // Re-picking the current category changes no state, so the collector below would not record the choice.
+        val s = state.value
+        if (keepDraft && s.loaded && s.ready) savedState?.storeEditorDraft(savedKey, draftOf(s, true))
+    }
     private var initialized = false
     init {
         var known: Set<Long>? = null
@@ -853,7 +862,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     // Fields typed before the process died go back over the freshly loaded row; the loaded values stay the dirty baseline.
                     if (found && state.value.error == null) savedState?.loadEditorDraft(savedKey)?.let { mutableState.value = state.value.withDraft(it); explicitCategory = it.explicitCategory }
                     if (savedState != null) viewModelScope.launch {
-                        state.filter { it.loaded }.map { s -> s.toDraft(explicitCategory).takeIf { found && (s.dirty || it.errors.isNotEmpty()) } }.distinctUntilChanged()
+                        state.filter { it.loaded }.map { draftOf(it, found) }.distinctUntilChanged()
                             .collect { if (keepDraft) savedState.storeEditorDraft(savedKey, it) }
                     }
                     initialized = true
@@ -1204,8 +1213,13 @@ class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepositor
     private fun discardSavedDraft() { keepDraft = false; savedState?.remove<SavedState>(savedKey) }
     private var explicitCategory: String? = null
     private var categoryRecords: List<Category> = emptyList()
-    // Marked before the edit so the draft written for that state change carries the choice.
-    fun chooseCategory(name: String) { explicitCategory = name; edit(category = name) }
+    fun chooseCategory(name: String) {
+        // Marked before the edit so the draft written for that state change carries the choice.
+        explicitCategory = name
+        edit(category = name)
+        // Re-picking the current category changes no state, so the collector below would not record the choice.
+        if (keepDraft && state.value.ready) savedState?.set(savedKey, state.value.toSavedDraft(explicitCategory))
+    }
     private var initialized = false
     init {
         viewModelScope.launch {
