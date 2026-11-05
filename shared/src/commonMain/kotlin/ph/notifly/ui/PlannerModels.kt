@@ -74,8 +74,8 @@ class PlannerModel(private val planner: PlannerRepository, private val transacti
     /** Rechecks the row and progress rules inside the repository transaction before tagging. */
     fun attach(todoId: Long, transactionId: Long) = work {
         transactions.atomically {
-            val todo = planner.todo(todoId) ?: error("To-do no longer exists.")
-            val transaction = transactions.byId(transactionId) ?: error("Transaction no longer exists.")
+            val todo = requireNotNull(planner.todo(todoId)) { "This to-do no longer exists." }
+            val transaction = requireNotNull(transactions.byId(transactionId)) { "This transaction no longer exists." }
             val progress = todoProgress(todo, emptyList(), emptyList(), today(), TimeZone.currentSystemDefault())
             require(progress.canAttach(transaction, TimeZone.currentSystemDefault())) {
                 "This transaction is no longer eligible. Change an existing to-do tag in the transaction editor."

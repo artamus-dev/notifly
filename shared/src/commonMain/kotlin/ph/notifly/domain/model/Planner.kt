@@ -180,11 +180,15 @@ fun todoProgress(todo: Todo, transactions: List<Transaction>, categories: List<C
 }
 
 const val NOTE_TITLE_MAX = 80
-/** Reuse progress matching after applying the proposed tag; never silently replace another tag. */
+/**
+ * Reuse progress matching after applying the proposed tag; never silently replace another tag. Rows this progress
+ * already lists (by category or account) are excluded, since tagging them would change nothing.
+ */
 fun TodoProgress.canAttach(transaction: Transaction, zone: TimeZone): Boolean {
     if (todo.id == 0L || transaction.todoId != null || transaction.amountMinor <= 0L) return false
     val proposed = todoProgress(todo, listOf(transaction.copy(todoId = todo.id)), emptyList(), window.start, zone)
-    return proposed.counted.isNotEmpty() || proposed.pending.isNotEmpty()
+    if (proposed.counted.isEmpty() && proposed.pending.isEmpty()) return false
+    return counted.none { it.id == transaction.id } && pending.none { it.id == transaction.id }
 }
 
 const val NOTE_BODY_MAX = 10_000

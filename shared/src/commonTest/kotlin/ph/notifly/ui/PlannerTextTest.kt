@@ -40,6 +40,12 @@ class PlannerTextTest {
         assertFalse(progress.canAttach(expense.copy(todoId = 77), ZONE))
         assertFalse(progress.canAttach(expense.copy(todoId = todo.id), ZONE))
         assertFalse(progress.canAttach(expense.copy(occurredAt = EPOCH), ZONE))
+        // A row the to-do already lists by category stays out of the candidates, confirmed or in review.
+        val byCategory = todo.copy(accountId = null, categoryId = FUEL.id)
+        for (status in listOf(TransactionStatus.CONFIRMED, TransactionStatus.NEEDS_REVIEW)) {
+            val listed = expense.copy(status = status)
+            assertFalse(todoProgress(byCategory, listOf(listed), listOf(FUEL), TODAY, ZONE).canAttach(listed, ZONE))
+        }
     }
 
     @Test fun detailStateUpdatesWithTagsReviewConfirmationAndDeletion() {

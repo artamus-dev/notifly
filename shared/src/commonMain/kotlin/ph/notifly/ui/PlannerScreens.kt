@@ -246,7 +246,8 @@ fun TodoDetailScreen(model: PlannerModel, id: Long, appLabels: Map<String, Strin
         val candidate = candidates.firstOrNull { it.id == candidateId }
         if (candidate != null) AlertDialog(onDismissRequest = { candidateId = null },
             title = { Text("Attach transaction?") },
-            text = { Text("Attach ${candidate.title} to ${p.todo.title}? Transactions in review will not count until confirmed.") },
+            text = { Text("Attach ${candidate.title} to ${p.todo.title}?" +
+                if (candidate.status == TransactionStatus.NEEDS_REVIEW) " It won't count until you confirm it." else "") },
             confirmButton = { TextButton(onClick = { model.attach(id, candidate.id); candidateId = null; attaching = false }) { Text("Attach") } },
             dismissButton = { TextButton(onClick = { candidateId = null }) { Text("Cancel") } })
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -255,21 +256,26 @@ fun TodoDetailScreen(model: PlannerModel, id: Long, appLabels: Map<String, Strin
             item {
                 Text(p.todo.title, style = MaterialTheme.typography.headlineSmall)
                 Text(todoLine(p, s.categories, s.accounts, s.hideAmounts), style = MaterialTheme.typography.bodyMedium)
-                Text("${p.window.start} – ${p.window.endInclusive}", style = MaterialTheme.typography.bodySmall)
+                val (start, end) = p.window.start to p.window.endInclusive
+                val year = if (end.year != s.today.year) " ${end.year}" else ""
+                Text(if (start == end) shortDate(start) + year else "${shortDate(start)} – ${shortDate(end)}$year",
+                    style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = { model.navigate("todo-edit/$id") }) { Text("Edit to-do") }
                 if (p.todo.kind == TodoKind.CHECK) TextButton(onClick = { model.toggle(p) }, enabled = !p.doneByTag && !p.todo.endedBy(s.today)) {
                     Text(if (p.done) "Mark incomplete" else "Mark done")
                 }
             }
             item { Text("Counted (${p.countDone})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() }) }
-            if (p.counted.isEmpty()) item { Text("No counted transactions in this period.") }
+            if (p.counted.isEmpty()) item { Text("No counted transactions in this period.", style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant) }
             items(p.counted, key = { "counted:${it.id}" }) { transaction ->
                 TransactionRow(transaction, appLabels, open = { model.navigate("edit/${transaction.id}") }, accountNames = s.accounts, hideAmount = s.hideAmounts,
                     stackAmount = stackAmount)
             }
             item {
                 Text("In review (${p.countPending})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-                Text("These transactions do not count until confirmed.", style = MaterialTheme.typography.bodyMedium)
+                Text("These transactions do not count until confirmed.", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             items(p.pending, key = { "pending:${it.id}" }) { transaction ->
                 TransactionRow(transaction, appLabels, open = { model.navigate("edit/${transaction.id}") }, accountNames = s.accounts, hideAmount = s.hideAmounts,
@@ -279,10 +285,12 @@ fun TodoDetailScreen(model: PlannerModel, id: Long, appLabels: Map<String, Strin
                 OutlinedButton(onClick = { attaching = !attaching }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(if (attaching) "Close attachment list" else "Attach existing transaction")
                 }
-                if (attaching) Text("Only eligible expenses in this period are shown. To change or remove an existing to-do tag, open the transaction editor.")
+                if (attaching) Text("Only eligible expenses in this period are shown. To change or remove an existing to-do tag, open the transaction editor.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (attaching) {
-                if (candidates.isEmpty()) item { Text("No eligible untagged expenses in this period.") }
+                if (candidates.isEmpty()) item { Text("No other eligible expenses in this period.", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 items(candidates, key = { "attach:${it.id}" }) { transaction ->
                     TransactionRow(transaction, appLabels, open = { candidateId = transaction.id }, accountNames = s.accounts, hideAmount = s.hideAmounts,
                         stackAmount = stackAmount)
