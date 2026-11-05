@@ -138,6 +138,28 @@ class HomeCarouselTest {
         carousel().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Goals, card 3 of 4"))
     }
 
+    @Test fun restoredGoalsCardSurvivesGoalsArrivingAfterThePlanner() {
+        runBlocking { prefs.setHideAmounts(false) }
+        val home = HomeModel(transactions, DemoAllowList(), prefs, ledger)
+        val model = PlannerModel(planner, transactions, ledger, prefs)
+        // Plain data so emptying goals changes only the recreated composition; the tick then delivers them late.
+        var goals = listOf(goal)
+        val arrived = mutableStateOf(0)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { arrived.value; NotiflyTheme { HomeScreen(home, goals = goals, planner = model) } }
+        compose.waitUntil(5_000) { model.state.value.loaded && home.state.value.loaded }
+        carousel().performScrollTo()
+        repeat(3) { runAction("Next card") }
+        carousel().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Goals, card 4 of 5"))
+        // After a configuration change the planner model survives loaded, but the app's goals flow restarts empty.
+        goals = emptyList()
+        restoration.emulateSavedInstanceStateRestore()
+        carousel().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Notes, card 4 of 4"))
+        compose.runOnIdle { goals = listOf(goal); arrived.value++ }
+        carousel().performScrollTo()
+        assertEquals("Goals, card 4 of 5", carousel().fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
+    }
+
     @Test fun emptyCarouselCanGainAndLoseItsOnlyCard() {
         val state = mutableStateOf(emptyList<HomeCard>())
         compose.setContent { NotiflyTheme { HomeCarousel(state.value) } }

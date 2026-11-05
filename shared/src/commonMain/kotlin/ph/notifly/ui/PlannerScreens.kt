@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.drop
 import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.*
 import org.jetbrains.compose.resources.painterResource
@@ -400,12 +401,17 @@ internal fun HomeCarousel(cards: List<HomeCard>, modifier: Modifier = Modifier) 
     val initial = cards.indexOfFirst { it.key == selectedKey }.coerceAtLeast(0)
     val pager = rememberPagerState(initial) { cards.size }
     val scope = rememberCoroutineScope()
+    // Not saved: after recreation a restored key may wait for its card, such as Goals loading after the planner.
+    var keyShown by remember { mutableStateOf(false) }
     // Restore the logical key before observing pages; otherwise the restored index can overwrite the saved key.
     LaunchedEffect(cards.map { it.key }) {
         val index = cards.indexOfFirst { it.key == selectedKey }
+        if (index >= 0) keyShown = true
         val target = if (index >= 0) index else pager.currentPage.coerceIn(0, cards.lastIndex)
         if (target != pager.currentPage) pager.scrollToPage(target)
-        snapshotFlow { pager.settledPage }.collect { page -> cards.getOrNull(page)?.let { selectedKey = it.key } }
+        // Until that card first appears only a swipe replaces the key; once shown, a removed card falls back to its neighbour.
+        snapshotFlow { pager.settledPage }.drop(if (keyShown) 0 else 1)
+            .collect { page -> cards.getOrNull(page)?.let { selectedKey = it.key; keyShown = true } }
     }
     val current = pager.currentPage.coerceIn(0, cards.lastIndex)
     // Every card is composed and stretched to the tallest one's natural height, so swiping never reflows Home and each
