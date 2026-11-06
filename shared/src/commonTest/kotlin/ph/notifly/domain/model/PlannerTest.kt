@@ -61,7 +61,7 @@ class PlannerTest {
             spend(2, 49_999, "2026-11-02"),                                          // a centavo short does not
             spend(3, 80_000, "2026-11-03", status = TransactionStatus.NEEDS_REVIEW), // in review: shown, not counted
             spend(4, 90_000, "2026-10-31"),                                          // last month
-            spend(5, 70_000, "2026-11-03", type = TransactionType.TRANSFER),         // transfers never count
+            spend(5, 70_000, "2026-11-03", type = TransactionType.TRANSFER),         // unlinked transfers never count
             spend(6, 60_000, "2026-11-04", categoryId = FOOD.id),                    // another category
         )
         val p = todoProgress(promo, rows, CATEGORIES, day("2026-11-05"), ZONE)
@@ -131,7 +131,61 @@ class PlannerTest {
             spend(5, 60_000, "2026-11-03", categoryId = FOOD.id, todoId = 2),                  // tagged elsewhere
             spend(6, 60_000, "2026-11-04"),                                                    // untagged match
         )
-        assertEquals(listOf(6L, 1L), todoProgress(promo, rows, CATEGORIES, day("2026-11-05"), ZONE).counted.map { it.id })
+        assertEquals(listOf(6L, 1L, 4L), todoProgress(promo, rows, CATEGORIES, day("2026-11-05"), ZONE).counted.map { it.id })
+    }
+
+    @Test fun explicitlyLinkedTransfersCountOnceWithoutFeesForEveryKind() {
+        val payment = spend(1, 50_000, "2026-11-03", categoryId = FOOD.id, accountId = 2,
+            type = TransactionType.TRANSFER, todoId = 1).copy(toAccountId = 3, feeMinor = 2_500)
+        val todos = listOf(todo(),
+            todo(TodoKind.SPEND_COUNT, categoryId = FUEL.id, accountId = 1, count = 1, minEach = 50_000),
+            todo(TodoKind.SPEND_TOTAL, categoryId = FUEL.id, accountId = 1, target = 50_000))
+        for (todo in todos) {
+            val p = todoProgress(todo, listOf(payment), CATEGORIES, day("2026-11-05"), ZONE)
+            assertTrue(p.done, todo.kind.name)
+            assertEquals(1, p.countDone)
+            assertEquals(50_000L, p.doneMinor)
+            for (excluded in listOf(payment.copy(todoId = null), payment.copy(todoId = 2), payment.copy(type = TransactionType.INCOME))) {
+                assertFalse(todoProgress(todo, listOf(excluded), CATEGORIES, day("2026-11-05"), ZONE).done)
+            }
+        }
+    }
+
+    @Test fun linkedTransfersStillRespectMinimumStatusAndPeriod() {
+        val target = todo(TodoKind.SPEND_COUNT, count = 2, minEach = 50_000)
+        val payment = spend(1, 50_000, "2026-11-30", at = LocalTime(23, 59), type = TransactionType.TRANSFER, todoId = 1)
+        val rows = listOf(payment,
+            payment.copy(id = 2, amountMinor = 49_999, feeMinor = 2_500),
+            payment.copy(id = 3, status = TransactionStatus.NEEDS_REVIEW),
+            payment.copy(id = 4, status = TransactionStatus.DUPLICATE),
+            spend(5, 50_000, "2026-10-31", type = TransactionType.TRANSFER, todoId = 1),
+            spend(6, 50_000, "2026-12-01", type = TransactionType.TRANSFER, todoId = 1))
+        val p = todoProgress(target, rows, CATEGORIES, day("2026-11-30"), ZONE)
+        assertEquals(listOf(1L), p.counted.map { it.id })
+        assertEquals(listOf(3L), p.pending.map { it.id })
+        assertEquals(50_000L, p.pendingMinor)
+        assertFalse(p.done)
+        val confirmed = rows.map { if (it.id == 3L) it.copy(status = TransactionStatus.CONFIRMED) else it }
+        assertTrue(todoProgress(target, confirmed, CATEGORIES, day("2026-11-30"), ZONE).done)
+    }
+
+    @Test fun transferLinkChangesRecalculateCompletionWithoutRemovingManualChecks() {
+        val payment = spend(1, 50_000, "2026-11-03", type = TransactionType.TRANSFER, todoId = 1)
+        for (period in TodoPeriod.entries) {
+            val check = todo(period = period)
+            fun progress(rows: List<Transaction>, task: Todo = check) = todoProgress(task, rows, CATEGORIES, day("2026-11-03"), ZONE)
+            assertTrue(progress(listOf(payment)).doneByTag)
+            val changedRows = listOf(emptyList(), listOf(payment.copy(todoId = null)),
+                listOf(payment.copy(occurredAt = day("2026-12-01").atTime(12, 0).toInstant(ZONE))),
+                listOf(payment.copy(status = TransactionStatus.DUPLICATE)),
+                listOf(payment.copy(status = TransactionStatus.NEEDS_REVIEW)))
+            for (rows in changedRows) {
+                assertFalse(progress(rows).done)
+                assertTrue(progress(rows, check.copy(doneFor = period.start(day("2026-11-03")))).done)
+            }
+        }
+        assertTrue(todoProgress(todo(repeats = false), listOf(payment), CATEGORIES, day("2026-12-01"), ZONE).done)
+        assertFalse(todoProgress(todo(), listOf(payment), CATEGORIES, day("2026-12-01"), ZONE).done)
     }
 
     @Test fun aTaggedConfirmedExpenseTicksATickOffToDo() {

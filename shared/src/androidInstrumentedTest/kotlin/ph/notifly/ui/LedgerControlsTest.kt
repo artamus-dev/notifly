@@ -166,11 +166,57 @@ class LedgerControlsTest {
             File(context.getExternalFilesDir(null), name).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
+    @Test fun linkedTransferDetailsShowTodoAndAccountFacts() = linkedTodoDetails(TransactionType.TRANSFER)
+    @Test fun linkedExpenseDetailsKeepTodoFact() = linkedTodoDetails(TransactionType.EXPENSE)
+    @Test fun incomeDetailsExcludeTodoFact() = linkedTodoDetails(TransactionType.INCOME)
+
+    private fun linkedTodoDetails(type: TransactionType) {
+        val transactions = DemoTransactions(emptyList())
+        val ledger = DemoLedger(transactions)
+        val planner = DemoPlanner()
+        val id = runBlocking {
+            planner.saveTodo(planner.todo(3)!!.copy(title = "[TEST] Linked to-do"))
+            transactions.upsert(Transaction(title = "[TEST] Saved payment", amountMinor = 50_000,
+                type = type, status = TransactionStatus.CONFIRMED, category = "[TEST] Payment",
+                occurredAt = kotlin.time.Clock.System.now(), sourceApp = null, captureId = null, accountId = 1,
+                toAccountId = 2L.takeIf { type == TransactionType.TRANSFER },
+                feeMinor = if (type == TransactionType.TRANSFER) 100 else 0, todoId = 3))
+        }
+        val editor = EditorModel(transactions, id, ledger = ledger, apps = DemoAllowList(), planner = planner)
+        var dark by mutableStateOf(false)
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, if (dark) 1.3f else 1f)) {
+                NotiflyTheme(themeMode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT) {
+                    Surface(Modifier.fillMaxSize()) { EditorScreen(editor, emptyMap()) }
+                }
+            }
+        }
+        compose.waitUntil { editor.state.value.loaded && editor.state.value.todos.isNotEmpty() }
+        Assert.assertTrue(editor.state.value.viewing)
+        for (darkTheme in listOf(false, true)) {
+            compose.runOnIdle { dark = darkTheme }
+            if (type == TransactionType.INCOME) {
+                compose.onNodeWithText("To-do").assertDoesNotExist()
+                compose.onNodeWithText("[TEST] Linked to-do").assertDoesNotExist()
+            } else {
+                if (type == TransactionType.TRANSFER) {
+                    for (label in listOf("From account", "To account", "Transfer fee")) {
+                        compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+                    }
+                } else compose.onNodeWithText("Account").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithText("To-do").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithText("[TEST] Linked to-do").assertIsDisplayed()
+                screenshot("ledger-${type.name.lowercase()}-todo-details-${if (darkTheme) "dark-large" else "light"}.png")
+            }
+        }
+    }
+
     @Test fun categoryTypesAccountsAndListeningAppsWorkInBothThemes() {
         val transactions = DemoTransactions()
         val ledger = DemoLedger(transactions)
         val apps = DemoAllowList()
-        val editor = EditorModel(transactions, 0, ledger = ledger, apps = apps)
+        val editor = EditorModel(transactions, 0, ledger = ledger, apps = apps, planner = DemoPlanner())
         var dark by mutableStateOf(false)
         compose.setContent {
             val density = LocalDensity.current
@@ -184,8 +230,15 @@ class LedgerControlsTest {
         compose.runOnIdle { editor.edit(title = "Transfer", amount = "25", type = TransactionType.TRANSFER, accountId = 1, toAccountId = 2) }
         compose.onNodeWithText("From account").assertExists()
         compose.onNodeWithText("To account").performScrollTo().assertExists()
+        compose.onNodeWithText("To-do").performScrollTo().performClick()
+        compose.onNodeWithText("Log cash spending", substring = true).performScrollTo().performClick()
+        compose.runOnIdle { Assert.assertEquals(3L, editor.state.value.todoId) }
         screenshot("ledger-transfer-light.png")
+        compose.runOnIdle { dark = true }
+        compose.onNodeWithText("To-do").performScrollTo().assertIsDisplayed()
+        screenshot("ledger-transfer-dark-large.png")
         compose.runOnIdle { dark = true; editor.edit(type = TransactionType.INCOME) }
+        compose.onNodeWithText("To-do").assertDoesNotExist()
         compose.onNodeWithText("Category").performScrollTo().performClick()
         compose.onNodeWithText("Salary").performScrollTo().assertIsDisplayed().performClick()
         compose.runOnIdle { Assert.assertEquals("Salary", editor.state.value.category) }

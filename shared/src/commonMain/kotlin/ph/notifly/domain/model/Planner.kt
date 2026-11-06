@@ -14,7 +14,7 @@ enum class TodoPeriod { DAILY, WEEKLY, MONTHLY }
 
 /**
  * CHECK is ticked by hand. SPEND_COUNT ("5 gas purchases of at least ₱500") and SPEND_TOTAL ("₱15,000 on groceries")
- * tick themselves from confirmed expenses in the period; expenses still in review are shown apart and never count.
+ * tick themselves from confirmed expenses and explicitly linked transfers in the period; review rows show apart.
  */
 enum class TodoKind { CHECK, SPEND_COUNT, SPEND_TOTAL }
 
@@ -52,15 +52,15 @@ fun Todo.validate() {
     require(title.trim().length <= TODO_TITLE_MAX) { "Keep the title to $TODO_TITLE_MAX characters." }
     when (kind) {
         TodoKind.CHECK -> require(targetCount == null && minEachMinor == null && targetMinor == null && categoryId == null && accountId == null) {
-            "A to-do you tick by hand doesn't track spending." }
+            "A to-do you tick by hand doesn't take tracking targets or filters." }
         TodoKind.SPEND_COUNT -> {
             require(targetCount != null && targetCount in 1..TODO_COUNT_MAX) { "Enter how many times, from 1 to $TODO_COUNT_MAX." }
             require(minEachMinor == null || minEachMinor > 0) { "Enter a minimum above zero, or leave it blank." }
-            require(targetMinor == null) { "Counting purchases doesn't take a total." }
+            require(targetMinor == null) { "Counting transactions doesn't take a total." }
         }
         TodoKind.SPEND_TOTAL -> {
             require(targetMinor != null && targetMinor > 0) { "Enter a total above zero." }
-            require(targetCount == null && minEachMinor == null) { "A spending total doesn't count purchases." }
+            require(targetCount == null && minEachMinor == null) { "An amount total doesn't take a count or minimum each." }
         }
     }
 }
@@ -105,8 +105,8 @@ private fun Transaction.inCategories(ids: Set<Long>, names: Set<String>): Boolea
     categoryId?.let { it in ids } ?: (category.lowercase() in names)
 
 /**
- * Progress of [todo] over its window on [today]. Only confirmed expenses count toward [countDone] and [doneMinor];
- * matching expenses still in review are kept in [countPending] and [pendingMinor] so they can be shown apart.
+ * Progress of [todo] over its window on [today]. Only confirmed transactions count toward [countDone] and [doneMinor];
+ * matching rows still in review are kept in [countPending] and [pendingMinor] so they can be shown apart.
  */
 data class TodoProgress(
     val todo: Todo,
@@ -120,7 +120,7 @@ data class TodoProgress(
     val doneMinor: Long get() = counted.sumOf { it.amountMinor }
     val pendingMinor: Long get() = pending.sumOf { it.amountMinor }
 
-    /** A tick-off to-do is also done by a confirmed expense tagged to it; only the hand tick can be undone. */
+    /** A tick-off to-do is also done by a confirmed expense or transfer tagged to it; only the hand tick can be undone. */
     val doneByTag: Boolean get() = todo.kind == TodoKind.CHECK && counted.isNotEmpty()
 
     val done: Boolean get() = when (todo.kind) {
@@ -159,8 +159,8 @@ fun scaledShare(part: Long, whole: Long, scale: Int): Int {
 /**
  * Measures [todo] against [transactions] for [today]. A spending to-do counts expenses dated inside its window, on
  * its account when it has one, in its category or a subcategory when it has one, and (for SPEND_COUNT) of at least
- * its minimum each. An expense tagged to the to-do counts whatever its category or account, still inside the window
- * and above the minimum; a tick-off to-do counts only tagged expenses. Transfers and income never count.
+ * its minimum each. A tagged expense or transfer counts whatever its category or account, still inside the window
+ * and above the minimum; a tick-off to-do counts only tagged rows. Transfers never match automatically; income never counts.
  */
 fun todoProgress(todo: Todo, transactions: List<Transaction>, categories: List<Category>, today: LocalDate,
                  zone: TimeZone): TodoProgress {
@@ -169,7 +169,7 @@ fun todoProgress(todo: Todo, transactions: List<Transaction>, categories: List<C
     val names = scope?.let { ids -> categories.filter { it.id in ids && it.type == TransactionType.EXPENSE }.map { it.name.lowercase() }.toSet() }.orEmpty()
     val matches = transactions.filter { t ->
         val tagged = todo.id != 0L && t.todoId == todo.id
-        t.type == TransactionType.EXPENSE &&
+        (t.type == TransactionType.EXPENSE || tagged && t.type == TransactionType.TRANSFER) &&
             t.occurredAt.toLocalDateTime(zone).date in window &&
             (tagged || todo.kind != TodoKind.CHECK && (todo.accountId == null || t.accountId == todo.accountId) &&
                 (scope == null || t.inCategories(scope, names))) &&

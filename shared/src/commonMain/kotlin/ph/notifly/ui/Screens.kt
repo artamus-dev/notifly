@@ -1258,8 +1258,8 @@ private fun TransactionDetails(s: EditorState, appLabels: Map<String, String>, m
                 Fact("Account", accountName(t.accountId), false, false)
                 Fact("Category", t.category, false, false)
                 s.debts.find { it.id == s.debtId }?.let { Fact("Debt", it.name, false, false) }
-                s.todos.find { it.id == s.todoId }?.takeIf { t.type == TransactionType.EXPENSE }?.let { Fact("To-do", it.title, false, false) }
             }
+            s.todos.find { it.id == s.todoId }?.takeIf { t.type != TransactionType.INCOME }?.let { Fact("To-do", it.title, false, false) }
             Fact("Date", "${shortDate(local.date)}, ${local.date.year}", false, false)
             Fact("Time", formatTime(s.time, is24HourClock()), false, false)
             Fact("Source", t.sourceApp?.let { appLabels[it] ?: it } ?: "Manual", false, false)
@@ -1464,45 +1464,47 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                 }
             }
         }
-        if (s.type == TransactionType.TRANSFER) item {
-            val origin = s.accounts.find { it.id == s.accountId }
-            if (s.feeRequired) {
-                MoneyField(s.fee, { model.edit(fee = it) }, label = { Text("Transfer fee (PHP) · Required") },
-                    supportingText = { Text(s.feeError ?: "Charged to ${origin?.name}. Enter 0 if this transfer was free.") },
-                    isError = s.feeError != null, placeholder = { Text("0.00") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth().focusRequester(feeFocus))
-            } else Text(if (origin?.freeTransfer == true) "Free transfer · No fee" else "Choose a From account to set the fee.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val amount = parseAmountMinor(s.amount)
-            val fee = if (!s.feeRequired) 0L else parseFeeMinor(s.fee)
-            if (origin != null && amount != null && fee != null && amount <= Long.MAX_VALUE - fee) {
-                Text("Total from ${origin.name}: ${money(amount + fee)}\nTo account receives: ${money(amount)}",
-                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
-            }
-        } else item {
+        item {
             // One item, so the field indices the error scroll targets stay put.
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                val choices = s.categories.filter { it.type == s.type && (!it.archived || it.id == s.original?.categoryId) }.nested()
-                val names = choices.associate { it.id to it.name }
-                CategoryField(s.category, choices.map { it.name },
-                    choices.mapNotNull { c -> c.parentId?.let { names[it] }?.let { c.name to it } }.toMap(),
-                    choices.associate { it.name to it.id },
-                    suggestionIds = choices.filterNot { it.archived }.map { it.id }.toSet()) { model.chooseCategory(it) }
-                val payable = s.debts.filter { it.direction.paymentType == s.type && !it.billedToCard && (it.paidOffAt == null || it.id == s.debtId) }
-                if (payable.isNotEmpty() || s.debtId != null) {
-                    val options = listOf<Debt?>(null) + payable
-                    ChoiceField("Debt", s.debts.find { it.id == s.debtId }?.name ?: "None", options,
-                        supporting = if (s.type == TransactionType.EXPENSE) "Pays down a debt you owe" else "Repays money owed to you",
-                        label = { it?.name ?: "None" }) { model.edit(debtId = it?.id) }
+                if (s.type == TransactionType.TRANSFER) {
+                    val origin = s.accounts.find { it.id == s.accountId }
+                    if (s.feeRequired) {
+                        MoneyField(s.fee, { model.edit(fee = it) }, label = { Text("Transfer fee (PHP) · Required") },
+                            supportingText = { Text(s.feeError ?: "Charged to ${origin?.name}. Enter 0 if this transfer was free.") },
+                            isError = s.feeError != null, placeholder = { Text("0.00") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth().focusRequester(feeFocus))
+                    } else Text(if (origin?.freeTransfer == true) "Free transfer · No fee" else "Choose a From account to set the fee.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val amount = parseAmountMinor(s.amount)
+                    val fee = if (!s.feeRequired) 0L else parseFeeMinor(s.fee)
+                    if (origin != null && amount != null && fee != null && amount <= Long.MAX_VALUE - fee) {
+                        Text("Total from ${origin.name}: ${money(amount + fee)}\nTo account receives: ${money(amount)}",
+                            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+                    }
+                } else {
+                    val choices = s.categories.filter { it.type == s.type && (!it.archived || it.id == s.original?.categoryId) }.nested()
+                    val names = choices.associate { it.id to it.name }
+                    CategoryField(s.category, choices.map { it.name },
+                        choices.mapNotNull { c -> c.parentId?.let { names[it] }?.let { c.name to it } }.toMap(),
+                        choices.associate { it.name to it.id },
+                        suggestionIds = choices.filterNot { it.archived }.map { it.id }.toSet()) { model.chooseCategory(it) }
+                    val payable = s.debts.filter { it.direction.paymentType == s.type && !it.billedToCard && (it.paidOffAt == null || it.id == s.debtId) }
+                    if (payable.isNotEmpty() || s.debtId != null) {
+                        val options = listOf<Debt?>(null) + payable
+                        ChoiceField("Debt", s.debts.find { it.id == s.debtId }?.name ?: "None", options,
+                            supporting = if (s.type == TransactionType.EXPENSE) "Pays down a debt you owe" else "Repays money owed to you",
+                            label = { it?.name ?: "None" }) { model.edit(debtId = it?.id) }
+                    }
                 }
-                if (s.type == TransactionType.EXPENSE) {
+                if (s.type != TransactionType.INCOME) {
                     val today = remember { kotlin.time.Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date }
                     val taggable = s.todos.filter { !it.endedBy(today) || it.id == s.todoId }
                         .sortedWith(compareBy<Todo> { it.period }.thenBy { it.title.lowercase() })
                     if (taggable.isNotEmpty() || s.todoId != null) {
                         ChoiceField("To-do", s.todos.find { it.id == s.todoId }?.title ?: if (s.todoId != null) "Removed to-do" else "None",
                             listOf<Todo?>(null) + taggable,
-                            supporting = "Counts toward that to-do in its period, whatever the category",
+                            supporting = "Counts when confirmed in the to-do's period, regardless of category or account. Minimums still apply.",
                             label = { it?.let { todo -> "${todo.title} · ${todo.period.title()}" } ?: "None" }) { model.edit(todoId = it?.id) }
                     }
                 }

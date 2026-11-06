@@ -345,32 +345,42 @@ Money **owed to you** works the same way in reverse. The money you lent is an
 expense (picked as **Money sent**), and each repayment you receive is income linked
 to the debt.
 
-## Spending to-dos and card promos
+## Payment to-dos, spending and card promos
 
 A to-do on the daily, weekly or monthly list can track spending instead of being
-ticked by hand. **Count purchases** ticks itself after a number of expenses, each
-at least an optional minimum ("5 fuel top-ups of ₱500 or more"). **Spend total**
-ticks itself once expenses add up to an amount ("₱15,000 on groceries"). Either
+ticked by hand. **Count transactions** ticks itself after a number of expenses or
+explicitly linked transfers, each at least an optional minimum ("5 fuel top-ups of
+₱500 or more", or "3 card payments this month"). **Amount total** ticks itself
+once those transactions add up to an amount ("₱15,000 on groceries"). Either
 can be narrowed to a category (its subcategories included) and to one account,
 which is how a card promo is tracked.
 
-- Only **confirmed expenses** dated inside the current day, week (Monday to
-  Sunday) or calendar month count. Expenses still in review show apart ("1 in
+- Only **confirmed expenses or explicitly linked transfers** dated inside the current day, week (Monday to
+  Sunday) or calendar month count. Transactions still in review show apart ("1 in
   review") and count once confirmed.
-- Transfers and income never count, so paying the card bill (a transfer) and a
-  refund or cashback (income) leave the progress alone. A refund does not
-  subtract from a total (KI-034).
+- Transfers count only when explicitly linked to the to-do. A card bill payment
+  can complete a Tick off task, add one to a count, or contribute its transferred
+  amount to an amount target; its separate fee is excluded. This does not turn
+  the transferred amount into spending or affect budgets. Income never counts,
+  and a refund does not subtract from a total (KI-034).
 - An installment purchase recorded in full counts in full on its purchase
   date; a monthly installment expense counts on its own date.
 - A to-do that does not repeat belongs to the period it was made in and moves
   to **Ended** after it; a repeating one starts fresh every period.
-- Ticking a to-do never records a transaction. To count an expense toward a
-  specific to-do, pick it under **To-do** when adding or editing the expense.
-  A tagged expense counts whatever its category or account, still only inside
-  the to-do's period and above its minimum each. A confirmed expense tagged to
+- Ticking a to-do never records a transaction. To count an expense or transfer toward a
+  specific to-do, pick it under **To-do** when adding or editing the transaction.
+  A tagged transaction counts whatever its category or account, still only inside
+  the to-do's period and above its minimum each. A confirmed transaction tagged to
   a to-do ticked by hand ticks it for that period ("Pay the internet bill"),
-  and its checkbox stays ticked until the tag is removed. Only expenses can be
-  tagged, one to-do each.
+  and its checkbox stays ticked while that qualifying transaction remains linked.
+  Expenses and transfers can be tagged, one to-do each. Unlinking, deleting, or
+  changing the payment date recalculates progress; a separate manual check remains
+  effective for its period. Switching between expense and transfer keeps the tag;
+  switching to income clears it.
+- Removing a tag does not exclude an expense that still matches the to-do's
+  automatic account, category, period and minimum rules (KI-036). Use Tick off
+  with explicit links for a payment checklist. Transfers require an explicit
+  link, so unlinking a transfer removes its contribution.
 
 ## Quick reference
 
@@ -420,14 +430,14 @@ editor after splitting.
 Open a to-do from Home or Planner to inspect the exact transactions counted in
 its period. Matching transactions in review appear separately and do not count
 until confirmed. **Attach existing transaction** lets you tag an eligible expense
-after confirmation; it keeps the transaction's amount and review status. Expenses
+or transfer after confirming the attachment; it keeps the transaction's amount and review status. Transactions
 already tagged to a to-do, or already listed for this one, are excluded. Use the transaction editor to change or
 remove an existing tag. Editing the to-do remains available from its detail view.
 
 | Situation | Type | Account(s) | Link to |
 |---|---|---|---|
 | Swipe a card at a shop | Expense | Card | (none) |
-| Pay the card bill | **Transfer** | Bank → Card | (none) |
+| Pay the card bill | **Transfer** | Bank → Card | To-do (optional) |
 | Card annual fee, interest, late fee | Expense | Card | (none) |
 | Card refund or cashback | Income | Card | (none) |
 | Recurring subscription charged to the card | Expense | Card | Bill (optional) |

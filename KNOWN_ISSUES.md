@@ -44,6 +44,21 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 
 ## Open
 
+### KI-036: Automatic to-do matches cannot be excluded individually
+
+- **Status:** Open
+- **Severity:** Low
+- **Area:** ledger
+- **Affects:** to-dos (unreleased), count and amount targets with automatic expense matching
+- **Found:** 2026-11-06
+- **Tracking:** NOT-12 (follow-up outside transfer-linking scope)
+
+**Symptoms:** Removing an expense's explicit To-do tag does not remove it from a count or amount target when it still matches that to-do's account, category, date and minimum. An expense linked to another to-do can also match automatically.
+
+**Cause:** `todoProgress` (`shared/src/commonMain/kotlin/ph/notifly/domain/model/Planner.kt`) evaluates automatic expense matching independently of explicit links. There is no stored per-to-do exclusion.
+
+**Workaround:** For a payment checklist, use Tick off with explicit transaction links. Count and amount targets can narrow their automatic filters, but cannot exclude one otherwise matching expense. Transfers only count through explicit links, so unlinking a transfer removes its contribution.
+
 ### KI-033: A misread loan amount can survive when no printed total covers it
 
 - **Status:** Open
@@ -465,13 +480,13 @@ the dialog and name the failing row and reason.
 - **Status:** Accepted
 - **Severity:** Low
 - **Area:** ledger
-- **Affects:** to-dos (unreleased), spending to-dos of type Count purchases or Spend total
+- **Affects:** to-dos (unreleased), tracking to-dos of type Count transactions or Amount total
 - **Found:** 2026-11-03
 - **Tracking:** none
 
 **Symptoms:** A `[TEST] ₱15,000 on groceries` to-do reaches its total after ₱15,000 of confirmed grocery expenses even if a ₱2,000 grocery refund was recorded as income later in the month.
 
-**Cause:** `todoProgress` (`shared/src/commonMain/kotlin/ph/notifly/domain/model/Planner.kt`) counts confirmed expenses only, the same rule card promos usually apply. Income and transfers never count, so card payments and refunds do not move it.
+**Cause:** `todoProgress` (`shared/src/commonMain/kotlin/ph/notifly/domain/model/Planner.kt`) counts confirmed expenses and explicitly linked transfers. Income never counts, so refunds do not subtract from progress. Card payments count only when explicitly linked; their separate fees are excluded.
 
 **Workaround:** Edit the to-do's total, or delete the refunded expense instead of recording the refund separately.
 
