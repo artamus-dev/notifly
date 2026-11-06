@@ -554,6 +554,44 @@ class ScreenModelsTest {
             runCurrent()
         } finally { Dispatchers.resetMain() }
     }
+    @Test fun transferTodoLinkSurvivesSaveReopenAndExpenseTypeChangesButNotIncome() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val repository = DemoTransactions()
+            val ledger = DemoLedger(repository)
+            val planner = DemoPlanner()
+            val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList(), planner = planner)
+            runCurrent()
+            editor.edit(title = "[TEST] Card payment", amount = "100", type = TransactionType.TRANSFER,
+                accountId = 1, toAccountId = 2, todoId = 3)
+            editor.edit(fee = "0")
+            assertEquals(3L, editor.state.value.todoId)
+            editor.save()
+            runCurrent()
+            val saved = repository.observeAll().first().single { it.title == "[TEST] Card payment" }
+            assertEquals(3L, saved.todoId)
+            assertEquals(TransactionType.TRANSFER, saved.type)
+            val reopened = EditorModel(repository, saved.id, ledger = ledger, apps = DemoAllowList(), planner = planner)
+            runCurrent()
+            reopened.edit(title = "[TEST] Renamed payment")
+            assertEquals(3L, reopened.state.value.todoId)
+            reopened.edit(type = TransactionType.EXPENSE)
+            assertEquals(3L, reopened.state.value.todoId)
+            reopened.edit(type = TransactionType.TRANSFER, toAccountId = 2)
+            assertEquals(3L, reopened.state.value.todoId)
+            reopened.edit(todoId = null)
+            assertNull(reopened.state.value.todoId)
+            reopened.edit(todoId = 3)
+            reopened.edit(type = TransactionType.INCOME)
+            assertNull(reopened.state.value.todoId)
+            reopened.save()
+            runCurrent()
+            assertNull(repository.byId(saved.id)!!.todoId)
+            editor.viewModelScope.cancel()
+            reopened.viewModelScope.cancel()
+        } finally { Dispatchers.resetMain() }
+    }
+
     @Test fun transferFeeIsRequiredForOriginsWithoutFreeTransfers() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {

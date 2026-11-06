@@ -985,7 +985,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
             time = if (date != state.value.date) "00:00" else time,
             accountId = suggestion, toAccountId = toAccountId.takeIf { type == TransactionType.TRANSFER }, sourceApp = sourceApp,
             fee = if (type != TransactionType.TRANSFER) "" else if (suggestion != state.value.accountId) "" else fee,
-            feeError = null, debtId = keptDebt, todoId = todoId.takeIf { type == TransactionType.EXPENSE },
+            feeError = null, debtId = keptDebt, todoId = todoId.takeIf { type != TransactionType.INCOME },
             accountError = null, toAccountError = null, error = null, titleError = null, amountError = null, dateError = null, timeError = null)
     }
     fun splitTransaction(minor: Long) {

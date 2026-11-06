@@ -465,13 +465,13 @@ the dialog and name the failing row and reason.
 - **Status:** Accepted
 - **Severity:** Low
 - **Area:** ledger
-- **Affects:** to-dos (unreleased), spending to-dos of type Count purchases or Spend total
+- **Affects:** to-dos (unreleased), tracking to-dos of type Count transactions or Amount total
 - **Found:** 2026-11-03
 - **Tracking:** none
 
 **Symptoms:** A `[TEST] ₱15,000 on groceries` to-do reaches its total after ₱15,000 of confirmed grocery expenses even if a ₱2,000 grocery refund was recorded as income later in the month.
 
-**Cause:** `todoProgress` (`shared/src/commonMain/kotlin/ph/notifly/domain/model/Planner.kt`) counts confirmed expenses only, the same rule card promos usually apply. Income and transfers never count, so card payments and refunds do not move it.
+**Cause:** `todoProgress` (`shared/src/commonMain/kotlin/ph/notifly/domain/model/Planner.kt`) counts confirmed expenses and explicitly linked transfers. Income never counts, so refunds do not subtract from progress. Card payments count only when explicitly linked; their separate fees are excluded.
 
 **Workaround:** Edit the to-do's total, or delete the refunded expense instead of recording the refund separately.
 

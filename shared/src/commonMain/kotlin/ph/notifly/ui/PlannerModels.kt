@@ -119,10 +119,10 @@ private fun TodoPeriod.only(): String = when (this) {
     TodoPeriod.MONTHLY -> "This month only"
 }
 
-/** What a spending to-do counts: "Transport · GCash wallet", or "Any expense". */
+/** The automatic expense scope; explicitly linked expenses and transfers can fall outside it. */
 fun todoScope(todo: Todo, categories: Map<Long, String>, accounts: Map<Long, String>): String =
     listOfNotNull(todo.categoryId?.let { categories[it] ?: "Removed category" }, todo.accountId?.let { accounts[it] ?: "Removed account" })
-        .joinToString(" · ").ifEmpty { "Any expense" }
+        .joinToString(" · ").ifEmpty { "Expenses or linked transfers" }
 
 /** Whole percent of the target reached, capped at 100. */
 fun TodoProgress.percent(): Int = when (todo.kind) {
@@ -139,7 +139,7 @@ fun TodoProgress.figure(): String? = when (todo.kind) {
 }
 
 /**
- * One line under a to-do's title. Spending to-dos say how far along they are and what they count; expenses still in
+ * One line under a to-do's title. Tracking to-dos say how far along they are and what they count; transactions still in
  * review are named apart because they don't count yet. Amounts stay out while [hidden].
  */
 fun todoLine(p: TodoProgress, categories: Map<Long, String>, accounts: Map<Long, String>, hidden: Boolean): String {
@@ -152,7 +152,7 @@ fun todoLine(p: TodoProgress, categories: Map<Long, String>, accounts: Map<Long,
     }
     // Count and percentage already sit beside the line as figure(), so the line carries only what the figure can't.
     return when (todo.kind) {
-        TodoKind.CHECK -> listOfNotNull(when { p.doneByTag -> "Done by a tagged expense"; p.done -> "Done"; else -> "To do" }, cadence, review)
+        TodoKind.CHECK -> listOfNotNull(when { p.doneByTag -> "Done by a linked transaction"; p.done -> "Done"; else -> "To do" }, cadence, review)
         TodoKind.SPEND_COUNT -> listOfNotNull(
             "Done".takeIf { p.done },
             todoScope(todo, categories, accounts),

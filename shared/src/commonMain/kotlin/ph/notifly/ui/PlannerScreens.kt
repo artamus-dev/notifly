@@ -142,8 +142,8 @@ private fun PeriodHeader(period: TodoPeriod, rows: List<TodoProgress>, add: () -
 }
 
 @Composable
-private fun NoTodos(model: PlannerModel) = PlannerEmpty(Res.drawable.symbol_checklist, "Plan your spending",
-    "Tick off daily, weekly and monthly to-dos. Spending to-dos, like 5 fuel top-ups of ₱500 or ₱15,000 on groceries, tick themselves from confirmed expenses.",
+private fun NoTodos(model: PlannerModel) = PlannerEmpty(Res.drawable.symbol_checklist, "Plan your payments and spending",
+    "Tick off daily, weekly and monthly to-dos, or track a count or amount from confirmed expenses and explicitly linked transfers.",
     "New to-do") { model.navigate("todo-edit/0") }
 
 @Composable
@@ -289,11 +289,11 @@ fun TodoDetailScreen(model: PlannerModel, id: Long, appLabels: Map<String, Strin
                 OutlinedButton(onClick = { attaching = !attaching }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(if (attaching) "Close attachment list" else "Attach existing transaction")
                 }
-                if (attaching) Text("Only eligible expenses in this period are shown. To change or remove an existing to-do tag, open the transaction editor.",
+                if (attaching) Text("Eligible expenses and transfers in this period are shown. To change or remove an existing to-do tag, open the transaction editor.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (attaching) {
-                if (candidates.isEmpty()) item { Text("No other eligible expenses in this period.", style = MaterialTheme.typography.bodyMedium,
+                if (candidates.isEmpty()) item { Text("No other eligible expenses or transfers in this period.", style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 items(candidates, key = { "attach:${it.id}" }) { transaction ->
                     TransactionRow(transaction, appLabels, open = { candidateId = transaction.id }, accountNames = s.accounts, hideAmount = s.hideAmounts,
@@ -341,11 +341,11 @@ private fun TodoEditorContent(model: TodoEditorModel) {
                 Segments(listOf("Daily", "Weekly", "Monthly"), s.period.ordinal) { i -> model.edit { copy(period = TodoPeriod.entries[i]) } }
             }
             LabeledChoice("Type") {
-                Segments(listOf("Tick off", "Count purchases", "Spend total"), s.kind.ordinal) { i -> model.edit { copy(kind = TodoKind.entries[i]) } }
+                Segments(listOf("Tick off", "Count transactions", "Amount total"), s.kind.ordinal) { i -> model.edit { copy(kind = TodoKind.entries[i]) } }
                 Text(when (s.kind) {
-                    TodoKind.CHECK -> "You tick it off yourself."
-                    TodoKind.SPEND_COUNT -> "Ticks itself after enough confirmed expenses, like 5 fuel purchases of ₱500 or more."
-                    TodoKind.SPEND_TOTAL -> "Ticks itself once confirmed expenses add up to the total, like ₱15,000 on groceries."
+                    TodoKind.CHECK -> "Tick it off yourself, or link a confirmed expense or transfer."
+                    TodoKind.SPEND_COUNT -> "Ticks itself after enough confirmed expenses or linked transfers, like 3 card payments."
+                    TodoKind.SPEND_TOTAL -> "Ticks itself once confirmed expenses and linked transfers reach the target amount."
                 }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = Space.xs))
             }
@@ -356,10 +356,10 @@ private fun TodoEditorContent(model: TodoEditorModel) {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth().focusRequester(countFocus))
                 MoneyField(s.minEach, { v -> model.edit { copy(minEach = v) } }, label = { Text("Minimum each (optional)") },
-                    isError = s.minEachError != null, supportingText = { Text(s.minEachError ?: "Smaller purchases don't count.") },
+                    isError = s.minEachError != null, supportingText = { Text(s.minEachError ?: "Smaller transactions don't count.") },
                     placeholder = { Text("500.00") }, modifier = Modifier.fillMaxWidth().focusRequester(minEachFocus))
             }
-            if (s.kind == TodoKind.SPEND_TOTAL) MoneyField(s.target, { v -> model.edit { copy(target = v) } }, label = { Text("Total to spend") },
+            if (s.kind == TodoKind.SPEND_TOTAL) MoneyField(s.target, { v -> model.edit { copy(target = v) } }, label = { Text("Target amount") },
                 isError = s.targetError != null, supportingText = s.targetError?.let { { Text(it) } }, placeholder = { Text("15000.00") },
                 modifier = Modifier.fillMaxWidth().focusRequester(targetFocus))
             if (s.tracksSpending) {
@@ -369,7 +369,7 @@ private fun TodoEditorContent(model: TodoEditorModel) {
                 ChoiceField("Account", s.accountId?.let { s.accounts[it] ?: "Removed account" } ?: "Any account", listOf<Long?>(null) + s.accounts.keys,
                     emptyLabel = "accounts", supporting = "Pick a card to track a card promo.",
                     label = { id -> id?.let { s.accounts[it] } ?: "Any account" }) { id -> model.edit { copy(accountId = id) } }
-                Text("Only confirmed expenses count. Expenses still in review show apart until you confirm them.",
+                Text("Matching confirmed expenses count automatically. Link transfers explicitly; their fees are excluded. Transactions in review show separately until confirmed.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = Space.xs))
             }
@@ -636,7 +636,7 @@ private fun HomePlannerStart(ended: Int, navigate: (String) -> Unit) {
             TextButton(onClick = { navigate("note-edit/0") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Add note") }
         }
     }) {
-        Text("Track things like 5 fuel top-ups of ₱500 or ₱15,000 on groceries. They tick themselves from confirmed expenses.",
+        Text("Track purchases, card payments or other tasks. Confirmed expenses and explicitly linked transfers can complete your to-dos.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

@@ -46,6 +46,6 @@ data class Transaction(
     // Charged to accountId on top of amountMinor; only transfers carry one.
     val feeMinor: Long = 0,
     val identifiers: List<NotificationIdentifier>? = null,
-    /** The to-do the person tagged this expense to; local planning only. A deleted to-do's ID is never reused. */
+    /** The to-do the person tagged this expense or transfer to; local planning only. A deleted to-do's ID is never reused. */
     val todoId: Long? = null,
 )

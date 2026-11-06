@@ -39,13 +39,16 @@ class TodoDetailTest {
 
     @Test fun attachmentKeepsReviewSeparateAndConfirmationUpdatesDetail() = attachmentFlow(false)
     @Test fun darkLargeTextAttachmentKeepsReviewSeparate() = attachmentFlow(true)
+    @Test fun transferAttachmentCompletesTheTodo() = attachmentFlow(false, TransactionType.TRANSFER)
+    @Test fun darkLargeTextTransferAttachmentCompletesTheTodo() = attachmentFlow(true, TransactionType.TRANSFER)
 
-    private fun attachmentFlow(dark: Boolean) {
+    private fun attachmentFlow(dark: Boolean, type: TransactionType = TransactionType.EXPENSE) {
         val now = Clock.System.now()
         val today = now.toLocalDateTime(TimeZone.currentSystemDefault()).date
         val candidate = Transaction(id = 50, title = "[TEST] Candidate", amountMinor = 500,
-            type = TransactionType.EXPENSE, status = TransactionStatus.NEEDS_REVIEW, category = "",
-            occurredAt = now, sourceApp = null, captureId = null, accountId = 1)
+            type = type, status = if (type == TransactionType.TRANSFER) TransactionStatus.CONFIRMED else TransactionStatus.NEEDS_REVIEW,
+            category = "", occurredAt = now, sourceApp = null, captureId = null, accountId = 1,
+            toAccountId = 2L.takeIf { type == TransactionType.TRANSFER }, feeMinor = if (type == TransactionType.TRANSFER) 100 else 0)
         val transactions = DemoTransactions(listOf(candidate))
         val planner = DemoPlanner()
         val prefs = AppPreferences(object : DataStore<Preferences> {
@@ -71,13 +74,17 @@ class TodoDetailTest {
         compose.onNode(hasScrollAction()).performScrollToNode(hasContentDescription("[TEST] Candidate", substring = true))
         compose.onNodeWithContentDescription("[TEST] Candidate", substring = true).performClick()
         compose.onNodeWithText("Attach").performClick()
-        compose.waitUntil(5_000) { model.state.value.progress(3)?.countPending == 1 }
-        assertEquals(TransactionStatus.NEEDS_REVIEW, runBlocking { transactions.byId(50) }!!.status)
-        compose.onNodeWithText("In review (1)").assertExists()
-        runBlocking { transactions.upsert(transactions.byId(50)!!.copy(status = TransactionStatus.CONFIRMED)) }
+        if (type == TransactionType.EXPENSE) {
+            compose.waitUntil(5_000) { model.state.value.progress(3)?.countPending == 1 }
+            assertEquals(TransactionStatus.NEEDS_REVIEW, runBlocking { transactions.byId(50) }!!.status)
+            compose.onNodeWithText("In review (1)").assertExists()
+            runBlocking { transactions.upsert(transactions.byId(50)!!.copy(status = TransactionStatus.CONFIRMED)) }
+        }
         compose.waitUntil(5_000) { model.state.value.progress(3)?.countDone == 1 }
         compose.onNode(hasScrollAction()).performScrollToNode(hasText("Counted (1)"))
         compose.onNodeWithText("Counted (1)").assertExists()
+        assertEquals(500L, model.state.value.progress(3)!!.doneMinor)
+        assertTrue(model.state.value.progress(3)!!.doneByTag)
         runBlocking { transactions.delete(50) }
         compose.waitUntil(5_000) { model.state.value.progress(3)?.countDone == 0 }
     }

@@ -36,7 +36,8 @@ class PlannerTextTest {
         assertFalse(progress.canAttach(expense.copy(amountMinor = 499), ZONE))
         assertFalse(progress.canAttach(expense.copy(amountMinor = 0), ZONE))
         assertFalse(progress.canAttach(expense.copy(type = TransactionType.INCOME), ZONE))
-        assertFalse(progress.canAttach(expense.copy(type = TransactionType.TRANSFER), ZONE))
+        assertTrue(progress.canAttach(expense.copy(type = TransactionType.TRANSFER, toAccountId = 6), ZONE))
+        assertFalse(progress.canAttach(expense.copy(type = TransactionType.TRANSFER, status = TransactionStatus.DUPLICATE), ZONE))
         assertFalse(progress.canAttach(expense.copy(todoId = 77), ZONE))
         assertFalse(progress.canAttach(expense.copy(todoId = todo.id), ZONE))
         assertFalse(progress.canAttach(expense.copy(occurredAt = EPOCH), ZONE))
@@ -45,6 +46,8 @@ class PlannerTextTest {
         for (status in listOf(TransactionStatus.CONFIRMED, TransactionStatus.NEEDS_REVIEW)) {
             val listed = expense.copy(status = status)
             assertFalse(todoProgress(byCategory, listOf(listed), listOf(FUEL), TODAY, ZONE).canAttach(listed, ZONE))
+            val transfer = listed.copy(type = TransactionType.TRANSFER, toAccountId = 6)
+            assertTrue(todoProgress(byCategory, listOf(transfer), listOf(FUEL), TODAY, ZONE).canAttach(transfer, ZONE))
         }
     }
 
@@ -78,7 +81,7 @@ class PlannerTextTest {
         assertEquals("[TEST] Fuel · [TEST] Card · minimum each · 1 in review", todoLine(p, s.categories, s.accounts, hidden = true))
         assertEquals("2/5", p.figure())
         val bare = state(listOf(promo.copy(categoryId = null, accountId = null, minEachMinor = null)), emptyList()).todos.single()
-        assertEquals("Any expense", todoLine(bare, s.categories, s.accounts, hidden = false))
+        assertEquals("Expenses or linked transfers", todoLine(bare, s.categories, s.accounts, hidden = false))
     }
 
     @Test fun totalLineHidesAmountsButKeepsThePercentage() {
@@ -126,7 +129,14 @@ class PlannerTextTest {
 
     @Test fun removedCategoriesAndAccountsAreNamedAsRemoved() {
         assertEquals("Removed category · Removed account", todoScope(promo, emptyMap(), emptyMap()))
-        assertEquals("Any expense", todoScope(promo.copy(categoryId = null, accountId = null), emptyMap(), emptyMap()))
+        assertEquals("Expenses or linked transfers", todoScope(promo.copy(categoryId = null, accountId = null), emptyMap(), emptyMap()))
+    }
+
+    @Test fun transferCompletionNamesALinkedTransactionAndHidesAmounts() {
+        val payment = spend(1, 500).copy(type = TransactionType.TRANSFER, toAccountId = 6, feeMinor = 100, todoId = check.id)
+        val s = state(listOf(check), listOf(payment), hidden = true)
+        assertEquals("Done by a linked transaction · Every day", todoLine(s.todos.single(), s.categories, s.accounts, hidden = true))
+        assertEquals(500L, s.todos.single().doneMinor)
     }
 
     @Test fun notePreviewSkipsTheLineUsedAsHeading() {

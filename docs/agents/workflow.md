@@ -271,6 +271,7 @@ commit as any Open or Accepted entry.
 | 029 | Open | A multi-account app's alert naming no account goes to its primary (`defaultFor`) and stays `NEEDS_REVIEW`. |
 | 030 | Accepted | An allowed SMS or chat app lets anyone add a fake review item; capture trusts the sending package. |
 | 018 | Accepted | Year review compares recorded history against today's budget limit. |
+| 034 | Accepted | To-dos count confirmed expenses and explicitly linked transfers without subtracting refunds. |
 | 021 | Accepted | Widgets use system fonts, and square corners before Android 12. |
 | 022 | Accepted | A card's widget due is its current balance until it reaches zero. |
 | 014 | Accepted | Pay schedule shifts weekend paydays only. |
