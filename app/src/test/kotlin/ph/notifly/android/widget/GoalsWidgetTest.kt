@@ -143,7 +143,7 @@ class GoalsWidgetTest {
                     provideContent { WidgetTheme(colors) { GoalBody(1, status, cover, false, colors, open(context, "goals")) } }
                 }
             }
-            for ((w, h) in listOf(110 to 110, 250 to 40, 250 to 110, 250 to 170, 250 to 220)) {
+            for ((w, h) in listOf(110 to 110, 160 to 110, 250 to 40, 250 to 64, 250 to 110, 250 to 170, 250 to 220)) {
                 val views = widget.compose(context, size = DpSize(w.dp, h.dp)).apply(context, null)
                 val density = context.resources.displayMetrics.density
                 val widthPx = (w * density).toInt()
@@ -154,7 +154,11 @@ class GoalsWidgetTest {
                 val labels = descendants(views).filterIsInstance<TextView>().map { it.text.toString() }
                 val case = "${w}x$h cover=${cover != null}"
                 assertTrue("Trip to Cebu" in labels && "36%" in labels, case)
-                assertEquals(h >= 110, labels.any { it.endsWith("set aside") }, case)
+                assertEquals(h >= 110 && (w >= 180 || cover != null && w >= 160), labels.any { it.endsWith("set aside") }, case)
+                val covers = descendants(views).filterIsInstance<ImageView>().filter {
+                    it.drawable is android.graphics.drawable.BitmapDrawable && it.height >= (24 * density).toInt()
+                }
+                assertEquals(cover != null && w >= 160, covers.isNotEmpty(), "$case: cover visibility")
                 for (view in descendants(views).filter { h >= 110 && (it is TextView || it is ImageView) }) {
                     var bottom = view.bottom
                     var parent = view.parent

@@ -69,7 +69,8 @@ class GoalWidgetPrivacyTest {
                 fun descendants(view: View): List<View> = if (view.visibility != View.VISIBLE) emptyList() else listOf(view) +
                     if (view is ViewGroup) (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) } else emptyList()
                 val children = descendants(views)
-                assertEquals(listOf("Notifly", "Open app to view"), children.filterIsInstance<TextView>().map { it.text.toString() })
+                assertEquals(if (size.height < 64.dp) listOf("Notifly · Open app to view") else listOf("Notifly", "Open app to view"),
+                    children.filterIsInstance<TextView>().map { it.text.toString() })
                 assertFalse(children.any { it is ProgressBar })
                 assertFalse(children.filterIsInstance<ImageView>().any { it.drawable is BitmapDrawable })
             }
