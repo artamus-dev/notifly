@@ -141,11 +141,12 @@ internal fun PlannerBody(state: PlannerState, quiet: Boolean, schemes: Schemes) 
     if (quiet) { PrivateWidget(); return }
     val context = LocalContext.current
     val text = GlanceTheme.colors.onPrimaryContainer
-    val dim = schemes.of(0.72f) { onPrimaryContainer }
+    val dim = text
     val wide = LocalSize.current.width >= 250.dp
     val rows = plannerWidgetRows(state)
-    Frame(GlanceTheme.colors.primaryContainer, GlanceModifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)) {
-        Row(GlanceModifier.fillMaxWidth().height(32.dp).clickable(open(context, "planner")), verticalAlignment = Alignment.CenterVertically) {
+    Frame(GlanceTheme.colors.primaryContainer, GlanceModifier.padding(start = 16.dp, end = 16.dp,
+        top = if (context.resources.configuration.fontScale > 1.15f) 8.dp else 12.dp, bottom = 4.dp).clickable(open(context, "planner"))) {
+        Row(GlanceModifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("To-dos", style = style(16.sp, text, FontWeight.Medium), modifier = GlanceModifier.defaultWeight(), maxLines = 1)
             val open = state.todos.count { !it.done }
             if (state.todos.isNotEmpty()) Text(if (open == 0) "All done" else "$open to do", style = style(13.sp, dim, FontWeight.Medium), maxLines = 1)
@@ -160,7 +161,7 @@ internal fun PlannerBody(state: PlannerState, quiet: Boolean, schemes: Schemes) 
         LazyColumn(GlanceModifier.fillMaxSize()) {
             items(rows, itemId = { it.id }) { row ->
                 when (row) {
-                    is PlannerWidgetRow.Heading -> Row(GlanceModifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    is PlannerWidgetRow.Heading -> Row(GlanceModifier.fillMaxWidth().padding(top = if (LocalSize.current.height <= 110.dp) 0.dp else 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(row.period.title(), style = style(13.sp, text, FontWeight.Medium), modifier = GlanceModifier.defaultWeight(), maxLines = 1)
                         Text("${row.done} of ${row.total}", style = style(12.sp, dim), maxLines = 1)
                     }
@@ -175,24 +176,31 @@ internal fun PlannerBody(state: PlannerState, quiet: Boolean, schemes: Schemes) 
 private fun PlannerItem(p: TodoProgress, state: PlannerState, wide: Boolean, schemes: Schemes) {
     val context = LocalContext.current
     val text = GlanceTheme.colors.onPrimaryContainer
-    val dim = schemes.of(0.72f) { onPrimaryContainer }
+    val dim = text
+    val largeText = context.resources.configuration.fontScale > 1.15f
+    val compact = LocalSize.current.height <= 110.dp
     // End inset keeps figures clear of the list's scrollbar.
     if (p.todo.kind == TodoKind.CHECK) {
         // A tagged expense ticked it, so a tap opens the app instead of adding a hand tick that would outlive the tag.
         CheckBox(checked = p.done, onCheckedChange = if (p.doneByTag) open(context, "planner")
             else actionRunCallback<ToggleTodoAction>(actionParametersOf(ToggleTodoAction.TodoIdKey to p.todo.id)),
-            text = p.todo.title, style = style(14.sp, if (p.done) dim else text), maxLines = 1,
+            text = p.todo.title + if (p.done) " · Done" else "", style = style(14.sp, if (p.done) dim else text), maxLines = 1,
             colors = CheckboxDefaults.colors(checkedColor = GlanceTheme.colors.primary, uncheckedColor = GlanceTheme.colors.onPrimaryContainer),
-            modifier = GlanceModifier.fillMaxWidth().padding(end = 6.dp))
+            modifier = GlanceModifier.fillMaxWidth().height(48.dp).padding(end = 6.dp))
         return
     }
-    Column(GlanceModifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp, end = 6.dp).clickable(open(context, "planner"))) {
+    val itemModifier = GlanceModifier.fillMaxWidth().then(if (compact) GlanceModifier.height(48.dp) else GlanceModifier)
+        .padding(top = if (compact) 8.dp else 12.dp, bottom = if (compact) 8.dp else 12.dp, end = 6.dp).clickable(open(context, "planner"))
+    Column(itemModifier) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(p.todo.title, style = style(14.sp, text), modifier = GlanceModifier.defaultWeight(), maxLines = 1)
             Spacer(GlanceModifier.width(8.dp))
-            p.figure()?.let { Text(it, style = style(13.sp, text, FontWeight.Medium), maxLines = 1) }
+            if (compact || (wide && !largeText)) p.figure()?.let { Text(it, style = style(13.sp, text, FontWeight.Medium), maxLines = 1) }
         }
-        if (wide) Text(todoLine(p, state.categories, state.accounts, state.hideAmounts), style = style(12.sp, dim), maxLines = 1)
+        if (!compact) {
+            if (!wide || largeText) p.figure()?.let { Text(it, style = style(13.sp, text, FontWeight.Medium), maxLines = 1) }
+            else Text(todoLine(p, state.categories, state.accounts, state.hideAmounts), style = style(12.sp, dim), maxLines = 1)
+        }
         Spacer(GlanceModifier.height(4.dp))
         LinearProgressIndicator(p.fraction, GlanceModifier.fillMaxWidth().height(4.dp), color = GlanceTheme.colors.primary,
             backgroundColor = schemes.of(0.16f) { onPrimaryContainer })

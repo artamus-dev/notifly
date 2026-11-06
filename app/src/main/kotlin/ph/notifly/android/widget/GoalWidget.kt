@@ -123,7 +123,7 @@ open class GoalWidget(private val multiple: Boolean = false) : GlanceAppWidget()
     private val goals: GoalRepository by inject()
     private val preferences: AppPreferences by inject()
 
-    override val sizeMode = if (multiple) SizeMode.Responsive(setOf(DpSize(250.dp, 110.dp), DpSize(250.dp, 220.dp), DpSize(250.dp, 330.dp))) else SizeMode.Responsive(setOf(DpSize(110.dp, 40.dp), DpSize(250.dp, 40.dp), DpSize(110.dp, 110.dp), DpSize(250.dp, 110.dp), DpSize(250.dp, 170.dp), DpSize(250.dp, 220.dp)))
+    override val sizeMode = if (multiple) SizeMode.Responsive(setOf(DpSize(250.dp, 110.dp), DpSize(250.dp, 220.dp), DpSize(250.dp, 330.dp))) else SizeMode.Responsive(setOf(DpSize(110.dp, 40.dp), DpSize(250.dp, 40.dp), DpSize(110.dp, 64.dp), DpSize(180.dp, 64.dp), DpSize(250.dp, 64.dp), DpSize(110.dp, 110.dp), DpSize(250.dp, 110.dp), DpSize(250.dp, 170.dp), DpSize(250.dp, 220.dp)))
     override val previewSizeMode = sizeMode
 
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
@@ -170,20 +170,26 @@ internal fun GoalBody(goalId: Long?, status: GoalStatus?, photo: Bitmap?, quiet:
     if (quiet) { PrivateWidget(); return }
     val context = LocalContext.current
     val text = GlanceTheme.colors.onPrimaryContainer
-    val dim = schemes.of(0.72f) { onPrimaryContainer }
-    val pad = if (LocalSize.current.height < 110.dp) GlanceModifier.padding(horizontal = 16.dp, vertical = 10.dp)
-        else GlanceModifier.padding(horizontal = 16.dp, vertical = 14.dp)
+    val dim = text
+    val oneLine = LocalSize.current.height < 64.dp
+    val pad = GlanceModifier.padding(horizontal = 16.dp, vertical = if (oneLine) 4.dp else if (LocalSize.current.height < 110.dp) 8.dp else 16.dp)
     when {
         goalId == null -> Frame(GlanceTheme.colors.primaryContainer, pad.clickable(setup)) {
             Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Savings goal", style = style(14.sp, text, FontWeight.Medium), maxLines = 1)
-                Text("Tap to set it up", style = style(12.sp, dim), maxLines = 1)
+                if (oneLine) Text("Savings goal · Tap to set it up", style = style(12.sp, text), maxLines = 1)
+                else {
+                    Text("Savings goal", style = style(16.sp, text, FontWeight.Medium), maxLines = 1)
+                    Text("Tap to set it up", style = style(12.sp, dim), maxLines = 1)
+                }
             }
         }
         status == null -> Frame(GlanceTheme.colors.primaryContainer, pad.clickable(open(context, "goals"))) {
             Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Goal removed", style = style(14.sp, text, FontWeight.Medium), maxLines = 1)
-                Text("Tap to see your goals", style = style(12.sp, dim), maxLines = 1)
+                if (oneLine) Text("Goal removed · Tap to see your goals", style = style(12.sp, text), maxLines = 1)
+                else {
+                    Text("Goal removed", style = style(16.sp, text, FontWeight.Medium), maxLines = 1)
+                    Text("Tap to see your goals", style = style(12.sp, dim), maxLines = 1)
+                }
             }
         }
         else -> GoalCard(status, photo, quiet, schemes)
@@ -195,15 +201,16 @@ private fun GoalCard(status: GoalStatus, photo: Bitmap?, quiet: Boolean, schemes
     val context = LocalContext.current
     val size = LocalSize.current
     val text = GlanceTheme.colors.onPrimaryContainer
-    val dim = schemes.of(0.72f) { onPrimaryContainer }
+    val dim = text
+    val oneLine = size.height < 64.dp
     val compact = size.height < 110.dp ||
         (context.resources.configuration.fontScale > 1.15f && size.height < 160.dp)
     val bigText = context.resources.configuration.fontScale > 1.15f
     val large = !compact && size.height >= if (bigText) 220.dp else 160.dp
     // A cover leaves no room for the name on the narrowest widget.
     val cover = photo.takeIf { size.width >= 160.dp }
-    val pad = if (compact) GlanceModifier.padding(horizontal = 16.dp, vertical = 10.dp) else GlanceModifier.padding(horizontal = 16.dp, vertical = 14.dp)
-    val side = if (large) 64 else if (compact) 40 else 56
+    val pad = GlanceModifier.padding(horizontal = 16.dp, vertical = if (oneLine) 4.dp else if (compact) 8.dp else 16.dp)
+    val side = if (oneLine) 24 else if (large) 64 else if (compact) 40 else 56
     val progressWidth = size.width.value - 32f
     Frame(GlanceTheme.colors.primaryContainer, pad.clickable(open(context, "goals"))) {
         if (large) {
@@ -225,16 +232,25 @@ private fun GoalCard(status: GoalStatus, photo: Bitmap?, quiet: Boolean, schemes
             }
             return@Frame
         }
+        if (size.width < 180.dp && size.height >= 110.dp && cover == null) {
+            Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                Text(status.goal.name, style = style(14.sp, text, FontWeight.Medium), maxLines = 2)
+                Text("${status.goalPercent()}%", style = style(12.sp, text, FontWeight.Medium), maxLines = 1)
+                Spacer(GlanceModifier.height(4.dp))
+                GoalProgress(status.fraction, progressWidth)
+            }
+            return@Frame
+        }
         Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             if (cover != null) { GoalCover(cover, side); Spacer(GlanceModifier.width(12.dp)) }
             Column(GlanceModifier.defaultWeight()) {
                 Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(status.goal.name, modifier = GlanceModifier.defaultWeight(), style = style(if (compact) 15.sp else 16.sp, text, FontWeight.Medium), maxLines = 1)
+                    Text(status.goal.name, modifier = GlanceModifier.defaultWeight(), style = style(if (compact) 14.sp else 16.sp, text, FontWeight.Medium), maxLines = 1)
                     Spacer(GlanceModifier.width(8.dp))
                     Text("${status.goalPercent()}%", style = style(12.sp, text, FontWeight.Medium), maxLines = 1)
                 }
-                Text(planLine(status, quiet), style = style(12.sp, dim), maxLines = 1)
-                if (!quiet) {
+                if (!oneLine && (!compact || size.height >= 110.dp)) Text(planLine(status, quiet), style = style(12.sp, dim), maxLines = 1)
+                if (!quiet && !oneLine) {
                     if (!compact) {
                         Spacer(GlanceModifier.height(4.dp))
                         Text("${money(status.savedMinor)} of ${money(status.goal.targetMinor)} set aside", style = style(12.sp, text), maxLines = 1)
@@ -272,7 +288,7 @@ internal fun GoalsBody(statuses: List<GoalStatus>, quiet: Boolean, schemes: Sche
     if (quiet) { PrivateWidget(); return }
     val context = LocalContext.current
     val text = GlanceTheme.colors.onPrimaryContainer
-    val dim = schemes.of(0.72f) { onPrimaryContainer }
+    val dim = text
     val largeText = context.resources.configuration.fontScale > 1.15f
     val compact = largeText && LocalSize.current.height < 160.dp
     val height = LocalSize.current.height.value
@@ -281,7 +297,7 @@ internal fun GoalsBody(statuses: List<GoalStatus>, quiet: Boolean, schemes: Sche
     val rowGap = ((height - 80f - visible.size * if (compact) 38f else 52f) / visible.size.coerceAtLeast(1)).coerceIn(8f, 24f).dp
     Frame(GlanceTheme.colors.primaryContainer, GlanceModifier.padding(16.dp).clickable(open(context, "goals"))) {
         Column(GlanceModifier.fillMaxSize()) {
-            Text("Savings goals", style = style(15.sp, text, FontWeight.Medium), maxLines = 1)
+            Text("Savings goals", style = style(16.sp, text, FontWeight.Medium), maxLines = 1)
             if (statuses.isEmpty()) {
                 Spacer(GlanceModifier.height(8.dp))
                 Text("Add a goal in Notifly", style = style(12.sp, dim), maxLines = 2)

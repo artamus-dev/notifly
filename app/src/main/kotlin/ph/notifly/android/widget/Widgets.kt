@@ -7,7 +7,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.graphics.Typeface
+import android.text.TextPaint
 import android.text.format.DateFormat
+import android.util.TypedValue
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -188,16 +191,20 @@ private fun StatusMark(confirmed: Boolean, size: Dp, tint: ColorProvider? = null
     colorFilter = ColorFilter.tint(tint ?: if (confirmed) GlanceTheme.colors.primary else GlanceTheme.colors.tertiary),
 )
 
-/** Pesos at full strength, centavos dimmer: the app's money treatment. */
+/** Fit the exact amount before dropping detail; never clip away its centavos. */
 @Composable
-private fun Pesos(minor: Long, size: TextUnit, color: ColorProvider, cents: ColorProvider, quiet: Boolean) {
-    if (quiet) { Text(MASKED, style = style(size, color, FontWeight.Medium)); return }
-    val text = money(minor)
-    val point = text.lastIndexOf('.')
-    Row(verticalAlignment = Alignment.Bottom) {
-        Text(text.take(point), style = style(size, color, FontWeight.Medium), maxLines = 1)
-        Text(text.drop(point), style = style(size, cents, FontWeight.Medium), maxLines = 1)
+private fun Pesos(minor: Long, size: TextUnit, color: ColorProvider, widthDp: Float, suffix: String = "", prefix: String = "") {
+    val context = LocalContext.current
+    val metrics = context.resources.displayMetrics
+    val label = prefix + money(minor) + suffix
+    val paint = TextPaint().apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
+    var sp = size.value
+    fun fits(): Boolean {
+        paint.textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, metrics)
+        return paint.measureText(label) <= widthDp * metrics.density
     }
+    while (!fits() && sp > 12f) sp -= 1f
+    Text(if (fits()) label else "Open app", style = style(sp.sp, color, FontWeight.Medium), maxLines = 1)
 }
 
 private fun Context.appLabel(packageName: String?): String? = packageName?.let {
@@ -249,9 +256,17 @@ class WidgetClockReceiver : BroadcastReceiver() {
 @Composable
 internal fun PrivateWidget() {
     val context = LocalContext.current
-    Frame(GlanceTheme.colors.surface, GlanceModifier.padding(12.dp).clickable(open(context, "home"))) {
-        Text("Notifly", style = style(14.sp, GlanceTheme.colors.onSurface, FontWeight.Medium))
-        Text("Open app to view", style = style(12.sp, GlanceTheme.colors.onSurfaceVariant))
+    val strip = LocalSize.current.height < 64.dp ||
+        (context.resources.configuration.fontScale > 1.15f && LocalSize.current.height < 110.dp)
+    Frame(GlanceTheme.colors.surface, GlanceModifier.padding(horizontal = 16.dp, vertical = if (strip) 4.dp else 12.dp)
+        .clickable(open(context, "home"))) {
+        Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            if (strip) Text("Notifly · Open app to view", style = style(12.sp, GlanceTheme.colors.onSurface), maxLines = 1)
+            else {
+                Text("Notifly", style = style(16.sp, GlanceTheme.colors.onSurface, FontWeight.Medium))
+                Text("Open app to view", style = style(12.sp, GlanceTheme.colors.onSurfaceVariant))
+            }
+        }
     }
 }
 
@@ -284,24 +299,30 @@ class CapturesWidget : GlanceAppWidget(), KoinComponent {
 }
 
 @Composable
-private fun Captures(all: List<WidgetCapture>, quiet: Boolean) {
+internal fun Captures(all: List<WidgetCapture>, quiet: Boolean) {
     if (quiet) { PrivateWidget(); return }
     val context = LocalContext.current
     val wide = LocalSize.current.width >= 250.dp
+    val stacked = !wide || context.resources.configuration.fontScale > 1.15f
+    val metadata = wide
     val pending = all.count { !it.confirmed }
     val muted = GlanceTheme.colors.onSurfaceVariant
-    Frame(GlanceTheme.colors.surface, GlanceModifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)) {
-        Row(GlanceModifier.fillMaxWidth().height(32.dp).clickable(open(context, if (pending > 0) "transactions?filter=review" else "transactions")),
+    Frame(GlanceTheme.colors.surface, GlanceModifier.padding(start = 16.dp, end = 16.dp,
+        top = if (context.resources.configuration.fontScale > 1.15f) 8.dp else 12.dp, bottom = 4.dp)
+        .clickable(open(context, if (pending > 0) "transactions?filter=review" else "transactions"))) {
+        Row(GlanceModifier.fillMaxWidth().height(28.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text("Today", style = style(16.sp, GlanceTheme.colors.onSurface, FontWeight.Medium), modifier = GlanceModifier.defaultWeight())
+            Text("Today", style = style(if (wide) 16.sp else 14.sp, GlanceTheme.colors.onSurface, FontWeight.Medium), modifier = GlanceModifier.defaultWeight(), maxLines = 1)
             if (all.isNotEmpty()) {
-                StatusMark(confirmed = pending == 0, size = 16.dp)
-                Spacer(GlanceModifier.width(6.dp))
+                if (wide) {
+                    StatusMark(confirmed = pending == 0, size = 16.dp)
+                    Spacer(GlanceModifier.width(6.dp))
+                }
                 Text(when {
                     pending > 0 -> "$pending to review"
-                    wide -> "Every ping, checked"
+                    wide && !stacked -> "Every ping, checked"
                     else -> "All checked"
-                }, style = style(13.sp, if (pending > 0) GlanceTheme.colors.tertiary else muted, FontWeight.Medium))
+                }, style = style(if (wide) 13.sp else 12.sp, if (pending > 0) GlanceTheme.colors.tertiary else muted, FontWeight.Medium), maxLines = 1)
             }
         }
         if (all.isEmpty()) {
@@ -323,16 +344,19 @@ private fun Captures(all: List<WidgetCapture>, quiet: Boolean) {
                 }
                 val sign = when (row.type) { TransactionType.INCOME -> "+"; TransactionType.EXPENSE -> "−"; TransactionType.TRANSFER -> "" }
                 // End inset keeps amounts clear of the list's scrollbar.
-                Row(GlanceModifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp, end = 6.dp).clickable(open(context, row.route)),
+                Row(GlanceModifier.fillMaxWidth().height(if (stacked && metadata) 72.dp else if (stacked) 64.dp else 56.dp).padding(end = 6.dp).clickable(open(context, row.route)),
                     verticalAlignment = Alignment.CenterVertically) {
                     StatusMark(row.confirmed, 20.dp)
                     Spacer(GlanceModifier.width(12.dp))
                     Column(GlanceModifier.defaultWeight()) {
                         Text(if (quiet) label ?: when (row.type) { TransactionType.INCOME -> "Money in"; TransactionType.EXPENSE -> "Payment"; TransactionType.TRANSFER -> "Transfer" } else row.title, style = style(14.sp, GlanceTheme.colors.onSurface), maxLines = 1)
-                        if (wide) Text(listOfNotNull(label.takeIf { !quiet }, time).joinToString(" · "), style = style(12.sp, muted), maxLines = 1)
+                        if (metadata) Text(listOfNotNull(label, time).joinToString(" · "), style = style(12.sp, muted), maxLines = 1)
+                        if (stacked) Pesos(row.amountMinor, 14.sp, amountColor, LocalSize.current.width.value - 70f, prefix = sign)
                     }
-                    Spacer(GlanceModifier.width(8.dp))
-                    Text(if (quiet) MASKED else sign + money(row.amountMinor), style = style(14.sp, amountColor, FontWeight.Medium), maxLines = 1)
+                    if (!stacked) {
+                        Spacer(GlanceModifier.width(8.dp))
+                        Text(sign + money(row.amountMinor), style = style(14.sp, amountColor, FontWeight.Medium), maxLines = 1)
+                    }
                 }
             }
         }
@@ -354,7 +378,8 @@ class BillsWidget : GlanceAppWidget(), KoinComponent {
     private val ledger: LedgerRepository by inject()
     private val preferences: AppPreferences by inject()
 
-    override val sizeMode = SizeMode.Responsive(setOf(DpSize(110.dp, 40.dp), DpSize(180.dp, 40.dp), DpSize(110.dp, 110.dp), DpSize(180.dp, 110.dp)))
+    override val sizeMode = SizeMode.Responsive(setOf(DpSize(110.dp, 40.dp), DpSize(180.dp, 40.dp),
+        DpSize(110.dp, 64.dp), DpSize(180.dp, 64.dp), DpSize(250.dp, 64.dp), DpSize(110.dp, 110.dp), DpSize(180.dp, 110.dp), DpSize(250.dp, 110.dp)))
     override val previewSizeMode = sizeMode
 
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
@@ -387,42 +412,47 @@ private fun dueColor(due: WidgetDue, today: LocalDate): ColorProvider = when {
 }
 
 @Composable
-private fun Bills(dues: List<WidgetDue>, today: LocalDate, quiet: Boolean) {
+internal fun Bills(dues: List<WidgetDue>, today: LocalDate, quiet: Boolean) {
     if (quiet) { PrivateWidget(); return }
     val context = LocalContext.current
     val size = LocalSize.current
     val muted = GlanceTheme.colors.onSurfaceVariant
     val showAmount = size.width >= 180.dp
+    val stacked = size.width < 250.dp || context.resources.configuration.fontScale > 1.15f
     @Composable fun Amount(due: WidgetDue) = Column(horizontalAlignment = Alignment.End) {
-        Text(if (quiet) MASKED else money(due.amountMinor), style = style(14.sp, GlanceTheme.colors.onSurface, FontWeight.Medium), maxLines = 1)
-        if (due.owed) Text("owed", style = style(11.sp, muted))
+        Pesos(due.amountMinor, 14.sp, GlanceTheme.colors.onSurface, (size.width.value - 32f) * 0.45f)
     }
     if (size.height < 110.dp) {
         val first = dues.firstOrNull()
+        val oneLine = size.height < 64.dp || context.resources.configuration.fontScale > 1.15f
         Frame(GlanceTheme.colors.surface, GlanceModifier.padding(horizontal = 16.dp, vertical = 8.dp)
             .clickable(open(context, if (dues.size == 1) first!!.route else "bills"))) {
             Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 Column(GlanceModifier.defaultWeight()) {
                     if (first == null) {
                         Text("Nothing due soon", style = style(14.sp, GlanceTheme.colors.onSurface, FontWeight.Medium), maxLines = 1)
-                        Text("Next 5 days are clear", style = style(12.sp, muted), maxLines = 1)
+                        if (!oneLine) Text("Next 5 days are clear", style = style(12.sp, muted), maxLines = 1)
+                    } else if (oneLine) {
+                        Text("${dueLabel(first.dueOn, today)} · ${first.name}" + if (dues.size > 1) " · +${dues.size - 1}" else "",
+                            style = style(12.sp, dueColor(first, today), FontWeight.Medium), maxLines = 1)
                     } else {
                         Text(first.name, style = style(15.sp, GlanceTheme.colors.onSurface, FontWeight.Medium), maxLines = 1)
                         Row {
-                            Text(dueLabel(first.dueOn, today), style = style(12.sp, dueColor(first, today), FontWeight.Medium), maxLines = 1)
+                            Text(dueLabel(first.dueOn, today) + if (first.owed) " · owed" else "", style = style(12.sp, dueColor(first, today), FontWeight.Medium), maxLines = 1)
                             if (dues.size > 1) Text(" · +${dues.size - 1}" + if (showAmount) " more" else "", style = style(12.sp, muted), maxLines = 1)
                         }
                     }
                 }
-                if (first != null && showAmount) { Spacer(GlanceModifier.width(8.dp)); Amount(first) }
+                if (!oneLine && first != null && showAmount && !stacked) { Spacer(GlanceModifier.width(8.dp)); Amount(first) }
             }
         }
         return
     }
-    Frame(GlanceTheme.colors.surface, GlanceModifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)) {
-        Row(GlanceModifier.fillMaxWidth().height(32.dp).clickable(open(context, "bills")), verticalAlignment = Alignment.CenterVertically) {
-            Text("Due soon", style = style(16.sp, GlanceTheme.colors.onSurface, FontWeight.Medium), modifier = GlanceModifier.defaultWeight())
-            Text("Next 5 days", style = style(12.sp, muted))
+    Frame(GlanceTheme.colors.surface, GlanceModifier.padding(start = 16.dp, end = 16.dp,
+        top = if (context.resources.configuration.fontScale > 1.15f) 8.dp else 12.dp, bottom = 4.dp).clickable(open(context, "bills"))) {
+        Row(GlanceModifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Due soon", style = style(if (size.width < 180.dp) 14.sp else 16.sp, GlanceTheme.colors.onSurface, FontWeight.Medium), modifier = GlanceModifier.defaultWeight(), maxLines = 1)
+            if (size.width >= 250.dp) Text("Next 5 days", style = style(12.sp, muted))
         }
         if (dues.isEmpty()) {
             Column(GlanceModifier.fillMaxSize().clickable(open(context, "bills")), verticalAlignment = Alignment.CenterVertically) {
@@ -434,13 +464,14 @@ private fun Bills(dues: List<WidgetDue>, today: LocalDate, quiet: Boolean) {
         }
         LazyColumn(GlanceModifier.fillMaxSize()) {
             items(dues, itemId = { "${it.route}|${it.name}|${it.dueOn}".hashCode().toLong() }) { due ->
-                Row(GlanceModifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp, end = 6.dp).clickable(open(context, due.route)),
+                Row(GlanceModifier.fillMaxWidth().height(if (stacked) 72.dp else 56.dp).padding(end = 6.dp).clickable(open(context, due.route)),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(GlanceModifier.defaultWeight()) {
                         Text(due.name, style = style(14.sp, GlanceTheme.colors.onSurface), maxLines = 1)
-                        Text(dueLabel(due.dueOn, today), style = style(12.sp, dueColor(due, today), FontWeight.Medium), maxLines = 1)
+                        Text(dueLabel(due.dueOn, today) + if (due.owed) " · owed" else "", style = style(12.sp, dueColor(due, today), FontWeight.Medium), maxLines = 1)
+                        if (stacked && showAmount) Pesos(due.amountMinor, 14.sp, GlanceTheme.colors.onSurface, size.width.value - 38f)
                     }
-                    if (showAmount) { Spacer(GlanceModifier.width(8.dp)); Amount(due) }
+                    if (showAmount && !stacked) { Spacer(GlanceModifier.width(8.dp)); Amount(due) }
                 }
             }
         }
@@ -464,7 +495,7 @@ internal fun Preferences.budgetConfig(): BudgetWidgetConfig? {
     return BudgetWidgetConfig(cadence, LocalDate.fromEpochDays(anchor), limit)
 }
 
-private data class BudgetData(val rows: List<Transaction>, val drafts: List<CapturedDraft>, val paySchedule: PaySchedule?, val look: Look)
+internal data class BudgetData(val rows: List<Transaction>, val drafts: List<CapturedDraft>, val paySchedule: PaySchedule?, val look: Look)
 
 class BudgetWidget : GlanceAppWidget(), KoinComponent {
     override val stateDefinition: androidx.glance.state.GlanceStateDefinition<Preferences> = EncryptedWidgetState
@@ -473,7 +504,8 @@ class BudgetWidget : GlanceAppWidget(), KoinComponent {
     private val preferences: AppPreferences by inject()
 
     override val sizeMode = SizeMode.Responsive(setOf(DpSize(110.dp, 40.dp), DpSize(180.dp, 40.dp), DpSize(250.dp, 40.dp),
-        DpSize(110.dp, 110.dp), DpSize(250.dp, 110.dp)))
+        DpSize(110.dp, 64.dp), DpSize(180.dp, 64.dp), DpSize(250.dp, 64.dp),
+        DpSize(110.dp, 110.dp), DpSize(250.dp, 110.dp), DpSize(250.dp, 170.dp)))
     override val previewSizeMode = sizeMode
 
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
@@ -499,21 +531,23 @@ class BudgetWidget : GlanceAppWidget(), KoinComponent {
 }
 
 @Composable
-private fun Budget(config: BudgetWidgetConfig?, data: BudgetData, today: LocalDate, schemes: Schemes, setup: Action) {
+internal fun Budget(config: BudgetWidgetConfig?, data: BudgetData, today: LocalDate, schemes: Schemes, setup: Action) {
     if (data.look.quiet) { PrivateWidget(); return }
     val context = LocalContext.current
     val text = GlanceTheme.colors.onPrimaryContainer
-    val dim = schemes.of(0.72f) { onPrimaryContainer }
+    val dim = text
     val quiet = data.look.quiet
     val size = LocalSize.current
     val compact = size.height < 110.dp
     val wide = size.width >= 250.dp
-    val pad = if (compact) GlanceModifier.padding(horizontal = 16.dp, vertical = 10.dp) else GlanceModifier.padding(horizontal = 16.dp, vertical = 14.dp)
+    val largeText = context.resources.configuration.fontScale > 1.15f
+    val oneLine = size.height < 64.dp || (compact && largeText)
+    val pad = GlanceModifier.padding(horizontal = 16.dp, vertical = if (oneLine) 4.dp else if (compact) 8.dp else if (size.height < 170.dp) 12.dp else 16.dp)
     val lostSchedule = config?.cadence == BudgetCadence.PAY_SCHEDULE && data.paySchedule == null
     if (config == null || lostSchedule) {
         Frame(GlanceTheme.colors.primaryContainer, pad.clickable(setup)) {
             Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Remaining budget", style = style(14.sp, text, FontWeight.Medium), maxLines = 1)
+                if (!oneLine) Text("Remaining budget", style = style(16.sp, text, FontWeight.Medium), maxLines = 1)
                 Text(if (lostSchedule) "Pay schedule removed · tap to fix" else "Tap to set it up", style = style(12.sp, dim), maxLines = 1)
             }
         }
@@ -524,8 +558,8 @@ private fun Budget(config: BudgetWidgetConfig?, data: BudgetData, today: LocalDa
     val days = if (left.daysLeft == 1) "last day" else "${left.daysLeft} days to go"
     val progress = (left.spentMinor.toFloat() / left.limitMinor).coerceIn(0f, 1f)
     @Composable fun Bar() = LinearProgressIndicator(progress, GlanceModifier.fillMaxWidth().height(4.dp),
-        color = if (over) GlanceTheme.colors.error else GlanceTheme.colors.primary, backgroundColor = schemes.of(0.16f) { onPrimaryContainer })
-    /** Per-day allowance and the pending line: under the bar when tall, beside it at 4x1. */
+        color = if (over) GlanceTheme.colors.tertiary else GlanceTheme.colors.primary, backgroundColor = schemes.of(0.16f) { onPrimaryContainer })
+    /** Pending never changes the remaining figure and stays on its own line. */
     @Composable fun Details() {
         if (!quiet && !over) Text("${money(left.perDayMinor)} a day", style = style(12.sp, text, FontWeight.Medium), maxLines = 1)
         if (left.pendingMinor > 0) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -535,31 +569,56 @@ private fun Budget(config: BudgetWidgetConfig?, data: BudgetData, today: LocalDa
         }
     }
     @Composable fun Summary(modifier: GlanceModifier) = Column(modifier) {
-        Pesos(if (over) -left.leftMinor else left.leftMinor, if (wide && !compact) 28.sp else if (size.width >= 180.dp) 22.sp else 20.sp, text, dim, quiet)
+        Pesos(if (over) -left.leftMinor else left.leftMinor,
+            if (size.height < 170.dp && largeText) 20.sp else if (wide) 28.sp else 20.sp, text, size.width.value - 32f)
         Text(if (over) "over · $days" else "left · $days", style = style(12.sp, dim), maxLines = 1)
         Spacer(GlanceModifier.height(6.dp))
         Bar()
     }
     Frame(GlanceTheme.colors.primaryContainer, pad.clickable(open(context, "insights"))) {
-        if (compact && wide) {
-            Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                Summary(GlanceModifier.defaultWeight())
-                Spacer(GlanceModifier.width(16.dp))
-                Column(GlanceModifier.defaultWeight()) { Details() }
+        if (oneLine) {
+            Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                Pesos(left.leftMinor, 16.sp, text, size.width.value - 32f,
+                    if (size.width >= 180.dp) if (over) " over" else " left" else "")
+            }
+            return@Frame
+        }
+        if (compact) {
+            Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                Pesos(left.leftMinor, 16.sp, text, size.width.value - 32f,
+                    if (size.width >= 180.dp) if (over) " over" else " left" else "")
+                Spacer(GlanceModifier.height(4.dp))
+                Bar()
             }
             return@Frame
         }
         Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            if (!compact) {
+            if (size.height >= 170.dp) {
+                Text("Remaining budget", style = style(16.sp, text, FontWeight.Medium), maxLines = 1)
+                Spacer(GlanceModifier.height(8.dp))
+            }
+            if (size.height >= 170.dp || (!largeText && left.pendingMinor == 0L)) {
                 // Narrow widgets drop "This fortnight ·" so the dates survive.
                 val label = periodLabel(config.cadence, left.period)
                 Text(if (wide) label else label.substringAfter(" · "), style = style(12.sp, dim), maxLines = 1)
                 Spacer(GlanceModifier.height(2.dp))
             }
             Summary(GlanceModifier.fillMaxWidth())
-            if (!compact) {
+            if (size.height >= 170.dp) {
                 Spacer(GlanceModifier.height(8.dp))
                 Details()
+            } else if (left.pendingMinor > 0 && size.width >= 180.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StatusMark(false, 14.dp, tint = text)
+                    Spacer(GlanceModifier.width(6.dp))
+                    Text("${money(left.pendingMinor)} pending", style = style(12.sp, text), maxLines = 1)
+                }
+            } else if (left.pendingMinor > 0) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StatusMark(false, 14.dp, tint = text)
+                    Spacer(GlanceModifier.width(6.dp))
+                    Text("Pending", style = style(12.sp, text), maxLines = 1)
+                }
             }
         }
     }

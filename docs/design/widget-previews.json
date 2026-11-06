@@ -1,0 +1,56 @@
+{
+  "fixture": "app/src/androidTest/kotlin/ph/notifly/android/widget/GoalWidgetPreviewTest.kt#capturePickerPreviews",
+  "method": "Android RemoteViews applied inside AppWidgetHostView with live Glance composition; collection adapters bound before View.draw",
+  "data": "Synthetic picker fixtures only; no ledger data",
+  "theme": "Ube Light",
+  "fontScale": 1.0,
+  "api": "37",
+  "deviceResolution": "Physical size: 720x1600",
+  "deviceDensity": "Physical density: 320",
+  "glanceVersion": "1.2.0",
+  "previews": [
+    {
+      "path": "app/src/main/res/drawable-nodpi/widget_preview_captures.png",
+      "capture": "captures-compact-light-1.0.png",
+      "sha256": "e95e878ffefebe288167e2d474db5d582486b07c469ad9403ca22ef0939a2bb8"
+    },
+    {
+      "path": "app/src/main/res/drawable-nodpi/widget_preview_bills.png",
+      "capture": "bills-short-light-1.0.png",
+      "sha256": "83e8943fa2e8c79890870053faa849ae54b3216c5268b6ee0da6e7f9cc6b2866"
+    },
+    {
+      "path": "app/src/main/res/drawable-nodpi/widget_preview_budget.png",
+      "capture": "budget-short-light-1.0.png",
+      "sha256": "acaab1e62ce3daf662a094a849ec7b892d1cd89f3356512e0ec997b4f12db9bb"
+    },
+    {
+      "path": "app/src/main/res/drawable-nodpi/widget_preview_goal.png",
+      "capture": "goal-compact-light-1.0.png",
+      "sha256": "a364c2351f86cde4e1a8b050245e0fa85a0e375dad0dd080f76c6bad8c6e4f65"
+    },
+    {
+      "path": "app/src/main/res/drawable-nodpi/widget_preview_goals.png",
+      "capture": "goals-phone-light-1.0.png",
+      "sha256": "d4d70c764ca2f9b7dd4f8fc02a65a377fcaa41e3ddcde23886bf771801969f7e"
+    },
+    {
+      "path": "app/src/main/res/drawable-nodpi/widget_preview_planner.png",
+      "capture": "planner-phone-light-1.0.png",
+      "sha256": "fc6651a3dda21e4522c8de298f57453820b9887c13e6cc9fa01d621e7200748e"
+    }
+  ],
+  "sourceSha256": {
+    "app/src/main/kotlin/ph/notifly/android/widget/Widgets.kt": "0a10b20e3c5ef7634251d03b921ad8e88da1a069de0b8c4405d9c0ce93f648cd",
+    "app/src/main/kotlin/ph/notifly/android/widget/GoalWidget.kt": "7fc005dd61c1acd5e60c3aa2efaa46fb7158a05ffdcd4fe13052b23d545b8f81",
+    "app/src/main/kotlin/ph/notifly/android/widget/PlannerWidget.kt": "5a6ad184c91c6ad459e1f86c7cbcfe964965055e88cc391297d88db373ad17dd"
+  },
+  "fixtureSha256": "ce69fe00f40fde30ee479d3b226b69879ff3bff5cfa4fbaa5671a425c052e776",
+  "subsequentSourceChanges": [
+    {
+      "path": "app/src/main/kotlin/ph/notifly/android/widget/GoalWidget.kt",
+      "sha256": "8bb3c30ea1e72aeef1976d18631163f9ef0e59f2503b774e0d6bdad65db126c3",
+      "note": "After these captures, preserve covers at the 160dp layout boundary; captured picker sizes are unaffected. Covered by GoalsWidgetTest."
+    }
+  ]
+}
