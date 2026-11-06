@@ -266,6 +266,7 @@ commit as any Open or Accepted entry.
 
 | KI | Status | Expect |
 |---|---|---|
+| 036 | Open | Automatically matched to-do expenses keep counting after unlinking; no individual exclusion exists. |
 | 033 | Open | Loan OCR can misread `₱` as a leading `1`; `LoanParser` blanks it only where a printed total covers the amount. |
 | 031 | Open | Palette, theme, PIN, pay schedule or reminders changed in demo mode stay set afterwards. |
 | 029 | Open | A multi-account app's alert naming no account goes to its primary (`defaultFor`) and stays `NEEDS_REVIEW`. |

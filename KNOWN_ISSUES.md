@@ -44,6 +44,21 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 
 ## Open
 
+### KI-036: Automatic to-do matches cannot be excluded individually
+
+- **Status:** Open
+- **Severity:** Low
+- **Area:** ledger
+- **Affects:** to-dos (unreleased), count and amount targets with automatic expense matching
+- **Found:** 2026-11-06
+- **Tracking:** NOT-12 (follow-up outside transfer-linking scope)
+
+**Symptoms:** Removing an expense's explicit To-do tag does not remove it from a count or amount target when it still matches that to-do's account, category, date and minimum. An expense linked to another to-do can also match automatically.
+
+**Cause:** `todoProgress` (`shared/src/commonMain/kotlin/ph/notifly/domain/model/Planner.kt`) evaluates automatic expense matching independently of explicit links. There is no stored per-to-do exclusion.
+
+**Workaround:** For a payment checklist, use Tick off with explicit transaction links. Count and amount targets can narrow their automatic filters, but cannot exclude one otherwise matching expense. Transfers only count through explicit links, so unlinking a transfer removes its contribution.
+
 ### KI-033: A misread loan amount can survive when no printed total covers it
 
 - **Status:** Open

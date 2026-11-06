@@ -377,6 +377,10 @@ which is how a card promo is tracked.
   changing the payment date recalculates progress; a separate manual check remains
   effective for its period. Switching between expense and transfer keeps the tag;
   switching to income clears it.
+- Removing a tag does not exclude an expense that still matches the to-do's
+  automatic account, category, period and minimum rules (KI-036). Use Tick off
+  with explicit links for a payment checklist. Transfers require an explicit
+  link, so unlinking a transfer removes its contribution.
 
 ## Quick reference
 

@@ -33,6 +33,6 @@ Current behavior is documented in `docs/RECORDING_GUIDE.md` and `DESIGN.md`; dom
 
 Regression coverage exercises explicit versus unlinked transfers across all three kinds; principal versus fee; minimum and period boundaries; status changes; unlink/delete/date edits; expense ↔ transfer ↔ income type changes; and both linking entry points. Existing expense progress and accounting tests also pass.
 
-- JVM: 769 reported tests, 3 skipped, no failures. Debug assembly, app/shared lint and the money guard pass. Lint reports 47 warnings and no errors.
-- Native: 7 focused tests pass on the session-owned Android 17 emulator, including light/dark themes, large text and narrow/expanded transaction rows. Captured transfer-picker screens were visually inspected.
+- JVM: 773 reported tests, 3 skipped, no failures. Debug assembly, app/shared lint and the money guard pass. Lint reports 47 warnings and no errors.
+- Native: 10 focused tests pass on the session-owned Android 17 emulator, including light/dark themes, large text, narrow/expanded transaction rows and saved transfer/expense/income details. The reviewed missing to-do fact in transfer details is fixed and covered by regression tests. Synthetic picker and details captures provide visual evidence.
 - Physical hardware and live TalkBack were not checked.
