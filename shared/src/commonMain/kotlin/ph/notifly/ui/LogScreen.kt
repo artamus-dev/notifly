@@ -131,7 +131,11 @@ fun LogScreen(model: LogModel, appLabels: Map<String, String> = emptyMap(), isDe
         if (read.failed && !read.loaded) {
             ReadErrorState(model::retryRead, Modifier.fillMaxSize())
         } else if (s.captures.isEmpty()) {
-            EmptyState("Nothing here yet", "Notifications from your allowed apps will show up here.", Modifier.fillMaxSize())
+            val filter = s.filter
+            if (filter == null) EmptyState("Nothing here yet", "Notifications from your allowed apps will show up here.", Modifier.fillMaxSize())
+            else EmptyState("No ${filter.label().lowercase()} captures", "Try another result type.", Modifier.fillMaxSize()) {
+                TextButton(onClick = { model.filter(null) }) { Text("Show all") }
+            }
         } else LazyColumn(Modifier.weight(1f).padding(horizontal = Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             items(s.captures, key = { it.id }) { capture ->
                 val color = when (capture.result) {
@@ -221,7 +225,7 @@ private fun CaptureDetail(capture: RawCapture, label: String, parser: Notificati
             Text("Merchant: ${draft?.merchant ?: "Not available"}")
             capture.identifiers.orEmpty().forEach { Text("${it.type.label} ID: ${it.value}") }
             Text("Source: $label")
-            Text("Captured: ${capture.capturedAt}")
+            Text("Captured: ${localDateTimeLabel(capture.capturedAt, is24HourClock())}")
             Text(capture.reason)
             if (capture.result == CaptureResult.UNRECOGNIZED) OutlinedButton(onClick = onAddTransaction) { Text("Create transaction manually") }
         }

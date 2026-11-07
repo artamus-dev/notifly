@@ -268,8 +268,8 @@ private fun DetectedRow(bill: Bill, appLabels: Map<String, String>, hidden: Bool
             trailingContent = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(money(bill.amountMinor), style = MaterialTheme.typography.titleMedium.tabular(), modifier = hiddenMoneyModifier(hidden))
-                    IconTooltip("Confirm $source bill") {
-                        IconButton(onClick = { model.confirm(bill) }, modifier = Modifier.size(48.dp).semantics { contentDescription = "Confirm $source bill" }) {
+                    IconTooltip("Confirm ${bill.name} bill") {
+                        IconButton(onClick = { model.confirm(bill) }, modifier = Modifier.size(48.dp).semantics { contentDescription = "Confirm ${bill.name} bill" }) {
                             StatusMark(confirmed = false)
                         }
                     }
@@ -508,7 +508,7 @@ private fun BillEditorScreenContent(model: BillEditorModel, appLabels: Map<Strin
                 isError = s.amountError != null, supportingText = s.amountError?.let { { Text(it) } }, placeholder = { Text("0.00") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth()) }
             item {
-                OutlinedTextField(s.due.toString(), {}, readOnly = true, label = { Text("Due date") }, modifier = Modifier.fillMaxWidth(),
+                OutlinedTextField(dateWithYear(s.due), {}, readOnly = true, label = { Text("Due date") }, modifier = Modifier.fillMaxWidth(),
                     trailingIcon = { IconTooltip("Choose date") { IconButton(onClick = { showDate = true }) {
                         Icon(painterResource(Res.drawable.symbol_calendar_today), "Choose date") } } })
             }

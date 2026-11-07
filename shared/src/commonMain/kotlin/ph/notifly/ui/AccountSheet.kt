@@ -123,7 +123,7 @@ internal fun AccountSheet(account: AccountBalance, rows: List<Transaction>, acco
             }
         }
         if (deleting && selecting) AlertDialog(
-            onDismissRequest = { deleting = false }, title = { Text("Delete ${selected.size} transactions?") },
+            onDismissRequest = { deleting = false }, title = { Text("Delete ${transactionCount(selected.size)}?") },
             text = { Text("This action cannot be undone.") },
             confirmButton = { TextButton(enabled = !batchBusy,
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),

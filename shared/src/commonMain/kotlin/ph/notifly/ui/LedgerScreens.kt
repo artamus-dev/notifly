@@ -46,6 +46,7 @@ import androidx.savedstate.SavedState
 import androidx.savedstate.read
 import androidx.savedstate.savedState
 import kotlinx.coroutines.flow.*
+import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.model.*
 import ph.notifly.domain.diagnostics.TransactionMetricEvent
 import ph.notifly.domain.diagnostics.TransactionMetricReason
@@ -54,14 +55,16 @@ import kotlin.time.Clock
 import ph.notifly.ui.theme.Space
 
 class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListRepository,
-                          private val transactions: TransactionRepository? = null) : ScreenModel() {
+                          private val transactions: TransactionRepository? = null, preferences: AppPreferences? = null) : ScreenModel() {
     data class State(val accounts: List<Account> = emptyList(), val categories: List<Category> = emptyList(),
         val apps: List<AllowedApp> = emptyList(), val drafts: List<CapturedDraft> = emptyList(), val loaded: Boolean = false,
-        val installedPackages: Set<String> = emptySet())
+        val installedPackages: Set<String> = emptySet(), val hideAmounts: Boolean = true)
     val state = combine(ledger.observeAccounts(), ledger.observeCategories(), apps.observeAll(), ledger.observeDrafts()) { a, c, apps, drafts ->
         State(a, c, apps, drafts, true)
     }.combine(apps.observeInstalled()) { state, installed ->
         state.copy(installedPackages = installed.mapTo(mutableSetOf()) { it.packageName })
+    }.combine(preferences?.hideAmounts ?: flowOf(false)) { state, hidden ->
+        state.copy(hideAmounts = hidden)
     }.guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), State())
     private val mutableBusy = MutableStateFlow(false)
     val busy = mutableBusy.asStateFlow()
@@ -402,14 +405,26 @@ internal val StringSetSaver = Saver<Set<String>, List<String>>(save = { it.toLis
  * Invalid input stays in the form; an invalid credit limit scrolls into view. Valid saves go through [model].
  */
 @Composable
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
     val s by model.state.collectAsState()
     val busy by model.busy.collectAsState()
     val read by model.readState.collectAsState()
     if (!s.loaded && read.failed) { ReadErrorState(model::retryRead, Modifier.fillMaxSize()); return }
-    if (!s.loaded) { CircularProgressIndicator(); return }
+    if (!s.loaded) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            LoadingIndicator(Modifier.semantics { contentDescription = "Loading account" })
+        }
+        return
+    }
     val original = s.accounts.find { it.id == id }
-    if (id != 0L && original == null) { Text("Account no longer exists."); return }
+    if (id != 0L && original == null) {
+        if (read.failed) ReadErrorState(model::retryRead, Modifier.fillMaxSize())
+        else EmptyState("This account is gone.", "It may have been deleted.", Modifier.fillMaxSize()) {
+            FilledTonalButton(onClick = { model.navigate("accounts") }) { Text("Back to Accounts") }
+        }
+        return
+    }
     var name by rememberSaveable(id) { mutableStateOf(original?.name.orEmpty()) }
     var type by rememberSaveable(id, stateSaver = AccountTypeSaver) { mutableStateOf(original?.type ?: AccountType.WALLET) }
     var cardType by rememberSaveable(id) { mutableStateOf(original?.cardType.orEmpty()) }
@@ -602,7 +617,7 @@ fun CategoriesScreen(model: LedgerSettingsModel) {
             val parents = categories.mapNotNull { it.parentId }.toSet()
             categories.forEach { category ->
                 Box(if (category.parentId in categories.map { it.id }) Modifier.padding(start = Space.lg) else Modifier) {
-                    SettingsRow(category.name, if (category.archived) "Archived" else category.budgetMinor?.let { "Monthly budget · ${money(it)}" }
+                    SettingsRow(category.name, if (category.archived) "Archived" else category.budgetMinor?.let { "Monthly budget · ${if (s.hideAmounts) "Amount hidden" else money(it)}" }
                         ?: if (category.id in parents) "Has sub-categories" else null,
                         onClick = { model.navigate("category/${category.id}/${type.name}") })
                 }
@@ -612,16 +627,27 @@ fun CategoriesScreen(model: LedgerSettingsModel) {
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: TransactionType) {
     val s by model.state.collectAsState()
     val busy by model.busy.collectAsState()
     val deletion by model.categoryDeletion.collectAsState()
     val read by model.readState.collectAsState()
     if (!s.loaded && read.failed) { ReadErrorState(model::retryRead, Modifier.fillMaxSize()); return }
-    if (!s.loaded) { CircularProgressIndicator(); return }
+    if (!s.loaded) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            LoadingIndicator(Modifier.semantics { contentDescription = "Loading category" })
+        }
+        return
+    }
     val original = s.categories.find { it.id == id }
-    if (id != 0L && original == null) { Text("Category no longer exists."); return }
+    if (id != 0L && original == null) {
+        if (read.failed) ReadErrorState(model::retryRead, Modifier.fillMaxSize())
+        else EmptyState("This category is gone.", "It may have been deleted.", Modifier.fillMaxSize()) {
+            FilledTonalButton(onClick = { model.navigate("categories") }) { Text("Back to Categories") }
+        }
+        return
+    }
     var name by rememberSaveable(id) { mutableStateOf(original?.name.orEmpty()) }
     var archived by rememberSaveable(id) { mutableStateOf(original?.archived ?: false) }
     var nameError by rememberSaveable(id) { mutableStateOf<String?>(null) }
@@ -651,6 +677,7 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
     }, topBarAction = { TextButton(enabled = !busy, onClick = save) { Text(if (busy) "Saving…" else "Save category") }
     }) { contentModifier ->
         LazyColumn(contentModifier, state = formState, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            item { ReadErrorBanner(read.failed && read.loaded, model::retryRead) }
             item { OutlinedTextField(name, { name = it; nameError = null }, enabled = original?.name != "Other", label = { Text("Name") },
                 modifier = Modifier.fillMaxWidth().focusRequester(nameFocus), singleLine = true, isError = nameError != null,
                 supportingText = nameError?.let { { Text(it) } }) }

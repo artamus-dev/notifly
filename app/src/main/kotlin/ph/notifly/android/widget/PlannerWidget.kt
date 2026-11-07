@@ -146,7 +146,8 @@ internal fun PlannerBody(state: PlannerState, quiet: Boolean, schemes: Schemes) 
     val rows = plannerWidgetRows(state)
     Frame(GlanceTheme.colors.primaryContainer, GlanceModifier.padding(start = 16.dp, end = 16.dp,
         top = if (context.resources.configuration.fontScale > 1.15f) 8.dp else 12.dp, bottom = 4.dp).clickable(open(context, "planner"))) {
-        Row(GlanceModifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(GlanceModifier.width(0.dp).height(28.dp))
             Text("To-dos", style = style(16.sp, text, FontWeight.Medium), modifier = GlanceModifier.defaultWeight(), maxLines = 1)
             val open = state.todos.count { !it.done }
             if (state.todos.isNotEmpty()) Text(if (open == 0) "All done" else "$open to do", style = style(13.sp, dim, FontWeight.Medium), maxLines = 1)
@@ -189,10 +190,11 @@ private fun PlannerItem(p: TodoProgress, state: PlannerState, wide: Boolean, sch
             modifier = GlanceModifier.fillMaxWidth().height(48.dp).padding(end = 6.dp))
         return
     }
-    val itemModifier = GlanceModifier.fillMaxWidth().then(if (compact) GlanceModifier.height(48.dp) else GlanceModifier)
+    val itemModifier = GlanceModifier.fillMaxWidth()
         .padding(top = if (compact) 8.dp else 12.dp, bottom = if (compact) 8.dp else 12.dp, end = 6.dp).clickable(open(context, "planner"))
     Column(itemModifier) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (compact) Spacer(GlanceModifier.width(0.dp).height(24.dp))
             Text(p.todo.title, style = style(14.sp, text), modifier = GlanceModifier.defaultWeight(), maxLines = 1)
             Spacer(GlanceModifier.width(8.dp))
             if (compact || (wide && !largeText)) p.figure()?.let { Text(it, style = style(13.sp, text, FontWeight.Medium), maxLines = 1) }

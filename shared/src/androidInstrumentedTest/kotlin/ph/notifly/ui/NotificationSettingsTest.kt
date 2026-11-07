@@ -112,7 +112,9 @@ class NotificationSettingsTest {
         compose.onNodeWithText("Friday").performClick()
         compose.waitUntil { model.state.value.notifications.summaryDay == 5 }
         compose.onNodeWithText("Daily notification time").performScrollTo().performClick()
-        compose.onAllNodes(hasSetTextAction())[0].performTextReplacement("20")
+        val is24Hour = android.text.format.DateFormat.is24HourFormat(
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext)
+        compose.onAllNodes(hasSetTextAction())[0].performTextReplacement(if (is24Hour) "20" else "8")
         compose.onAllNodes(hasSetTextAction())[1].performTextReplacement("15")
         compose.onNodeWithText("Save").performClick()
         compose.waitUntil { model.state.value.notifications.minuteOfDay == 1215 }

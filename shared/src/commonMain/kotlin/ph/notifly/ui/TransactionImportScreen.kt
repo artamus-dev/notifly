@@ -47,7 +47,7 @@ internal fun TransactionImportScreen(model: TransactionImportModel, demo: Boolea
     val wide = directive.maxHorizontalPartitions > 1 && total > 0 && !model.saving && model.importedCount == null
     val summary: LazyListScope.() -> Unit = {
         if (wide) item {
-            Text("$total transactions", style = MaterialTheme.typography.titleLarge)
+            Text("${transactionCount(total)}", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(Space.sm))
             Text("Import for review. Nothing counts toward your balance until you confirm it, except transfers between your accounts.")
         }
@@ -76,7 +76,7 @@ internal fun TransactionImportScreen(model: TransactionImportModel, demo: Boolea
         model.error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
         val imported = model.importedCount
         if (imported != null) item {
-            Text("$imported transactions imported for review. ${total - imported} duplicates skipped.", style = MaterialTheme.typography.titleMedium)
+            Text("${transactionCount(imported)} imported for review. ${total - imported} ${if (total - imported == 1) "duplicate" else "duplicates"} skipped.", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(Space.sm))
             Text("Imported transactions need your review before they count toward your balance, except transfers between your accounts.")
         }
@@ -90,7 +90,7 @@ internal fun TransactionImportScreen(model: TransactionImportModel, demo: Boolea
             item {
                 Text("Assign accounts", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(Space.sm))
-                Text("$total transactions · ${assignments.count { it.value != null }} / ${groups.size} accounts assigned")
+                Text("${transactionCount(total)} · ${assignments.count { it.value != null }} / ${groups.size} accounts assigned")
                 Spacer(Modifier.height(Space.sm))
                 Text("Choose once for each account in your file.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (activeAccounts.isEmpty()) Text("Create an account in Settings → Accounts first.", color = MaterialTheme.colorScheme.error)
@@ -113,7 +113,7 @@ internal fun TransactionImportScreen(model: TransactionImportModel, demo: Boolea
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
-    val actionLabel = if (model.importedCount != null) "Review transactions" else "Import $total transactions"
+    val actionLabel = if (model.importedCount != null) "Review transactions" else "Import ${transactionCount(total)}"
     val enabled = model.importedCount != null || (valid && !files.busy && !demo)
     val act = { if (model.importedCount != null) onReview() else model.import(assignments) }
     val form: @Composable () -> Unit = {

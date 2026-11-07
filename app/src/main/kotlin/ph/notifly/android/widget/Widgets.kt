@@ -310,8 +310,9 @@ internal fun Captures(all: List<WidgetCapture>, quiet: Boolean) {
     Frame(GlanceTheme.colors.surface, GlanceModifier.padding(start = 16.dp, end = 16.dp,
         top = if (context.resources.configuration.fontScale > 1.15f) 8.dp else 12.dp, bottom = 4.dp)
         .clickable(open(context, if (pending > 0) "transactions?filter=review" else "transactions"))) {
-        Row(GlanceModifier.fillMaxWidth().height(28.dp),
+        Row(GlanceModifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically) {
+            Spacer(GlanceModifier.width(0.dp).height(28.dp))
             Text("Today", style = style(if (wide) 16.sp else 14.sp, GlanceTheme.colors.onSurface, FontWeight.Medium), modifier = GlanceModifier.defaultWeight(), maxLines = 1)
             if (all.isNotEmpty()) {
                 if (wide) {
@@ -344,8 +345,9 @@ internal fun Captures(all: List<WidgetCapture>, quiet: Boolean) {
                 }
                 val sign = when (row.type) { TransactionType.INCOME -> "+"; TransactionType.EXPENSE -> "−"; TransactionType.TRANSFER -> "" }
                 // End inset keeps amounts clear of the list's scrollbar.
-                Row(GlanceModifier.fillMaxWidth().height(if (stacked && metadata) 72.dp else if (stacked) 64.dp else 56.dp).padding(end = 6.dp).clickable(open(context, row.route)),
+                Row(GlanceModifier.fillMaxWidth().padding(end = 6.dp).clickable(open(context, row.route)),
                     verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(GlanceModifier.width(0.dp).height(if (stacked && metadata) 72.dp else if (stacked) 64.dp else 56.dp))
                     StatusMark(row.confirmed, 20.dp)
                     Spacer(GlanceModifier.width(12.dp))
                     Column(GlanceModifier.defaultWeight()) {
@@ -450,7 +452,8 @@ internal fun Bills(dues: List<WidgetDue>, today: LocalDate, quiet: Boolean) {
     }
     Frame(GlanceTheme.colors.surface, GlanceModifier.padding(start = 16.dp, end = 16.dp,
         top = if (context.resources.configuration.fontScale > 1.15f) 8.dp else 12.dp, bottom = 4.dp).clickable(open(context, "bills"))) {
-        Row(GlanceModifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(GlanceModifier.width(0.dp).height(28.dp))
             Text("Due soon", style = style(if (size.width < 180.dp) 14.sp else 16.sp, GlanceTheme.colors.onSurface, FontWeight.Medium), modifier = GlanceModifier.defaultWeight(), maxLines = 1)
             if (size.width >= 250.dp) Text("Next 5 days", style = style(12.sp, muted))
         }
@@ -464,8 +467,9 @@ internal fun Bills(dues: List<WidgetDue>, today: LocalDate, quiet: Boolean) {
         }
         LazyColumn(GlanceModifier.fillMaxSize()) {
             items(dues, itemId = { "${it.route}|${it.name}|${it.dueOn}".hashCode().toLong() }) { due ->
-                Row(GlanceModifier.fillMaxWidth().height(if (stacked) 72.dp else 56.dp).padding(end = 6.dp).clickable(open(context, due.route)),
+                Row(GlanceModifier.fillMaxWidth().padding(end = 6.dp).clickable(open(context, due.route)),
                     verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(GlanceModifier.width(0.dp).height(if (stacked) 72.dp else 56.dp))
                     Column(GlanceModifier.defaultWeight()) {
                         Text(due.name, style = style(14.sp, GlanceTheme.colors.onSurface), maxLines = 1)
                         Text(dueLabel(due.dueOn, today) + if (due.owed) " · owed" else "", style = style(12.sp, dueColor(due, today), FontWeight.Medium), maxLines = 1)

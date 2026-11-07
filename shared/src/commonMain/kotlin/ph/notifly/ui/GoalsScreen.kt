@@ -171,7 +171,14 @@ private fun GoalDetailContent(model: GoalsModel, s: GoalsState, id: Long, animat
     var removingEntry by rememberSaveable { mutableStateOf<Long?>(null) }
     val cover by remember(id) { model.photo(id) }.collectAsState(null)
     val photo = rememberGoalPhoto(cover)
-    val status = s.status(id) ?: return
+    val read by model.readState.collectAsState()
+    val status = s.status(id)
+    if (status == null) {
+        if (s.loaded && !read.failed) EmptyState("This goal is gone.", "It may have been deleted.", Modifier.fillMaxSize()) {
+            FilledTonalButton(onClick = { model.navigate("goals") }) { Text("Back to Goals") }
+        }
+        return
+    }
     val goal = status.goal
     val hidden = s.hideAmounts
     val history = s.history(id)

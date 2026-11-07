@@ -9,6 +9,7 @@ import android.graphics.Canvas
 import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
+import android.widget.TextView
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.glance.GlanceId
@@ -28,14 +29,18 @@ import org.junit.runner.RunWith
 /** Captures actual RemoteViews with the synthetic picker fixtures; never reads ledger data. */
 @RunWith(AndroidJUnit4::class)
 class GoalWidgetPreviewTest {
+    @Test fun capturePickerPreviews() = capturePreviews(listOf(1f, 1.3f))
+
+    @Test fun captureDoubleFontRows() = capturePreviews(listOf(2f), setOf("captures", "bills", "planner"))
+
     @OptIn(androidx.glance.ExperimentalGlanceApi::class)
-    @Test fun capturePickerPreviews() = runBlocking {
+    private fun capturePreviews(scales: List<Float>, only: Set<String>? = null) = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val target = instrumentation.targetContext
         val output = File(target.getExternalFilesDir(null), "goal-widget-evidence").apply { mkdirs() }
         ActivityScenario.launch(MainActivity::class.java).use { host ->
             for ((theme, night) in listOf("light" to Configuration.UI_MODE_NIGHT_NO, "dark" to Configuration.UI_MODE_NIGHT_YES)) {
-                for (scale in listOf(1f, 1.3f)) {
+                for (scale in scales) {
                     val config = Configuration(target.resources.configuration).apply {
                         uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
                         fontScale = scale
@@ -43,6 +48,7 @@ class GoalWidgetPreviewTest {
                     val context = target.createConfigurationContext(config)
                     for ((name, source) in listOf("captures" to CapturesWidget(), "bills" to BillsWidget(), "budget" to BudgetWidget(),
                         "goal" to GoalWidget(), "goals" to GoalsWidget(), "planner" to PlannerWidget())) {
+                        if (only != null && name !in only) continue
                         val widget = object : GlanceAppWidget() {
                             override suspend fun provideGlance(context: Context, id: GlanceId) =
                             source.providePreview(context, AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN)
@@ -87,6 +93,28 @@ class GoalWidgetPreviewTest {
                                 host.onActivity {
                                     view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
                                     view.layout(0, 0, width, height)
+                                    if (scale == 2f) {
+                                        val labels = descendants(view).filterIsInstance<TextView>()
+                                            .filter { it.visibility == View.VISIBLE && it.width > 0 && it.height > 0 && it.text.isNotEmpty() }
+                                        check(labels.isNotEmpty()) { "$name $sizeName: no rendered text" }
+                                        for (label in labels) {
+                                            val layout = checkNotNull(label.layout)
+                                            val lineBottom = layout.getLineBottom(layout.lineCount - 1) + label.compoundPaddingTop
+                                            check(lineBottom + label.compoundPaddingBottom <= label.height) {
+                                                "$name $sizeName $theme: '${label.text}' needs $lineBottom, height=${label.height}"
+                                            }
+                                            var bottom = lineBottom + label.top
+                                            var parent = label.parent
+                                            // A list viewport may clip a partially visible item; its own row must not clip text.
+                                            while (parent is View && parent !is AdapterView<*> && parent !== view) {
+                                                check(bottom <= parent.height) {
+                                                    "$name $sizeName $theme: '${label.text}' clipped by ${parent.javaClass.simpleName}: $bottom/${parent.height}"
+                                                }
+                                                bottom += parent.top
+                                                parent = parent.parent
+                                            }
+                                        }
+                                    }
                                     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                                     view.draw(Canvas(bitmap))
                                     File(output, "$name-$sizeName-$theme-$scale.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
