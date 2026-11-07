@@ -15,6 +15,7 @@ import ph.notifly.domain.source.NotificationTransactionSource
 import ph.notifly.domain.source.TransactionSource
 
 actual val androidModule: Module = module {
+    single<ph.notifly.domain.repository.ServerSync> { ph.notifly.data.local.AndroidServerSync(androidContext(), get<AppDatabase>()).apply { start() } }
     single { ph.notifly.data.local.InstalledApps(get(), get()) }
     single<ph.notifly.domain.repository.AllowListRepository> {
         ph.notifly.data.repository.AllowListRepositoryImpl(get<AppDatabase>().allowedAppDao(), get<ph.notifly.data.local.InstalledApps>().packages)

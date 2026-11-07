@@ -44,6 +44,111 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 
 ## Open
 
+### KI-043: Restoring a backup disconnects the self-hosted server
+
+- **Status:** Open
+- **Severity:** Medium
+- **Area:** sync
+- **Affects:** Self-hosted server sync (unreleased) after Settings backup restore
+- **Found:** 2026-11-07
+- **Tracking:** none
+
+**Symptoms:** After a restore the server shows "Not paired"; pairing again registers a new device. On a managed server the old primary device cannot be revoked, so the new device stays secondary and cannot upload.
+
+**Cause:** A restored database rolls back the change-id sequence the server relies on, so `AppBackup.replace` deletes the sync credential (`AndroidServerSync.forgetCredential`). The old device's rows stay on the server.
+
+**Workaround:** Pair again. On a managed server, the shared ledger keeps the old primary's data until the server supports reassigning the primary.
+
+### KI-042: Self-hosted sync does not download server-side entries
+
+- **Status:** Open
+- **Severity:** Low
+- **Area:** sync
+- **Affects:** Self-hosted server sync (unreleased)
+- **Found:** 2026-11-07
+- **Tracking:** none
+
+**Symptoms:** Entries that exist only on the server never appear in the app. Sync is upload-only.
+
+**Cause:** The app only uploads its `pending_changes` queue (`AndroidServerSync.kt`). Download belongs to the planned v2 shared ledger.
+
+**Workaround:** None. Record entries in the app.
+
+### KI-041: Only PHP transactions sync to the self-hosted server
+
+- **Status:** Open
+- **Severity:** Low
+- **Area:** sync
+- **Affects:** Self-hosted server sync (unreleased), transactions in other currencies
+- **Found:** 2026-11-07
+- **Tracking:** none
+
+**Symptoms:** Confirmed transactions in a currency other than PHP never reach the server.
+
+**Cause:** First pair queues only confirmed `PHP` rows, and a row that is no longer a confirmed PHP transaction is sent as a delete (`AndroidServerSync.kt`).
+
+**Workaround:** None.
+
+### KI-040: Long titles or categories stay queued and never reach the server
+
+- **Status:** Open
+- **Severity:** Low
+- **Area:** sync
+- **Affects:** Self-hosted server sync (unreleased), titles over 1000 characters or categories over 200
+- **Found:** 2026-11-07
+- **Tracking:** none
+
+**Symptoms:** Sync reports that some transactions exceed server limits and stay queued. Other changes still upload.
+
+**Cause:** The server rejects these lengths (and amounts above 2^53 − 1), so `AndroidServerSync.sync` skips those entries without acknowledging them.
+
+**Workaround:** Shorten the title or category, then sync again.
+
+### KI-039: A changed server certificate needs disconnect and pair again
+
+- **Status:** Open
+- **Severity:** Medium
+- **Area:** sync
+- **Affects:** Self-hosted server sync (unreleased), after the server's certificate or key is replaced
+- **Found:** 2026-11-07
+- **Tracking:** none
+
+**Symptoms:** Sync fails with a certificate mismatch and stays failed.
+
+**Cause:** The app pins the server certificate's SPKI fingerprint confirmed at pairing (`PinnedTrustManager` in `ServerHttp.kt`); there is no re-trust flow.
+
+**Workaround:** In Settings, disconnect from the server, then pair again and confirm the new fingerprint. Check it against the server's own display first.
+
+### KI-038: Self-hosted sync runs only while the app process is alive
+
+- **Status:** Open
+- **Severity:** Medium
+- **Area:** sync
+- **Affects:** Self-hosted server sync (unreleased)
+- **Found:** 2026-11-07
+- **Tracking:** none
+
+**Symptoms:** Changes made while the app is closed or killed do not reach the server until the app is opened again.
+
+**Cause:** `AndroidServerSync` uploads on queue changes and every 30 s in-process. No `JobScheduler` or WorkManager job exists yet.
+
+**Workaround:** Open the app to flush the queue.
+
+### KI-037: The server URL must be typed; there is no mDNS discovery
+
+- **Status:** Open
+- **Severity:** Low
+- **Area:** sync
+- **Affects:** Self-hosted server sync (unreleased), Settings > Self-hosted server
+- **Found:** 2026-11-07
+- **Tracking:** none
+
+**Symptoms:** The app does not find servers on the network. The person enters the HTTPS URL by hand.
+
+**Cause:** Discovery is not implemented in the app. LAN IPs can change, so the URL may need updating.
+
+**Workaround:** Type the server's `https://host:port` address as the server shows it.
+
 ### KI-036: Automatic to-do matches cannot be excluded individually
 
 - **Status:** Open

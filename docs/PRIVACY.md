@@ -22,7 +22,9 @@ information and how you can control it.
 Notifly stores your financial records on your device. You do not need to create
 a Notifly login account or provide bank login credentials. Financial "accounts"
 within the app are records you manage, not accounts with an online Notifly service.
-The current build does not provide cloud authentication or transaction sync.
+The current build has no hosted cloud account or sync service. If you pair with your
+own self-hosted Notifly server, the app sends only confirmed transaction fields to
+that server as described below.
 
 Notification capture is an Android feature. iOS does not allow Notifly to read
 other apps' notifications. There is currently no released iOS app; any future
@@ -44,10 +46,35 @@ reminders and widgets. Capture and import generally create items requiring your
 review before they affect the headline balance; transfers between your own
 accounts are an exception.
 
-The current build may keep a local queue of confirmed transaction changes,
-including deletion records, but does not deliver that queue to a cloud service.
-Any future cloud connection will require a new disclosure and opt-in before
-financial records are uploaded.
+The app may keep a local queue of confirmed transaction changes, including
+deletion records. Only if you pair with a self-hosted server (Settings >
+Self-hosted server), Notifly sends confirmed transaction titles, amounts,
+currency, type, category, date and transfer fee to the server you enter. That
+server is your own: its owner receives the data, not the app developer. Account
+ids, notes, notification text, capture ids, images, drafts and unconfirmed
+transactions are not sent. When you first pair, all your confirmed transactions
+are queued for upload.
+
+The connection uses HTTPS only. Before you pair, Notifly contacts the server
+without sending any secret and shows its certificate fingerprint for you to
+compare with the one on the server. After you confirm, Notifly accepts only that
+certificate, so the data is encrypted in transit and cannot be read or
+redirected by others on the network. If the server's certificate changes, sync
+stops and you must pair again. The server stores accepted records encrypted at
+rest, but its owner holds the key and can read them: sync is not end-to-end
+encrypted. The owner controls access, backups and deletion; revoking a device
+stops future access but keeps records already received. Disconnecting in the app
+removes the stored credential from your phone but does not remove the server
+registration or the records already on the server; ask the server's owner to
+delete them. The local queue retries after network or approval failures and
+keeps changes until the server acknowledges them.
+
+The device token, certificate pin, server address and server identity are
+encrypted with Android Keystore-backed AES-GCM in app-private storage and
+excluded from Android backup. Pairing codes are used only to pair and are not
+retained. The self-hosted server receives your network address, device details,
+sync requests and confirmed transaction fields. Notifly does not send this sync
+data to the app developer.
 
 ## 3. Android notification access and installed apps
 
@@ -240,7 +267,8 @@ Notifly uses app-private storage and offers an optional PIN and platform
 biometric unlock. The PIN is stored as a salted hash, not readable text.
 Biometric checks are handled by Android; Notifly does not receive or store your
 fingerprint or facial template. On Android, SQLCipher encrypts the local database, and Keystore-backed AES-GCM
-encrypts app preferences and saved budget-widget settings. Storage encryption
+encrypts app preferences, saved budget-widget settings and the self-hosted
+server connection (token, certificate pin and address). Storage encryption
 does not require app unlock, so notification capture continues in the
 background. It protects stored files, not data already available to a
 compromised running app. Uninstalling or clearing app data removes access to
@@ -253,7 +281,8 @@ These protections cannot prevent someone photographing the screen or every
 action by a privileged accessibility service. Protect your device and CSV exports.
 No storage or transmission method can guarantee absolute security.
 
-Catalog/model downloads and configured Sentry transmissions use HTTPS.
+Catalog/model downloads, configured Sentry transmissions and the self-hosted
+server connection use HTTPS. The app never uses plain HTTP for your server.
 Remote providers may process information outside your country.
 The developer's Sentry service region is [CONFIRMED REGION]; applicable
 international-transfer safeguards are [CONFIRMED ARRANGEMENTS, WHERE REQUIRED].
