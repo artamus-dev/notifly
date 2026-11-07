@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
     <application>
         <!-- Matches the app manifest; without it SentryInitProvider crashes the test process on a missing DSN. -->
         <meta-data android:name="io.sentry.auto-init" android:value="false" />

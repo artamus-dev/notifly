@@ -125,6 +125,7 @@ object AppBackup {
         if (!staged.database.renameTo(target)) return false
         listOf("-wal", "-shm", "-journal").forEach { File(target.path + it).delete() }
         EncryptedDatabase.delete(staged.database)
+        AndroidServerSync.forgetCredential(context)
         return true
     }
 

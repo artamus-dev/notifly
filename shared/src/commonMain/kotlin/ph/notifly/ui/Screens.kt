@@ -1694,6 +1694,9 @@ fun SettingsScreen(
     val source = org.koin.compose.koinInject<ph.notifly.domain.source.TransactionSource>()
     val connection by source.connection.collectAsState()
     val uriHandler = LocalUriHandler.current
+    val serverSync = org.koin.compose.getKoin().getOrNull<ph.notifly.domain.repository.ServerSync>()
+    var showServerSync by remember { mutableStateOf(false) }
+    if (showServerSync && serverSync != null) ServerSyncSettings(serverSync) { showServerSync = false }
 
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = Space.lg),
@@ -1702,6 +1705,7 @@ fun SettingsScreen(
     ) {
         item {
             SettingsGroup {
+                if (!demo && serverSync != null) SettingsRow("Self-hosted server", "Sync confirmed transactions", onClick = { showServerSync = true })
                 val listening = permissionAvailable && connection == "Connected"
                 SettingsRow(
                     "Permissions",

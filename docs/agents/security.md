@@ -135,6 +135,21 @@ that enforces it. Each line gives the control, where it lives, and why it exists
   after the file picker, honoring the same persistent lockout. Cancellation or unreadable PIN
   state must not disclose or replace data. CSV remains plaintext by explicit user choice.
 - Every PendingIntent uses `FLAG_IMMUTABLE`.
+- Self-hosted sync (Settings > Self-hosted server) sends only the confirmed PHP fields in
+  `SyncTransaction`. On first pair all confirmed PHP rows are queued; a queue entry is
+  acknowledged only after the server's 200, so a failure keeps it.
+- Transport is HTTPS only; `usesCleartextTraffic=false` stays. `ServerHttp` first calls
+  `GET /api/discovery` with no secret, records the presented certificate and shows its SPKI
+  SHA-256 fingerprint (first 96 bits). The person compares it with `notifly pair` or the server
+  dashboard before confirming. Pairing and every later request use `PinnedTrustManager`, which
+  accepts only that SPKI, and pairing also checks the server id. The pin replaces hostname
+  verification because LAN addresses change. A mismatch keeps the queue and shows an error;
+  after a server certificate change the person must pair again.
+- The device token, pin, URL and server identity are AES-256-GCM encrypted with the Android
+  Keystore key (`StorageEncryption`) in `noBackupFilesDir/server-connection.v2`, outside backups,
+  and never logged. `ServerHttp` disables redirects and caps responses at 1 MiB.
+- The server stores the data encrypted at rest (SQLCipher-compatible ChaCha20 cipher, key held by
+  its owner), but the owner can read it. Sync is not end-to-end encrypted.
 - The Sentry DSN is in the APK by design; it only permits submitting events. Abuse is limited
   to junk crash reports, handled with Sentry rate limits and inbound filters.
 

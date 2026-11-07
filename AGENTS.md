@@ -57,7 +57,8 @@ Notifications are parsed on-device only from explicitly allowed apps.
   `docs/agents/security.md` first; it lists the deliberate controls and where they live.
 - Transaction-type semantics (expense vs transfer, cards, installments, bills, debts, goals):
   `docs/RECORDING_GUIDE.md`; update it when that behaviour changes.
-- Release work: read `docs/PLAY_STORE.md`. Genuine cloud authentication and sync
-  remain unconfigured; local queue activity is not evidence of delivered sync.
+- Release work: read `docs/PLAY_STORE.md`. Self-hosted LAN sync exists
+  (`AndroidServerSync`, `ServerHttp`; contract: server repo `docs/PROTOCOL.md`). Queue
+  activity alone is not delivery; only a server 200 is. Hosted cloud sync is unconfigured.
 - Issues (Jira project `NOT`): `docs/agents/issue-tracker.md`; labels: `docs/agents/triage-labels.md`;
   domain terminology/ADRs: `docs/agents/domain.md`.

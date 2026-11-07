@@ -48,6 +48,7 @@ class NotiflyApplication : Application(), KoinComponent {
             properties(mapOf("debug" to BuildConfig.DEBUG))
             modules(sharedModule, androidModule)
         }
+        scope.launch { getKoin().get<ph.notifly.domain.repository.ServerSync>() }
         val scheduler = getSystemService(android.app.job.JobScheduler::class.java)
         scheduler.schedule(android.app.job.JobInfo.Builder(1,
             android.content.ComponentName(this, ph.notifly.android.service.CaptureMaintenanceService::class.java))
