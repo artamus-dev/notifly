@@ -56,6 +56,7 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.sqlcipher)
             implementation(libs.androidx.activity.compose)
+            implementation(libs.androidx.navigationevent)
             implementation(compose.preview)
             implementation(libs.koin.android)
             implementation(libs.sentry.android)
