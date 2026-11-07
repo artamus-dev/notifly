@@ -366,7 +366,7 @@ private fun GoalsSlide(g: YearGoals, hidden: Boolean, animated: Boolean) {
                                 modifier = hiddenMoneyModifier(hidden))
                         }
                         LinearProgressIndicator(progress = { fraction * entrance }, modifier = Modifier.fillMaxWidth(),
-                            color = MaterialTheme.accents.confirmed, trackColor = scheme.surfaceContainerHighest)
+                            color = scheme.primary, trackColor = scheme.surfaceContainerHighest)
                     }
                 }
             }

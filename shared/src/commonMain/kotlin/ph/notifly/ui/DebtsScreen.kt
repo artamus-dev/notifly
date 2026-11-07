@@ -497,19 +497,21 @@ private fun LinkSheet(model: DebtsModel, s: DebtsState, status: DebtStatus, onDi
 @Composable
 private fun CreditDialog(title: String, confirmLabel: String, t: Transaction, initialMinor: Long, hidden: Boolean,
                          onDismiss: () -> Unit, onConfirm: (Long) -> Unit) {
-    var amount by rememberSaveable(t.id) { mutableStateOf(amountText(initialMinor.coerceIn(1, t.amountMinor))) }
+    var amount by rememberSaveable(t.id, hidden) { mutableStateOf(if (hidden) "" else amountText(initialMinor.coerceIn(1, t.amountMinor))) }
+    var edited by rememberSaveable(t.id, hidden) { mutableStateOf(false) }
     val minor = parseAmountMinor(amount)
     val error = when {
         minor == null || minor <= 0 -> "Enter an amount above zero."
         minor > t.amountMinor -> if (hidden) "Enter at most the transaction amount." else "Enter at most ${money(t.amountMinor)}."
         else -> null
     }
-    val hint = error ?: if (hidden) null else "Up to ${money(t.amountMinor)}"
+    val showError = error != null && (edited || amount.isNotBlank())
+    val hint = if (showError) error else if (hidden) "Enter the amount to count. Hidden amounts stay hidden." else "Up to ${money(t.amountMinor)}"
     AlertDialog(onDismissRequest = onDismiss, title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Count all of ${t.title}, or only the part you agreed on.", style = MaterialTheme.typography.bodyMedium)
-                MoneyField(amount, { amount = it }, label = { Text("Amount to count") }, isError = error != null,
+                MoneyField(amount, { amount = it; edited = true }, label = { Text("Amount to count") }, isError = showError,
                     supportingText = hint?.let { { Text(it) } }, modifier = Modifier.fillMaxWidth())
             }
         },

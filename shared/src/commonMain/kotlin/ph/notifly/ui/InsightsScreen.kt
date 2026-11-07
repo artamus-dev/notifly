@@ -361,13 +361,25 @@ fun CategoryBreakdownScreen(model: CategoryBreakdownModel) {
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private fun CategoryBreakdownScreenContent(model: CategoryBreakdownModel) {
     val s by model.state.collectAsState()
     val growth = remember(s.start, s.end) { Animatable(0f) }
     LaunchedEffect(growth) { growth.animateTo(1f, tween(700, easing = EmphasizedDecelerate)) }
     val start = s.start; val end = s.end; val today = s.today
-    if (!s.loaded) { CircularProgressIndicator(); return }
-    if (start == null || end == null || today == null) { Text("Category no longer exists."); return }
+    if (!s.loaded) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            LoadingIndicator(Modifier.semantics { contentDescription = "Loading category insights" })
+        }
+        return
+    }
+    val read by model.readState.collectAsState()
+    if (start == null || end == null || today == null) {
+        if (!read.failed) EmptyState("This category is gone.", "It may have been deleted.", Modifier.fillMaxSize()) {
+            FilledTonalButton(onClick = { model.navigate("insights") }) { Text("Back to Stats") }
+        }
+        return
+    }
     val days = start.daysUntil(end) + 1
     val span = if (end == today && days in INSIGHT_WINDOWS) "the last $days days" else "${shortDate(start)} – ${shortDate(end)}"
     val compared = s.previousStart?.let { p -> "${shortDate(p)} – ${shortDate(minOf(p.plus(days - 1, DateTimeUnit.DAY), start.minus(1, DateTimeUnit.DAY)))}" } ?: "the span before"
@@ -475,6 +487,8 @@ private fun YearCard(years: List<Int>, confirmed: Int, today: LocalDate, open: (
 }
 
 internal fun shortDate(date: LocalDate) = "${date.month.name.take(3).lowercase().replaceFirstChar { it.uppercase() }} ${date.day}"
+
+internal fun dateWithYear(date: LocalDate) = "${shortDate(date)} ${date.year}"
 
 /** Display-only ratio for progress bars; money itself stays in Long. */
 internal fun ratio(part: Long, whole: Long) = if (whole <= 0L) 0f else

@@ -47,7 +47,7 @@ class TransactionEditorControlsTest {
         compose.runOnIdle { assertEquals(2L, selected) }
     }
 
-    @Test fun largeTextDateAndTimeRemainInOneScrollableRow() {
+    @Test fun largeTextDateAndTimeStackAndRemainReachable() {
         compose.setContent {
             NotiflyTheme {
                 val density = LocalDensity.current
@@ -56,11 +56,11 @@ class TransactionEditorControlsTest {
                 }
             }
         }
-        compose.onNodeWithText("2026-10-03").assertIsDisplayed()
-        compose.onNodeWithText("Time").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Oct 3 2026").assertIsDisplayed()
+        compose.onNodeWithText("Time").assertIsDisplayed()
         val date = compose.onNodeWithText("Date").fetchSemanticsNode().boundsInRoot
         val time = compose.onNodeWithText("Time").fetchSemanticsNode().boundsInRoot
-        assertEquals(date.top, time.top)
+        assertTrue(time.top > date.bottom)
     }
 
     @Test fun cancellingDatePickerLeavesValuesUnchangedInLightTheme() = datePickerCancel(ThemeMode.LIGHT, 1f)

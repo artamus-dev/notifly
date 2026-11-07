@@ -326,11 +326,11 @@ fun NotiflyApp(
                 }
             },
             "accounts" to { onBack ->
-                val m = viewModel(key = "settings-pane-accounts") { LedgerSettingsModel(ledger, apps) }; Events(m, handle)
+                val m = viewModel(key = "settings-pane-accounts") { LedgerSettingsModel(ledger, apps, preferences = preferences) }; Events(m, handle)
                 AppDestination("Accounts", snackbar, onBack = onBack, maxWidth = FormWidth) { AccountsScreen(m) }
             },
             "categories" to { onBack ->
-                val m = viewModel(key = "settings-pane-categories") { LedgerSettingsModel(ledger, apps) }; Events(m, handle)
+                val m = viewModel(key = "settings-pane-categories") { LedgerSettingsModel(ledger, apps, preferences = preferences) }; Events(m, handle)
                 AppDestination("Categories", snackbar, onBack = onBack, maxWidth = FormWidth) { CategoriesScreen(m) }
             },
             "budgets" to { onBack ->
@@ -342,7 +342,7 @@ fun NotiflyApp(
                 AppDestination("Pay schedule", snackbar, onBack = onBack, sticky = true, maxWidth = FormWidth) { PayScheduleScreen(m) }
             },
             "account-review" to { onBack ->
-                val m = viewModel(key = "settings-pane-account-review") { LedgerSettingsModel(ledger, apps, transactions) }; Events(m, handle)
+                val m = viewModel(key = "settings-pane-account-review") { LedgerSettingsModel(ledger, apps, transactions, preferences) }; Events(m, handle)
                 AppDestination("Assign accounts", snackbar, onBack = onBack, maxWidth = FormWidth) { AccountReviewScreen(m) }
             },
             "allow-list" to { onBack ->
@@ -654,11 +654,11 @@ fun NotiflyApp(
                 }
                 composable("accounts") { settingsPaneBodies.getValue("accounts").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
                 composable("account/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
-                    val m = viewModel { LedgerSettingsModel(ledger, apps) }; Events(m, handle)
+                    val m = viewModel { LedgerSettingsModel(ledger, apps, preferences = preferences) }; Events(m, handle)
                     AppDestination("Account details", snackbar, maxWidth = FormWidth, sticky = true, onBack = { nav.popBackStack() }) { AccountEditorScreen(m, it.arguments?.read { getLong("id") } ?: 0L) } }
                 composable("categories") { settingsPaneBodies.getValue("categories").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
                 composable("category/{id}/{type}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
-                    val m = viewModel { LedgerSettingsModel(ledger, apps) }; Events(m, handle)
+                    val m = viewModel { LedgerSettingsModel(ledger, apps, preferences = preferences) }; Events(m, handle)
                     AppDestination("Category details", snackbar, maxWidth = FormWidth, sticky = true, onBack = { nav.popBackStack() }) {
                         CategoryEditorScreen(m, it.arguments?.read { getLong("id") } ?: 0L,
                             ph.notifly.domain.model.TransactionType.valueOf(it.arguments?.read { getString("type") } ?: "EXPENSE")) } }

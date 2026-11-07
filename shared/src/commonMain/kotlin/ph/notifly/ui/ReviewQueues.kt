@@ -109,7 +109,7 @@ fun AccountReviewScreen(model: LedgerSettingsModel) {
     val locked = LocalAppLocked.current
     LaunchedEffect(locked) { if (locked) discardId = null }
     ReadContent(model, Modifier.fillMaxSize()) {
-        ReviewQueue(s.drafts.map { ReviewQueueItem(it.id, it.title, "${money(it.amountMinor)} · ${it.type.name.lowercase().replaceFirstChar { c -> c.uppercase() }}" +
+        ReviewQueue(s.drafts.map { ReviewQueueItem(it.id, it.title, "${if (s.hideAmounts) "Amount hidden" else money(it.amountMinor)} · ${it.type.name.lowercase().replaceFirstChar { c -> c.uppercase() }}" +
             (it.accountHint?.let { hint -> " · Ending $hint" } ?: "")) }, busy,
             "Long-press to select drafts. Assignment confirms income/expense drafts using Other category. Transfers and matching reference groups need individual review.",
             "No drafts need account assignment.", open = { model.navigate("draft/$it") }, rowActions = { row ->

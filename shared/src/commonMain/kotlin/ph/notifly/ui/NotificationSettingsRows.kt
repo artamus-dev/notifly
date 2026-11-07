@@ -23,10 +23,10 @@ import ph.notifly.domain.model.NotificationSettings
 import ph.notifly.ui.theme.Space
 
 /** Settings-list subtitle: blocked state, how many of the six reminder types are on, and the daily time when it applies. */
-internal fun notificationSummary(billReminderDays: Int?, settings: NotificationSettings, allowed: Boolean): String {
+internal fun notificationSummary(billReminderDays: Int?, settings: NotificationSettings, allowed: Boolean, is24Hour: Boolean = true): String {
     val on = listOf(billReminderDays != null, settings.reviewReminders, settings.goalReminders, settings.captureAlerts,
         settings.budgetAlerts, settings.weeklySummary).count { it }
-    val time = "${(settings.minuteOfDay / 60).toString().padStart(2, '0')}:${(settings.minuteOfDay % 60).toString().padStart(2, '0')}"
+    val time = formatTime("${settings.minuteOfDay / 60}:${settings.minuteOfDay % 60}", is24Hour)
     // Only routine review, budget and summary notifications use the chosen time; bills and goals keep a fixed hour.
     val timed = settings.reviewReminders || settings.budgetAlerts || settings.weeklySummary
     return when {
@@ -90,11 +90,12 @@ internal fun NotificationSettingsRows(
     if (settings.weeklySummary) NotificationChoiceRow("Summary day", settings.summaryDay, (1..7).toList(),
         { listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")[it - 1] }, day)
     var showTime by remember { mutableStateOf(false) }
-    val timeText = "${(settings.minuteOfDay / 60).toString().padStart(2, '0')}:${(settings.minuteOfDay % 60).toString().padStart(2, '0')}"
+    val is24Hour = is24HourClock()
+    val timeText = formatTime("${settings.minuteOfDay / 60}:${settings.minuteOfDay % 60}", is24Hour)
     SettingsRow("Daily notification time", "$timeText · Up to one review, budget or summary notification per day. Android may deliver later.",
         onClick = { showTime = true })
     if (showTime) {
-        val picker = rememberTimePickerState(settings.minuteOfDay / 60, settings.minuteOfDay % 60, is24Hour = true)
+        val picker = rememberTimePickerState(settings.minuteOfDay / 60, settings.minuteOfDay % 60, is24Hour = is24Hour)
         TimePickerDialog(onDismissRequest = { showTime = false }, title = { Text("Daily notification time") },
             confirmButton = { TextButton(onClick = { time(picker.hour * 60 + picker.minute); showTime = false }) { Text("Save") } },
             dismissButton = { TextButton(onClick = { showTime = false }) { Text("Cancel") } },

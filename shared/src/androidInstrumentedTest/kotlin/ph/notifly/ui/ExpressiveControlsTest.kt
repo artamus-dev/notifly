@@ -244,7 +244,7 @@ class ExpressiveControlsTest {
         compose.onNode(hasContentDescription("SM Supermarket", substring = true) and hasContentDescription("₱2,450.50", substring = true))
             .performTouchInput { longClick() }
         compose.onNodeWithContentDescription("Delete selected transactions").performClick()
-        compose.onNodeWithText("Delete 1 transactions?").assertExists()
+        compose.onNodeWithText("Delete 1 transaction?").assertExists()
         compose.onNodeWithText("Cancel").performClick()
         compose.onNode(hasContentDescription("SM Supermarket", substring = true)).assertExists()
     }

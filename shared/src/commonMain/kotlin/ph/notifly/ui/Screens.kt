@@ -477,7 +477,7 @@ private fun HomeGoalRow(status: GoalStatus, hidden: Boolean, animated: Boolean, 
             Text("$percent%", style = MaterialTheme.typography.titleSmall.tabular())
         }
         LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth().padding(top = Space.xs).height(4.dp),
-            color = MaterialTheme.accents.confirmed, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest, drawStopIndicator = {})
+            color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest)
     }
 }
 
@@ -1016,7 +1016,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.md)) {
                 Text("A bill occurrence takes one compatible review expense. Select one row; resolve duplicate groups individually. Linking confirms the expense and marks the occurrence paid.")
                 if (choices.isEmpty()) Text("No compatible bill occurrence for this selection.")
-                else ChoiceField("Bill", bill?.name ?: "Choose a bill", choices, label = { "${it.name} · ${it.nextDue}" }) {
+                else ChoiceField("Bill", bill?.name ?: "Choose a bill", choices, label = { bill -> "${bill.name} · ${bill.nextDue?.let { dateWithYear(it) }.orEmpty()}" }) {
                     chosenId = it.id; chosenDue = it.nextDue?.toString()
                 }
             } }, confirmButton = { TextButton(enabled = bill != null && transaction != null && !batchBusy, onClick = {
@@ -1061,7 +1061,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
     ) }
     if (confirmBulkDelete) AlertDialog(
         onDismissRequest = { confirmBulkDelete = false },
-        title = { Text("Delete ${selectedRows.size} transactions?") },
+        title = { Text("Delete ${transactionCount(selectedRows.size)}?") },
         text = { Text("This action cannot be undone.") },
         confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), enabled = !batchBusy, onClick = {
             model.deleteAll(selectedRows) { selectedIds = emptySet() }
@@ -1161,7 +1161,7 @@ internal fun DateTimeFields(date: String, time: String, onDate: (String) -> Unit
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val dateField: @Composable (Modifier) -> Unit = { modifier -> OutlinedTextField(
-            value = date, onValueChange = {}, readOnly = true, label = { Text("Date") },
+            value = runCatching { LocalDate.parse(date) }.getOrNull()?.let { dateWithYear(it) } ?: date, onValueChange = {}, readOnly = true, label = { Text("Date") },
             isError = dateError != null, supportingText = (dateError ?: note)?.let { { Text(it) } },
             trailingIcon = { IconTooltip("Choose date") { IconButton(onClick = { showDate = true }) {
                 Icon(painterResource(Res.drawable.symbol_calendar_today), contentDescription = "Choose date")
@@ -1602,7 +1602,9 @@ internal fun localDateTimeLabel(instant: Instant, is24Hour: Boolean, zone: TimeZ
     return "${shortDate(local.date)}, ${local.date.year}, ${formatTime("${local.hour}:${local.minute}", is24Hour)}"
 }
 
-private fun formatTime(value: String, is24Hour: Boolean): String {
+internal fun transactionCount(count: Int) = "$count ${if (count == 1) "transaction" else "transactions"}"
+
+internal fun formatTime(value: String, is24Hour: Boolean): String {
     val parts = value.split(":")
     val hour = parts.getOrNull(0)?.toIntOrNull() ?: return value
     val minute = parts.getOrNull(1)?.toIntOrNull() ?: return value
@@ -1748,7 +1750,7 @@ fun SettingsScreen(
         item { SettingsSection("Preferences") }
         item {
             SettingsGroup {
-                SettingsRow("Notifications", notificationSummary(s.billReminderDays, s.notifications, notificationsAllowed),
+                SettingsRow("Notifications", notificationSummary(s.billReminderDays, s.notifications, notificationsAllowed, is24HourClock()),
                     onClick = { model.navigate("notifications") })
                 SettingsRow("Look & feel", "${s.palette.name} · ${s.themeMode.name.lowercase().replaceFirstChar(Char::uppercase)}",
                     onClick = { model.navigate("appearance") })
@@ -1875,10 +1877,14 @@ internal fun BillReminderRow(days: Int?, notificationsAllowed: Boolean, requestN
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 fun BudgetsScreen(model: BudgetsModel) {
     val read by model.readState.collectAsState()
     val s = model.state.collectAsState().value ?: run {
-        if (read.failed) ReadErrorState(model::retryRead, Modifier.fillMaxSize()) else CircularProgressIndicator()
+        if (read.failed) ReadErrorState(model::retryRead, Modifier.fillMaxSize())
+        else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            LoadingIndicator(Modifier.semantics { contentDescription = "Loading budgets" })
+        }
         return
     }
     // Archived categories stay listed while they hold a budget, since it still counts toward the cap.
