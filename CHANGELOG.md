@@ -2,6 +2,22 @@
 
 Generated from published GitHub releases. Do not edit by hand.
 
+## [v0.15.0](https://github.com/artamus-dev/notifly/releases/tag/v0.15.0) — 2026-11-07
+
+<!-- Release notes generated using configuration in .github/release.yml at v0.15.0 -->
+
+## What's Changed
+### ✨ Features
+* feat(planner): link transfers to to-dos (NOT-12) by @bijsumatra in https://github.com/artamus-dev/notifly/pull/181
+* feat(sync): pair and sync with a self-hosted server over pinned HTTPS (NOT-0) by @bijsumatra in https://github.com/artamus-dev/notifly/pull/182
+### 🐛 Fixes
+* fix(widgets): unify styling and responsive layouts (NOT-0) by @bijsumatra in https://github.com/artamus-dev/notifly/pull/180
+* fix(ui): apply approved privacy and recovery polish (NOT-13) by @bijsumatra in https://github.com/artamus-dev/notifly/pull/183
+* fix(android): stop back-gesture crash after input removal (NOT-0) by @bijsumatra in https://github.com/artamus-dev/notifly/pull/184
+
+
+**Full Changelog**: https://github.com/artamus-dev/notifly/compare/v0.14.0...v0.15.0
+
 ## [v0.14.0](https://github.com/artamus-dev/notifly/releases/tag/v0.14.0) — 2026-11-05
 
 <!-- Release notes generated using configuration in .github/release.yml at v0.14.0 -->
