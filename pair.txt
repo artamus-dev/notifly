@@ -1,0 +1,5 @@
+Pairing code: [redacted, single use, expired]
+Valid once, for 10 minutes. Enter it in the notifly app.
+Server: [TEST] Evidence server (c41b9ff7-bc73-4def-84f9-69267916373f)
+Fingerprint: 4888 1957 F399 CFAE F0AB C138
+Check that the app shows this fingerprint before entering the code.

@@ -1,0 +1,66 @@
+{
+  "phases": [
+    {
+      "serial": "emulator-5580",
+      "phase": "pair",
+      "passed": true
+    },
+    {
+      "serial": "emulator-5580",
+      "phase": "blocked",
+      "passed": true
+    },
+    {
+      "serial": "emulator-5580",
+      "phase": "restore",
+      "passed": true
+    },
+    {
+      "serial": "emulator-5580",
+      "phase": "pinned",
+      "passed": true
+    },
+    {
+      "serial": "emulator-5580",
+      "phase": "upload",
+      "passed": true
+    },
+    {
+      "serial": "emulator-5580",
+      "phase": "unsafe",
+      "passed": true
+    },
+    {
+      "serial": "emulator-5582",
+      "phase": "pair",
+      "passed": true
+    },
+    {
+      "serial": "emulator-5582",
+      "phase": "blocked",
+      "passed": true
+    },
+    {
+      "serial": "emulator-5582",
+      "phase": "revoked",
+      "passed": true
+    },
+    {
+      "serial": "emulator-5580",
+      "phase": "delete",
+      "passed": true
+    }
+  ],
+  "passed": true,
+  "transport": "https, SPKI pinned",
+  "fingerprint": "49:09:38:BA:B5:E6:51:B9:09:55:0D:5D:F5:9B:F0:E7:26:C8:18:7F:9A:EC:5C:C3:C1:5F:70:5D:80:8B:48:1D",
+  "serverAssertions": [
+    "primary delivers confirmed rows",
+    "drafts and private fields excluded",
+    "unsafe money preserved locally",
+    "secondary blocked by primary policy",
+    "revocation enforced",
+    "revocation retains ledger",
+    "deletion delivered"
+  ]
+}

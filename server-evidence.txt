@@ -1,0 +1,39 @@
+== admin ledger (HTTPS)
+total 2
+{"id":"sync:4","title":"[TEST] Sync salary","amountMinor":1500000,"currency":"PHP","type":"INCOME","category":"Other","occurredAtMillis":1793995489554,"feeMinor":0,"source":"Primary sync","sourceId":"device:5f14698a-4718-44d7-a225-109e325b0db5"}
+{"id":"sync:3","title":"[TEST] Sync lunch","amountMinor":25075,"currency":"PHP","type":"EXPENSE","category":"Other","occurredAtMillis":1793995459604,"feeMinor":0,"source":"Primary sync","sourceId":"device:5f14698a-4718-44d7-a225-109e325b0db5"}
+== DB file header (first 16 bytes)
+total 220
+drwxr-xr-x    3 node     node          4096 Nov  6 20:02 .
+drwxr-xr-x    1 root     root          4096 Nov  6 20:02 ..
+-rw-r--r--    1 node     node          4096 Nov  6 20:02 notifly.db
+-rw-r--r--    1 node     node         32768 Nov  6 20:06 notifly.db-shm
+-rw-r--r--    1 node     node        173072 Nov  6 20:06 notifly.db-wal
+drwx------    2 node     node          4096 Nov  6 20:02 tls
+0000000 240 005 310     260 365   L 372   K 337 372 243 275   u 225   N
+0000020
+== open DB without key
+error: file is not a database
+== grep plaintext title in DB
+/data/notifly.db:0
+/data/notifly.db-shm:0
+/data/notifly.db-wal:0
+no plaintext match
+== plain HTTP request
+http_code=000
+exit=52
+== TLS handshake
+* using HTTP/1.x
+> GET /api/discovery HTTP/1.1
+< HTTP/1.1 200 OK
+== TLS session (openssl s_client)
+subject=CN=notifly server
+Verification error: unable to verify the first certificate
+New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384
+Protocol: TLSv1.3
+    Protocol  : TLSv1.3
+    Protocol  : TLSv1.3
+== presented cert SPKI SHA-256
+48881957F399CFAEF0ABC138779E98B0CE67B21D79A2DEF17A7A9C368CA03260
+== after container restart + cert rotation: ledger total
+2
