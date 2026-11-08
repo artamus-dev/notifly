@@ -28,7 +28,7 @@ class TransactionReuseTest {
         category = "Other", occurredAt = Clock.System.now(), sourceApp = "test.app", captureId = null, accountId = 1)
 
     @Test fun duplicateIsUnsavedManualEntryKeepsOpenDebtAndRestoresWithoutOverwritingOriginal() = runTest {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val h = harness()
         try {
             h.seed()
@@ -52,7 +52,9 @@ class TransactionReuseTest {
             assertNull(state.todoId)
             assertEquals(1, h.transactions.observeAll().first().size)
             editor.edit(title = "[TEST] copied lunch")
-            yield()
+            // Persist the edit before simulating destruction; yield() cannot drain a separate Main scheduler.
+            runCurrent()
+            assertEquals("[TEST] copied lunch", saved.loadEditorDraft("editor-draft")?.title)
             editor.viewModelScope.cancel()
             val restored = duplicate()
             assertEquals("[TEST] copied lunch", restored.state.value.title)

@@ -39,7 +39,8 @@ defaults:
 
 concurrency:
   group: docs-${{ github.ref }}
-  cancel-in-progress: true
+  # Let release-triggered deployments finish when both push and workflow_run fire.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   docs:
