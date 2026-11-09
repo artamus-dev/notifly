@@ -31,7 +31,7 @@ private fun spend(id: Long, minor: Long, on: String, categoryId: Long? = FUEL.id
 private fun todo(kind: TodoKind = TodoKind.CHECK, period: TodoPeriod = TodoPeriod.MONTHLY, startedOn: String = "2026-11-03",
                  repeats: Boolean = true, categoryId: Long? = null, accountId: Long? = null, count: Int? = null,
                  minEach: Long? = null, target: Long? = null, doneFor: LocalDate? = null) =
-    Todo(1, "[TEST] to-do", period, kind, categoryId, accountId, count, minEach, target, repeats, doneFor, day(startedOn), EPOCH)
+    Todo(1, "[TEST] mission", period, kind, categoryId, accountId, count, minEach, target, repeats, doneFor, day(startedOn), EPOCH)
 
 class PlannerTest {
     @Test fun periodsStartOnMondayAndTheFirst() {

@@ -49,11 +49,11 @@ A transaction that counts: one the person has confirmed, or a transfer between t
 **Transfer**:
 Money moved between two of the person's own financial accounts. Its amount counts as neither spending nor income; only its fee counts as spending.
 
-**To-do**:
+**Mission** (formerly To-do; code still names it `Todo`):
 A daily, weekly, or monthly task completed by hand or through qualifying recorded transactions.
 
-**To-do link**:
-An explicit association between a recorded transaction and a to-do it helps fulfill. Linking a transfer does not turn it into spending.
+**Mission link** (assignment):
+An explicit association between a recorded transaction and a mission it helps fulfill, made one at a time or in bulk and removable with Unassign. Linking a transfer does not turn it into spending.
 
 **Review reminder**:
 A reminder that transactions are waiting for the person's review, including captures still needing a financial account.

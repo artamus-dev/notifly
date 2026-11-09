@@ -293,7 +293,7 @@ interface LedgerDao : TransactionDao {
                 .forEach { enqueue(PendingChangeEntity(transactionId = it.id, operation = "UPSERT")) }
         }
         if (destination != null) moveCategoryTodos(id, destination.id)
-        else require(categoryTodoCount(id) == 0) { "A spending to-do uses this category. Change its category before deleting it." }
+        else require(categoryTodoCount(id) == 0) { "A spending mission uses this category. Change its category before deleting it." }
         promoteSubcategories(id)
         removeCategory(id)
     }

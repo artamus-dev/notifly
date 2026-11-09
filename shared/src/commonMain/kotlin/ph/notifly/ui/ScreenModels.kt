@@ -563,7 +563,11 @@ class TransactionsModel(private val repository: TransactionRepository, private v
                         private val bills: BillRepository? = null, initialFilters: TransactionFilters = TransactionFilters(),
                         private val debts: DebtRepository? = null, private val zone: TimeZone = TimeZone.currentSystemDefault(),
                         private val preferences: AppPreferences? = null,
+                        private val planner: PlannerRepository? = null,
                         computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
+    /** Missions that can still take transactions; ended one-offs are left out. */
+    val bulkMissions = combine(planner?.observeTodos() ?: flowOf(emptyList()), localToday()) { todos, day -> todos.filterNot { it.endedBy(day) } }
+        .guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val bulkCategories = ledger.observeCategories().guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val bulkAccounts = ledger.observeAccounts().map { it.filterNot { account -> account.archived } }.guarded()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -723,6 +727,31 @@ class TransactionsModel(private val repository: TransactionRepository, private v
             recordConfirmation(current.sourceApp, current.type)
             onDone()
             mutableEvents.emit(UiEvent.Message("Bill assigned and transaction confirmed"))
+        }.releasingBatch()
+    }
+
+    /**
+     * Assigns the eligible rows among [rows] to mission [missionId] in one unit; rows tagged to another mission, outside
+     * its period or of the wrong type stay unchanged and are counted in the message. [onDone] runs only after the commit.
+     */
+    fun assignMission(rows: List<Transaction>, missionId: Long, onDone: () -> Unit = {}): kotlinx.coroutines.Job {
+        val missions = planner
+        if (rows.isEmpty() || missions == null || !mutableBatchBusy.compareAndSet(false, true)) return work {}
+        return work {
+            val result = assignToMission(repository, missions, missionId, rows.map { it.id },
+                Clock.System.now().toLocalDateTime(zone).date, zone)
+            onDone()
+            mutableEvents.emit(UiEvent.Message(result.message()))
+        }.releasingBatch()
+    }
+    /** Removes the mission tag from every tagged row among [rows] in one unit; Undo puts each tag back. */
+    fun unassignMission(rows: List<Transaction>, onDone: () -> Unit = {}): kotlinx.coroutines.Job {
+        if (rows.isEmpty() || !mutableBatchBusy.compareAndSet(false, true)) return work {}
+        return work {
+            val previous = unassignFromMission(repository, rows.map { it.id })
+            onDone()
+            mutableEvents.emit(UiEvent.Message("${transactionCount(previous.size)} unassigned from missions",
+                onUndo = { restoreMissionTags(repository, previous) }))
         }.releasingBatch()
     }
 
@@ -1001,7 +1030,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                 require(s.todos.filter { it.kind == TodoKind.SPEND_COUNT }.none {
                     val progress = todoProgress(it, listOf(original), s.categories, day, zone)
                     progress.counted.isNotEmpty() || progress.pending.isNotEmpty()
-                }) { "This purchase contributes to a count-based to-do and cannot be split." }
+                }) { "This purchase contributes to a count-based mission and cannot be split." }
                 val id = repository.split(original, minor)
                 discardSavedDraft()
                 mutableEvents.emit(UiEvent.Navigate("edit/$id"))

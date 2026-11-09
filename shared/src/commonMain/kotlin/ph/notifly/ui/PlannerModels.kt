@@ -71,18 +71,22 @@ class PlannerModel(private val planner: PlannerRepository, private val transacti
         planner.setDone(progress.todo.id, if (progress.done) null else progress.window.start)
     }
 
-    /** Rechecks the row and progress rules inside the repository transaction before tagging. */
-    fun attach(todoId: Long, transactionId: Long) = work {
-        transactions.atomically {
-            val todo = requireNotNull(planner.todo(todoId)) { "This to-do no longer exists." }
-            val transaction = requireNotNull(transactions.byId(transactionId)) { "This transaction no longer exists." }
-            val progress = todoProgress(todo, emptyList(), emptyList(), today(), TimeZone.currentSystemDefault())
-            require(progress.canAttach(transaction, TimeZone.currentSystemDefault())) {
-                "This transaction is no longer eligible. Change an existing to-do tag in the transaction editor."
-            }
-            transactions.upsert(transaction.copy(todoId = todoId))
-        }
-        mutableEvents.emit(UiEvent.Message("Transaction attached"))
+    /**
+     * Assigns the eligible rows among [transactionIds] to mission [todoId] in one unit, rechecking rows and mission inside
+     * the repository transaction. [onDone] runs only after the commit, so a failure keeps the caller's selection.
+     */
+    fun attach(todoId: Long, transactionIds: Collection<Long>, onDone: () -> Unit = {}) = work {
+        val result = assignToMission(transactions, planner, todoId, transactionIds, today(), TimeZone.currentSystemDefault())
+        onDone()
+        mutableEvents.emit(UiEvent.Message(result.message()))
+    }
+
+    /** Removes the explicit tag to mission [todoId] from [transactionIds] in one unit; Undo puts the tags back. */
+    fun unassign(todoId: Long, transactionIds: Collection<Long>, onDone: () -> Unit = {}) = work {
+        val previous = unassignFromMission(transactions, transactionIds, todoId)
+        onDone()
+        mutableEvents.emit(UiEvent.Message("${transactionCount(previous.size)} unassigned",
+            onUndo = { restoreMissionTags(transactions, previous) }))
     }
 
     /** Deletes the to-do; Undo restores it as it was. */
@@ -215,7 +219,7 @@ class TodoEditorModel(private val planner: PlannerRepository, ledger: LedgerRepo
         work {
             if (id != 0L) {
                 val todo = planner.todo(id)
-                if (todo == null) { mutableEvents.emit(UiEvent.Message("To-do no longer exists.")); return@work }
+                if (todo == null) { mutableEvents.emit(UiEvent.Message("Mission no longer exists.")); return@work }
                 mutableState.value = mutableState.value.copy(title = todo.title, period = todo.period, kind = todo.kind,
                     categoryId = todo.categoryId, accountId = todo.accountId, count = todo.targetCount?.toString().orEmpty(),
                     minEach = todo.minEachMinor?.let(::amountText).orEmpty(), target = todo.targetMinor?.let(::amountText).orEmpty(),

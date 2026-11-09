@@ -70,10 +70,10 @@ class TodoDetailTest {
         }
         compose.waitUntil(5_000) { model.state.value.loaded }
         compose.onNodeWithText("Counted (0)").assertExists()
-        compose.onNodeWithText("Attach existing transaction").performScrollTo().performClick()
+        compose.onNodeWithText("Assign transactions").performScrollTo().performClick()
         compose.onNode(hasScrollAction()).performScrollToNode(hasContentDescription("[TEST] Candidate", substring = true))
         compose.onNodeWithContentDescription("[TEST] Candidate", substring = true).performClick()
-        compose.onNodeWithText("Attach").performClick()
+        compose.onNodeWithText("Assign 1").performClick()
         if (type == TransactionType.EXPENSE) {
             compose.waitUntil(5_000) { model.state.value.progress(3)?.countPending == 1 }
             assertEquals(TransactionStatus.NEEDS_REVIEW, runBlocking { transactions.byId(50) }!!.status)
@@ -85,8 +85,14 @@ class TodoDetailTest {
         compose.onNodeWithText("Counted (1)").assertExists()
         assertEquals(500L, model.state.value.progress(3)!!.doneMinor)
         assertTrue(model.state.value.progress(3)!!.doneByTag)
-        runBlocking { transactions.delete(50) }
+        // Unassigning removes the tag but keeps the transaction.
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Unassign transactions"))
+        compose.onNodeWithText("Unassign transactions").performClick()
+        compose.onNode(hasScrollAction()).performScrollToNode(hasContentDescription("[TEST] Candidate", substring = true))
+        compose.onNodeWithContentDescription("[TEST] Candidate", substring = true).performClick()
+        compose.onNodeWithText("Unassign 1").performClick()
         compose.waitUntil(5_000) { model.state.value.progress(3)?.countDone == 0 }
+        assertEquals(null, runBlocking { transactions.byId(50) }!!.todoId)
     }
 
     @Test fun narrowLargeTextRowsStackVisibleAmounts() = stackedRows(hide = false)
@@ -120,7 +126,7 @@ class TodoDetailTest {
             }
         }
         compose.waitUntil(5_000) { model.state.value.loaded && model.state.value.hideAmounts == hide }
-        compose.onNodeWithText("Attach existing transaction").performScrollTo().performClick()
+        compose.onNodeWithText("Assign transactions").performScrollTo().performClick()
         val row = hasContentDescription(title, substring = true)
         compose.onNode(hasScrollAction()).performScrollToNode(row)
         val description = compose.onNode(row).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription].single()
