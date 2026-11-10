@@ -175,7 +175,7 @@ class LedgerControlsTest {
         val ledger = DemoLedger(transactions)
         val planner = DemoPlanner()
         val id = runBlocking {
-            planner.saveTodo(planner.todo(3)!!.copy(title = "[TEST] Linked to-do"))
+            planner.saveTodo(planner.todo(3)!!.copy(title = "[TEST] Linked mission"))
             transactions.upsert(Transaction(title = "[TEST] Saved payment", amountMinor = 50_000,
                 type = type, status = TransactionStatus.CONFIRMED, category = "[TEST] Payment",
                 occurredAt = kotlin.time.Clock.System.now(), sourceApp = null, captureId = null, accountId = 1,
@@ -197,16 +197,16 @@ class LedgerControlsTest {
         for (darkTheme in listOf(false, true)) {
             compose.runOnIdle { dark = darkTheme }
             if (type == TransactionType.INCOME) {
-                compose.onNodeWithText("To-do").assertDoesNotExist()
-                compose.onNodeWithText("[TEST] Linked to-do").assertDoesNotExist()
+                compose.onNodeWithText("Mission").assertDoesNotExist()
+                compose.onNodeWithText("[TEST] Linked mission").assertDoesNotExist()
             } else {
                 if (type == TransactionType.TRANSFER) {
                     for (label in listOf("From account", "To account", "Transfer fee")) {
                         compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
                     }
                 } else compose.onNodeWithText("Account").performScrollTo().assertIsDisplayed()
-                compose.onNodeWithText("To-do").performScrollTo().assertIsDisplayed()
-                compose.onNodeWithText("[TEST] Linked to-do").assertIsDisplayed()
+                compose.onNodeWithText("Mission").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithText("[TEST] Linked mission").assertIsDisplayed()
                 screenshot("ledger-${type.name.lowercase()}-todo-details-${if (darkTheme) "dark-large" else "light"}.png")
             }
         }
@@ -230,15 +230,15 @@ class LedgerControlsTest {
         compose.runOnIdle { editor.edit(title = "Transfer", amount = "25", type = TransactionType.TRANSFER, accountId = 1, toAccountId = 2) }
         compose.onNodeWithText("From account").assertExists()
         compose.onNodeWithText("To account").performScrollTo().assertExists()
-        compose.onNodeWithText("To-do").performScrollTo().performClick()
+        compose.onNodeWithText("Mission").performScrollTo().performClick()
         compose.onNodeWithText("Log cash spending", substring = true).performScrollTo().performClick()
         compose.runOnIdle { Assert.assertEquals(3L, editor.state.value.todoId) }
         screenshot("ledger-transfer-light.png")
         compose.runOnIdle { dark = true }
-        compose.onNodeWithText("To-do").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Mission").performScrollTo().assertIsDisplayed()
         screenshot("ledger-transfer-dark-large.png")
         compose.runOnIdle { dark = true; editor.edit(type = TransactionType.INCOME) }
-        compose.onNodeWithText("To-do").assertDoesNotExist()
+        compose.onNodeWithText("Mission").assertDoesNotExist()
         compose.onNodeWithText("Category").performScrollTo().performClick()
         compose.onNodeWithText("Salary").performScrollTo().assertIsDisplayed().performClick()
         compose.runOnIdle { Assert.assertEquals("Salary", editor.state.value.category) }

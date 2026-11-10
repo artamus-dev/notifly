@@ -496,13 +496,13 @@ fun NotiflyApp(
                 composable("planner?tab={tab}", arguments = listOf(navArgument("tab") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                     val tab = if (it.arguments?.read { getStringOrNull("tab") } == "notes") PlannerTab.NOTES else PlannerTab.TODOS
                     val m = viewModel { PlannerModel(planner, transactions, ledger, preferences) }; Events(m, handle)
-                    AppDestination("To-dos & notes", snackbar, onBack = { if (!nav.popBackStack()) navigation.navigate("home") }, maxWidth = FormWidth) {
+                    AppDestination("Missions & notes", snackbar, onBack = { if (!nav.popBackStack()) navigation.navigate("home") }, maxWidth = FormWidth) {
                         PlannerScreen(m, tab, animationsEnabled)
                     } }
                 composable("todo/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
                     val m = viewModel { PlannerModel(planner, transactions, ledger, preferences) }; Events(m, handle)
-                    AppDestination("To-do", snackbar, maxWidth = FormWidth,
+                    AppDestination("Mission", snackbar, maxWidth = FormWidth,
                         onBack = { if (!nav.popBackStack()) navigation.navigate("planner") }) { TodoDetailScreen(m, id, appLabels) } }
                 composable("todo-edit/{id}?period={period}", arguments = listOf(navArgument("id") { type = NavType.LongType },
                     navArgument("period") { type = NavType.StringType; nullable = true; defaultValue = null })) {
@@ -510,7 +510,7 @@ fun NotiflyApp(
                     val period = it.arguments?.read { getStringOrNull("period") }?.let { name -> ph.notifly.domain.model.TodoPeriod.entries.firstOrNull { p -> p.name == name } }
                         ?: ph.notifly.domain.model.TodoPeriod.DAILY
                     val m = viewModel { TodoEditorModel(planner, ledger, id, period, savedState = createSavedStateHandle()) }; Events(m, handle)
-                    AppDestination(if (id == 0L) "New to-do" else "Edit to-do", snackbar, maxWidth = FormWidth, sticky = true,
+                    AppDestination(if (id == 0L) "New mission" else "Edit mission", snackbar, maxWidth = FormWidth, sticky = true,
                         onBack = { if (!nav.popBackStack()) navigation.navigate("planner") }) { TodoEditorScreen(m) } }
                 composable("note-edit/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
@@ -566,7 +566,7 @@ fun NotiflyApp(
                     EditorDestination("Record payment", snackbar, m, appLabels) { if (!nav.popBackStack()) navigation.navigate("bills") } }
                 composable("transactions?filter={filter}", arguments = listOf(navArgument("filter") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                     val filter = if (it.arguments?.read { if (contains("filter")) getStringOrNull("filter") else null } == "review") TransactionFilters(needsReview = true) else TransactionFilters()
-                    val m = viewModel { TransactionsModel(transactions, ledger, bills, filter, debts, preferences = if (demo) null else preferences) }; Events(m, handle)
+                    val m = viewModel { TransactionsModel(transactions, ledger, bills, filter, debts, preferences = if (demo) null else preferences, planner = planner) }; Events(m, handle)
                     val editors = viewModel(key = "transaction-editors") { PaneEditors(createSavedStateHandle()) }
                     // One composition and provider key across widths preserve scroll, selection and search.
                     val listHolder = rememberSaveableStateHolder()

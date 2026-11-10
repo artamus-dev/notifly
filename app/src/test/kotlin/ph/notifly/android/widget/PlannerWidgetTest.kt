@@ -81,7 +81,7 @@ class PlannerWidgetTest {
 
     @Test fun headerCountsOpenToDos() {
         val shown = texts(state(hidden = false), quiet = false)
-        assertTrue("To-dos" in shown, shown.toString())
-        assertTrue("2 to do" in shown, shown.toString())
+        assertTrue("Missions" in shown, shown.toString())
+        assertTrue("2 open" in shown, shown.toString())
     }
 }

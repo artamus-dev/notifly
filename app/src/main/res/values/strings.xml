@@ -13,6 +13,6 @@
     <string name="widget_loading">Loading</string>
     <string name="widget_goals_label">Savings goals</string>
     <string name="widget_goals_description">Your active savings goals and progress at a glance</string>
-    <string name="widget_planner_label">To-dos</string>
-    <string name="widget_planner_description">Today’s, this week’s and this month’s to-dos, with spending progress</string>
+    <string name="widget_planner_label">Missions</string>
+    <string name="widget_planner_description">Today’s, this week’s and this month’s missions, with spending progress</string>
 </resources>

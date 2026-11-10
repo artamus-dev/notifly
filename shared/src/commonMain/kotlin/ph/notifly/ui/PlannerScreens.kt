@@ -70,13 +70,13 @@ fun PlannerScreen(model: PlannerModel, initialTab: PlannerTab, animated: Boolean
     Scaffold(
         topBar = {
             PrimaryTabRow(selectedTabIndex = tab.ordinal) {
-                Tab(selected = tab == PlannerTab.TODOS, onClick = { tab = PlannerTab.TODOS }, text = { Text("To-dos") })
+                Tab(selected = tab == PlannerTab.TODOS, onClick = { tab = PlannerTab.TODOS }, text = { Text("Missions") })
                 Tab(selected = tab == PlannerTab.NOTES, onClick = { tab = PlannerTab.NOTES }, text = { Text("Notes") })
             }
         },
         floatingActionButton = {
             val list = if (tab == PlannerTab.TODOS) todoList else noteList
-            if (tab == PlannerTab.TODOS) AddTransactionFab("New to-do", expanded = !list.canScrollBackward) { model.navigate("todo-edit/0") }
+            if (tab == PlannerTab.TODOS) AddTransactionFab("New mission", expanded = !list.canScrollBackward) { model.navigate("todo-edit/0") }
             else AddTransactionFab("New note", expanded = !list.canScrollBackward) { model.navigate("note-edit/0") }
         },
     ) { padding ->
@@ -143,8 +143,8 @@ private fun PeriodHeader(period: TodoPeriod, rows: List<TodoProgress>, add: () -
 
 @Composable
 private fun NoTodos(model: PlannerModel) = PlannerEmpty(Res.drawable.symbol_checklist, "Plan your payments and spending",
-    "Tick off daily, weekly and monthly to-dos, or track a count or amount from confirmed expenses and explicitly linked transfers.",
-    "New to-do") { model.navigate("todo-edit/0") }
+    "Tick off daily, weekly and monthly missions, or track a count or amount from confirmed expenses and explicitly linked transfers.",
+    "New mission") { model.navigate("todo-edit/0") }
 
 @Composable
 private fun NoNotes(model: PlannerModel) = PlannerEmpty(Res.drawable.symbol_sticky_note_2, "Keep a note",
@@ -239,7 +239,7 @@ fun TodoDetailScreen(model: PlannerModel, id: Long, appLabels: Map<String, Strin
         val p = s.progress(id)
         if (!s.loaded) return@ReadContent
         if (p == null) {
-            Text("To-do no longer exists.", Modifier.padding(Space.lg))
+            Text("Mission no longer exists.", Modifier.padding(Space.lg))
             return@ReadContent
         }
         val zone = TimeZone.currentSystemDefault()
@@ -256,6 +256,23 @@ fun TodoDetailScreen(model: PlannerModel, id: Long, appLabels: Map<String, Strin
             dismissButton = { TextButton(onClick = { candidateId = null }) { Text("Cancel") } })
         BoxWithConstraints(Modifier.fillMaxSize()) {
         val stackAmount = maxWidth < TransactionRowStackWidth
+        // Only linked rows can be removed; rows matched by category or account would keep counting.
+        val row: @Composable (Transaction) -> Unit = { transaction ->
+            val linked = transaction.todoId == id
+            TransactionRow(transaction, appLabels, open = { model.navigate("edit/${transaction.id}") }, accountNames = s.accounts, hideAmount = s.hideAmounts,
+                stackAmount = stackAmount,
+                modifier = if (linked) Modifier.semantics {
+                    customActions = listOf(CustomAccessibilityAction("Remove from mission") { model.detach(id, transaction.id); true })
+                } else Modifier,
+                trailingAction = if (linked) ({
+                    IconTooltip("Remove from mission") {
+                        IconButton(onClick = { model.detach(id, transaction.id) }, Modifier.size(48.dp)) {
+                            Icon(painterResource(Res.drawable.symbol_link_off), "Remove ${transaction.title} from mission",
+                                tint = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }) else null)
+        }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             item {
                 Text(p.todo.title, style = MaterialTheme.typography.headlineSmall)
@@ -264,32 +281,30 @@ fun TodoDetailScreen(model: PlannerModel, id: Long, appLabels: Map<String, Strin
                 val year = if (end.year != s.today.year) " ${end.year}" else ""
                 Text(if (start == end) shortDate(start) + year else "${shortDate(start)} – ${shortDate(end)}$year",
                     style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = { model.navigate("todo-edit/$id") }) { Text("Edit to-do") }
+                TextButton(onClick = { model.navigate("todo-edit/$id") }) { Text("Edit mission") }
                 if (p.todo.kind == TodoKind.CHECK) TextButton(onClick = { model.toggle(p) }, enabled = !p.doneByTag && !p.todo.endedBy(s.today)) {
                     Text(if (p.done) "Mark incomplete" else "Mark done")
                 }
             }
             item { Text("Counted (${p.countDone})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() }) }
+            if ((p.counted + p.pending).any { it.todoId != id }) item {
+                Text("Some rows count because they match this mission's category or account. Edit the mission to change that.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (p.counted.isEmpty()) item { Text("No counted transactions in this period.", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            items(p.counted, key = { "counted:${it.id}" }) { transaction ->
-                TransactionRow(transaction, appLabels, open = { model.navigate("edit/${transaction.id}") }, accountNames = s.accounts, hideAmount = s.hideAmounts,
-                    stackAmount = stackAmount)
-            }
+            items(p.counted, key = { "counted:${it.id}" }) { row(it) }
             item {
                 Text("In review (${p.countPending})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
                 Text("These transactions do not count until confirmed.", style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            items(p.pending, key = { "pending:${it.id}" }) { transaction ->
-                TransactionRow(transaction, appLabels, open = { model.navigate("edit/${transaction.id}") }, accountNames = s.accounts, hideAmount = s.hideAmounts,
-                    stackAmount = stackAmount)
-            }
+            items(p.pending, key = { "pending:${it.id}" }) { row(it) }
             item {
                 OutlinedButton(onClick = { attaching = !attaching }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(if (attaching) "Close attachment list" else "Attach existing transaction")
                 }
-                if (attaching) Text("Eligible expenses and transfers in this period are shown. To change or remove an existing to-do tag, open the transaction editor.",
+                if (attaching) Text("Eligible expenses and transfers in this period are shown. To move a transaction from another mission, remove it there first.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (attaching) {
@@ -328,11 +343,11 @@ private fun TodoEditorContent(model: TodoEditorModel) {
     }
     if (!s.loaded) return
     StickyActionScaffold(actions = {
-        Button(onClick = model::save, enabled = !s.saving, modifier = WideButton) { Text("Save to-do") }
-    }, topBarAction = { TextButton(onClick = model::save, enabled = !s.saving) { Text("Save to-do") } }) { contentModifier ->
+        Button(onClick = model::save, enabled = !s.saving, modifier = WideButton) { Text("Save mission") }
+    }, topBarAction = { TextButton(onClick = model::save, enabled = !s.saving) { Text("Save mission") } }) { contentModifier ->
         Column(contentModifier.verticalScroll(rememberScrollState()).padding(horizontal = Space.lg, vertical = Space.md),
             verticalArrangement = Arrangement.spacedBy(Space.lg)) {
-            OutlinedTextField(s.title, { v -> model.edit { copy(title = v) } }, label = { Text("To-do") }, singleLine = true,
+            OutlinedTextField(s.title, { v -> model.edit { copy(title = v) } }, label = { Text("Mission") }, singleLine = true,
                 placeholder = { Text(if (s.tracksSpending) "Card promo: 5 fuel top-ups" else "Log cash spending") },
                 isError = s.titleError != null, supportingText = { Text(s.titleError ?: "${s.title.length}/$TODO_TITLE_MAX") },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -382,10 +397,10 @@ private fun TodoEditorContent(model: TodoEditorModel) {
                     checked = s.repeats, onCheckedChange = { v -> model.edit { copy(repeats = v) } })
             }
             if (s.existing != null) TextButton(onClick = { confirmDelete = true }, modifier = Modifier.heightIn(min = 48.dp),
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete to-do") }
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete mission") }
         }
     }
-    if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text("Delete this to-do?") },
+    if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text("Delete this mission?") },
         text = { Text("It's removed from every list. Your transactions stay as they are.") },
         confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
             onClick = { confirmDelete = false; model.delete() }) { Text("Delete") } },
@@ -466,7 +481,7 @@ internal fun homeCards(goals: (@Composable () -> Unit)?, planner: PlannerState?,
     }
     if (goals != null) add(HomeCard("goals", "Goals", goals))
     if (planner.notes.isNotEmpty()) add(HomeCard("notes", "Notes") { HomeNotesCard(planner.notes, navigate) })
-    if (planner.todos.isEmpty() && planner.notes.isEmpty()) add(HomeCard("planner-start", "To-dos and notes") { HomePlannerStart(planner.ended.size, navigate) })
+    if (planner.todos.isEmpty() && planner.notes.isEmpty()) add(HomeCard("planner-start", "Missions and notes") { HomePlannerStart(planner.ended.size, navigate) })
 }
 
 /** The Home carousel: one card visible with the next peeking in, a page indicator, and accessible next/previous actions. */
@@ -562,7 +577,7 @@ private fun HomePeriodCard(period: TodoPeriod, rows: List<TodoProgress>, s: Plan
             if (more > 0) Text("$more more", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f))
             else Spacer(Modifier.weight(1f))
-            TextButton(onClick = { navigate("todo-edit/0?period=${period.name}") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Add to-do") }
+            TextButton(onClick = { navigate("todo-edit/0?period=${period.name}") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Add mission") }
         }
     }) {
         rows.take(HOME_PLANNER_ROWS).forEach { p ->
@@ -580,7 +595,7 @@ private fun HomeTodoRow(p: TodoProgress, s: PlannerState, animated: Boolean, tog
         horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
         if (!tracked) Checkbox(checked = p.done, onCheckedChange = toggle?.let { { _ -> it() } }, enabled = toggle != null && !p.doneByTag,
             modifier = Modifier.semantics { contentDescription = p.todo.title })
-        Column(Modifier.weight(1f).clickableWithLabel("Open to-do", open).padding(vertical = Space.xs)) {
+        Column(Modifier.weight(1f).clickableWithLabel("Open mission", open).padding(vertical = Space.xs)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
                 Text(p.todo.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -628,15 +643,15 @@ private fun HomeNotesCard(notes: List<Note>, navigate: (String) -> Unit) {
 @Composable
 private fun HomePlannerStart(ended: Int, navigate: (String) -> Unit) {
     // Ended one-offs have no card of their own, so this is Home's only way back to them.
-    HomeCardFrame("To-dos and notes", action = if (ended == 0) null else { {
+    HomeCardFrame("Missions and notes", action = if (ended == 0) null else { {
         TextButton(onClick = { navigate("planner") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("See all") }
     } }, footer = {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            FilledTonalButton(onClick = { navigate("todo-edit/0") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Add to-do") }
+            FilledTonalButton(onClick = { navigate("todo-edit/0") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Add mission") }
             TextButton(onClick = { navigate("note-edit/0") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Add note") }
         }
     }) {
-        Text("Track purchases, card payments or other tasks. Confirmed expenses and explicitly linked transfers can complete your to-dos.",
+        Text("Track purchases, card payments or other tasks. Confirmed expenses and explicitly linked transfers can complete your missions.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

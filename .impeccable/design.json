@@ -474,6 +474,11 @@
         "name": "The Flat-By-Default Rule",
         "body": "Surfaces carry no shadow at rest. Raise a surface by stepping its container colour, not by adding a shadow.",
         "section": "elevation"
+      },
+      {
+        "name": "The Mission Feedback Rule",
+        "body": "The assignment dialog separates the eligible transaction count (titleMedium), skipped-row explanation and confirmation reminder (onSurfaceVariant body text). Keep its content scrollable and its actions available at large text sizes. Adding a pending transaction leaves it in review. Removal controls use the error role, retain accessible action labels and Material disabled states, and offer Undo through the existing snackbar. Detail rows reuse TransactionRow's narrow-width amount stacking rather than introducing another row layout.",
+        "section": "components"
       }
     ],
     "dos": [

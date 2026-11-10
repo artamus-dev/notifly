@@ -52,7 +52,7 @@ fun Todo.validate() {
     require(title.trim().length <= TODO_TITLE_MAX) { "Keep the title to $TODO_TITLE_MAX characters." }
     when (kind) {
         TodoKind.CHECK -> require(targetCount == null && minEachMinor == null && targetMinor == null && categoryId == null && accountId == null) {
-            "A to-do you tick by hand doesn't take tracking targets or filters." }
+            "A mission you tick by hand doesn't take tracking targets or filters." }
         TodoKind.SPEND_COUNT -> {
             require(targetCount != null && targetCount in 1..TODO_COUNT_MAX) { "Enter how many times, from 1 to $TODO_COUNT_MAX." }
             require(minEachMinor == null || minEachMinor > 0) { "Enter a minimum above zero, or leave it blank." }

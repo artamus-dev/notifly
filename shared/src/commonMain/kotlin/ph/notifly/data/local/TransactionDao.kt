@@ -109,7 +109,7 @@ interface TransactionDao {
         require(countingTodos().none {
             val progress = todoProgress(it.toDomain(), listOf(expected), categories, day, zone)
             progress.counted.isNotEmpty() || progress.pending.isNotEmpty()
-        }) { "This purchase contributes to a count-based to-do and cannot be split." }
+        }) { "This purchase contributes to a count-based mission and cannot be split." }
         saveLocally(expected.copy(amountMinor = expected.amountMinor - minor).toEntity())
         // Validate inherited archived references as an edit of the checked source, then insert a new row.
         // splitPart rejects reference identifiers and duplicate status, so this child cannot join a duplicate group.

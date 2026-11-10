@@ -18,7 +18,7 @@ fun Transaction.splitPart(minor: Long): Transaction {
     require(id > 0 && minor > 0 && minor < amountMinor) { "Enter an amount above zero and below the original amount." }
     require(type != TransactionType.TRANSFER && toAccountId == null && feeMinor == 0L &&
         status.name in listOf("CONFIRMED", "NEEDS_REVIEW") && todoId == null && identifiers.isNullOrEmpty()) {
-        "Split supports ordinary income or expenses without transfer, to-do or identifier links."
+        "Split supports ordinary income or expenses without transfer, mission or identifier links."
     }
     return copy(id = 0, amountMinor = minor, captureId = null, identifiers = null, sourceApp = null,
         fromApp = null, toApp = null, createdAt = kotlin.time.Clock.System.now())
