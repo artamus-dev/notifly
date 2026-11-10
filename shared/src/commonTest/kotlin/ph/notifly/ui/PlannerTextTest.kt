@@ -113,8 +113,8 @@ class PlannerTextTest {
         val oneOff = check.copy(id = 5, repeats = false)
         val s = state(listOf(done, check, oneOff), emptyList())
         assertEquals(listOf(3L, 5L, 4L), s.todos.map { it.todo.id })
-        assertEquals("To do · Every day", todoLine(s.todos[0], s.categories, s.accounts, false))
-        assertEquals("To do · Today only", todoLine(s.todos[1], s.categories, s.accounts, false))
+        assertEquals("Open · Every day", todoLine(s.todos[0], s.categories, s.accounts, false))
+        assertEquals("Open · Today only", todoLine(s.todos[1], s.categories, s.accounts, false))
         assertEquals("Done · Every day", todoLine(s.todos[2], s.categories, s.accounts, false))
         assertNull(s.todos[0].figure())
     }

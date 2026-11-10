@@ -74,15 +74,29 @@ class PlannerModel(private val planner: PlannerRepository, private val transacti
     /** Rechecks the row and progress rules inside the repository transaction before tagging. */
     fun attach(todoId: Long, transactionId: Long) = work {
         transactions.atomically {
-            val todo = requireNotNull(planner.todo(todoId)) { "This to-do no longer exists." }
+            val todo = requireNotNull(planner.todo(todoId)) { "This mission no longer exists." }
             val transaction = requireNotNull(transactions.byId(transactionId)) { "This transaction no longer exists." }
             val progress = todoProgress(todo, emptyList(), emptyList(), today(), TimeZone.currentSystemDefault())
             require(progress.canAttach(transaction, TimeZone.currentSystemDefault())) {
-                "This transaction is no longer eligible. Change an existing to-do tag in the transaction editor."
+                "This transaction is no longer eligible. If it's in another mission, remove it there first."
             }
             transactions.upsert(transaction.copy(todoId = todoId))
         }
         mutableEvents.emit(UiEvent.Message("Transaction attached"))
+    }
+
+    fun detach(todoId: Long, transactionId: Long) = work {
+        transactions.atomically {
+            val row = requireNotNull(transactions.byId(transactionId)) { "This transaction no longer exists." }
+            require(row.todoId == todoId) { "This transaction is no longer in this mission." }
+            transactions.upsert(row.copy(todoId = null))
+        }
+        mutableEvents.emit(UiEvent.Message("Removed from mission", onUndo = {
+            transactions.atomically {
+                val row = transactions.byId(transactionId)
+                if (row != null && row.todoId == null && planner.todo(todoId) != null) transactions.upsert(row.copy(todoId = todoId))
+            }
+        }))
     }
 
     /** Deletes the to-do; Undo restores it as it was. */
@@ -152,7 +166,7 @@ fun todoLine(p: TodoProgress, categories: Map<Long, String>, accounts: Map<Long,
     }
     // Count and percentage already sit beside the line as figure(), so the line carries only what the figure can't.
     return when (todo.kind) {
-        TodoKind.CHECK -> listOfNotNull(when { p.doneByTag -> "Done by a linked transaction"; p.done -> "Done"; else -> "To do" }, cadence, review)
+        TodoKind.CHECK -> listOfNotNull(when { p.doneByTag -> "Done by a linked transaction"; p.done -> "Done"; else -> "Open" }, cadence, review)
         TodoKind.SPEND_COUNT -> listOfNotNull(
             "Done".takeIf { p.done },
             todoScope(todo, categories, accounts),
@@ -215,7 +229,7 @@ class TodoEditorModel(private val planner: PlannerRepository, ledger: LedgerRepo
         work {
             if (id != 0L) {
                 val todo = planner.todo(id)
-                if (todo == null) { mutableEvents.emit(UiEvent.Message("To-do no longer exists.")); return@work }
+                if (todo == null) { mutableEvents.emit(UiEvent.Message("Mission no longer exists.")); return@work }
                 mutableState.value = mutableState.value.copy(title = todo.title, period = todo.period, kind = todo.kind,
                     categoryId = todo.categoryId, accountId = todo.accountId, count = todo.targetCount?.toString().orEmpty(),
                     minEach = todo.minEachMinor?.let(::amountText).orEmpty(), target = todo.targetMinor?.let(::amountText).orEmpty(),

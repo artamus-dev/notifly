@@ -162,6 +162,7 @@ internal val TransactionRowStackWidth = 420.dp
  * Displays a transaction; [selectionMode] routes taps to [onToggleSelection] and hides confirmation.
  * Otherwise taps open the row, long presses call [onLongClick], and review rows can expose [confirm].
  * [appLabels] maps package names to display labels.
+ * [trailingAction] adds a secondary action outside selection mode.
  * [stackAmount] places the amount below the supporting text to leave more room in narrow rows.
  */
 @Composable
@@ -179,6 +180,7 @@ fun TransactionRow(
     hideAmount: Boolean = false,
     accountIcons: Map<Long, String> = emptyMap(),
     stackAmount: Boolean = false,
+    trailingAction: (@Composable () -> Unit)? = null,
 ) {
     val color = when (transaction.type) {
         TransactionType.INCOME -> MaterialTheme.accents.income
@@ -254,6 +256,7 @@ fun TransactionRow(
                         }
                     } else Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { StatusMark(confirmed = !needsReview) }
                 }
+                if (!selectionMode) trailingAction?.invoke()
             }
     }
     val rowModifier = modifier.fillMaxWidth()
@@ -597,7 +600,7 @@ private fun HomeAddMenu(navigate: (String) -> Unit) {
                 Triple("Bill", "bill/0", Res.drawable.symbol_event_upcoming),
                 Triple("Debt", "debt-edit/0", Res.drawable.symbol_handshake),
                 Triple("Savings goal", "goal-edit/0", Res.drawable.symbol_savings),
-                Triple("To-do", "todo-edit/0", Res.drawable.symbol_checklist),
+                Triple("Mission", "todo-edit/0", Res.drawable.symbol_checklist),
                 Triple("Note", "note-edit/0", Res.drawable.symbol_sticky_note_2),
                 Triple("Account", "account/0", Res.drawable.symbol_account_balance_wallet),
                 Triple("Category", "categories", Res.drawable.symbol_list),
@@ -790,11 +793,14 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
     val bulkAccounts by model.bulkAccounts.collectAsState()
     val bulkBills by model.bulkBills.collectAsState()
     val bulkPayments by model.bulkPayments.collectAsState()
+    val missions by model.bulkMissions.collectAsState()
+    val zone = TimeZone.currentSystemDefault()
+    var missionDialog by rememberSaveable { mutableStateOf(false) }
     var assignmentMenu by remember { mutableStateOf(false) }
     var accountDialog by rememberSaveable { mutableStateOf(false) }
     var billDialog by rememberSaveable { mutableStateOf(false) }
     val assignmentLocked = LocalAppLocked.current
-    LaunchedEffect(assignmentLocked) { if (assignmentLocked) { assignmentMenu = false; accountDialog = false; billDialog = false } }
+    LaunchedEffect(assignmentLocked) { if (assignmentLocked) { assignmentMenu = false; accountDialog = false; billDialog = false; missionDialog = false } }
     val read by model.readState.collectAsState()
     val listState = rememberLazyListState()
     var selectedIds by rememberSaveable(stateSaver = IdSetSaver) { mutableStateOf<Set<Long>>(emptySet()) }
@@ -802,7 +808,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
     var deleteTarget by remember { mutableStateOf<Transaction?>(null) }
     val selectionMode = selectedIds.isNotEmpty()
     val selectedRows = s.rows.filter { it.id in selectedIds }
-    LaunchedEffect(selectedIds) { if (selectedIds.isEmpty()) { assignmentMenu = false; accountDialog = false; billDialog = false } }
+    LaunchedEffect(selectedIds) { if (selectedIds.isEmpty()) { assignmentMenu = false; accountDialog = false; billDialog = false; missionDialog = false } }
     LaunchedEffect(s.rows) { selectedIds = selectedIds.intersect(s.rows.map { it.id }.toSet()) }
     LaunchedEffect(appLabels) { model.appLabels(appLabels) }
     // Seeded from the model, which outlives a fold that recreates this screen in the other pane layout.
@@ -862,6 +868,11 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                                 onClick = { assignmentMenu = false; categoryDialog = true })
                             DropdownMenuItem(text = { Text("Assign account") }, onClick = { assignmentMenu = false; accountDialog = true })
                             DropdownMenuItem(text = { Text("Assign bill") }, onClick = { assignmentMenu = false; billDialog = true })
+                            DropdownMenuItem(text = { Text("Add to mission") }, enabled = selectedRows.any { it.type != TransactionType.INCOME },
+                                onClick = { assignmentMenu = false; missionDialog = true })
+                            DropdownMenuItem(text = { Text("Remove from mission") }, enabled = selectedRows.any { it.todoId != null },
+                                colors = MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error),
+                                onClick = { assignmentMenu = false; model.removeFromMission(selectedRows) { selectedIds = emptySet() } })
                         }
                     }
                     IconTooltip("Delete selected transactions") { IconButton(onClick = { confirmBulkDelete = true }, enabled = !batchBusy) {
@@ -1022,6 +1033,29 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
             } }, confirmButton = { TextButton(enabled = bill != null && transaction != null && !batchBusy, onClick = {
                 bill?.let { chosen -> chosen.nextDue?.let { due -> model.assignBill(selectedRows, chosen.id, due) { billDialog = false; selectedIds = emptySet() } } }
             }) { Text("Assign bill and confirm") } }, dismissButton = { TextButton(enabled = !batchBusy, onClick = { billDialog = false }) { Text("Cancel") } })
+    }
+    if (missionDialog) {
+        var chosenId by rememberSaveable { mutableStateOf<Long?>(null) }
+        val chosen = missions.find { it.todo.id == chosenId }
+        val eligible = selectedRows.filter { chosen?.canAttach(it, zone) == true }
+        AlertDialog(onDismissRequest = { if (!batchBusy) missionDialog = false }, title = { Text("Add to mission") },
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+                if (missions.isEmpty()) Text("No current missions. Add one from Missions & notes.")
+                else ChoiceField("Mission", chosen?.todo?.title ?: "Choose a mission", missions,
+                    label = { "${it.todo.title} · ${it.todo.period.title()}" }) { chosenId = it.todo.id }
+                if (chosen != null) {
+                    Text("Adds ${transactionCount(eligible.size)}.", style = MaterialTheme.typography.titleMedium)
+                    if (eligible.size < selectedRows.size) Text(
+                        "${selectedRows.size - eligible.size} stay unchanged: income, transactions already in a mission or already counted by it, amounts below its minimum, and dates outside its period.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (eligible.any { it.status == TransactionStatus.NEEDS_REVIEW }) Text(
+                        "Transactions in review count once you confirm them.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            } },
+            confirmButton = { TextButton(enabled = chosen != null && eligible.isNotEmpty() && !batchBusy, onClick = {
+                chosen?.let { model.addToMission(selectedRows, it.todo.id) { missionDialog = false; selectedIds = emptySet() } }
+            }) { Text(if (batchBusy) "Adding…" else "Add to mission") } },
+            dismissButton = { TextButton(enabled = !batchBusy, onClick = { missionDialog = false }) { Text("Cancel") } })
     }
     if (categoryDialog) {
         val types = selectedRows.map { it.type }.distinct().filter { it != TransactionType.TRANSFER }
@@ -1259,7 +1293,7 @@ private fun TransactionDetails(s: EditorState, appLabels: Map<String, String>, m
                 Fact("Category", t.category, false, false)
                 s.debts.find { it.id == s.debtId }?.let { Fact("Debt", it.name, false, false) }
             }
-            s.todos.find { it.id == s.todoId }?.takeIf { t.type != TransactionType.INCOME }?.let { Fact("To-do", it.title, false, false) }
+            s.todos.find { it.id == s.todoId }?.takeIf { t.type != TransactionType.INCOME }?.let { Fact("Mission", it.title, false, false) }
             Fact("Date", "${shortDate(local.date)}, ${local.date.year}", false, false)
             Fact("Time", formatTime(s.time, is24HourClock()), false, false)
             Fact("Source", t.sourceApp?.let { appLabels[it] ?: it } ?: "Manual", false, false)
@@ -1502,9 +1536,9 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                     val taggable = s.todos.filter { !it.endedBy(today) || it.id == s.todoId }
                         .sortedWith(compareBy<Todo> { it.period }.thenBy { it.title.lowercase() })
                     if (taggable.isNotEmpty() || s.todoId != null) {
-                        ChoiceField("To-do", s.todos.find { it.id == s.todoId }?.title ?: if (s.todoId != null) "Removed to-do" else "None",
+                        ChoiceField("Mission", s.todos.find { it.id == s.todoId }?.title ?: if (s.todoId != null) "Deleted mission" else "None",
                             listOf<Todo?>(null) + taggable,
-                            supporting = "Counts when confirmed in the to-do's period, regardless of category or account. Minimums still apply.",
+                            supporting = "Counts when confirmed in the mission's period, regardless of category or account. Minimums still apply.",
                             label = { it?.let { todo -> "${todo.title} · ${todo.period.title()}" } ?: "None" }) { model.edit(todoId = it?.id) }
                     }
                 }
@@ -1567,7 +1601,7 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
             original.identifiers.isNullOrEmpty() && s.debtId == null
         AlertDialog(onDismissRequest = { split = false }, title = { Text("Split transaction") },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.md)) {
-                Text("Move part of the original amount into a new transaction. The total and review status stay the same. Bill/debt links, transfers, to-do tags, identifiers and purchases contributing to count-based to-dos are not supported.")
+                Text("Move part of the original amount into a new transaction. The total and review status stay the same. Bill/debt links, transfers, mission tags, identifiers and purchases contributing to count-based missions are not supported.")
                 MoneyField(splitAmount, { splitAmount = it }, label = { Text("Amount to split off") })
                 if (!eligible) Text("This transaction cannot be split. Linked transactions, transfers and transactions with identifiers are not supported.")
                 else if (amount != null && original != null && amount < original.amountMinor)

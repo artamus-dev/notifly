@@ -175,7 +175,7 @@ class HomeCarouselTest {
         start(listOf(goal))
         carousel().performScrollTo()
         // Today holds one to-do and This month three, yet their Add to-do footers sit at the same height.
-        val nodes = compose.onAllNodesWithText("Add to-do")
+        val nodes = compose.onAllNodesWithText("Add mission")
         assertEquals(3, nodes.fetchSemanticsNodes().size)
         // Offscreen pages have clipped zero bounds; compare their actual layout positions instead.
         val footers = (0..2).map { nodes[it].getUnclippedBoundsInRoot().top }
@@ -203,8 +203,8 @@ class HomeCarouselTest {
     @Test fun withNothingPlannedTheStarterCardOffersToAdd() {
         clearPlanner()
         start(emptyList())
-        compose.onNodeWithText("To-dos and notes").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Add to-do").assertIsDisplayed()
+        compose.onNodeWithText("Missions and notes").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Add mission").assertIsDisplayed()
         compose.onNodeWithText("See all").assertDoesNotExist()
         assertEquals(emptyList<String>(), carouselActions())
     }

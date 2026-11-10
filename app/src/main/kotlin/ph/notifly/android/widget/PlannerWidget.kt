@@ -148,14 +148,14 @@ internal fun PlannerBody(state: PlannerState, quiet: Boolean, schemes: Schemes) 
         top = if (context.resources.configuration.fontScale > 1.15f) 8.dp else 12.dp, bottom = 4.dp).clickable(open(context, "planner"))) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Spacer(GlanceModifier.width(0.dp).height(28.dp))
-            Text("To-dos", style = style(16.sp, text, FontWeight.Medium), modifier = GlanceModifier.defaultWeight(), maxLines = 1)
+            Text("Missions", style = style(16.sp, text, FontWeight.Medium), modifier = GlanceModifier.defaultWeight(), maxLines = 1)
             val open = state.todos.count { !it.done }
-            if (state.todos.isNotEmpty()) Text(if (open == 0) "All done" else "$open to do", style = style(13.sp, dim, FontWeight.Medium), maxLines = 1)
+            if (state.todos.isNotEmpty()) Text(if (open == 0) "All done" else "$open open", style = style(13.sp, dim, FontWeight.Medium), maxLines = 1)
         }
         if (rows.isEmpty()) {
             Column(GlanceModifier.fillMaxSize().clickable(open(context, "planner")), verticalAlignment = Alignment.CenterVertically) {
-                Text("No to-dos yet", style = style(14.sp, text, FontWeight.Medium), maxLines = 1)
-                Text("Add daily, weekly or monthly to-dos in Notifly", style = style(12.sp, dim), maxLines = 2)
+                Text("No missions yet", style = style(14.sp, text, FontWeight.Medium), maxLines = 1)
+                Text("Add daily, weekly or monthly missions in Notifly", style = style(12.sp, dim), maxLines = 2)
             }
             return@Frame
         }

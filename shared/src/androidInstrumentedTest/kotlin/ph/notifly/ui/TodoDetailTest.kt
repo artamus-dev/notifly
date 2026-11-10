@@ -85,8 +85,33 @@ class TodoDetailTest {
         compose.onNodeWithText("Counted (1)").assertExists()
         assertEquals(500L, model.state.value.progress(3)!!.doneMinor)
         assertTrue(model.state.value.progress(3)!!.doneByTag)
+        compose.onNodeWithContentDescription("Remove [TEST] Candidate from mission").performScrollTo().performClick()
+        compose.waitUntil(5_000) { model.state.value.progress(3)?.countDone == 0 }
+        assertEquals(null, runBlocking { transactions.byId(50) }!!.todoId)
+        compose.onNodeWithContentDescription("Remove [TEST] Candidate from mission").assertDoesNotExist()
         runBlocking { transactions.delete(50) }
         compose.waitUntil(5_000) { model.state.value.progress(3)?.countDone == 0 }
+    }
+
+    @Test fun automaticallyMatchedRowHasNoRemoveAction() {
+        val now = Clock.System.now()
+        val day = now.toLocalDateTime(TimeZone.currentSystemDefault()).date
+        val rows = DemoTransactions(listOf(Transaction(id = 90, title = "[TEST] Automatic", amountMinor = 500,
+            type = TransactionType.EXPENSE, status = TransactionStatus.CONFIRMED, category = "", occurredAt = now,
+            sourceApp = null, captureId = null, accountId = 1)))
+        val planner = DemoPlanner()
+        val prefs = AppPreferences(object : DataStore<Preferences> {
+            private val state = MutableStateFlow(emptyPreferences())
+            override val data = state
+            override suspend fun updateData(transform: suspend (Preferences) -> Preferences) = transform(state.value).also { state.value = it }
+        })
+        runBlocking { planner.saveTodo(Todo(9, "[TEST] Automatic mission", TodoPeriod.DAILY,
+            kind = TodoKind.SPEND_COUNT, targetCount = 2, startedOn = day, createdAt = now)) }
+        val model = PlannerModel(planner, rows, DemoLedger(rows), prefs)
+        compose.setContent { NotiflyTheme { TodoDetailScreen(model, 9, emptyMap()) } }
+        compose.waitUntil(5_000) { model.state.value.loaded }
+        compose.onNodeWithText("Counted (1)").assertExists()
+        compose.onNodeWithContentDescription("Remove [TEST] Automatic from mission").assertDoesNotExist()
     }
 
     @Test fun narrowLargeTextRowsStackVisibleAmounts() = stackedRows(hide = false)

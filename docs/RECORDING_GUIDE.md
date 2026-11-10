@@ -37,7 +37,7 @@ Open a transaction and choose **Duplicate transaction** to prefill a new manual
 entry with its description, exact amount, type, accounts, category and transfer
 fee. The date and time start at now and can be changed. Review the fields and save;
 opening or cancelling the duplicate records nothing. The original stays unchanged.
-Notification source text and identifiers, bill settlements and to-do tags are not
+Notification source text and identifiers, bill settlements and mission tags are not
 copied. A payment toward a debt that is still open keeps that debt selected, so
 saving records another payment; choose **None** to save it unlinked. The original's
 own payment is untouched. Saving explicitly confirms the new entry. While an
@@ -345,9 +345,9 @@ Money **owed to you** works the same way in reverse. The money you lent is an
 expense (picked as **Money sent**), and each repayment you receive is income linked
 to the debt.
 
-## Payment to-dos, spending and card promos
+## Payment missions, spending and card promos
 
-A to-do on the daily, weekly or monthly list can track spending instead of being
+A mission on the daily, weekly or monthly list can track spending instead of being
 ticked by hand. **Count transactions** ticks itself after a number of expenses or
 explicitly linked transfers, each at least an optional minimum ("5 fuel top-ups of
 ₱500 or more", or "3 card payments this month"). **Amount total** ticks itself
@@ -358,26 +358,26 @@ which is how a card promo is tracked.
 - Only **confirmed expenses or explicitly linked transfers** dated inside the current day, week (Monday to
   Sunday) or calendar month count. Transactions still in review show apart ("1 in
   review") and count once confirmed.
-- Transfers count only when explicitly linked to the to-do. A card bill payment
+- Transfers count only when explicitly linked to the mission. A card bill payment
   can complete a Tick off task, add one to a count, or contribute its transferred
   amount to an amount target; its separate fee is excluded. This does not turn
   the transferred amount into spending or affect budgets. Income never counts,
   and a refund does not subtract from a total (KI-034).
 - An installment purchase recorded in full counts in full on its purchase
   date; a monthly installment expense counts on its own date.
-- A to-do that does not repeat belongs to the period it was made in and moves
+- A mission that does not repeat belongs to the period it was made in and moves
   to **Ended** after it; a repeating one starts fresh every period.
-- Ticking a to-do never records a transaction. To count an expense or transfer toward a
-  specific to-do, pick it under **To-do** when adding or editing the transaction.
+- Ticking a mission never records a transaction. To count an expense or transfer toward a
+  specific mission, pick it under **Mission** when adding or editing the transaction.
   A tagged transaction counts whatever its category or account, still only inside
-  the to-do's period and above its minimum each. A confirmed transaction tagged to
-  a to-do ticked by hand ticks it for that period ("Pay the internet bill"),
+  the mission's period and above its minimum each. A confirmed transaction tagged to
+  a mission ticked by hand ticks it for that period ("Pay the internet bill"),
   and its checkbox stays ticked while that qualifying transaction remains linked.
-  Expenses and transfers can be tagged, one to-do each. Unlinking, deleting, or
+  Expenses and transfers can be tagged, one mission each. Unlinking, deleting, or
   changing the payment date recalculates progress; a separate manual check remains
   effective for its period. Switching between expense and transfer keeps the tag;
   switching to income clears it.
-- Removing a tag does not exclude an expense that still matches the to-do's
+- Removing a tag does not exclude an expense that still matches the mission's
   automatic account, category, period and minimum rules (KI-036). Use Tick off
   with explicit links for a payment checklist. Transfers require an explicit
   link, so unlinking a transfer removes its contribution.
@@ -419,25 +419,24 @@ confirmed balance remain unchanged. The new row opens in the editor and has no
 copied capture or reference identity. Cancelling writes nothing. A changed or
 already-split source must be reopened before another split.
 
-Transfers, linked bill/debt records, explicit to-do tags and transactions carrying
-identifiers cannot be split. Purchases contributing to a count-based to-do are
-also protected, so one purchase cannot become two. Untagged spending-total to-dos
+Transfers, linked bill/debt records, explicit mission tags and transactions carrying
+identifiers cannot be split. Purchases contributing to a count-based mission are
+also protected, so one purchase cannot become two. Untagged spending-total missions
 keep the same combined amount. Edit or categorize the new row through the normal
 editor after splitting.
 
-### To-do transaction details
+### Mission transaction details
 
-Open a to-do from Home or Planner to inspect the exact transactions counted in
+Open a mission from Home or Planner to inspect the exact transactions counted in
 its period. Matching transactions in review appear separately and do not count
 until confirmed. **Attach existing transaction** lets you tag an eligible expense
 or transfer after confirming the attachment; it keeps the transaction's amount and review status. Transactions
-already tagged to a to-do, or already listed for this one, are excluded. Use the transaction editor to change or
-remove an existing tag. Editing the to-do remains available from its detail view.
+already tagged to a mission, or already listed for this one, are excluded. Remove a link in mission details or Transactions selection mode, or change it in the transaction editor. Editing the mission remains available from its detail view.
 
 | Situation | Type | Account(s) | Link to |
 |---|---|---|---|
 | Swipe a card at a shop | Expense | Card | (none) |
-| Pay the card bill | **Transfer** | Bank → Card | To-do (optional) |
+| Pay the card bill | **Transfer** | Bank → Card | Mission (optional) |
 | Card annual fee, interest, late fee | Expense | Card | (none) |
 | Card refund or cashback | Income | Card | (none) |
 | Recurring subscription charged to the card | Expense | Card | Bill (optional) |
@@ -449,4 +448,8 @@ remove an existing tag. Editing the to-do remains available from its detail view
 | ATM withdrawal (cash tracked as an account) | Transfer | Bank → Cash | (none) |
 | ATM withdrawal (cash not tracked) | Expense | Bank | (none) |
 | Put money toward a savings goal | **Set aside** on the goal, no transaction | (none) | Goal |
-| Track a card promo ("5× fuel, ₱500 each") | Expenses as usual | Card | Spending to-do on that card |
+| Track a card promo ("5× fuel, ₱500 each") | Expenses as usual | Card | Spending mission on that card |
+
+Mission links can be managed from Transactions selection mode: the overflow menu offers **Add to mission** and **Remove from mission**. Add opens a Mission choice field showing current missions as “title · period”. Only eligible expenses and transfers in the period, above any minimum, without another link and not already counted by that mission are added; skipped rows are reported as “M unchanged”. Remove clears selected links, including links to deleted missions. Both actions offer Undo.
+
+Mission details offer **Remove from mission** on explicitly linked Counted and In review rows, with Undo. Automatically matched rows have no remove action; edit the mission's category or account to change their scope. The transaction editor can also change or remove a link.

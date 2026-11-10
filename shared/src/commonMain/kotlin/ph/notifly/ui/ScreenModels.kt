@@ -265,9 +265,9 @@ class HomeModel(
         }
 }
 /** Today's local date, re-emitted when the day changes. */
-internal fun localToday() = flow {
+internal fun localToday(zoneOf: () -> TimeZone = TimeZone::currentSystemDefault) = flow {
     while (true) {
-        val zone = TimeZone.currentSystemDefault()
+        val zone = zoneOf()
         val now = Clock.System.now()
         val today = now.toLocalDateTime(zone).date
         emit(today)
@@ -563,12 +563,19 @@ class TransactionsModel(private val repository: TransactionRepository, private v
                         private val bills: BillRepository? = null, initialFilters: TransactionFilters = TransactionFilters(),
                         private val debts: DebtRepository? = null, private val zone: TimeZone = TimeZone.currentSystemDefault(),
                         private val preferences: AppPreferences? = null,
-                        computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
+                        computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
+                        private val planner: PlannerRepository? = null) : ScreenModel() {
     val bulkCategories = ledger.observeCategories().guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val bulkAccounts = ledger.observeAccounts().map { it.filterNot { account -> account.archived } }.guarded()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val bulkBills = (bills?.observeBills() ?: flowOf(emptyList())).guarded()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val bulkMissions: StateFlow<List<TodoProgress>> = (planner?.let { repo ->
+        combine(repo.observeTodos(), repository.observeAll(), ledger.observeCategories(), localToday { zone }.distinctUntilChanged()) { todos, rows, categories, today ->
+            todos.filterNot { it.endedBy(today) }.map { todoProgress(it, rows, categories, today, zone) }
+                .sortedWith(compareBy<TodoProgress> { it.todo.period }.thenBy { it.todo.title.lowercase() })
+        }
+    } ?: flowOf(emptyList())).flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val bulkPayments = (bills?.observePayments() ?: flowOf(emptyList())).guarded()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     private val sessionSearches = MutableStateFlow<List<String>>(emptyList())
@@ -689,6 +696,55 @@ class TransactionsModel(private val repository: TransactionRepository, private v
                 else "Category updated for $changed transaction${if (changed == 1) "" else "s"}"))
         }.releasingBatch()
     }
+    fun addToMission(rows: List<Transaction>, todoId: Long, onDone: () -> Unit = {}): Job {
+        if (rows.isEmpty() || !mutableBatchBusy.compareAndSet(false, true)) return work {}
+        return work {
+            val (todo, added, skipped) = repository.atomically {
+                val todo = requireNotNull(planner?.todo(todoId)) { "This mission no longer exists." }
+                val today = Clock.System.now().toLocalDateTime(zone).date
+                require(!todo.endedBy(today)) { "This mission has ended. Choose another mission." }
+                val current = rows.distinctBy { it.id }.map { requireNotNull(repository.byId(it.id)) { "A selected transaction no longer exists. Select again." } }
+                val progress = todoProgress(todo, repository.observeAll().first(), ledger.observeCategories().first(), today, zone)
+                val eligible = current.filter { progress.canAttach(it, zone) }
+                require(eligible.isNotEmpty()) { "None of the selected transactions can be added to this mission." }
+                eligible.forEach { repository.upsert(it.copy(todoId = todo.id)) }
+                Triple(todo, eligible, current.size - eligible.size)
+            }
+            onDone()
+            val text = "Added ${added.size} transaction${if (added.size == 1) "" else "s"} to ${todo.title}" +
+                if (skipped > 0) " · $skipped unchanged" else ""
+            mutableEvents.emit(UiEvent.Message(text, onUndo = {
+                repository.atomically {
+                    added.forEach { previous -> repository.byId(previous.id)?.takeIf { it.todoId == todo.id }?.let {
+                        repository.upsert(it.copy(todoId = null))
+                    } }
+                }
+            }))
+        }.releasingBatch()
+    }
+
+    fun removeFromMission(rows: List<Transaction>, onDone: () -> Unit = {}): Job {
+        if (rows.isEmpty() || !mutableBatchBusy.compareAndSet(false, true)) return work {}
+        return work {
+            val tagged = repository.atomically {
+                val current = rows.distinctBy { it.id }.map { requireNotNull(repository.byId(it.id)) { "A selected transaction no longer exists. Select again." } }
+                val tagged = current.filter { it.todoId != null }
+                require(tagged.isNotEmpty()) { "None of the selected transactions are in a mission." }
+                tagged.forEach { repository.upsert(it.copy(todoId = null)) }
+                tagged
+            }
+            onDone()
+            mutableEvents.emit(UiEvent.Message(if (tagged.size == 1) "Transaction removed from its mission"
+                else "${tagged.size} transactions removed from their missions", onUndo = {
+                repository.atomically {
+                    tagged.forEach { previous -> repository.byId(previous.id)?.takeIf { it.todoId == null }?.let {
+                        repository.upsert(it.copy(todoId = previous.todoId))
+                    } }
+                }
+            }))
+        }.releasingBatch()
+    }
+
     fun changeAccount(rows: List<Transaction>, accountId: Long, onDone: () -> Unit = {}): kotlinx.coroutines.Job {
         if (rows.isEmpty() || !mutableBatchBusy.compareAndSet(false, true)) return work {}
         return work {
@@ -1001,7 +1057,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                 require(s.todos.filter { it.kind == TodoKind.SPEND_COUNT }.none {
                     val progress = todoProgress(it, listOf(original), s.categories, day, zone)
                     progress.counted.isNotEmpty() || progress.pending.isNotEmpty()
-                }) { "This purchase contributes to a count-based to-do and cannot be split." }
+                }) { "This purchase contributes to a count-based mission and cannot be split." }
                 val id = repository.split(original, minor)
                 discardSavedDraft()
                 mutableEvents.emit(UiEvent.Navigate("edit/$id"))
