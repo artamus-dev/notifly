@@ -47,7 +47,7 @@ class BulkBusyTest {
             assertEquals(0, cleared, "a failed batch keeps the selection")
             assertFalse(model.batchBusy.value)
             assertEquals(1, events.size)
-            assertEquals("Couldn't save or load data. Please try again.", (events.single() as UiEvent.Message).text)
+            assertEquals("Couldn't save or load data. Try again.", (events.single() as UiEvent.Message).text)
             // Delete never ran: nothing was removed by the ignored tap.
             assertEquals(review.size, review.count { demo.byId(it) != null })
 

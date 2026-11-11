@@ -113,7 +113,7 @@ class EditorAtomicSaveTest {
             editor.edit(debtId = debtId)
             val failed = with(h) { editor.saveAndAwait() }
 
-            assertEquals("Couldn't save the transaction. Please try again.", failed.error)
+            assertEquals("Couldn't save the transaction. Try again.", failed.error)
             assertNotNull(h.db.ledgerDao().draft(draftId), "the draft must survive a failed save")
             assertTrue(h.db.transactionDao().all().isEmpty())
             assertTrue(h.db.transactionDao().pendingChanges().isEmpty())
@@ -170,7 +170,7 @@ class EditorAtomicSaveTest {
             val editor = h.editor(billId = billId, billDueOn = LocalDate(2026, 1, 20))
             val failed = with(h) { editor.saveAndAwait() }
 
-            assertEquals("This bill occurrence changed. No payment was recorded; please try again.", failed.error)
+            assertEquals("This bill changed. No payment was recorded; try again.", failed.error)
             assertTrue(h.db.transactionDao().all().isEmpty())
             assertTrue(h.db.transactionDao().pendingChanges().isEmpty())
             assertTrue(h.db.billDao().paymentsFor(billId).isEmpty())

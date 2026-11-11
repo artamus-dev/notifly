@@ -174,7 +174,7 @@ A passing test does not prove manual expanded-window, iOS, Figma or sync verific
 ### Recording video evidence
 
 Screenshots are the default. Record a video only for motion- or timing-dependent
-behaviour (animations, transitions, gestures, snackbars, loading states, multi-step
+behavior (animations, transitions, gestures, snackbars, loading states, multi-step
 flows) or when asked. The whole screen is captured, status bar included: use synthetic
 data only, turn on Do Not Disturb, and watch the video before attaching it anywhere.
 
@@ -260,19 +260,26 @@ other users get a change within a day of it merging to `master`, via the raw Git
 
 ## Known issues digest
 
-Open bugs are fixable; Accepted behaviour is by design, so expect it. `KNOWN_ISSUES.md` is the
+Open bugs are fixable; Accepted behavior is by design, so expect it. `KNOWN_ISSUES.md` is the
 source of truth: read the full entry before changing the area, and edit this table in the same
 commit as any Open or Accepted entry.
 
 | KI | Status | Expect |
 |---|---|---|
-| 036 | Open | Automatically matched to-do expenses keep counting after unlinking; no individual exclusion exists. |
+| 043 | Open | Restoring a backup disconnects the self-hosted server; pair again. |
+| 042 | Open | Self-hosted sync does not download server-side entries. |
+| 041 | Open | Only PHP transactions sync to the self-hosted server. |
+| 040 | Open | Long titles or categories stay queued and never reach the server. |
+| 039 | Open | A changed server certificate needs disconnect and pair again. |
+| 038 | Open | Self-hosted sync runs only while the app process is alive. |
+| 037 | Open | The server URL must be typed; there is no mDNS discovery. |
+| 036 | Open | Automatically matched mission expenses keep counting after unlinking; no individual exclusion exists. |
 | 033 | Open | Loan OCR can misread `₱` as a leading `1`; `LoanParser` blanks it only where a printed total covers the amount. |
 | 031 | Open | Palette, theme, PIN, pay schedule or reminders changed in demo mode stay set afterwards. |
 | 029 | Open | A multi-account app's alert naming no account goes to its primary (`defaultFor`) and stays `NEEDS_REVIEW`. |
 | 030 | Accepted | An allowed SMS or chat app lets anyone add a fake review item; capture trusts the sending package. |
 | 018 | Accepted | Year review compares recorded history against today's budget limit. |
-| 034 | Accepted | To-dos count confirmed expenses and explicitly linked transfers without subtracting refunds. |
+| 034 | Accepted | Missions count confirmed expenses and explicitly linked transfers without subtracting refunds. |
 | 021 | Accepted | Widgets use system fonts, and square corners before Android 12. |
 | 022 | Accepted | A card's widget due is its current balance until it reaches zero. |
 | 014 | Accepted | Pay schedule shifts weekend paydays only. |
@@ -339,13 +346,13 @@ Resume commands: executable commands with explicit paths/serials
 ```
 
 Replace superseded current-state fields instead of appending contradictory versions.
-Keep any necessary history below a clearly marked History heading. Reviews and
-investigations are read-only and create no handoffs/scratch files.
+Keep any necessary history below a clearly marked History heading.
 
 Implementation progress belongs to the coordinating agent's `.claude/PROGRESS.md`;
-delegated implementers update only their own handoffs. Reviews, audits and
-investigations create neither progress files nor handoffs. Keep the shared progress
+delegated implementers update only their own handoffs. Keep the shared progress
 record under 30 lines, with done, next step, exact resume commands and blockers.
+Reviews, audits and investigations are read-only: they create no progress files,
+handoffs or scratch files.
 
 For performance evidence and focused tests, read [Performance evidence](performance.md).
 

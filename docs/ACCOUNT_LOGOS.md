@@ -24,8 +24,8 @@ network has granted permission; revisit before a public Play Store release.
   data only; the marks remain trademarks of their owners, and Simple Icons'
   `DISCLAIMER.md` says so.
 - Rendering: monochrome masks tinted from `MaterialTheme`, matching the
-  networks' request for theme-compatible artwork and this project's colour rule.
-  No brand colours ship.
+  networks' request for theme-compatible artwork and this project's color rule.
+  No brand colors ship.
 - Regenerate with `python tools/generate_card_logos.py <extracted package>`.
 - Matching uses only the network the user picks in the account form
   (`CardNetwork` in `ui/CardNetwork.kt`), never the account name.
@@ -54,4 +54,4 @@ Keep the fallback for brands without permission. Fetch artwork at development
 time only; notification text and account identifiers must never be sent to a
 logo service.
 
-There is no logo subscription, API key, or runtime logo request in this change.
+The app has no logo subscription, API key, or runtime logo request.

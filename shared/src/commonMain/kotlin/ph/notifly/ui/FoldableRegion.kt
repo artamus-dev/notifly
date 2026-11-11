@@ -111,7 +111,7 @@ internal fun anchorRegion(
     return regions.map { it.toRect() }.firstOrNull { it.contains(part.center) }
 }
 
-/** How far (px) a sheet centred in a [windowWidth]-px window must move to centre on [region] instead. */
+/** How far (px) a sheet centered in a [windowWidth]-px window must move to center on [region] instead. */
 internal fun sheetShift(windowWidth: Int, region: Rect): Float = region.center.x - windowWidth / 2f
 
 /**

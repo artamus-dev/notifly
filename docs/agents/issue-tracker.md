@@ -14,7 +14,7 @@ Code and pull requests stay on GitHub (`kryoware/notifly`).
 - Close: `getTransitionsForJiraIssue`, then `transitionJiraIssue` to Done.
 
 Issue types: `Task` is the default. Use `Feature` for a broad capability split into
-`Subtask`s (create with `parent`), `Bug` for broken behaviour, `Epic` to group work.
+`Subtask`s (create with `parent`), `Bug` for broken behavior, `Epic` to group work.
 
 Blocking edges use the native `Blocks` link via `createIssueLink`: `inwardIssue` is the
 blocker, `outwardIssue` is the blocked issue. Still list blockers under "Blocked by" in

@@ -81,7 +81,7 @@ class GoalWidgetSetupActivity : ComponentActivity() {
                             } else value = Setup(glanceId, initial, quiet, choices)
                         } catch (e: CancellationException) { throw e }
                         catch (_: Exception) {
-                            Toast.makeText(this@GoalWidgetSetupActivity, "Couldn't load widget settings. Please try again.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this@GoalWidgetSetupActivity, "Couldn't load widget settings. Try again.", Toast.LENGTH_LONG).show()
                             finish()
                         }
                     }

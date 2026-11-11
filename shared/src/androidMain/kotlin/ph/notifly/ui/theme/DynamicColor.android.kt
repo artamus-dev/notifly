@@ -11,7 +11,7 @@ import androidx.compose.ui.platform.LocalContext
 @Composable
 internal actual fun platformDynamicColorScheme(dark: Boolean): ColorScheme? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
-    // Reading configuration invalidates the scheme when Android updates wallpaper colour resources.
+    // Reading configuration invalidates the scheme when Android updates wallpaper color resources.
     LocalConfiguration.current
     val context = LocalContext.current
     return if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)

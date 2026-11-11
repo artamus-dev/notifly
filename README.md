@@ -53,17 +53,18 @@ You already get a notification for every GCash send, Maya top-up and bank transf
 | **Budgets & bills** | Monthly, category and group budgets, sub-categories, and a Bills tab with reminders parsed from notifications. |
 | **Debts** | Loans, installments and IOUs, both what you owe and what you're owed. Only linked, confirmed transactions pay them down. |
 | **Savings goals** | Targets with a deadline or a regular set-aside amount. Record set-asides and withdrawals, get payday reminders, and add a cover photo. Progress is what you set aside, never an account balance. |
-| **Insights** | Income-to-spending flow, category breakdowns and spending trends. View a pay period or custom range, or look back with a year in review. |
+| **Missions & notes** | Daily, weekly and monthly missions you tick off by hand, or that complete from confirmed expenses and linked transfers. Notes stay on the device. |
+| **Stats** | Income-to-spending flow, category breakdowns and spending trends. View a pay period or custom range, or look back with a year in review. |
 | **Notifications** | Opt-in review reminders, goal reminders, capture alerts, budget alerts and weekly summaries, alongside bill and debt reminders. See [`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md). |
-| **Home screen widgets** | Today's captures, bills due soon, remaining budget, and one or all savings goals. |
+| **Home screen widgets** | Today's captures, bills due soon, remaining budget, one or all savings goals, and missions. |
 | **Notification log** | See every captured notification, how it was parsed, or why it wasn't recognized. Clear it whenever you want. |
 | **CSV import / export** | Move your ledger in and out as plain CSV; Budge exports import too. Imported income and expenses go to review first. See [`docs/TRANSACTION_CSV.md`](docs/TRANSACTION_CSV.md). |
 | **Backup & restore** | Save a backup file from Settings > Your data and restore it later. |
 | **App lock** | Protect the app with a PIN or biometrics. It locks again whenever you leave it. |
-| **Look & feel** | Four palettes plus your wallpaper colours, in light, dark or system mode, with live previews and themed launcher icons. |
+| **Look & feel** | Four palettes plus your wallpaper colors, in light, dark or system mode, with live previews and themed launcher icons. |
 | **Demo mode** | Explore the app with sample data, kept apart from your ledger. |
 | **Adaptive layouts** | Phone, tablet and foldable layouts. |
-| **Accessible** | State is never shown by colour alone, swipe actions have accessibility alternatives, and the app follows system font scale and reduced motion settings. |
+| **Accessible** | State is never shown by color alone, swipe actions have accessibility alternatives, and the app follows system font scale and reduced motion settings. |
 
 ## How it works
 
@@ -79,7 +80,7 @@ flowchart LR
 ```
 
 1. **Grant notification access.** Android treats this as *special access*, so you turn it on in system settings instead of answering a permission dialog. notifly takes you there and shows whether the listener is actually connected.
-2. **Pick your apps.** notifly suggests the finance apps it recognises and only reads notification text from apps you allow-list.
+2. **Pick your apps.** notifly suggests the finance apps it recognizes and only reads notification text from apps you allow-list.
 3. **Review and confirm.** Each captured payment shows up as a draft. Confirm it, edit it, or delete it.
 
 Replaying the same notification posting creates no duplicate. Identical text in a later posting can create a new draft; the [capture identity rules](docs/agents/security.md#capture) explain upgrade compatibility. If notifly can't find an amount, it doesn't create a transaction. It never guesses one. Transfers between your own accounts are the one exception to review: they move money between your accounts, so they're confirmed when saved.
@@ -207,7 +208,7 @@ Commits made with `GITHUB_TOKEN` do not trigger another CI run.
 | OCR | Tesseract4Android |
 | Charts | Koala Plot, Drafter (flow chart) |
 | Crash reporting | Sentry (opt-in) |
-| Licences screen | AboutLibraries |
+| Licenses screen | AboutLibraries |
 | Testing | kotlin.test, Robolectric, Compose UI tests on an emulator |
 
 ### Project layout
@@ -230,7 +231,7 @@ The code is layered **Data → Domain → Presentation**. The domain layer is pu
 | Doc | Contents |
 |---|---|
 | [`PRODUCT.md`](PRODUCT.md) · [`GLOSSARY.md`](GLOSSARY.md) | Product purpose, principles and domain terms |
-| [`DESIGN.md`](DESIGN.md) | Design system: colour, type, components |
+| [`DESIGN.md`](DESIGN.md) | Design system: color, type, components |
 | [`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md) | Reminder and alert types |
 | [`docs/SHARE_IMAGE_IMPORT.md`](docs/SHARE_IMAGE_IMPORT.md) · [`docs/LOAN_IMAGE_IMPORT.md`](docs/LOAN_IMAGE_IMPORT.md) | Screenshot and loan statement import |
 | [`docs/CLASSIFIER_MODEL.md`](docs/CLASSIFIER_MODEL.md) | The bundled on-device notification classifier |
@@ -267,7 +268,7 @@ Before you open a PR:
    - Money is `Long` minor units (centavos). Never `Double` or `Float`.
    - Never log notification content or shared images, not even at debug level.
    - Parsed income and expenses start as `NEEDS_REVIEW`; only transfers between the user's own accounts are confirmed on capture. A missing amount stays unrecognized.
-   - Colour comes from `MaterialTheme.colorScheme` or `MaterialTheme.accents`. Literal colour values belong only in `ui/theme/Color.kt`.
+   - Color comes from `MaterialTheme.colorScheme` or `MaterialTheme.accents`. Literal color values belong only in `ui/theme/Color.kt`.
 3. Check [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md) before reporting a bug, and fill in the [pull request template](.github/pull_request_template.md) with a conventional commit title.
 4. **Never paste real notification text or screenshots into issues or PRs.** Redact names, account numbers and reference numbers first.
 

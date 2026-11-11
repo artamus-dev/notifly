@@ -37,7 +37,7 @@ private val DEMO_EXPENSES = listOf(
     DemoExpense("Lazada", "Shopping", MAYA, 300, 2800), DemoExpense("Starbucks", "Food", GCASH, 180, 380),
 )
 
-/** A fresh, randomised month: salary, everyday spending, a transfer, and a few items still awaiting review. */
+/** A fresh, randomized month: salary, everyday spending, a transfer, and a few items still awaiting review. */
 fun demoRows(random: Random = Random.Default): List<Transaction> {
     val now = Clock.System.now()
     fun ago(maxDays: Int) = now - random.nextInt(0, maxDays * 24 * 60).minutes
@@ -78,7 +78,7 @@ fun demoRows(random: Random = Random.Default): List<Transaction> {
         .mapIndexed { index, row -> row.copy(id = index + 1L) }
 }
 
-/** About a year of confirmed history, all dated before the randomised block so the top of every screen is unchanged. */
+/** About a year of confirmed history, all dated before the randomized block so the top of every screen is unchanged. */
 private fun demoHistory(now: Instant, random: Random, pesos: (Int, Int) -> Long): List<Transaction> {
     val zone = TimeZone.currentSystemDefault()
     val cutoff = now.toLocalDateTime(zone).date.minus(29, DateTimeUnit.DAY)

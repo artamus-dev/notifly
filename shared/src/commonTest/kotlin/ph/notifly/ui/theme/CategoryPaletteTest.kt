@@ -44,19 +44,19 @@ class CategoryPaletteTest {
         return 100 * hypot(hypot(p.first - q.first, p.second - q.second), p.third - q.third)
     }
 
-    private fun minDistance(colours: List<Color>) =
-        colours.indices.minOf { i -> (i + 1 until colours.size).minOfOrNull { j -> distance(colours[i], colours[j]) } ?: Double.MAX_VALUE }
+    private fun minDistance(colors: List<Color>) =
+        colors.indices.minOf { i -> (i + 1 until colors.size).minOfOrNull { j -> distance(colors[i], colors[j]) } ?: Double.MAX_VALUE }
 
     private fun contrast(x: Color, y: Color) = (max(x.luminance(), y.luminance()) + 0.05f) / (min(x.luminance(), y.luminance()) + 0.05f)
 
     @Test fun wallpaperSeedsGiveSixteenDistinctCategoriesInBothModes() {
         seeds.forEach { seed ->
             listOf(false, true).forEach { dark ->
-                val colours = categoryPalette(seed, dark)
-                assertEquals(CATEGORY_COUNT, colours.size)
-                assertEquals(CATEGORY_COUNT, colours.toSet().size)
-                assertTrue(minDistance(colours) >= 6.0, "min distance ${minDistance(colours)} for $seed dark=$dark")
-                assertTrue(minDistance(colours.take(8)) >= 7.0, "first eight ${minDistance(colours.take(8))} for $seed dark=$dark")
+                val colors = categoryPalette(seed, dark)
+                assertEquals(CATEGORY_COUNT, colors.size)
+                assertEquals(CATEGORY_COUNT, colors.toSet().size)
+                assertTrue(minDistance(colors) >= 6.0, "min distance ${minDistance(colors)} for $seed dark=$dark")
+                assertTrue(minDistance(colors.take(8)) >= 7.0, "first eight ${minDistance(colors.take(8))} for $seed dark=$dark")
             }
         }
     }

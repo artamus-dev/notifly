@@ -111,7 +111,7 @@ fun AccountReviewScreen(model: LedgerSettingsModel) {
     ReadContent(model, Modifier.fillMaxSize()) {
         ReviewQueue(s.drafts.map { ReviewQueueItem(it.id, it.title, "${if (s.hideAmounts) "Amount hidden" else money(it.amountMinor)} · ${it.type.name.lowercase().replaceFirstChar { c -> c.uppercase() }}" +
             (it.accountHint?.let { hint -> " · Ending $hint" } ?: "")) }, busy,
-            "Long-press to select drafts. Assignment confirms income/expense drafts using Other category. Transfers and matching reference groups need individual review.",
+            "Long-press to select drafts. Assignment confirms income/expense drafts using Other category. Transfers and duplicates need individual review.",
             "No drafts need account assignment.", open = { model.navigate("draft/$it") }, rowActions = { row ->
                 IconTooltip("Discard draft") { IconButton(enabled = !busy && !locked, onClick = { discardId = row.id }, modifier = Modifier.size(48.dp)) {
                     Icon(painterResource(Res.drawable.symbol_delete), "Discard ${row.title}", tint = MaterialTheme.colorScheme.error)
@@ -127,7 +127,7 @@ fun AccountReviewScreen(model: LedgerSettingsModel) {
             } }
             if (assigning) {
                 val count = s.drafts.count { it.id in ids && it.type != TransactionType.TRANSFER }
-                ReviewAccountDialog(s.accounts, busy, "Assign and confirm $count income/expense drafts in Other category. Transfers stay unchanged. Matching reference groups require individual review.",
+                ReviewAccountDialog(s.accounts, busy, "Assigns an account to $count income and expense drafts in the Other category and confirms them. Transfers are skipped. Duplicates need individual review.",
                     "Assign and confirm", { assigning = false }, canApply = count > 0) { account -> model.reviewDrafts(ids, account) { assigning = false; clear() } }
             }
             if (deleting) ReviewDeleteDialog(ids.size, "draft", busy, { deleting = false }) {

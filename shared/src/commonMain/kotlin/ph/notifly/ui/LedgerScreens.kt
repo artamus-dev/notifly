@@ -99,7 +99,7 @@ class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListR
             try { ledger.deleteCategory(id, destinationId); mutableCategoryDeletion.value = null; navigate("categories") }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: IllegalArgumentException) { mutableCategoryDeletion.value = mutableCategoryDeletion.value?.copy(error = e.message ?: "Choose a valid destination.") }
-            catch (e: Exception) { mutableCategoryDeletion.value = mutableCategoryDeletion.value?.copy(error = "Couldn't delete the category. Please try again.") }
+            catch (e: Exception) { mutableCategoryDeletion.value = mutableCategoryDeletion.value?.copy(error = "Couldn't delete the category. Try again.") }
             finally { mutableBusy.value = false }
         }
     }
@@ -111,7 +111,7 @@ class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListR
     fun reviewDrafts(ids: Set<Long>, accountId: Long? = null, onDone: () -> Unit = {}) : kotlinx.coroutines.Job {
         if (ids.isEmpty() || !mutableBusy.compareAndSet(false, true)) return work {}
         return work {
-            val repository = requireNotNull(transactions) { "Batch assignment is unavailable." }
+            val repository = requireNotNull(transactions) { "Account assignment is unavailable." }
             val changed = repository.atomically {
                 val current = ledger.observeDrafts().first().associateBy { it.id }
                 val selected = ids.map { requireNotNull(current[it]) { "A selected draft no longer exists. Select again." } }
@@ -130,7 +130,7 @@ class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListR
                     val existing = repository.observeAll().first()
                     require(proposed.none { (draft, transaction) -> existing.any { transaction.hasDuplicateReference(it) } ||
                         pending.any { (other, candidate) -> other.id != draft.id && transaction.hasDuplicateReference(candidate) } }) {
-                        "Resolve matching reference groups individually before assigning and confirming."
+                        "Review duplicates one by one before assigning and confirming."
                     }
                     proposed.forEach { (draft, transaction) -> ledger.confirmDraft(draft.id, transaction) }
                     return@atomically compatible

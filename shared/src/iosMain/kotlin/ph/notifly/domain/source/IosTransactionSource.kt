@@ -11,7 +11,7 @@ import ph.notifly.domain.model.RawCapture
  * So iOS captures must come from elsewhere — a bank aggregator (Brankas or
  * Salt Edge cover PH), file import, or manual entry. Until one of those is
  * built, this source reports unavailable and emits nothing. That is correct
- * behaviour, not a stub to be "fixed" by faking captures.
+ * behavior, not a stub to be "fixed" by faking captures.
  */
 class IosTransactionSource : TransactionSource {
     override val connection = kotlinx.coroutines.flow.MutableStateFlow("Unavailable on iOS")

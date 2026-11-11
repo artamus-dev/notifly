@@ -12,7 +12,7 @@ and Order identifiers alone never match. Equal amounts alone never match.
 Detection changes only the incoming row. A confirmed match keeps counting and
 keeps its links. Duplicate candidates count toward review badges and appear in
 the Needs review filter with a Duplicate label, but never enter balances,
-confirmed statistics, to-do progress or confirmed-only sync. Their source app,
+confirmed statistics, mission progress or confirmed-only sync. Their source app,
 capture link and typed identifiers stay on-device. Original capture bodies retain
 the existing optional retention policy. An unassigned captured draft remains a
 draft outside the ledger; assigning its account runs the same detection before

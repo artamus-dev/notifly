@@ -637,7 +637,7 @@ private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, locked: Lon
         color = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer) {
         Column(Modifier.padding(start = Space.xl, end = Space.md, top = Space.md, bottom = Space.xl)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Current Balance", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                Text("Current balance", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                 IconTooltip("Hide amounts") {
                     IconToggleButton(checked = hidden, onCheckedChange = setHidden, enabled = loaded,
                         colors = IconButtonDefaults.iconToggleButtonColors(contentColor = scheme.onPrimaryContainer,
@@ -747,7 +747,7 @@ private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: B
                 val entranceHeld = LocalEntranceHeld.current
                 LaunchedEffect(barId, entranceHeld) { if (!entranceHeld) barStarted = true }
                 val barProgress by animateFloatAsState(if (barStarted) barTarget else 0f, tween(700, easing = EmphasizedDecelerate), label = "Utilization")
-                val barColor by animateColorAsState(utilizationColor(percent ?: 0), tween(300), label = "Utilization colour")
+                val barColor by animateColorAsState(utilizationColor(percent ?: 0), tween(300), label = "Utilization color")
                 if (card && percent != null) Text(if (masked) "Utilization hidden" else "${if (percent >= 1000) "999+" else percent}%",
                     style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     color = if (masked) MaterialTheme.colorScheme.onSurfaceVariant else barColor,
@@ -765,7 +765,7 @@ private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: B
     }
 }
 
-/** Account ids whose utilisation bar has already filled this launch. */
+/** Account ids whose utilization bar has already filled this launch. */
 private val barRevealed = mutableSetOf<Long>()
 
 @Composable
@@ -1012,7 +1012,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
     }
     }
     if (accountDialog) ReviewAccountDialog(bulkAccounts, batchBusy,
-        "Assign an account to ${selectedRows.count { it.status == TransactionStatus.NEEDS_REVIEW && it.type != TransactionType.TRANSFER }} review income/expense transactions. Review status stays unchanged; transfers and confirmed rows stay unchanged.",
+        "Assigns an account to ${transactionCount(selectedRows.count { it.status == TransactionStatus.NEEDS_REVIEW && it.type != TransactionType.TRANSFER })} still in review. They stay in review. Transfers and confirmed transactions are skipped.",
         "Assign", { accountDialog = false }, canApply = selectedRows.any { it.status == TransactionStatus.NEEDS_REVIEW && it.type != TransactionType.TRANSFER }) {
             account -> model.changeAccount(selectedRows, account) { accountDialog = false; selectedIds = emptySet() } }
     if (billDialog) {
@@ -1025,8 +1025,8 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
         val bill = choices.find { it.id == chosenId && it.nextDue?.toString() == chosenDue }
         AlertDialog(onDismissRequest = { if (!batchBusy) billDialog = false }, title = { Text("Assign bill") },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.md)) {
-                Text("A bill occurrence takes one compatible review expense. Select one row; resolve duplicate groups individually. Linking confirms the expense and marks the occurrence paid.")
-                if (choices.isEmpty()) Text("No compatible bill occurrence for this selection.")
+                Text("Pick the bill this expense paid. Assigning confirms the expense and marks the bill paid for that due date. Works on one expense in review at a time; review duplicates first.")
+                if (choices.isEmpty()) Text("No unpaid bill matches this selection.")
                 else ChoiceField("Bill", bill?.name ?: "Choose a bill", choices, label = { bill -> "${bill.name} · ${bill.nextDue?.let { dateWithYear(it) }.orEmpty()}" }) {
                     chosenId = it.id; chosenDue = it.nextDue?.toString()
                 }
@@ -1433,7 +1433,7 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
         }) { contentModifier -> TransactionDetails(s, appLabels, contentModifier, { s.original?.let { model.navigate("duplicate/${it.id}") } },
             split = { split = true }, reviewDuplicates = { model.reviewDuplicates(true) }) { delete = true } }
     } else StickyActionScaffold(actions = {
-            // Confirming is the one moment money starts to count, so it takes the confirmed tick's colour.
+            // Confirming is the one moment money starts to count, so it takes the confirmed tick's color.
             Button(onClick = model::save, enabled = saveEnabled, modifier = WideButton,
                 colors = if (confirming) ButtonDefaults.buttonColors(containerColor = MaterialTheme.accents.confirmed,
                     contentColor = MaterialTheme.accents.onConfirmed) else ButtonDefaults.buttonColors()) {
@@ -1601,9 +1601,9 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
             original.identifiers.isNullOrEmpty() && s.debtId == null
         AlertDialog(onDismissRequest = { split = false }, title = { Text("Split transaction") },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.md)) {
-                Text("Move part of the original amount into a new transaction. The total and review status stay the same. Bill/debt links, transfers, mission tags, identifiers and purchases contributing to count-based missions are not supported.")
+                Text("Moves part of this amount into a new transaction. The total and review status stay the same. Transfers can't be split, nor can transactions that have identifiers, are linked to a bill or debt, or count toward a mission.")
                 MoneyField(splitAmount, { splitAmount = it }, label = { Text("Amount to split off") })
-                if (!eligible) Text("This transaction cannot be split. Linked transactions, transfers and transactions with identifiers are not supported.")
+                if (!eligible) Text("This transaction can't be split.")
                 else if (amount != null && original != null && amount < original.amountMinor)
                     Text("Original remainder: ${money(original.amountMinor - amount)}")
                 else Text("Enter an amount above zero and below the original amount.")
@@ -2157,7 +2157,7 @@ fun LicensesScreen() {
             libs.copy(libraries = libs.libraries.mergeSameProject({ it.uniqueId }, { it.name to it.licenses.map { l -> l.hash }.toSet() }))
         }
     }
-    // Per-licence hues ignore the theme; one secondary pair keeps badges legible in every palette.
+    // Per-license hues ignore the theme; one secondary pair keeps badges legible in every palette.
     LibrariesContainer(merged, Modifier.fillMaxSize(),
         variantColors = LibraryDefaults.m3VariantColors(
             licenseHueResolver = LicenseHueResolver.None,
@@ -2167,14 +2167,14 @@ fun LicensesScreen() {
 }
 
 /**
- * Collapses artifacts that share a display name and licence set into one row.
+ * Collapses artifacts that share a display name and license set into one row.
  * The export lists every Maven artifact: one project ships several modules (sentry, sentry-android-core, …)
  * and Compose appears under both androidx and its JetBrains re-publish. The plugin's duplicate merge only
  * folds platform variants of one module, so it cannot do this. The shortest coordinate is kept as the root.
  * Generic so JVM tests avoid AboutLibraries' entity classes, which ship Java 21 bytecode.
  */
-internal fun <T> List<T>.mergeSameProject(uniqueId: (T) -> String, nameAndLicences: (T) -> Any): List<T> =
-    groupBy(nameAndLicences).values.map { group -> group.minBy { uniqueId(it).length } }
+internal fun <T> List<T>.mergeSameProject(uniqueId: (T) -> String, nameAndLicenses: (T) -> Any): List<T> =
+    groupBy(nameAndLicenses).values.map { group -> group.minBy { uniqueId(it).length } }
 
 /**
  * Shows app search and toggles for capture access or finance classification, as selected by [model].
@@ -2362,7 +2362,7 @@ fun OnboardingScreen(
                     else -> {
                         SetupStatus(Res.drawable.symbol_battery_android_full, "Background capture", batteryExempt,
                             if (batteryExempt) "Unrestricted. Captures arrive promptly."
-                            else "Battery-optimised. Capture still works, but may be delayed on some phones.")
+                            else "Battery-optimized. Capture still works, but may be delayed on some phones.")
                         if (!batteryExempt) Text("Tap Allow in the dialog. If Android shows a list instead, switch the filter to All apps, then pick Notifly.",
                             style = MaterialTheme.typography.bodyMedium, color = muted)
                         Text("On Samsung phones, also remove Notifly from Sleeping apps in Battery settings; Android can't do that for you.",

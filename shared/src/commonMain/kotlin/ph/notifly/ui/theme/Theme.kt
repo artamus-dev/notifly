@@ -43,12 +43,12 @@ internal fun ThemeMode.isDark(): Boolean = when (this) {
 @Composable
 internal expect fun platformDynamicColorScheme(dark: Boolean): ColorScheme?
 
-/** Keep financial semantics on the same accessible role pairs as the system theme; utilisation starts from the Ube tokens for [dark]. */
+/** Keep financial semantics on the same accessible role pairs as the system theme; utilization starts from the Ube tokens for [dark]. */
 internal fun ColorScheme.financialAccents(dark: Boolean): NotiflyAccents {
     val utilization = accentsFor(NotiflyPalette.Ube, dark)
-    // Android's dynamic surfaces can leave pale or fixed colours unreadable, so pull them toward onSurface.
-    fun readable(colour: Color, vararg minimums: Pair<Color, Float>): Color = (0..10).firstNotNullOf { step ->
-        val candidate = lerp(colour, onSurface, step / 10f)
+    // Android's dynamic surfaces can leave pale or fixed colors unreadable, so pull them toward onSurface.
+    fun readable(color: Color, vararg minimums: Pair<Color, Float>): Color = (0..10).firstNotNullOf { step ->
+        val candidate = lerp(color, onSurface, step / 10f)
         candidate.takeIf {
             minimums.all { (background, minimum) ->
                 val first = candidate.luminance()
@@ -57,21 +57,21 @@ internal fun ColorScheme.financialAccents(dark: Boolean): NotiflyAccents {
             }
         }
     }
-    fun chartColour(colour: Color): Color = readable(colour, surfaceContainerHigh to 3f, surfaceContainerHighest to 3f)
-    fun utilizationColour(colour: Color): Color = readable(colour, surfaceContainer to 4.5f, surfaceContainerHighest to 3f)
+    fun chartColor(color: Color): Color = readable(color, surfaceContainerHigh to 3f, surfaceContainerHighest to 3f)
+    fun utilizationColor(color: Color): Color = readable(color, surfaceContainer to 4.5f, surfaceContainerHighest to 3f)
     return NotiflyAccents(
         income = primary, incomeContainer = primaryContainer, onIncomeContainer = onPrimaryContainer,
         expense = onSurface, expenseContainer = surfaceContainerHigh, onExpenseContainer = onSurface,
         confirmed = primary, onConfirmed = onPrimary,
-        utilizationAttention = utilizationColour(utilization.utilizationAttention),
-        utilizationWarning = utilizationColour(utilization.utilizationWarning),
-        utilizationAlert = utilizationColour(utilization.utilizationAlert),
-        chart = listOf(primary, secondary, tertiary, onPrimaryContainer, onSecondaryContainer).map(::chartColour),
-        categories = categoryPalette(primary, dark).map(::chartColour),
+        utilizationAttention = utilizationColor(utilization.utilizationAttention),
+        utilizationWarning = utilizationColor(utilization.utilizationWarning),
+        utilizationAlert = utilizationColor(utilization.utilizationAlert),
+        chart = listOf(primary, secondary, tertiary, onPrimaryContainer, onSecondaryContainer).map(::chartColor),
+        categories = categoryPalette(primary, dark).map(::chartColor),
     )
 }
 
-/** Reach for income/expense colours via `MaterialTheme.accents`. */
+/** Reach for income/expense colors via `MaterialTheme.accents`. */
 val MaterialTheme.accents: NotiflyAccents
     @Composable get() = LocalNotiflyAccents.current
 

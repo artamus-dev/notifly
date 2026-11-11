@@ -81,5 +81,5 @@ class ReceiptParserTest {
 
     @Test fun misreadAmountIsNotRepaired() = assertNull(parser.parse("[TEST] Paid\nAmount PHP 15O.00"))
 
-    @Test fun noLabelledRowFallsThrough() = assertNull(parser.parse("[TEST] You paid PHP 150.00 to [TEST] Merchant"))
+    @Test fun noLabeledRowFallsThrough() = assertNull(parser.parse("[TEST] You paid PHP 150.00 to [TEST] Merchant"))
 }

@@ -6,7 +6,7 @@ document.querySelectorAll('[data-i]').forEach(e => {
   e.innerHTML = `<svg viewBox="0 -960 960 960" width="${s}" height="${s}" fill="currentColor" style="display:block"><path d="${I[e.dataset.i]}"/></svg>`;
 });
 
-// Halftone dusk: dot radius tracks sky luminance, colour ramps halaya → ube → lilac → gata.
+// Halftone dusk: dot radius tracks sky luminance, color ramps halaya → ube → lilac → gata.
 const P = { halaya: [58, 31, 102], ube: [116, 67, 230], lilac: [203, 182, 255], gata: [244, 240, 248] };
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
 const ramp = v => v < .4 ? mix(P.halaya, P.ube, v / .4) : v < .78 ? mix(P.ube, P.lilac, (v - .4) / .38) : mix(P.lilac, P.gata, Math.min(1, (v - .78) / .22));

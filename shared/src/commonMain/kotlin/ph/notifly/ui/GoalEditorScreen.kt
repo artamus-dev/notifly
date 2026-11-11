@@ -88,7 +88,7 @@ private fun GoalEditorContent(model: GoalEditorModel) {
                 Text("Once a month uses the month's first payday.", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
             }
-            if (s.existing == null) MoneyField(s.alreadySaved, { v -> model.edit { copy(alreadySaved = v) } }, label = { Text("Already saved (optional)") },
+            if (s.existing == null) MoneyField(s.alreadySaved, { v -> model.edit { copy(alreadySaved = v) } }, label = { Text("Already set aside (optional)") },
                 isError = s.savedError != null, supportingText = s.savedError?.let { { Text(it) } }, placeholder = { Text("0.00") },
                 modifier = Modifier.fillMaxWidth().focusRequester(savedFocus))
             ChoiceField("Kept in (optional)", s.accountId?.let { s.accounts[it] } ?: "Not set", listOf<Long?>(null) + s.accounts.keys,

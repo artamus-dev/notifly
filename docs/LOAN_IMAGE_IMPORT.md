@@ -9,7 +9,7 @@ determine its progress.
 
 ## Terms and review
 
-`LoanParser` reads labelled rows after `OcrRows` reconstructs their visual order.
+`LoanParser` reads labeled rows after `OcrRows` reconstructs their visual order.
 `LoanDraft` keeps missing values nullable. `LoanReview` seeds the existing debt
 editor and its saved-draft restoration; the existing repository validates saves.
 
@@ -68,10 +68,10 @@ confirm only after checking the date, amount and duplicates. The trash action in
 Assign accounts discards a draft without creating a transaction.
 
 - SLoan: each readable row explicitly marked **Paid** creates one draft. Unpaid or
-  unknown-status rows create none. A due date is a suggested date, labelled as
+  unknown-status rows create none. A due date is a suggested date, labeled as
   unverified; it does not prove when the payment happened.
 - GLoan: this reference shows only an aggregate **Amount Paid**. It creates one
-  clearly labelled summary draft, preserving that total. No individual monthly
+  clearly labeled summary draft, preserving that total. No individual monthly
   transactions or historical dates are invented. Image/share time is a placeholder.
 - Readable paid rows take precedence over an aggregate total. Charges are not added
   again to the paid amount. Missing, zero and negative paid amounts create no drafts.
@@ -104,64 +104,52 @@ its existing model selection and segmentation. No model/dependency upgrade is ne
 
 ## Verification
 
-Verified **2026-10-20**, Android API 37 x86_64 emulator, debug build:
+Last verified **2026-10-22** at commit `c793371e` on an Android 17 x86_64 emulator, debug
+build. These runs cover the supplied layouts, not every lender screen. Physical hardware,
+release/R8 and the full share-sheet/PIN flow were not repeated for loan layouts.
 
-- **SLoan: verified/tested.** All 33 expected fields matched the supplied Shopee
-  image: 25 term fields plus eight paid-draft checks, including the paid installment
-  amount, unassigned account and unverified date.
-- **GLoan: verified/tested for the visible terms.** All 25 expected fields matched
-  the supplied GCash image: 17 term fields plus eight paid-draft checks, including
-  the exact paid-total summary and placeholder date.
-  Missing original principal and first installment date remained missing.
-- Both images passed with accurate OCR off and on through the production
-  `TesseractTextRecognizer → OcrRows → LoanParser` path: 116 field checks across two
-  completed, non-skipped instrumentation runs. The loan pass used the bundled model
-  in both settings; this is not a claim that raw `tessdata_best` read them correctly.
-- Seven synthetic Android checks passed: loan OCR, existing receipt OCR with both
-  models, and SLoan/GLoan review in light and dark themes. Editor tests verify
-  review-before-save, missing-term validation, saved-draft restoration, no transaction
-  writes during debt save, exact totals on reopen and the adjusted final payment.
-- Follow-up checks cover paid-draft database persistence, unchanged balances before
-  confirmation, account/date warnings, confirmation without debt links, discard,
-  replay after discard, and the saved review shortcut. Both new paid-draft UI cases
-  and all four light/dark loan review cases passed. Private images exercise proposed
-  draft mapping; database writes and confirmation use isolated synthetic data.
-- Required debug build/lint and JVM checks passed: 442 JVM tests passed, three
-  skipped; all 63 Python tool tests and the money guard passed.
+- **SLoan:** 34 of 34 expected fields matched the supplied Shopee image: 26 term fields
+  plus eight paid-draft checks, including the paid installment amount, unassigned account
+  and unverified date.
+- **GLoan:** 25 of 25 matched the supplied GCash image: 17 term fields plus eight
+  paid-draft checks, including the exact paid-total summary and placeholder date. The
+  original principal and first installment date stayed missing; the image does not show them.
+- Both passed with accurate OCR off and on through the production
+  `TesseractTextRecognizer → OcrRows → LoanParser` path (118 checks, two completed runs).
+  The loan pass used the bundled model in both settings; this is not a claim that raw
+  `tessdata_best` reads them correctly.
+- Synthetic Android checks cover loan OCR, receipt OCR with both models, and SLoan/GLoan
+  review in light and dark themes. Editor tests verify review-before-save, missing-term
+  validation, saved-draft restoration, no transaction writes during debt save, exact totals
+  on reopen and the adjusted final payment.
+- Paid-draft checks cover database persistence, unchanged balances before confirmation,
+  account/date warnings, confirmation without debt links, discard, replay after discard and
+  the saved review shortcut. Private images exercise the draft mapping; database writes and
+  confirmation use isolated synthetic data.
 
-### Re-verified 2026-10-22: accuracy and OCR confidence
-
-Same references, commit `c793371e`, Android 17 x86_64 emulator: SLoan 34/34 and GLoan
-25/25 fields matched with accurate OCR off and on (118 checks, two completed runs). The SLoan
-JSON has 34 keys (26 term + 8 paid-draft); the 33/116 counts above undercounted one term field.
+### OCR confidence
 
 Tesseract line confidence is not read by any app code. Label and date lines score 0.94–0.97.
 Most low-confidence lines (0.00–0.78) are `₱`-prefixed values: the SLoan fees and installment
 rows and GLoan's Total Amount Due. Not all are, though: GLoan's `₱` Amount Paid line scores 0.95.
 `₱` is not in the `eng` character set, so it is read as `P`, `F` or `?`, dropped, or, at native
 scale, read as the digit `1`. That last case is a wrong amount; the 3× pass avoids it on these
-references. Glyph size also matters. Both headline amounts already have large glyphs and score
+references. Glyph size also matters: both headline amounts already have large glyphs and score
 near 0.00 after 3× enlargement, versus up to 0.60 at native scale.
 
-A label-only on-device matrix tried scale 1–3×, sparse vs automatic segmentation, grayscale,
+An on-device matrix tried scale 1–3×, sparse against automatic segmentation, grayscale,
 dark-band inversion, fixed 300 DPI, `tessdata_best`, and digit-preserving re-reads of
 low-confidence lines. Every variant that raised confidence lost fields on at least one image.
 `tessdata_best` reads `₱` as `£`/`¥` and GLoan's progress bar as `€`/`$`, so the
 foreign-currency guard rejects the draft. The shipped settings are the only all-correct
-configuration, so no recognizer change was made. A real confidence gain needs a model trained
-with `₱`. Instead, `LoanParser` now cross-checks printed totals (see Terms and review). Where
-a check applies, a `₱`→`1` misread becomes a missing value rather than a wrong one. Both
-references still match all fields with the checks enabled. The per-field table with values
+configuration. A real confidence gain needs a model trained with `₱`. Instead, `LoanParser`
+cross-checks printed totals (see [Terms and review](#terms-and-review)): where a check
+applies, a `₱`→`1` misread becomes a missing value rather than a wrong one.
+
+### Private references
+
+No reference images or financial values are checked in; the per-field table with values
 stays in the private reference directory.
-
-### Evidence and private references
-
-Evidence for the 2026-10-20 runs stays under ignored `temp/loan-paid-reference/results.json` and
-`temp/loan-paid-ui/results.json`; original term/receipt evidence is under
-`temp/loan-ui/results.json` (review rerun: `temp/loan-ui-final/results.json`).
-No reference images or financial values are checked in.
-These runs cover the supplied layouts, not every lender screen. Physical hardware,
-release/R8 and the full share-sheet/PIN flow were not repeated for these loan layouts.
 
 Private references and expectation files belong outside tracked source. The opt-in
 `LoanReferenceOcrTest` reads `SLoan.jpg` / `GLoan.jpg` and matching JSON field maps from

@@ -40,11 +40,11 @@ fun celebrationsBetween(before: CelebrationSnapshot?, after: CelebrationSnapshot
     val out = mutableListOf<Celebration>()
     for ((id, now) in after.goals) {
         val target = now.targetMinor
-        // A goal created with "Already saved" at or above its target arrives reached, with no earlier mark.
+        // A goal created with "Already set aside" at or above its target arrives reached, with no earlier mark.
         val was = before.goals[id] ?: GoalMark(now.name, 0, target)
         if (id !in before.goals && id in before.knownGoalIds) continue
         if (was.savedMinor < target && now.savedMinor >= target) {
-            out += Celebration("goal-reached:$id", CelebrationSize.BIG, "You did it!", "${now.name} is fully set aside.", target, "goal/$id")
+            out += Celebration("goal-reached:$id", CelebrationSize.BIG, "You did it.", "${now.name} is fully set aside.", target, "goal/$id")
         } else {
             if (id in before.goals) milestoneCrossed(was.savedMinor, now.savedMinor, target)?.let { m ->
                 out += Celebration("goal-$m:$id", CelebrationSize.SMALL, "$m% there", "${now.name} is $m% set aside.", route = "goal/$id")
@@ -55,7 +55,7 @@ fun celebrationsBetween(before: CelebrationSnapshot?, after: CelebrationSnapshot
         val was = before.debts[id] ?: continue
         if (was.paidOff || !now.paidOff) continue
         out += when (now.direction) {
-            DebtDirection.I_OWE -> Celebration("debt-paid:$id", CelebrationSize.BIG, "Paid off!", "${now.name} is paid off.", now.paidMinor.takeIf { it > 0 }, "debt/$id")
+            DebtDirection.I_OWE -> Celebration("debt-paid:$id", CelebrationSize.BIG, "Paid off.", "${now.name} is paid off.", now.paidMinor.takeIf { it > 0 }, "debt/$id")
             DebtDirection.OWED_TO_ME -> Celebration("debt-paid:$id", CelebrationSize.SMALL, "Paid back", "${now.name} is paid back in full.", route = "debt/$id")
         }
     }

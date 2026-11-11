@@ -64,8 +64,7 @@ Do not promise identifiable deletion without testing it.
 
 The in-app link points to `https://notifly.bsumatra.dev/privacy`. Publish the
 completed policy there and verify it without authentication and across regions.
-The research browser could not access it on 2026-10-20; that is not proof it is
-offline or verification that it is live.
+It was not reachable when last checked on 2026-10-20.
 
 ### Google Play Data Safety
 
@@ -129,7 +128,7 @@ and [Apple account deletion](https://developer.apple.com/help/app-review/guideli
   replace applicable [Google Families requirements](https://support.google.com/googleplay/android-developer/answer/9893335)
   or Apple's child-privacy rules. Obtain jurisdiction-specific review as needed.
 
-These checks are pending; this documentation change does not claim they passed.
+These checks are pending.
 
 ## Release numbering
 
@@ -163,5 +162,5 @@ migrations: follow [Database worktrees](agents/workflow.md#database-worktrees) f
 - Review all four palettes against Figma, including contrast and large text.
 - Test TalkBack focus order and labels, 48dp touch targets, and the Arabic RTL preview.
 - Cloud sync and confidence tiers are not shipping features until authentication,
-  backend delivery, and confidence behaviour are implemented and verified. The
+  backend delivery, and confidence behavior are implemented and verified. The
   offline build must not advertise successful sync.

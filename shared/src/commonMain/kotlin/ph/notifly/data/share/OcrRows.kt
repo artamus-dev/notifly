@@ -3,7 +3,7 @@ package ph.notifly.data.share
 import ph.notifly.domain.source.OcrLine
 
 /**
- * Rebuilds visual rows from recognised lines. A label and its value sit in different
+ * Rebuilds visual rows from recognized lines. A label and its value sit in different
  * columns, but the parser links them only within a couple of lines, so each row becomes one line of text.
  */
 object OcrRows {

@@ -32,7 +32,7 @@ ACCENTS = (
     "confirmed", "on_confirmed",
 )
 UTILIZATION = ("utilization_attention", "utilization_warning", "utilization_alert")
-# Fixed HCT source hues for the utilisation bar (yellow, orange, red), nudged up to HARMONIZE_DEGREES toward each seed.
+# Fixed HCT source hues for the utilization bar (yellow, orange, red), nudged up to HARMONIZE_DEGREES toward each seed.
 UTILIZATION_HUES = {"utilization_attention": 95, "utilization_warning": 55, "utilization_alert": 28}
 HARMONIZE_DEGREES = 10
 # Text on surface_container needs 4.5:1; the bar also needs 3:1 against the track (surface_container_highest).
@@ -45,7 +45,7 @@ CHART_TONES = {"light": (20, 30, 40, 50, 60), "dark": (80, 70, 60, 50, 40)}
 # entry at 3:1 against surface_container_high/highest; tools/test_generate_colors.py checks the spacing.
 CATEGORY_COUNT, CATEGORY_CHROMA = 16, 52
 CATEGORY_TONES = {"light": (38, 50), "dark": (58, 76)}
-# Bit-reversed hue slots: any prefix is spread around the wheel, and neighbouring entries are far apart.
+# Bit-reversed hue slots: any prefix is spread around the wheel, and neighboring entries are far apart.
 CATEGORY_SLOTS = (0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15)
 # Ube is the brand palette (docs/brand/ube.css): its roles are pinned to the
 # identity's swatches rather than derived. Tertiary marks pending review, which the brand draws in
@@ -150,7 +150,7 @@ out = [
     '        NotiflyPalette.Evergreen -> "Green"',
     '        NotiflyPalette.Slate -> "Blue"',
     '        NotiflyPalette.Clay -> "Terracotta"',
-    '        NotiflyPalette.Wallpaper -> "Uses your wallpaper colours"',
+    '        NotiflyPalette.Wallpaper -> "Uses your wallpaper colors"',
     "    }",
     "",
     "/** [confirmed] fills the tick a user's confirmation earns; pending stays an outlined ring. */",

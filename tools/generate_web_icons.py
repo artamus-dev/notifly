@@ -1,6 +1,6 @@
 """Generate web/ favicons and PWA icons from the Ube launcher mark.
 
-Geometry and colours mirror app/src/main/res: ic_launcher_ube_*_foreground.xml
+Geometry and colors mirror app/src/main/res: ic_launcher_ube_*_foreground.xml
 (path in a 100-unit box, stroke 16) and values/colors.xml (light launcher).
 Run: python tools/generate_web_icons.py
 """
@@ -15,7 +15,7 @@ BG = "#7443E6"
 MARK = "#F4F0F8"
 PATH = "M16,78.5 V44.5 A23,23 0 0 1 62,44.5 V74.5 L84,48.5"
 STROKE = 16
-# Mark spans x 8..90, y 13.5..86.5; centre it at 0.56 so it stays inside the
+# Mark spans x 8..90, y 13.5..86.5; center it at 0.56 so it stays inside the
 # maskable safe circle (radius 40%).
 SCALE = 0.56
 SVG_SCALE = 0.72

@@ -5,7 +5,7 @@ Usage: npm pack simple-icons@16.34.0, extract it, then
 
 Path data is CC0 (Simple Icons); the marks remain trademarks of their owners.
 See docs/ACCOUNT_LOGOS.md. Like the Material Symbols, the fill is only a mask:
-Icon() tints it from MaterialTheme, so no brand colour ships in the app.
+Icon() tints it from MaterialTheme, so no brand color ships in the app.
 """
 
 import re

@@ -209,7 +209,7 @@ class HomeAccountsTest {
         compose.runOnIdle { store.fail = true }
         show("Account 2")
         move("Account 2", "Move earlier")
-        compose.onNodeWithText("Couldn't save or load data. Please try again.").assertExists()
+        compose.onNodeWithText("Couldn't save or load data. Try again.").assertExists()
         waitOrder(1, 3, 2)
         compose.runOnIdle { Assert.assertEquals(listOf(1L, 3L, 2L), model.state.value.accounts.take(3).map { it.account.id }) }
     }

@@ -173,7 +173,7 @@ internal fun open(context: Context, route: String): Action = actionStartActivity
 internal fun style(size: TextUnit, color: ColorProvider, weight: FontWeight = FontWeight.Normal) =
     TextStyle(color = color, fontSize = size, fontWeight = weight)
 
-/** The surface every widget sits on: the launcher's corner radius on Android 12+, flat colour below. */
+/** The surface every widget sits on: the launcher's corner radius on Android 12+, flat color below. */
 @Composable
 internal fun Frame(color: ColorProvider, modifier: GlanceModifier = GlanceModifier, content: @Composable ColumnScope.() -> Unit) = Column(
     GlanceModifier.fillMaxSize().appWidgetBackground().background(color).then(
@@ -602,7 +602,7 @@ internal fun Budget(config: BudgetWidgetConfig?, data: BudgetData, today: LocalD
                 Spacer(GlanceModifier.height(8.dp))
             }
             if (size.height >= 170.dp || (!largeText && left.pendingMinor == 0L)) {
-                // Narrow widgets drop "This fortnight ·" so the dates survive.
+                // Narrow widgets drop "Biweekly ·" so the dates survive.
                 val label = periodLabel(config.cadence, left.period)
                 Text(if (wide) label else label.substringAfter(" · "), style = style(12.sp, dim), maxLines = 1)
                 Spacer(GlanceModifier.height(2.dp))

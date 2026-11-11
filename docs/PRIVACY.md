@@ -103,12 +103,12 @@ The notification log can be cleared separately from your transactions.
 When you explicitly share a receipt or screenshot with Notifly, Tesseract reads
 its text on your device. Notifly holds the image in memory for processing and
 does not save or upload it. The original image remains wherever you stored it.
-Recognised text follows the raw-text retention rules; extracted financial fields
+Recognized text follows the raw-text retention rules; extracted financial fields
 may become ledger records.
 
 The standard recognition model is bundled with the app. If you enable the
 optional accurate model, Notifly downloads it from GitHub. Disabling that option
-deletes the downloaded model. No receipt image, recognised text or ledger data
+deletes the downloaded model. No receipt image, recognized text or ledger data
 is included in the download request.
 
 Notifly also requests an updated catalog of supported apps from GitHub at most
@@ -178,7 +178,7 @@ is not backed up; the crash-report preference is included.
 New backup files use authenticated AES-256-GCM encryption with a separate
 password of at least 12 characters. Keep this password separately; it cannot be
 recovered. Older unencrypted backups require an explicit legacy-restore choice.
-**CSV exports are not encrypted** and are labelled as readable files. Exports and
+**CSV exports are not encrypted** and are labeled as readable files. Exports and
 restores require a fresh app PIN check when a PIN is set. Files are saved to the
 location you choose. If you select cloud storage or share a file with another app or
 person, that recipient receives it under its own privacy practices. Android's

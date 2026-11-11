@@ -228,7 +228,7 @@ class ReviewQueueUiTest {
         compose.onNodeWithContentDescription("Select all").performClick()
         compose.onNodeWithContentDescription("More transaction actions").performClick()
         compose.onNodeWithText("Assign bill").performClick()
-        compose.onNodeWithText("No compatible bill occurrence for this selection.").assertExists()
+        compose.onNodeWithText("No unpaid bill matches this selection.").assertExists()
         compose.onNodeWithText("Cancel").performClick()
         compose.onNodeWithContentDescription("More transaction actions").performClick()
         compose.onNodeWithText("Assign account").performClick()
