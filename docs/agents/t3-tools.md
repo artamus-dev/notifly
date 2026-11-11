@@ -39,6 +39,9 @@ $t3Args += @('acp-mcp-call', 'orchestrator_capabilities', '{}')
 
 ## Choose the correct ownership boundary
 
+Before delegation, handoff updates, quota/context recovery or review, read
+`~/.agents/tools/agent-task.md`.
+
 - Child work: `delegate_task`. Supply the complete scoped brief; conversation
   history is not copied. Use `isolation:"worktree"` when the child needs a separate
   checkout. It starts at the parent's local commit, excluding uncommitted edits.
@@ -61,7 +64,8 @@ $t3Args += @('acp-mcp-call', 'orchestrator_capabilities', '{}')
 Retain `taskId`, `childThreadId`, `childRunId`, request ID, selected provider/model
 and options. Application-owned tasks survive the parent's tool-memory reset.
 
-1. Read `task_status` when the result is needed. `status` and `summary` describe
+1. Follow the tool result's `next` and completion wakeup; inspect `task_status`
+   only when permitted by that mechanism, not as a running-task poll. `status` and `summary` describe
    the original task; a published result remains stable.
 2. Inspect `workState`, `hasPendingChildRuns`, `latestTerminalRunId`,
    `latestTerminalStatus` and latest result/summary fields. A completed turn with

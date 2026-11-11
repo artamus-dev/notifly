@@ -303,9 +303,8 @@ and readiness; add `--thread THREAD.json` only with a saved `t3_thread_read` res
 for that task's child thread. Pending children prevent completion; a distinct later
 run can supersede an earlier failure. Unexposed resume scheduling remains unknown.
 
-When context recovery reports insufficient allowance, retry with a compact current
-state or a fresh scoped task on an authorized provider. Repeating the same oversized
-handoff cannot recover it. Read task summaries first; paginate only relevant history.
+Before delegation, handoff updates, quota/context recovery or review, read
+`~/.agents/tools/agent-task.md`. Read task summaries first; paginate relevant history.
 For T3 review rounds create a new delegated task, not a message to its backing thread.
 
 Worktree-isolated agents may write only inside their own worktree: have each write its
@@ -331,9 +330,9 @@ Session ID: ...
 Absolute handoff path: ...
 Worktree: ...
 Branch: ...
-Done: current commit and implemented work
-Verified: checks actually completed, current result paths
-Remaining steps: exact pending work and task IDs/statuses
+Done: implemented scope and commit or identified uncommitted changes
+Verified: commands completed, outcomes, tested revision and result paths
+Remaining steps: pending scope and task/run IDs; blockers with cause and unblock action
 Limitations: failed/unavailable verification
 Resume commands: executable commands with explicit paths/serials
 ```
@@ -356,9 +355,9 @@ Use `.github/pull_request_template.md`, applicable sections and checklist lines.
 (`.github/workflows/conventions.yml`; Dependabot PRs are exempt):
 
 - Commits: `type(scope): subject`; types feat, fix, refactor, perf, docs, test, chore, ci, build, spike.
-- Branch: `<type>/<slug>` with a lowercase slug, e.g. `feat/not-3-bulk-delete`.
-- PR title: commit style with the Jira key last, never in the scope: `feat(widgets): add goals (NOT-3)`.
-- PR body: a filled Summary and a `Ticket: NOT-3` line.
+- Branch: `<type>/<slug>` with a lowercase slug, e.g. `feat/123-bulk-delete`.
+- PR title: commit style with the GitHub issue last, never in the scope: `feat(widgets): add goals (#123)`.
+- PR body: a filled Summary and a `Ticket: #123` line.
 
 Check before pushing: `python tools/check_conventions.py --title "<title>" --branch <branch> --body-file <file> --commits origin/master..HEAD`.
 For a new PR use `master`; for existing PRs retain their base.

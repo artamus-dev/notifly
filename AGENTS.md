@@ -60,5 +60,5 @@ Notifications are parsed on-device only from explicitly allowed apps.
 - Release work: read `docs/PLAY_STORE.md`. Self-hosted LAN sync exists
   (`AndroidServerSync`, `ServerHttp`; contract: server repo `docs/PROTOCOL.md`). Queue
   activity alone is not delivery; only a server 200 is. Hosted cloud sync is unconfigured.
-- Issues (Jira project `NOT`): `docs/agents/issue-tracker.md`; labels: `docs/agents/triage-labels.md`;
+- Issues (GitHub Issues): `docs/agents/issue-tracker.md`; labels: `docs/agents/triage-labels.md`;
   domain terminology/ADRs: `docs/agents/domain.md`.

@@ -10,11 +10,13 @@ import subprocess
 import sys
 
 TYPES = "feat|fix|refactor|perf|docs|test|chore|ci|build|spike"
-TICKET = r"[A-Z][A-Z0-9]*-\d+"
+TICKET = r"#[1-9]\d*"
+LEGACY_TICKET = r"[A-Z][A-Z0-9]*-\d+"
 COMMIT = re.compile(rf"^(?:{TYPES})(?:\(([a-z0-9][a-z0-9._/-]*)\))?!?: \S.*$")
 TITLE_TICKET = re.compile(rf" \({TICKET}\)$")
 BRANCH = re.compile(rf"^(?:{TYPES})/[a-z0-9][a-z0-9._-]*$")
-TICKET_REF = re.compile(rf"^Ticket: .*{TICKET}", re.M)
+TICKET_REF = re.compile(
+    rf"^Ticket: (?:{TICKET}|https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[1-9]\d*)[ \t]*\r?$", re.M)
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 SUMMARY = re.compile(r"^## Summary[ \t]*\r?\n(.*?)(?=^(?:##|Ticket:)|\Z)", re.S | re.M)
 
@@ -25,7 +27,7 @@ def check_commit(subject):
     m = COMMIT.match(subject)
     if not m:
         return [f'commit "{subject}" must be "type(scope): subject" with type in {TYPES}']
-    if m.group(1) and re.fullmatch(TICKET, m.group(1), re.I):
+    if m.group(1) and re.fullmatch(LEGACY_TICKET, m.group(1), re.I):
         return [f'commit "{subject}": the ticket is not a scope']
     return []
 
@@ -33,10 +35,10 @@ def check_commit(subject):
 def check_title(title):
     t = TITLE_TICKET.search(title)
     if not t:
-        return [f'PR title "{title}" must end with the ticket, e.g. "feat(scope): subject (NOT-123)"']
+        return [f'PR title "{title}" must end with the ticket, e.g. "feat(scope): subject (#123)"']
     subject = title[:t.start()]
-    if not COMMIT.match(subject):
-        return [f'PR title "{title}" must be "type(scope): subject (NOT-123)" with type in {TYPES}']
+    if TITLE_TICKET.search(subject) or not COMMIT.match(subject):
+        return [f'PR title "{title}" must be "type(scope): subject (#123)" with type in {TYPES}']
     return check_commit(subject)
 
 
@@ -51,7 +53,7 @@ def check_body(body):
     if not summary:
         errors.append("PR body needs a filled '## Summary' section (use .github/pull_request_template.md)")
     if not TICKET_REF.search(COMMENT.sub("", body)):
-        errors.append("PR body needs a 'Ticket: NOT-123' line")
+        errors.append("PR body needs a 'Ticket: #123' line")
     return errors
 
 
