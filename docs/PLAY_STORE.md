@@ -48,8 +48,9 @@ notification access and installed-app visibility also need appropriate prominent
 in-app disclosure before consent; a policy alone is insufficient.
 See [Google Play User Data](https://support.google.com/googleplay/android-developer/answer/10144311).
 
-Complete all bracketed policy fields: the solo developer's legal name, working
-privacy email, effective date, actual Sentry retention for each enabled product,
+Complete all bracketed policy fields: the solo developer's legal name, a
+dedicated Data Protection Officer mailbox (a role address, not a personal one),
+a postal address, effective date, actual Sentry retention for each enabled product,
 support retention, processing region and applicable transfer arrangements.
 Confirm the stated audience matches the app and store target-age declarations.
 Check processor terms support the policy's protections and establish a workable
@@ -129,6 +130,82 @@ and [Apple account deletion](https://developer.apple.com/help/app-review/guideli
   or Apple's child-privacy rules. Obtain jurisdiction-specific review as needed.
 
 These checks are pending.
+
+### Philippine Data Privacy Act
+
+Reviewed on 2026-11-12 against RA 10173, its IRR, NPC Circulars 16-03, 2022-01,
+2022-04 and 2023-04, and NPC Advisories 2017-01, 2021-01 and 2024-03. This is a
+research summary, not legal advice; obtain Philippine legal review before
+publication. The developer is in the Philippines, so the Act applies to what the
+developer processes (IRR Section 4). Financial records are personal information
+but not "sensitive personal information" under Section 3(l) of the Act.
+
+Interpretation needing legal review: the policy treats the developer as controller
+only for data that reaches them (diagnostics, bug reports, correspondence). Ledger,
+notification and OCR data stays on the user's device and is the user's own
+personal processing. Keep it that way: any feature that sends this data to the
+developer changes the analysis.
+
+The public policy now states the Act's notice items (IRR Section 34(a)(2)): data,
+purposes, lawful basis where not consent, recipients, controller and DPO contact,
+retention and each data subject right, including a complaint to the NPC. It uses
+the NPC age of 18, a response time of 30 working days plus one 15-working-day
+extension (Advisory 2021-01 Section 5(E)) and the 72-hour breach notice (Circular
+16-03, required only when its three Section 11 conditions are met).
+
+- [ ] **DPO contact.** Every controller needs a DPO; an individual controller is
+  the de facto DPO (Advisory 2017-01). Publish title, dedicated email and postal
+  address in the policy and on the website. A phone number is recommended, not
+  required by a Circular.
+- [ ] **Registration.** Below the Circular 2022-04 Section 5 thresholds (250
+  employees, sensitive personal information of 1,000 or more people, high-risk
+  processing, or automated decision-making/profiling), file the notarized Annex 1
+  sworn declaration of exemption (Section 6) or register voluntarily. File a new
+  declaration within 10 days of a contact change; register within 20 days if a
+  threshold is crossed. Without registration, never display the NPC Seal or claim
+  "NPC-registered" status.
+- [ ] **Keep on-device suggestions out of profiling.** The classifier proposes
+  drafts the user reviews. Profiling or automated decisions about users require
+  registration in all instances (Circular 2022-04 Section 5(A)).
+- [ ] **Breach procedure.** Write a one-page incident procedure naming the
+  developer as decision-maker (Circular 16-03 Sections 4-5), review it yearly, and
+  document every incident. Uncertain: whether the yearly Annual Security Incident
+  Report through the NPC DBNMS applies to an unregistered operator (Advisory
+  2026-03 says "all" controllers file, including zero-incident reports).
+- [ ] **Sentry agreement.** Confirm the Sentry DPA is accepted for the project and
+  requires prompt breach reports to the developer. The developer stays accountable
+  for data sent abroad (Act Section 21); no adequacy decision, NPC approval or
+  model clauses are required. Verify: NPC Advisory 2024-01 model clauses are
+  voluntary (taken from secondary sources).
+- [ ] **Just-in-time notices.** Circular 2023-04 Sections 3(B) and 9(C) make
+  just-in-time and layered notices the default, carrying the controller's identity,
+  DPO contact and a brief description, and withdrawal must use the same interface
+  (Section 13). The diagnostics switches already describe the data and recipient
+  and withdraw in place, but name neither the controller nor the DPO. Check the
+  notification-access disclosure and the bug form the same way.
+- [ ] **Target audience.** The policy now says Notifly is for adults (under 18
+  only with a parent's or guardian's permission). Set the Play Console target
+  audience to 18+ to match. The NPC sets no lower digital age of consent.
+  Advisory 2024-03 covers services "likely to be accessed by children", so a
+  stated adult audience does not settle it: record that judgment, or a child
+  privacy impact assessment (Section 2(A)), before publication.
+- [ ] **Retained secrets.** With raw-text retention on, bodies that mention a
+  one-time password or PIN are stored on the device for seven days. Decide whether
+  retention should redact or skip them (code change).
+- [ ] **Language.** Notices must be understandable to the average member of the
+  target audience (Circular 2023-04 Section 3(E)). English is not prohibited;
+  consider a Filipino summary if the audience needs it.
+- [ ] **Watch list.** Re-check at each policy review: DPA amendment bills, the
+  AI and cybersecurity bills, and any NPC privacy impact assessment circular.
+  None was enacted as of 2026-11-12.
+
+Out of scope while Notifly stays free, holds no money and uses no bank APIs:
+BSP rules (Circulars 1160, 1122, 808 and 982; RA 11127), RA 11765, bank secrecy
+laws, RA 12010 duties, the Internet Transactions Act (applies once anything is
+sold) and the SEC/NPC lending-app rules. RA 12010 still sets a conduct boundary:
+never ask for account credentials, and never send one-time passwords or other
+access codes off the device. RA 10175
+offenses need access "without right"; read only the sources the user allows.
 
 ## Release numbering
 

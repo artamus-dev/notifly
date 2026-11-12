@@ -2,11 +2,13 @@
 
 **Effective date:** [DATE OF PUBLICATION]
 
-**Last updated:** 20 October 2026
+**Last updated:** 12 November 2026
 
-**Operator:** [DEVELOPER'S LEGAL NAME], an independent app developer
+**Personal information controller:** [DEVELOPER'S LEGAL NAME], an independent app
+developer in the Philippines
 
-**Privacy contact:** [PRIVACY EMAIL ADDRESS]
+**Data Protection Officer:** the developer acts as Notifly's Data Protection
+Officer. Email: [DEDICATED DPO EMAIL ADDRESS]. Postal address: [POSTAL ADDRESS].
 
 > Publication draft: complete the bracketed fields and the release checks in
 > [Store submission notes](PLAY_STORE.md) before publishing. This policy describes
@@ -16,8 +18,22 @@
 ## 1. About this policy
 
 Notifly is a personal finance tracker operated by the developer identified above
-("I", "me", or "the developer"). This policy explains how Notifly handles your
-information and how you can control it.
+("I", "me", or "the developer"). This policy is Notifly's privacy notice. It
+explains how Notifly handles your information and how you can control it. The
+developer is based in the Philippines, so the Data Privacy Act of 2012
+(Republic Act No. 10173), its Implementing Rules and Regulations and the issuances
+of the National Privacy Commission (NPC) apply to the personal information the
+developer processes.
+
+Most of what Notifly handles never reaches the developer. Your ledger, captured
+notifications and shared images are processed and stored on your phone. The
+developer receives only what is described in sections 5 and 6: optional
+diagnostics, bug reports you send, and messages you send directly.
+
+Notifly is not a bank, e-money issuer, lender or payment service. It does not hold
+or move money, does not connect to bank or e-wallet systems, and never asks for
+your bank or e-wallet username, password, PIN or one-time password. It is not
+affiliated with the banks and wallets whose notifications it reads.
 
 Notifly stores your financial records on your device. You do not need to create
 a Notifly login account or provide bank login credentials. Financial "accounts"
@@ -93,6 +109,22 @@ For apps you allow, Notifly processes notification text on your device to
 identify transaction details. For other apps, it does not read notification
 text and stores nothing about the notification.
 
+Notifly does not extract reference numbers from notifications that mention a
+one-time password, PIN or verification code, and does not treat an amount next
+to a one-time password or verification code as a payment. Like all notification
+text, these notifications are never sent off your device. If you turn on raw-text
+retention (below), their text is kept on your device under the same seven-day
+rule as other retained text.
+
+Notifly reads amounts with on-device rules and uses an on-device text
+classifier to suggest whether a notification is income, an expense or neither.
+Captured income and expenses are drafts for you to review; transfers between your
+own accounts are the exception described in section 2. These suggestions are not
+used to make decisions about you, to profile you, or to evaluate you, and they
+are not sent to the developer.
+Notification text may name other people, such as the sender of a transfer; that
+text stays on your device under the same rules.
+
 The capture feature does not upload raw notification bodies or write them to
 diagnostic logs. Keeping raw text is off by default. If you turn it on, raw text
 is stored locally for troubleshooting. Turning it off erases retained bodies.
@@ -162,6 +194,14 @@ The form does not attach your ledger or images, but anything you type is
 transmitted: do not include bank credentials, payment details or private
 notification text.
 
+The basis for crash reports, usage statistics and bug reports is your consent,
+given by turning on the setting or sending the form. Crash reports and usage
+statistics are separate choices, and bug reports need crash reports turned on.
+None of them is required to use Notifly. You withdraw consent by turning the
+same switch off in **Settings > Privacy & security**. Withdrawing stops new data of that
+type; it does not delete reports Sentry already received. To have those deleted,
+contact the Data Protection Officer.
+
 Sentry processes diagnostic data for the developer under the applicable service
 agreement. See [Sentry's data processing terms](https://sentry.io/legal/dpa/).
 Its general [Privacy Policy](https://sentry.io/privacy/) separately describes
@@ -185,8 +225,10 @@ person, that recipient receives it under its own privacy practices. Android's
 automatic app backup and device-transfer backup are disabled.
 
 If you contact the developer, your message, email address and any information
-you choose to provide are used to respond to your request. Avoid sending
-sensitive financial records. Public issue trackers are public; do not post
+you choose to provide are used to respond to your request. The basis is that you
+asked for a reply, and the developer's legitimate interest in supporting the app
+and keeping a record of privacy requests. Avoid sending sensitive financial
+records. Public issue trackers are public; do not post
 private records there.
 
 ## 7. Recipients and purposes
@@ -194,8 +236,12 @@ private records there.
 The developer receives only information transmitted through the optional
 reporting features or communications you initiate, not remote access to your
 local ledger. Sentry provides diagnostics processing; GitHub delivers the app
-catalog and optional recognition model. Your selected file destinations and
-communication providers process information you send through them.
+catalog and optional recognition model. GitHub sees connection information for
+these requests; the developer relies on its legitimate interest in keeping the
+app catalog current, and on your request when you download the accurate model.
+If you pair a self-hosted server, its owner receives the confirmed transaction
+fields described in section 2. Your selected file destinations and communication
+providers process information you send through them.
 
 Notifly has no advertising SDKs. The developer does not sell personal data or
 use it for targeted advertising or tracking you across other companies' apps
@@ -226,7 +272,7 @@ information that exists only on your device.
 - **Sentry crash events, performance traces and feedback:** retained for
   [CONFIRMED RETENTION PERIODS FOR CRASH EVENTS, TRACES AND FEEDBACK].
   Any additional provider backup/deletion delay is [CONFIRMED DELETION DELAY].
-  Contact the privacy address to request deletion of identifiable diagnostic
+  Contact the Data Protection Officer to request deletion of identifiable diagnostic
   records or feedback before expiry.
 - **Direct support and privacy correspondence:** retained for [SUPPORT RETENTION
   PERIOD OR SPECIFIC DELETION CRITERIA], unless a legal obligation requires
@@ -250,16 +296,40 @@ diagnostic setting. You can also control reminders through Notifly and Android
 notification settings. Declining optional diagnostics does not prevent use of
 the local finance features.
 
-Depending on applicable law, you may have rights to access, correct, delete or
-receive a copy of personal information, restrict or object to processing,
-withdraw consent, and complain to your local data protection authority.
-Withdrawing consent does not affect processing already lawfully performed.
+Under the Data Privacy Act you have the right to:
 
-Send requests to the privacy contact above. Include only information reasonably
-needed to locate the relevant correspondence or report, such as its approximate
-date. The developer may need to verify your request and may be unable to link
-a diagnostic record to you. Do not send your PIN, bank password or full ledger
-for verification. Requests will be handled within applicable legal deadlines.
+- **Be informed** whether and how your personal information is processed. This
+  policy is that information.
+- **Object** to processing, and withdraw consent you gave.
+- **Access** the personal information held about you, its sources, recipients
+  and how it was processed.
+- **Correct** inaccurate information.
+- **Erase or block** information that is incomplete, outdated, false, unlawfully
+  obtained, used for unauthorized purposes or no longer needed.
+- **Data portability:** receive your information in a commonly used electronic
+  format.
+- **Damages** for harm caused by inaccurate, false, unlawfully obtained or
+  unauthorized use of your information.
+- **Lodge a complaint** with the National Privacy Commission
+  ([privacy.gov.ph](https://privacy.gov.ph/)).
+
+Your lawful heirs and assigns may exercise these rights after your death or
+incapacity. Withdrawing consent does not affect processing already lawfully
+performed.
+
+For information on your phone, you exercise these rights yourself in the app:
+view and edit records, export a CSV or backup, delete records, clear the
+notification log, or clear the app's storage. The developer cannot see or change
+that information. For information the developer holds (diagnostics, bug reports
+and correspondence), send requests to the Data Protection Officer. There is no
+fee.
+
+Include only information reasonably needed to locate the relevant correspondence
+or report, such as its approximate date. The developer may need to verify your
+request and may be unable to link a diagnostic record to you. Do not send your
+PIN, bank password or full ledger for verification. The developer will respond
+within 30 working days of receiving your request. A complex request may take up
+to 15 more working days; you will be told why.
 
 ## 10. Security and international processing
 
@@ -281,29 +351,40 @@ These protections cannot prevent someone photographing the screen or every
 action by a privileged accessibility service. Protect your device and CSV exports.
 No storage or transmission method can guarantee absolute security.
 
+If a breach affects personal information the developer holds and the law requires
+notice, the developer will notify the National Privacy Commission and affected
+users within 72 hours of learning of it, as NPC Circular No. 16-03 requires.
+
 Catalog/model downloads, configured Sentry transmissions and the self-hosted
 server connection use HTTPS. The app never uses plain HTTP for your server.
 Remote providers may process information outside your country.
 The developer's Sentry service region is [CONFIRMED REGION]; applicable
 international-transfer safeguards are [CONFIRMED ARRANGEMENTS, WHERE REQUIRED].
-Provider arrangements must protect data consistently with this policy and
-applicable law.
+Under the Data Privacy Act the developer remains responsible for personal
+information sent to Sentry or another provider for processing, in the
+Philippines or abroad. Provider arrangements must protect data consistently
+with this policy and applicable law.
 
 ## 11. Children
 
-Notifly is a general personal-finance tool and is not directed to children
-under 13. The developer does not knowingly solicit their personal information
-through reporting or support. If you believe a child has submitted personal
-information, contact the privacy address so the developer can investigate
-and delete information under their control as required by law.
+Notifly is a personal-finance tool intended for adults. Under Philippine law, a
+child is anyone under 18. Users under 18 should use Notifly only with a parent's
+or guardian's permission, and only a parent or guardian should turn on crash
+reports, usage statistics or bug reports for them. The developer does not
+knowingly collect children's personal information. If you believe a child has
+sent personal information, contact the Data Protection Officer so the developer
+can investigate and delete information under their control.
 
 ## 12. Changes and contact
 
 Updates will appear at the
 [Notifly privacy-policy address](https://notifly.bsumatra.dev/privacy)
-with a revised date. Material changes will be brought to your attention in the
-app or through another appropriate notice. New optional data uses requiring
-consent will not begin merely because this policy changes.
+with a revised date. Material changes, such as a new purpose, recipient or
+controller, will be brought to your attention in the app or through another
+appropriate notice before they apply, with the chance to object or withdraw
+consent. New optional data uses requiring consent will not begin merely because
+this policy changes.
 
-For privacy questions or requests, contact **[DEVELOPER'S LEGAL NAME]** at
-**[PRIVACY EMAIL ADDRESS]**.
+For privacy questions or requests, contact the Data Protection Officer,
+**[DEVELOPER'S LEGAL NAME]**, at **[DEDICATED DPO EMAIL ADDRESS]** or
+[POSTAL ADDRESS].
