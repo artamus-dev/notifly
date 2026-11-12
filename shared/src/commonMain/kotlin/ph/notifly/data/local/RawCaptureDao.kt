@@ -131,7 +131,8 @@ interface RawCaptureDao : LedgerDao {
                     decodeIdentifiers(otherDraft?.identifiers).orEmpty() + decodeIdentifiers(incoming.identifiers).orEmpty()).distinct())))
             otherDraft?.let { deleteDraft(it.id) }
         } else if (accountId != null && (incoming.type != "TRANSFER" || incoming.toAccountId != null) && inbound != null) {
-            val category = if (incoming.type == "EXPENSE") appCategory(incoming.sourceApp) else null
+            val category = ruleCategoryId(incoming.title, incoming.type)?.let { categoryById(it) }
+                ?: if (incoming.type == "EXPENSE") appCategory(incoming.sourceApp) else null
             saveLocally(TransactionEntity(title = incoming.title, amountMinor = incoming.amountMinor, currency = "PHP",
                 type = incoming.type, status = if (incoming.type == "TRANSFER") "CONFIRMED" else "NEEDS_REVIEW", category = if (incoming.type == "TRANSFER") "Transfer" else category?.name ?: "Other",
                 categoryId = category?.id,

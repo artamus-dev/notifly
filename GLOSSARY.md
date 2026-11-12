@@ -40,6 +40,14 @@ A notification from an allowed app, or a shared image, that Notifly read on-devi
 **App category**:
 A spending category the person assigns to an allowed app that has no financial account, such as a shopping or food app. Expense captures from that app take it; Notifly suggests one for apps it knows.
 
+**Merchant**:
+The business or person a transaction is with, as named in its title.
+_Avoid_: Payee, counterparty (a debt's other party)
+
+**Merchant rule**:
+A standing instruction that new captures from a merchant get a category, and optionally a financial account. It is either learned from the person's repeated confirmations or set by hand, and the person can change or disable it.
+_Avoid_: Correction rule, auto-categorization
+
 **Needs review**:
 A transaction waiting for the person to confirm it, such as one drafted from a capture or brought in by import. It never moves the headline balance.
 

@@ -128,6 +128,7 @@ class SplitNavigationTest {
             single<BillRepository> { bills }
             single<DebtRepository> { DemoDebts() }
             single<AppCatalogRepository> { ph.notifly.data.catalog.StaticAppCatalog() }
+            single<ph.notifly.domain.repository.MerchantRuleRepository> { DemoMerchantRules() }
         }
         // Each test gets its own repositories; a shared global Koin would hand the second test the first one's rows.
         val fixture = koinApplication { modules(dependencies) }

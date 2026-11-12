@@ -195,6 +195,7 @@ fun NotiflyApp(
     val realGoals = koinInject<GoalRepository>()
     val realPlanner = koinInject<ph.notifly.domain.repository.PlannerRepository>()
     val catalog = koinInject<AppCatalogRepository>()
+    val realRules = koinInject<ph.notifly.domain.repository.MerchantRuleRepository>()
     var demo by rememberSaveable { mutableStateOf(demo) }
     var barsDarkOverride by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(demo) { onDemoChanged(demo) }
@@ -208,6 +209,8 @@ fun NotiflyApp(
     val goals = demoData?.goals ?: realGoals
     val planner = demoData?.planner ?: realPlanner
     val apps = demoData?.apps ?: realApps
+    val demoRules = remember(demo) { DemoMerchantRules() }
+    val rules = if (demo) demoRules else realRules
     val allowed by apps.observeAll().collectAsState(emptyList())
     val appLabels = remember(allowed) { allowed.associate { it.packageName to it.label } }
     val categoryChoices by preferences.categoryChoices.collectAsState(emptyMap())
@@ -284,7 +287,7 @@ fun NotiflyApp(
         guide.progress(permissionAvailable && captureConnection == "Connected", batteryExempt)
     }
     val endTour = { demoModel.clear(); demo = false }
-    val railSecondary = listOf("setup-guide", "appearance", "notifications", "settings", "debt/{id}", "goals", "goal/{id}", "planner", "accounts", "categories", "budgets", "pay-schedule", "allow-list", "finance-apps", "licenses", "log")
+    val railSecondary = listOf("setup-guide", "appearance", "notifications", "settings", "debt/{id}", "goals", "goal/{id}", "planner", "accounts", "categories", "merchant-rules", "budgets", "pay-schedule", "allow-list", "finance-apps", "licenses", "log")
     // No default-palette frame while the persisted theme or security state is still loading.
     val loadedAppearance = appearance ?: return
     if (onboarded == null || pinState == null) return
@@ -332,6 +335,10 @@ fun NotiflyApp(
             "categories" to { onBack ->
                 val m = viewModel(key = "settings-pane-categories") { LedgerSettingsModel(ledger, apps, preferences = preferences) }; Events(m, handle)
                 AppDestination("Categories", snackbar, onBack = onBack, maxWidth = FormWidth) { CategoriesScreen(m) }
+            },
+            "merchant-rules" to { onBack ->
+                val m = viewModel(key = "settings-pane-merchant-rules-$demo") { MerchantRulesModel(rules, ledger, transactions) }; Events(m, handle)
+                AppDestination("Merchant rules", snackbar, onBack = onBack, maxWidth = FormWidth) { MerchantRulesScreen(m) }
             },
             "budgets" to { onBack ->
                 val m = viewModel(key = "settings-pane-budgets") { BudgetsModel(ledger, createSavedStateHandle(), transactions, debts, preferences) }; Events(m, handle)
@@ -519,7 +526,7 @@ fun NotiflyApp(
                         onBack = { if (!nav.popBackStack()) navigation.navigate("planner?tab=notes") }) { NoteEditorScreen(m) } }
                 composable("pay-debt/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
-                    val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, debts = debts, planner = planner, payingDebtId = id, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences) }; Events(m, handle)
+                    val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, debts = debts, planner = planner, payingDebtId = id, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules) }; Events(m, handle)
                     EditorDestination("Record payment", snackbar, m, appLabels) { if (!nav.popBackStack()) navigation.navigate("debts") } }
                 composable("bill-review") {
                     val m = viewModel { BillsModel(bills, transactions, ledger, preferences, debts) }; Events(m, handle)
@@ -562,7 +569,7 @@ fun NotiflyApp(
                     navArgument("due") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
                     val due = it.arguments?.read { if (contains("due")) getStringOrNull("due") else null }?.let { date -> runCatching { kotlinx.datetime.LocalDate.parse(date) }.getOrNull() }
-                    val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, bills = bills, billId = id, billDueOn = due, debts = debts, planner = planner, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences) }; Events(m, handle)
+                    val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, bills = bills, billId = id, billDueOn = due, debts = debts, planner = planner, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules) }; Events(m, handle)
                     EditorDestination("Record payment", snackbar, m, appLabels) { if (!nav.popBackStack()) navigation.navigate("bills") } }
                 composable("transactions?filter={filter}", arguments = listOf(navArgument("filter") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                     val filter = if (it.arguments?.read { if (contains("filter")) getStringOrNull("filter") else null } == "review") TransactionFilters(needsReview = true) else TransactionFilters()
@@ -571,7 +578,7 @@ fun NotiflyApp(
                     // One composition and provider key across widths preserve scroll, selection and search.
                     val listHolder = rememberSaveableStateHolder()
                     val paneEditor: @Composable (Long) -> Unit = { id -> key(id) {
-                        val em = viewModel(viewModelStoreOwner = editors.owner("pane-$id")) { EditorModel(transactions, id, captures, ledger = ledger, apps = apps, debts = debts, planner = planner, savedState = editors.saved, savedKey = "pane-$id", categoryPreferences = if (demo) null else preferences) }; Events(em, handle)
+                        val em = viewModel(viewModelStoreOwner = editors.owner("pane-$id")) { EditorModel(transactions, id, captures, ledger = ledger, apps = apps, debts = debts, planner = planner, savedState = editors.saved, savedKey = "pane-$id", categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules) }; Events(em, handle)
                         DisposableEffect(id) { onDispose { if (paneId != id) editors.release("pane-$id") } }
                         EditorDestination(if (id == 0L) "Add transaction" else "Edit transaction", snackbar, em, appLabels, paneBack = true) { paneId = null }
                     } }
@@ -638,12 +645,12 @@ fun NotiflyApp(
                 composable("duplicate/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
                     val m = viewModel { EditorModel(transactions, 0, ledger = ledger, apps = apps, debts = debts, planner = planner,
-                        duplicateId = id, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences) }; Events(m, handle)
+                        duplicateId = id, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules) }; Events(m, handle)
                     EditorDestination("Duplicate transaction", snackbar, m, appLabels) { if (!nav.popBackStack()) navigation.navigate("transactions") }
                 }
                 composable("edit/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
-                    val m = viewModel { EditorModel(transactions, id, captures, ledger = ledger, apps = apps, debts = debts, planner = planner, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences) }; Events(m, handle)
+                    val m = viewModel { EditorModel(transactions, id, captures, ledger = ledger, apps = apps, debts = debts, planner = planner, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules) }; Events(m, handle)
                     EditorDestination(if (id == 0L) "Add transaction" else "Edit transaction", snackbar, m, appLabels) { if (!nav.popBackStack()) navigation.navigate("home") }
                 }
                 composable("import") {
@@ -662,14 +669,19 @@ fun NotiflyApp(
                     AppDestination("Category details", snackbar, maxWidth = FormWidth, sticky = true, onBack = { nav.popBackStack() }) {
                         CategoryEditorScreen(m, it.arguments?.read { getLong("id") } ?: 0L,
                             ph.notifly.domain.model.TransactionType.valueOf(it.arguments?.read { getString("type") } ?: "EXPENSE")) } }
+                composable("merchant-rules") { settingsPaneBodies.getValue("merchant-rules").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
+                composable("merchant-rule/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
+                    val m = viewModel { MerchantRulesModel(rules, ledger, transactions) }; Events(m, handle)
+                    AppDestination("Merchant rule", snackbar, maxWidth = FormWidth, sticky = true, onBack = { nav.popBackStack() }) {
+                        MerchantRuleEditorScreen(m, it.arguments?.read { getLong("id") } ?: 0L) } }
                 composable("account-review") { settingsPaneBodies.getValue("account-review").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
                 composable("draft/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
-                    val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, draftId = it.arguments?.read { getLong("id") }, debts = debts, planner = planner, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences) }; Events(m, handle)
+                    val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, draftId = it.arguments?.read { getLong("id") }, debts = debts, planner = planner, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules) }; Events(m, handle)
                     EditorDestination("Review transaction", snackbar, m, appLabels) { nav.popBackStack() } }
                 composable("log") { settingsPaneBodies.getValue("log").invoke { if (!nav.popBackStack()) navigation.navigate("home") } }
                 composable("licenses") { settingsPaneBodies.getValue("licenses").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
                 composable("from-log/{captureId}", arguments = listOf(navArgument("captureId") { type = NavType.LongType })) {
-                    val m = viewModel { EditorModel(transactions, 0L, captures, it.arguments?.read { getLong("captureId") }, ledger, apps, debts = debts, planner = planner, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences) }; Events(m, handle)
+                    val m = viewModel { EditorModel(transactions, 0L, captures, it.arguments?.read { getLong("captureId") }, ledger, apps, debts = debts, planner = planner, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules) }; Events(m, handle)
                     EditorDestination("Add transaction", snackbar, m, appLabels) { if (!nav.popBackStack()) navigation.navigate("home") }
                 }
             }

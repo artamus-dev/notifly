@@ -104,6 +104,7 @@ class BugReportUiTest {
             single<BillRepository> { data.bills }
             single<DebtRepository> { data.debts }
             single<AppCatalogRepository> { ph.notifly.data.catalog.StaticAppCatalog() }
+            single<ph.notifly.domain.repository.MerchantRuleRepository> { DemoMerchantRules() }
         }
         FoldableTestActivity.content = {
             KoinApplication(application = { modules(dependencies) }) {
