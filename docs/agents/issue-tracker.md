@@ -1,29 +1,36 @@
-# Issue tracker: Jira
+# Issue tracker: GitHub Issues
 
-Issues and specs live in Jira project `NOT` (notifly) on `bsumatra.atlassian.net`.
-Use the Atlassian MCP tools (`mcp__*atlassian__*`); pass `bsumatra.atlassian.net`
-as `cloudId`, or resolve it with `getAccessibleAtlassianResources`.
-Code and pull requests stay on GitHub (`kryoware/notifly`).
+Issues and specs live in the current GitHub repository (`artamus-dev/notifly`).
+Resolve the repository from `git remote get-url origin` when working in a fork.
+GitHub Issues is the active tracker; Jira keys are historical references only.
 
-- Read: `getJiraIssue` with the key (e.g. `NOT-12`); comments are included.
-- List: `searchJiraIssuesUsingJql`, e.g. `project = NOT AND statusCategory != Done`.
-- Create: `createJiraIssue` with `projectKey: "NOT"`, Markdown description, labels in
-  `additional_fields`.
-- Comment: `addCommentToJiraIssue`.
-- Labels and fields: `editJiraIssue`.
-- Close: `getTransitionsForJiraIssue`, then `transitionJiraIssue` to Done.
+## Work an issue
 
-Issue types: `Task` is the default. Use `Feature` for a broad capability split into
-`Subtask`s (create with `parent`), `Bug` for broken behaviour, `Epic` to group work.
+1. Read the issue and all comments: `gh issue view NUMBER --json title,body,comments`.
+2. Search existing open and closed issues before creating one:
+   `gh issue list --state all --search "SEARCH TERMS"`.
+3. Create with `gh issue create --title "TITLE" --body-file temp/issue.md`.
+   Include the problem, expected behaviour, acceptance criteria and blockers.
+   Use labels from `triage-labels.md`; inspect `gh label list` for available names.
+4. Record progress or missing information with
+   `gh issue comment NUMBER --body-file temp/comment.md`.
+5. Reference `#NUMBER` in the PR title and `Ticket: #NUMBER` in its body.
+   Add `Closes #NUMBER` only when merging the PR completes that issue.
+   For a remaining task, update the issue with the exact unfinished scope.
 
-Blocking edges use the native `Blocks` link via `createIssueLink`: `inwardIssue` is the
-blocker, `outwardIssue` is the blocked issue. Still list blockers under "Blocked by" in
-the description so the ticket reads standalone.
+For another repository, pass `--repo OWNER/REPO` explicitly and use its full issue
+URL in the PR body. When merging completes that external issue, use
+`Closes OWNER/REPO#NUMBER`. Read the issue and comments before changing its state or labels.
+Use `gh issue edit` for labels and `gh issue close` when completion is verified.
 
-Publishing to the issue tracker means creating a Jira issue in `NOT`.
-Fetching a ticket means reading the issue and its comments.
-Label vocabulary is in `triage-labels.md`; Jira labels use the same names.
+## Relationships and history
 
-## Pull requests as a triage surface
+Use issue task lists for child work and a "Blocked by" section with issue links
+for dependencies. Each child issue carries its own acceptance criteria.
+Preserve old Jira references in historical records. When an old key is supplied,
+search GitHub for that key and work from the matching issue; if absent, create a
+GitHub issue from the available specification and record the old key for traceability.
+Keep unavailable specification details explicit rather than guessing them.
 
-PRs as a request surface: no.
+Publishing to the tracker means creating a GitHub issue. PRs carry implementation
+and review; requests and specifications belong in issues.
