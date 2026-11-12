@@ -205,7 +205,7 @@ laws, RA 12010 duties, the Internet Transactions Act (applies once anything is
 sold) and the SEC/NPC lending-app rules. RA 12010 still sets a conduct boundary:
 never ask for account credentials, and never send one-time passwords or other
 access codes off the device. RA 10175
-offences need access "without right"; read only the sources the user allows.
+offenses need access "without right"; read only the sources the user allows.
 
 ## Release numbering
 

@@ -195,9 +195,10 @@ transmitted: do not include bank credentials, payment details or private
 notification text.
 
 The basis for crash reports, usage statistics and bug reports is your consent,
-given by turning on the setting or sending the form. Each setting is a separate
-choice; neither is required to use Notifly. You withdraw consent with the same
-switch in **Settings > Privacy & security**. Withdrawing stops new data of that
+given by turning on the setting or sending the form. Crash reports and usage
+statistics are separate choices, and bug reports need crash reports turned on.
+None of them is required to use Notifly. You withdraw consent by turning the
+same switch off in **Settings > Privacy & security**. Withdrawing stops new data of that
 type; it does not delete reports Sentry already received. To have those deleted,
 contact the Data Protection Officer.
 
@@ -304,11 +305,11 @@ Under the Data Privacy Act you have the right to:
   and how it was processed.
 - **Correct** inaccurate information.
 - **Erase or block** information that is incomplete, outdated, false, unlawfully
-  obtained, used for unauthorised purposes or no longer needed.
+  obtained, used for unauthorized purposes or no longer needed.
 - **Data portability:** receive your information in a commonly used electronic
   format.
 - **Damages** for harm caused by inaccurate, false, unlawfully obtained or
-  unauthorised use of your information.
+  unauthorized use of your information.
 - **Lodge a complaint** with the National Privacy Commission
   ([privacy.gov.ph](https://privacy.gov.ph/)).
 
