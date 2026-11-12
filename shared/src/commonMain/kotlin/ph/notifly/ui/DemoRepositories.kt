@@ -641,3 +641,17 @@ class DemoPlanner : PlannerRepository {
     }
     override suspend fun deleteNote(id: Long) { notes.value = notes.value.filterNot { it.id == id } }
 }
+
+/** Demo rules start empty, learn nothing and are discarded with the demo. */
+class DemoMerchantRules : ph.notifly.domain.repository.MerchantRuleRepository {
+    private val rows = MutableStateFlow(emptyList<ph.notifly.domain.model.MerchantRule>())
+    override fun observe() = rows
+    override suspend fun save(rule: ph.notifly.domain.model.MerchantRule): Long {
+        val id = if (rule.id != 0L) rule.id else (rows.value.maxOfOrNull { it.id } ?: 0) + 1
+        rows.value = rows.value.filterNot { it.id == id || (it.pattern == rule.pattern && it.match == rule.match && it.type == rule.type) } + rule.copy(id = id)
+        return id
+    }
+    override suspend fun delete(id: Long) { rows.value = rows.value.filterNot { it.id == id } }
+    override suspend fun preview(rule: ph.notifly.domain.model.MerchantRule) = ph.notifly.domain.repository.RulePreview(0, 0)
+    override suspend fun applyToWaiting(rule: ph.notifly.domain.model.MerchantRule) = 0
+}

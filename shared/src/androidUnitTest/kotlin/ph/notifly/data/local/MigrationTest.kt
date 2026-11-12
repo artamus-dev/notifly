@@ -78,6 +78,36 @@ class MigrationTest {
         } finally { db.close(); context.deleteDatabase(name) }
     }
 
+    @Test fun upgradeFrom31KeepsTransactionsAndAddsAWorkingMerchantRulesTable() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-31-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/31.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO accounts(id,name,nameKey,type,freeTransfer,balanceMinor,balanceAsOfMillis,archived,preferencesImported,excludedFromBalance) VALUES (1,'[TEST] Card','[test] card','CARD',0,0,0,0,1,0)")
+            sqlite.execSQL("INSERT INTO transactions(id,title,amountMinor,currency,type,status,category,occurredAtMillis,createdAtMillis,note,accountId) VALUES (7,'[TEST] Fuel',60000,'PHP','EXPENSE','CONFIRMED','Transport',1000,1000,'',1)")
+            sqlite.version = 31
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val dao = db.transactionDao()
+            assertEquals(60_000, dao.byId(7)!!.amountMinor)
+            assertEquals(emptyList(), dao.merchantRules("EXPENSE"))
+            dao.putMerchantRule(MerchantRuleEntity(pattern = "[test] fuel", match = "EXACT", type = "EXPENSE", categoryId = 3,
+                source = "MANUAL", enabled = true, settled = true, candidateId = null, streak = 0, learnedAtMillis = null))
+            val rule = dao.merchantRules("EXPENSE").single()
+            assertEquals("[test] fuel", rule.pattern)
+            assertEquals(3L, rule.categoryId)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
     @Test fun upgradeFrom24AddsEmptyGoalTablesAndKeepsDebts() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-24-${System.nanoTime()}.db"

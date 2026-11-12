@@ -6,6 +6,11 @@ import androidx.room.Upsert
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import kotlinx.coroutines.flow.Flow
+import ph.notifly.domain.model.RuleMatch
+import ph.notifly.domain.model.TransactionType
+import ph.notifly.domain.model.learnStep
+import ph.notifly.domain.model.matchFor
+import ph.notifly.domain.model.merchantKey
 import ph.notifly.domain.model.disbursementType
 import ph.notifly.domain.model.paymentType
 import ph.notifly.domain.model.splitPart
@@ -96,6 +101,30 @@ interface TransactionDao {
     @Query("SELECT * FROM todos WHERE kind = 'SPEND_COUNT'")
     suspend fun countingTodos(): List<TodoEntity>
     @Query("SELECT * FROM categories") suspend fun splitCategories(): List<CategoryEntity>
+
+    @Query("SELECT * FROM merchant_rules") fun observeMerchantRules(): Flow<List<MerchantRuleEntity>>
+    @Query("SELECT * FROM merchant_rules WHERE type = :type") suspend fun merchantRules(type: String): List<MerchantRuleEntity>
+    @Query("SELECT * FROM merchant_rules WHERE pattern = :pattern AND `match` = :match AND type = :type")
+    suspend fun merchantRule(pattern: String, match: String, type: String): MerchantRuleEntity?
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putMerchantRule(rule: MerchantRuleEntity): Long
+    @Query("DELETE FROM merchant_rules WHERE id = :id") suspend fun deleteMerchantRule(id: Long)
+    @Query("SELECT id FROM categories WHERE archived = 0 AND type = :type") suspend fun activeCategoryIds(type: String): List<Long>
+    @Query("SELECT id FROM categories WHERE name = 'Other'") suspend fun otherCategoryIds(): List<Long>
+    @Query("SELECT * FROM transactions WHERE type = :type AND status IN ('CONFIRMED', 'NEEDS_REVIEW')")
+    suspend fun ruleCandidates(type: String): List<TransactionEntity>
+
+    suspend fun learnMerchant(title: String, type: String, categoryId: Long?, nowMillis: Long) {
+        val key = merchantKey(title) ?: return
+        val existing = merchantRule(key, "EXACT", type)?.toDomain()
+        val usable = categoryId?.takeIf { it !in otherCategoryIds() }
+        learnStep(existing, key, TransactionType.valueOf(type), usable, nowMillis)?.let { putMerchantRule(it.toEntity()) }
+    }
+
+    suspend fun ruleCategoryId(title: String, type: String): Long? {
+        if (type != "EXPENSE" && type != "INCOME") return null
+        val rules = merchantRules(type).map { it.toDomain() }
+        return (rules.matchFor(title, TransactionType.valueOf(type), activeCategoryIds(type).toSet()) as? RuleMatch.Found)?.rule?.categoryId
+    }
 
     @androidx.room.Transaction
     suspend fun splitLocally(expected: ph.notifly.domain.model.Transaction, minor: Long): Long {
@@ -197,6 +226,11 @@ interface TransactionDao {
         }
         val inserted = upsert(valid)
         val id = if (entity.id == 0L) inserted else entity.id
+        // Confirmations and category corrections train merchant rules; unrelated edits of confirmed rows don't.
+        if (!importing && valid.status == "CONFIRMED" && valid.type in listOf("EXPENSE", "INCOME") &&
+            (previous == null || previous.status != "CONFIRMED" || previous.categoryId != valid.categoryId || previous.title != valid.title)) {
+            learnMerchant(valid.title, valid.type, valid.categoryId, kotlin.time.Clock.System.now().toEpochMilliseconds())
+        }
         if (valid.status == "CONFIRMED") enqueue(PendingChangeEntity(transactionId = id, operation = "UPSERT"))
         else if (previous?.status == "CONFIRMED") enqueue(PendingChangeEntity(transactionId = id, operation = "DELETE"))
         return id

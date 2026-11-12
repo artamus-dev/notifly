@@ -11,3 +11,15 @@ Transaction and bill callers use `chooseCategory` to distinguish explicit select
 For later bulk-review work: retain `TransactionsModel.changeCategory` validation and atomic update, including mixed transaction types, transfer exclusion, archived categories, deduplicated row IDs and unchanged review statuses. Category ranking changes display order only. `CategoryField` callbacks still carry plain names; bulk saves resolve to category IDs before applying.
 
 Focused checks: `CategoryRecommendationsTest`, `AppPreferencesTest.categoryChoiceCountsSurviveRecreationAndStayOutOfBackup`, `EditorAtomicSaveTest.categoryHistoryOnlyLearnsAcceptedExplicitEdits`, and device `CategorySuggestionsTest` (light and dark with 1.5 text scale). Device tests require an explicitly allocated exclusive emulator.
+
+## Merchant rules
+
+A merchant rule prefills a category for new captures from one merchant (see `GLOSSARY.md`). Rules live in the `merchant_rules` Room table, travel with encrypted local backups and are not synced ([ADR 0007](adr/0007-merchant-rules-backed-up-not-synced.md)). The pure logic is in `domain/model/MerchantRule.kt`.
+
+- **Key:** `merchantKey(title)` folds case, collapses whitespace and trims edge punctuation; digits stay. Blank titles and capture fallback titles (`Payment from …`) have no key. Rules apply to expenses and income, never transfers.
+- **Learning:** `TransactionDao.saveLocally` calls `learnMerchant` when a row becomes confirmed, or a confirmed row's category or title changes; imports and other edits don't train. Two confirmations in a row with one category settle a learned exact rule. A different category, or Other, pauses it until two confirmations agree again. Hand-set and off rules never change by themselves, and an off learned rule blocks relearning. Single confirmations stay hidden candidates (`MerchantRule.visible`).
+- **Precedence:** `matchFor` prefers hand-set rules, then the longest pattern, then exact over contains; equally specific hand-set rules with different categories conflict and prefill nothing. A rule whose category is archived or deleted is inert. A matching rule beats the app category.
+- **Where it applies:** the capture insert in `RawCaptureDao` and draft loading in `EditorModel`, which shows "From your rule for …" while the rule's category is selected. Confirmed transactions never change; "Apply to N in review" updates matching in-review rows only when the person asks.
+- **Demo:** demo mode uses an empty in-memory rule list and never trains.
+
+Focused checks: `MerchantRuleTest`, `MerchantRulePersistenceTest`, `MigrationTest`.

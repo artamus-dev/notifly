@@ -20,6 +20,9 @@ val sharedModule: Module = module {
         val hours = RawCapture.RETENTION_HOURS
         CaptureRepositoryImpl(get<AppDatabase>().rawCaptureDao(), preferences = get(), retention = hours.hours, database = get())
     }
+    single<ph.notifly.domain.repository.MerchantRuleRepository> {
+        ph.notifly.data.repository.MerchantRuleRepositoryImpl(get<AppDatabase>().transactionDao(), get())
+    }
     single<ph.notifly.domain.repository.BillRepository> { ph.notifly.data.repository.BillRepositoryImpl(get<AppDatabase>().billDao()) }
     single<ph.notifly.domain.repository.DebtRepository> { ph.notifly.data.repository.DebtRepositoryImpl(get<AppDatabase>().debtDao()) }
     single<ph.notifly.domain.repository.GoalRepository> { ph.notifly.data.repository.GoalRepositoryImpl(get<AppDatabase>().goalDao()) }

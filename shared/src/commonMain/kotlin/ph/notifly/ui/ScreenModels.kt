@@ -812,6 +812,8 @@ data class EditorState(
     val viewing: Boolean = false,
     val frequentAccountIds: List<Long> = emptyList(), val suggestedAccountIds: Set<Long> = emptySet(),
     val accountGuess: AccountGuess? = null, val guessedAccountId: Long? = null,
+    /** The merchant rule that prefilled the loaded category, if any. */
+    val rule: MerchantRule? = null,
     /** Field values as loaded; null until loading finishes. */
     private val baseline: List<Any?>? = null,
     val sourceReason: String? = null,
@@ -860,7 +862,12 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                   private val planner: PlannerRepository? = null,
                   /** Where unsaved fields survive process death; [savedKey] names this editor's slot when several share one handle. */
                   private val savedState: SavedStateHandle? = null, private val savedKey: String = "editor-draft",
-                  private val duplicateId: Long? = null, private val categoryPreferences: AppPreferences? = null) : ScreenModel() {
+                  private val duplicateId: Long? = null, private val categoryPreferences: AppPreferences? = null,
+                  private val rules: MerchantRuleRepository? = null) : ScreenModel() {
+    private suspend fun ruleFor(title: String, type: TransactionType, categories: List<Category>): MerchantRule? {
+        val active = categories.filter { !it.archived && it.type == type }.map { it.id }.toSet()
+        return (rules?.observe()?.first().orEmpty().matchFor(title, type, active) as? RuleMatch.Found)?.rule
+    }
     // Existing rows start read-only so the form doesn't flash, or grab focus, before a confirmed row loads.
     private val mutableState = MutableStateFlow(EditorState(viewing = id != 0L))
     val state = mutableState.asStateFlow()
@@ -910,15 +917,22 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                             frequentAccountIds = frequentAccountIds(transactions, now),
                             time = local.hour.toString().padStart(2, '0') + ":" + local.minute.toString().padStart(2, '0'))
                     }
+                    if (t?.status == TransactionStatus.NEEDS_REVIEW && t.categoryId != null) {
+                        val rule = ruleFor(t.title, t.type, ledger.observeCategories().first())
+                        if (rule?.categoryId == t.categoryId) mutableState.value = state.value.copy(rule = rule)
+                    }
                     val draft = draftId?.let { value -> ledger.observeDrafts().first().find { it.id == value } }
                     if (draftId != null && draft == null) { mutableState.value = state.value.copy(ready = false, error = "Draft no longer exists."); emit(Unit); return@flow }
                     if (draft != null) {
                         val local = draft.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault())
-                        val mapped = apps.observeAll().first().mappedCategory(draft.sourceApp, draft.type,
-                            ledger.observeCategories().first(), ledger.observeAccounts().first().flatMap { it.linkedApps }.toSet())
+                        val categories = ledger.observeCategories().first()
+                        val rule = ruleFor(draft.title, draft.type, categories)
+                        val mapped = rule?.let { found -> categories.find { it.id == found.categoryId } }
+                            ?: apps.observeAll().first().mappedCategory(draft.sourceApp, draft.type,
+                                categories, ledger.observeAccounts().first().flatMap { it.linkedApps }.toSet())
                         mutableState.value = state.value.copy(fromDraft = true, opened = null, title = draft.title, amount = amountText(draft.amountMinor),
                             type = draft.type, category = if (draft.type == TransactionType.TRANSFER) "Transfer" else mapped?.name ?: "Other",
-                            categoryId = mapped?.id,
+                            categoryId = mapped?.id, rule = rule,
                             accountId = if (draft.type == TransactionType.TRANSFER && draft.inbound == true) null else draft.accountId,
                             toAccountId = if (draft.type == TransactionType.TRANSFER && draft.inbound == true) draft.accountId else draft.toAccountId,
                             sourceApp = draft.sourceApp, captureId = draft.captureId, date = local.date.toString(),

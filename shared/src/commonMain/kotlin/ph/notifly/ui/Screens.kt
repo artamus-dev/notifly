@@ -1523,6 +1523,12 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                         choices.mapNotNull { c -> c.parentId?.let { names[it] }?.let { c.name to it } }.toMap(),
                         choices.associate { it.name to it.id },
                         suggestionIds = choices.filterNot { it.archived }.map { it.id }.toSet()) { model.chooseCategory(it) }
+                    s.rule?.takeIf { names[it.categoryId] == s.category }?.let { rule ->
+                        TextButton(onClick = { model.navigate("merchant-rule/${rule.id}") }) {
+                            Icon(painterResource(Res.drawable.symbol_label), null, Modifier.padding(end = Space.sm).size(18.dp))
+                            Text("From your rule for ${rule.pattern}")
+                        }
+                    }
                     val payable = s.debts.filter { it.direction.paymentType == s.type && !it.billedToCard && (it.paidOffAt == null || it.id == s.debtId) }
                     if (payable.isNotEmpty() || s.debtId != null) {
                         val options = listOf<Debt?>(null) + payable
@@ -1758,6 +1764,7 @@ fun SettingsScreen(
             SettingsGroup {
                 SettingsRow("Accounts", "Bank, card and wallet balances and app links", onClick = { model.navigate("accounts") })
                 SettingsRow("Categories", "Customize income and expense categories", onClick = { model.navigate("categories") })
+            SettingsRow("Merchant rules", "Categories Notifly fills in for merchants you choose or confirm", onClick = { model.navigate("merchant-rules") })
                 SettingsRow("Budgets", "Set a monthly limit and split it across categories", onClick = { model.navigate("budgets") })
                 SettingsRow("Pay schedule", paySummary(s.paySchedule), onClick = { model.navigate("pay-schedule") })
                 SettingsRow("Assign accounts", "Review captured transactions without an account", onClick = { model.navigate("account-review") })
