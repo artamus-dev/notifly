@@ -17,7 +17,7 @@ class FoldableRegionTest {
     )
 
     @Test
-    fun sheetMovesFromWindowCentreToTheWholeHalfHoldingItsScreen() {
+    fun sheetMovesFromWindowCenterToTheWholeHalfHoldingItsScreen() {
         val halves = usableRegions(2076, 2152, listOf(hinge(1038, 0, 1038, 2152)))
         val right = anchorRegion(Rect(1077f, 300f, 2000f, 2000f), halves)
         assertEquals(Rect(1038f, 0f, 2076f, 2152f), right)

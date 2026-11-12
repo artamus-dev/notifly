@@ -22,8 +22,8 @@ def linear(channel):
     return channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
 
 
-def xyz(hex_colour):
-    r, g, b = (linear(int(hex_colour[i:i + 2], 16)) for i in (1, 3, 5))
+def xyz(hex_color):
+    r, g, b = (linear(int(hex_color[i:i + 2], 16)) for i in (1, 3, 5))
     return (0.41233895 * r + 0.35762064 * g + 0.18051042 * b, 0.2126 * r + 0.7152 * g + 0.0722 * b,
             0.01932141 * r + 0.11916382 * g + 0.95034478 * b)
 
@@ -46,20 +46,20 @@ GAIN = [100 / w * D + 1 - D for w in WHITE]
 WHITE_A = achromatic([adapt(w * g) for w, g in zip(WHITE, GAIN)])
 
 
-def cam16_ucs(hex_colour):
-    adapted = cone_responses(*(v * 100 for v in xyz(hex_colour)), GAIN)
+def cam16_ucs(hex_color):
+    adapted = cone_responses(*(v * 100 for v in xyz(hex_color)), GAIN)
     a = adapted[0] - 12 * adapted[1] / 11 + adapted[2] / 11
     b = (adapted[0] + adapted[1] - 2 * adapted[2]) / 9
     j = 100 * (achromatic(adapted) / WHITE_A) ** (SURROUND_C * Z)
     hue = math.atan2(b, a)
     t = 50000 / 13 * NBB * 0.25 * (math.cos(hue + 2) + 3.8) * math.hypot(a, b) / (adapted[0] + adapted[1] + 21 / 20 * adapted[2])
-    colourfulness = t ** 0.9 * (1.64 - 0.29 ** N) ** 0.73 * math.sqrt(j / 100) * FL ** 0.25
-    m = math.log(1 + 0.0228 * colourfulness) / 0.0228
+    colorfulness = t ** 0.9 * (1.64 - 0.29 ** N) ** 0.73 * math.sqrt(j / 100) * FL ** 0.25
+    m = math.log(1 + 0.0228 * colorfulness) / 0.0228
     return 1.7 * j / (1 + 0.007 * j), m * math.cos(hue), m * math.sin(hue)
 
 
-def min_distance(colours):
-    points = [cam16_ucs(c) for c in colours]
+def min_distance(colors):
+    points = [cam16_ucs(c) for c in colors]
     return min(math.dist(points[i], points[j]) for i in range(len(points)) for j in range(i + 1, len(points)))
 
 
@@ -88,8 +88,8 @@ class CategoryPaletteTest(unittest.TestCase):
                     self.assertGreaterEqual(min_distance(categories[:8]), MIN_DISTANCE_FIRST_EIGHT)
                     for role in ("surfaceContainerHigh", "surfaceContainerHighest"):
                         surface = hexes(re.search(rf"{role} = (Color\(0x\w{{8}}\))", scheme).group(1))[0]
-                        for colour in categories:
-                            self.assertGreaterEqual(contrast(colour, surface), MIN_CONTRAST, f"{colour} on {role}")
+                        for color in categories:
+                            self.assertGreaterEqual(contrast(color, surface), MIN_CONTRAST, f"{color} on {role}")
 
 
 if __name__ == "__main__":

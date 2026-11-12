@@ -18,7 +18,7 @@ val NotiflyPalette.hint: String
         NotiflyPalette.Evergreen -> "Green"
         NotiflyPalette.Slate -> "Blue"
         NotiflyPalette.Clay -> "Terracotta"
-        NotiflyPalette.Wallpaper -> "Uses your wallpaper colours"
+        NotiflyPalette.Wallpaper -> "Uses your wallpaper colors"
     }
 
 /** [confirmed] fills the tick a user's confirmation earns; pending stays an outlined ring. */

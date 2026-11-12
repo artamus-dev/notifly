@@ -26,7 +26,7 @@ class RawCaptureCsvTest {
     }
 
     @Test
-    fun formulaStartingCharsAreNeutralised() {
+    fun formulaStartingCharsAreNeutralized() {
         val csv = listOf(RawCapture(
             id = 1,
             sourceApp = "=cmd|calc|",
@@ -36,7 +36,7 @@ class RawCaptureCsvTest {
             reason = "+alert(1)",
         )).toCsv()
 
-        // Source app and reason should have formula-starting chars neutralised with a leading '
+        // Source app and reason should have formula-starting chars neutralized with a leading '
         assertEquals(
             "id,source_app,captured_at,result,matched_amount,matched_direction,reason\n" +
                 "\"1\",\"'=cmd|calc|\",\"1970-01-01T00:00:00Z\",\"UNRECOGNIZED\",\"\",\"\",\"'+alert(1)\"\n",

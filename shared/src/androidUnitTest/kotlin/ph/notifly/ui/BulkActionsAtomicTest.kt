@@ -64,7 +64,7 @@ class BulkActionsAtomicTest {
             assertTrue(h.db.transactionDao().pendingChanges().isEmpty())
             assertEquals(0L, h.transactions.observeConfirmedNetMinor().first())
             assertEquals(1, events.size)
-            assertEquals("Couldn't save or load data. Please try again.", (events.single() as UiEvent.Message).text)
+            assertEquals("Couldn't save or load data. Try again.", (events.single() as UiEvent.Message).text)
 
             model.confirmAll(rows) { done++ }
             model.awaitIdle()
@@ -111,7 +111,7 @@ class BulkActionsAtomicTest {
                 assertEquals(1, h.db.billDao().byId(billId)!!.settled)
                 assertEquals(4_000L, h.db.debtDao().observePayments().first().single().creditedMinor)
                 assertEquals(queueBefore, h.db.transactionDao().pendingChanges())
-                assertEquals("Couldn't save or load data. Please try again.", (events.single() as UiEvent.Message).text)
+                assertEquals("Couldn't save or load data. Try again.", (events.single() as UiEvent.Message).text)
 
                 // Retrying without the failure removes everything together, with its settlement and link.
                 deletes.clear()

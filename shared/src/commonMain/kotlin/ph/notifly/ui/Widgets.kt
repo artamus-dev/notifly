@@ -112,7 +112,7 @@ fun proratedLimit(monthlyCapMinor: Long, period: PayPeriod, cadence: BudgetCaden
     if (cadence == BudgetCadence.MONTHLY) monthlyCapMinor
     else monthlyCapMinor * (period.next.toEpochDays() - period.start.toEpochDays()) * 12 / 365
 
-/** "Overdue · 2 days", "Due today", "Due tomorrow" or "In 3 days". Words, so overdue never rests on colour. */
+/** "Overdue · 2 days", "Due today", "Due tomorrow" or "In 3 days". Words, so overdue never rests on color. */
 fun dueLabel(dueOn: LocalDate, today: LocalDate): String = when (val days = (dueOn.toEpochDays() - today.toEpochDays()).toInt()) {
     0 -> "Due today"
     1 -> "Due tomorrow"
@@ -120,11 +120,11 @@ fun dueLabel(dueOn: LocalDate, today: LocalDate): String = when (val days = (due
     else -> if (days < 0) "Overdue · ${-days} days" else "In $days days"
 }
 
-/** "This fortnight · Oct 5 – Oct 18": the period's first and last day. */
+/** "Biweekly · Oct 5 – Oct 18": the period's first and last day. */
 fun periodLabel(cadence: BudgetCadence, period: PayPeriod): String {
     val name = when (cadence) {
         BudgetCadence.WEEKLY -> "This week"
-        BudgetCadence.FORTNIGHTLY -> "This fortnight"
+        BudgetCadence.FORTNIGHTLY -> "Biweekly"
         BudgetCadence.MONTHLY -> "This month"
         BudgetCadence.PAY_SCHEDULE -> "This pay period"
     }

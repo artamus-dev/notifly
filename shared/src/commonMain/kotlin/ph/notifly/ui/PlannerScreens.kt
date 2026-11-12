@@ -500,7 +500,7 @@ internal fun HomeCarousel(cards: List<HomeCard>, modifier: Modifier = Modifier) 
         if (index >= 0) keyShown = true
         val target = if (index >= 0) index else pager.currentPage.coerceIn(0, cards.lastIndex)
         if (target != pager.currentPage) pager.scrollToPage(target)
-        // Until that card first appears only a swipe replaces the key; once shown, a removed card falls back to its neighbour.
+        // Until that card first appears only a swipe replaces the key; once shown, a removed card falls back to its neighbor.
         snapshotFlow { pager.settledPage }.drop(if (keyShown) 0 else 1)
             .collect { page -> cards.getOrNull(page)?.let { selectedKey = it.key; keyShown = true } }
     }
@@ -540,7 +540,7 @@ internal fun HomeCarousel(cards: List<HomeCard>, modifier: Modifier = Modifier) 
 
 /**
  * The shared container of every Home carousel card: tonal surface, a heading row and the content, with [footer] held
- * to the bottom edge when the carousel stretches a shorter card to its neighbours' height.
+ * to the bottom edge when the carousel stretches a shorter card to its neighbors' height.
  */
 @Composable
 internal fun HomeCardFrame(title: String, subtitle: String? = null, action: (@Composable () -> Unit)? = null,

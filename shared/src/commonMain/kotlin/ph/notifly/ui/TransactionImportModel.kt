@@ -76,7 +76,7 @@ internal class TransactionImportModel(private val repository: TransactionReposit
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: IllegalArgumentException) { error = "No rows were added. ${e.message ?: "Check the accounts and try again."}" }
-            catch (_: Exception) { error = "Couldn't import transactions. No rows were added. Please try again." }
+            catch (_: Exception) { error = "Couldn't import transactions. No rows were added. Try again." }
             finally { saving = false }
         }
     }

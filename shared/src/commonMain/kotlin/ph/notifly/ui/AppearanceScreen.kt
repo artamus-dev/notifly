@@ -46,7 +46,7 @@ internal fun AppearanceScreen(model: SettingsModel) {
         item { ThemePreview(Modifier.padding(horizontal = Space.lg)) }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
-                Text("Colour palette", Modifier.padding(horizontal = Space.lg), style = MaterialTheme.typography.titleMedium)
+                Text("Color palette", Modifier.padding(horizontal = Space.lg), style = MaterialTheme.typography.titleMedium)
                 LazyRow(
                     Modifier.selectableGroup(), state = palettes,
                     contentPadding = PaddingValues(horizontal = Space.lg),
@@ -69,8 +69,8 @@ internal fun AppearanceScreen(model: SettingsModel) {
                                 contentAlignment = Alignment.Center) {
                                 if (scheme != null) Canvas(Modifier.size(44.dp).clearAndSetSemantics {}) {
                                     listOf(scheme.primary, scheme.secondary, scheme.tertiary, scheme.primaryContainer)
-                                        .forEachIndexed { index, colour ->
-                                            drawArc(colour, index * 90f, 90f, useCenter = true)
+                                        .forEachIndexed { index, color ->
+                                            drawArc(color, index * 90f, 90f, useCenter = true)
                                         }
                                 }
                                 if (state.palette == palette) Box(
@@ -93,7 +93,7 @@ internal fun AppearanceScreen(model: SettingsModel) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (wallpaper == null && state.palette != NotiflyPalette.Wallpaper) Text(
-                    "Wallpaper colours require Android 12", Modifier.padding(horizontal = Space.lg),
+                    "Wallpaper colors require Android 12", Modifier.padding(horizontal = Space.lg),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

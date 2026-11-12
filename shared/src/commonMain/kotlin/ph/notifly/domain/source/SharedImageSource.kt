@@ -3,7 +3,7 @@ package ph.notifly.domain.source
 /** Second capture seam, beside [TransactionSource]: one shared image, read on the device. */
 interface SharedImageSource {
     /**
-     * Reads the image at [uri], recognises its text and records the result. Nothing is kept of the image.
+     * Reads the image at [uri], recognizes its text and records the result. Nothing is kept of the image.
      * [referrerPackage] is the sender's unverified claim; see [SharedImageMeta.referrerPackage].
      */
     suspend fun import(uri: String, referrerPackage: String? = null): SharedImageResult

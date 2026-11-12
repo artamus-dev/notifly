@@ -112,7 +112,7 @@ open class ScreenModel : ViewModel() {
         catch (e: IllegalArgumentException) { mutableEvents.emit(UiEvent.Message(e.message ?: "Check the entered values.")) }
         catch (e: Exception) {
             reporter.report(e, ErrorSite.SCREEN_MODEL)
-            mutableEvents.emit(UiEvent.Message("Couldn't save or load data. Please try again."))
+            mutableEvents.emit(UiEvent.Message("Couldn't save or load data. Try again."))
         }
     }
     fun navigate(route: String) = work { mutableEvents.emit(UiEvent.Navigate(route)) }
@@ -523,7 +523,7 @@ data class TransactionFilters(
     val needsReview: Boolean = false, val types: Set<TransactionType> = emptySet(),
     val accountIds: Set<Long> = emptySet(), val categories: Set<String> = emptySet(),
     val sourceApps: Set<String?> = emptySet(), val dates: ClosedRange<LocalDate>? = null,
-    /** Hides income categorised as interest or cashback; pending rows stay visible while [needsReview] is on. */
+    /** Hides income categorized as interest or cashback; pending rows stay visible while [needsReview] is on. */
     val hideRewards: Boolean = false,
 ) {
     /** Counts the date, account, category and source-app filter dimensions. */
@@ -658,7 +658,7 @@ class TransactionsModel(private val repository: TransactionRepository, private v
                 val current = rows.distinctBy { it.id }.map { requireNotNull(repository.byId(it.id)) { "A selected transaction no longer exists. Select again." } }
                 val review = current.filter { it.status == TransactionStatus.NEEDS_REVIEW }
                 val all = repository.observeAll().first()
-                require(review.all { duplicateGroup(it, all).size == 1 }) { "Resolve matching reference groups individually before confirmation." }
+                require(review.all { duplicateGroup(it, all).size == 1 }) { "Review duplicates one by one before confirming." }
                 review.forEach { repository.upsert(it.copy(status = TransactionStatus.CONFIRMED)) }
                 review
             }
@@ -766,13 +766,13 @@ class TransactionsModel(private val repository: TransactionRepository, private v
         return work {
             val current = repository.atomically {
                 val transaction = requireNotNull(repository.byId(rows.single().id)) { "Transaction no longer exists." }
-                require(transaction.status == TransactionStatus.NEEDS_REVIEW && transaction.type == TransactionType.EXPENSE) { "Select one review expense." }
-                require(duplicateGroup(transaction, repository.observeAll().first()).size == 1) { "Resolve matching reference groups individually before assigning a bill." }
+                require(transaction.status == TransactionStatus.NEEDS_REVIEW && transaction.type == TransactionType.EXPENSE) { "Select one expense that is still in review." }
+                require(duplicateGroup(transaction, repository.observeAll().first()).size == 1) { "Review duplicates one by one before assigning a bill." }
                 val repo = requireNotNull(bills) { "Bill assignment is unavailable." }
                 val bill = requireNotNull(repo.observeBills().first().find { it.id == billId && it.status == TransactionStatus.CONFIRMED }) { "Bill is no longer available." }
-                require(bill.nextDue == due) { "Bill occurrence changed. Choose the bill again." }
+                require(bill.nextDue == due) { "This bill's due date changed. Choose the bill again." }
                 require(paymentCandidates(bill, due, listOf(transaction), repo.observePayments().first(), zone).isNotEmpty()) { "This transaction no longer matches that bill." }
-                check(repo.settle(bill.id, due, transaction.id) > 0) { "Bill occurrence is no longer available." }
+                check(repo.settle(bill.id, due, transaction.id) > 0) { "This bill is no longer due on that date." }
                 repository.upsert(transaction.copy(status = TransactionStatus.CONFIRMED))
                 transaction
             }
@@ -1140,7 +1140,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     val savedId = if (draftId != null) ledger.confirmDraft(draftId, transaction) else repository.upsert(transaction)
                     if (debts != null && nextDebt != null && nextDebt != previousDebt) debts.link(nextDebt, savedId)
                     val paymentId = if (billId != null && due != null && bills != null) bills.settle(billId, due, savedId) else -1L
-                    require(billId == null || paymentId >= 0) { "This bill occurrence changed. No payment was recorded; please try again." }
+                    require(billId == null || paymentId >= 0) { "This bill changed. No payment was recorded; try again." }
                     savedId to paymentId
                 }
                 if (explicitCategory == s.category && s.type != TransactionType.TRANSFER) {
@@ -1166,7 +1166,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                 throw e
             } catch (e: Exception) {
                 val reason = (e as? IllegalArgumentException)?.message?.takeIf { it != "Failed requirement." }
-                mutableState.value = state.value.copy(error = reason ?: "Couldn't save the transaction. Please try again.")
+                mutableState.value = state.value.copy(error = reason ?: "Couldn't save the transaction. Try again.")
             } finally { mutableState.value = state.value.copy(saving = false) }
         }
     }
@@ -1184,7 +1184,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 mutableState.value = state.value.copy(error = (e as? IllegalArgumentException)?.message
-                    ?: "Couldn't resolve this group. Please try again.")
+                    ?: "Couldn't resolve this group. Try again.")
             } finally { mutableState.value = state.value.copy(saving = false) }
         }
     }
@@ -1591,7 +1591,7 @@ class AllowListModel(private val repository: AllowListRepository, private val ca
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             onResult(if (e is IllegalArgumentException) e.message ?: "Choose an active expense category."
-                else "Couldn't save category. Please try again.")
+                else "Couldn't save category. Try again.")
             throw e
         }
     }

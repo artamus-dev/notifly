@@ -14,7 +14,7 @@ Notifications are parsed on-device only from explicitly allowed apps.
   `python tools/check_money.py` enforces direct lossy conversions and animations.
 - Tests use isolated fake/demo data. On a real-data device, create `[TEST]` rows
   and delete only those rows afterwards.
-- Compose colours come from `MaterialTheme.colorScheme` or `MaterialTheme.accents`.
+- Compose colors come from `MaterialTheme.colorScheme` or `MaterialTheme.accents`.
   Literal palette values belong only in `ui/theme/Color.kt`; scoped platform XML
   exceptions are in `docs/agents/project.md`.
 - Production Android types belong in `androidMain`. Capture uses `TransactionSource`;
@@ -29,7 +29,7 @@ Notifications are parsed on-device only from explicitly allowed apps.
   screenshots or shutdown, follow the claim workflow in `docs/agents/workflow.md`.
   Agent AVD names and absent instrumentation are not permission to take a device.
 
-- Before investigating unexpected behaviour, read the known issues digest in `docs/agents/workflow.md`,
+- Before investigating unexpected behavior, read the known issues digest in `docs/agents/workflow.md`,
   then the full `KNOWN_ISSUES.md` entry.
 - Before taking a known issue, `git fetch` and run `python tools/claims.py KI-NNN` to see
   whether another session's handoff already claims it; name the KI IDs you take in your handoff.
@@ -48,6 +48,8 @@ Notifications are parsed on-device only from explicitly allowed apps.
   scoped XML exceptions and platform boundaries. Project rules override generic skills.
 - Lists: read `docs/MD3_LIST.md` before any list change; reuse `TransactionRow` patterns.
 - Icons: follow `docs/MD_ICONS.md`; use generated Material Symbols resources.
+- Spelling and UI copy: American English in prose, comments, UI copy and new identifiers;
+  wording rules are in `DESIGN.md` under Copy.
 - Database migrations, worktree switching, builds, tests, device recovery, screenshots,
   delegation, handoffs and PRs: read `docs/agents/workflow.md`.
   Use pinned dependencies and the committed wrapper.
@@ -56,7 +58,7 @@ Notifications are parsed on-device only from explicitly allowed apps.
 - Security reviews or changes to lock, backup, capture, export or telemetry code: read
   `docs/agents/security.md` first; it lists the deliberate controls and where they live.
 - Transaction-type semantics (expense vs transfer, cards, installments, bills, debts, goals):
-  `docs/RECORDING_GUIDE.md`; update it when that behaviour changes.
+  `docs/RECORDING_GUIDE.md`; update it when that behavior changes.
 - Release work: read `docs/PLAY_STORE.md`. Self-hosted LAN sync exists
   (`AndroidServerSync`, `ServerHttp`; contract: server repo `docs/PROTOCOL.md`). Queue
   activity alone is not delivery; only a server 200 is. Hosted cloud sync is unconfigured.

@@ -8,7 +8,7 @@ Needs Pillow and a device claim (NOTIFLY_DEVICE_SESSION). Output stays under tem
   python tools/share_test_image.py burst   --serial emulator-5554 --count 12
   python tools/share_test_image.py cleanup --serial emulator-5554
 
-`--target` picks the Nth (0-based) share-sheet entry labelled "Notifly", found on screen with
+`--target` picks the Nth (0-based) share-sheet entry labeled "Notifly", found on screen with
 uiautomator. Debug and release builds both show as "Notifly" and the sheet reorders itself, so
 run `burst` right after `share` to see which one opened and what the snackbar said.
 """

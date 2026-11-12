@@ -67,7 +67,7 @@ fun PayScheduleScreen(model: PayScheduleModel) {
         TextButton(onClick = { model.save() }, enabled = schedule != null) { Text("Save schedule") }
     }) { contentModifier ->
     Column(contentModifier.verticalScroll(rememberScrollState()).padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.lg)) {
-        Text("Once a schedule is set, Insights opens on your current pay period.", style = MaterialTheme.typography.bodyMedium,
+        Text("Once a schedule is set, Stats can show your current pay period.", style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             PayCadence.entries.forEachIndexed { index, cadence ->

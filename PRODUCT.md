@@ -22,7 +22,7 @@ Zero-effort capture: money events are read from notifications the user already r
 
 - Capture is Android-only (NotificationListenerService). iOS has no API to read other apps' notifications; iOS targets exist only to keep `commonMain` honest, and the iOS source reports unavailable by design.
 - Notification access is special access, not a permission dialog. The listener binding can drop on app update, so real connection state is surfaced.
-- OEM process-killers can stop capture; onboarding offers an optional battery-optimisation step.
+- OEM process-killers can stop capture; onboarding offers an optional battery-optimization step.
 - Replaying an unchanged notification posting creates no duplicate; identical text in a later posting can create a new draft. Details: [capture identity](docs/agents/security.md#capture).
 - Review loop: drafts land in NEEDS_REVIEW, user confirms, only then does the headline balance move. Pending shows as a separate line.
 
@@ -44,23 +44,23 @@ Binding brand identity is "Ube" (`docs/brand/brandkit.png`):
 - Pending is an open circle, confirmed is a check; that pair is the product's core semantic.
 - Palette seeds Night #110D17, Halaya #3A1F66, Ube #7443E6, Lilac #CBB6FF, Gata #F4F0F8.
 - Type: Geist (display/UI), Fraunces (voice), Geist Mono (labels).
-- Implementation rule: all colour from `MaterialTheme.colorScheme` / `MaterialTheme.accents`; no hex outside `ui/theme/Color.kt`.
+- Implementation rule: all color from `MaterialTheme.colorScheme` / `MaterialTheme.accents`; no hex outside `ui/theme/Color.kt`.
 
 ## Evidence on Hand
 
 - Brandkit board, marks, CSS and JS tokens: `docs/brand/`.
-- Design system: `DESIGN.md`. Behavioural reference: the app's demo mode (the old `docs/prototype.html` was removed in `3cbed37`). Release gates: `docs/PLAY_STORE.md`. Icon guide: `docs/MD_ICONS.md`. List pattern: `docs/MD3_LIST.md`.
+- Design system: `DESIGN.md`. Behavioral reference: the app's demo mode (the old `docs/prototype.html` was removed in `3cbed37`). Release gates: `docs/PLAY_STORE.md`. Icon guide: `docs/MD_ICONS.md`. List pattern: `docs/MD3_LIST.md`.
 - No user testimonials, usage data, or store listing exist; do not fabricate them.
 
 ## Product Principles
 
 1. The user's confirmation is the source of truth; automation only drafts.
 2. Privacy is structural, not a setting: text stays on device.
-3. Never invent a value to make capture look successful; unrecognised stays unrecognised.
+3. Never invent a value to make capture look successful; unrecognized stays unrecognized.
 4. Show real state (listener connected or not, pending vs confirmed) rather than assuming.
 5. Reviewing must be fast enough to do in a glance.
 6. The goal is to minimize friction when recording transactions, managing debts/accounts, etc. Prefer pre-filling a well-founded guess the user can correct over an empty field.
 
 ## Accessibility & Inclusion
 
-State is never colour-only: permission and pending/confirmed states use words and icons together. Icon controls keep accessible labels; swipe actions provide `customActions`. Honour system font scale and Remove animations.
+State is never color-only: permission and pending/confirmed states use words and icons together. Icon controls keep accessible labels; swipe actions provide `customActions`. Honor system font scale and Remove animations.

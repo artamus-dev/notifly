@@ -71,7 +71,7 @@ class LogModel(private val captures: CaptureRepository, private val preferences:
 private fun CaptureResult.label() = when (this) {
     CaptureResult.PARSED -> "Parsed"
     CaptureResult.NEEDS_REVIEW -> "Needs review"
-    CaptureResult.UNRECOGNIZED -> "Not recognised"
+    CaptureResult.UNRECOGNIZED -> "Not recognized"
     CaptureResult.IGNORED -> "Ignored"
     CaptureResult.BILL -> "Bill"
 }

@@ -250,7 +250,7 @@ private fun GoalMoneyDialogs(model: GoalsModel, status: GoalStatus, hidden: Bool
         supporting = null, confirmLabel = "Set aside", onDismiss = close) { minor ->
         model.setAside(id, minor); close()
     }
-    if (taking) AmountDialog(title = "Take out", initial = "", supporting = if (hidden) "Up to the amount saved" else "Up to ${money(status.savedMinor)}",
+    if (taking) AmountDialog(title = "Take out", initial = "", supporting = if (hidden) "Up to the amount set aside" else "Up to ${money(status.savedMinor)}",
         confirmLabel = "Take out", max = status.savedMinor, onDismiss = close) { minor ->
         model.withdraw(id, minor); close()
     }
@@ -391,7 +391,7 @@ private fun AmountDialog(title: String, initial: String, supporting: String?, co
                          onDismiss: () -> Unit, extraAction: (@Composable () -> Unit)? = null, onConfirm: (Long) -> Unit) {
     var amount by rememberSaveable(initial) { mutableStateOf(initial) }
     val minor = parseAmountMinor(amount)
-    val error = if (minor != null && max != null && minor > max) "Enter at most the amount saved." else null
+    val error = if (minor != null && max != null && minor > max) "Enter at most the amount set aside." else null
     AlertDialog(onDismissRequest = onDismiss, title = { Text(title) },
         text = {
             MoneyField(amount, { amount = it }, label = { Text("Amount") }, isError = error != null,

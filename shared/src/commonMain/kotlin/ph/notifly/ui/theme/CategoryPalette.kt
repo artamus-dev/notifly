@@ -13,7 +13,7 @@ private const val CATEGORY_CHROMA = 0.14
 // Mirrors tools/generate_colors.py: bit-reversed hue slots, first eight at the high lightness band, the rest interleaved at the low one.
 private val CATEGORY_SLOTS = intArrayOf(0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15)
 
-/** Sixteen categorical colours rotated around [seed]'s Oklch hue, for themes (wallpaper) whose hues are not known ahead of time. */
+/** Sixteen categorical colors rotated around [seed]'s Oklch hue, for themes (wallpaper) whose hues are not known ahead of time. */
 internal fun categoryPalette(seed: Color, dark: Boolean): List<Color> {
     val (high, low) = if (dark) 0.82 to 0.68 else 0.55 to 0.45
     val (_, a, b) = oklab(seed.red.toDouble(), seed.green.toDouble(), seed.blue.toDouble())

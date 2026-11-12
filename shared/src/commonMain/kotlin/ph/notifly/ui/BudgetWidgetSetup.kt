@@ -71,7 +71,7 @@ fun BudgetWidgetSetup(initial: BudgetWidgetConfig?, paySchedule: PaySchedule?, m
                     Text("Resets", style = MaterialTheme.typography.titleSmall)
                     listOf(
                         BudgetCadence.WEEKLY to ("Weekly" to "Every ${weekdayName(anchorFor(BudgetCadence.WEEKLY))}"),
-                        BudgetCadence.FORTNIGHTLY to ("Every 2 weeks" to "Every other ${weekdayName(anchorFor(BudgetCadence.FORTNIGHTLY))}"),
+                        BudgetCadence.FORTNIGHTLY to ("Biweekly" to "Every other ${weekdayName(anchorFor(BudgetCadence.FORTNIGHTLY))}"),
                         BudgetCadence.MONTHLY to ("Monthly" to "On the ${dayLabel(anchorFor(BudgetCadence.MONTHLY).day)}"),
                         BudgetCadence.PAY_SCHEDULE to ("On payday" to (paySchedule?.let(::paySummary) ?: "Set a pay schedule in Settings first")),
                     ).forEach { (option, text) ->

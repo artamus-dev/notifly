@@ -39,7 +39,7 @@ class CelebrationsTest {
         val c = result.single()
         assertEquals(CelebrationSize.BIG, c.size)
         assertEquals("goal-reached:1", c.key)
-        assertEquals("You did it!", c.title)
+        assertEquals("You did it.", c.title)
         assertEquals(10_000L, c.amountMinor)
         assertEquals("goal/1", c.route)
     }
@@ -74,7 +74,7 @@ class CelebrationsTest {
         val c = result.single()
         assertEquals(CelebrationSize.BIG, c.size)
         assertEquals("debt-paid:2", c.key)
-        assertEquals("Paid off!", c.title)
+        assertEquals("Paid off.", c.title)
         assertEquals(10_000L, c.amountMinor)
         assertEquals("debt/2", c.route)
     }

@@ -1,6 +1,6 @@
 package ph.notifly.domain.source
 
-/** One recognised text line. Coordinates are bitmap pixels; [confidence] is 0–1. */
+/** One recognized text line. Coordinates are bitmap pixels; [confidence] is 0–1. */
 data class OcrLine(
     val text: String,
     val left: Int,

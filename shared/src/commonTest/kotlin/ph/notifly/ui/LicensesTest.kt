@@ -4,9 +4,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class LicensesTest {
-    private data class Lib(val id: String, val name: String, val licences: Set<String>)
+    private data class Lib(val id: String, val name: String, val licenses: Set<String>)
 
-    private fun List<Lib>.merged() = mergeSameProject({ it.id }, { it.name to it.licences }).map { it.id }
+    private fun List<Lib>.merged() = mergeSameProject({ it.id }, { it.name to it.licenses }).map { it.id }
 
     @Test fun modulesOfOneProjectCollapseToTheRootArtifact() {
         val libs = listOf(
@@ -17,7 +17,7 @@ class LicensesTest {
         assertEquals(listOf("io.sentry:sentry"), libs.merged())
     }
 
-    @Test fun composeRepublishCollapsesButDistinctNamesAndLicencesStay() {
+    @Test fun composeRepublishCollapsesButDistinctNamesAndLicensesStay() {
         val libs = listOf(
             Lib("androidx.compose.ui:ui", "Compose UI", setOf("Apache-2.0")),
             Lib("org.jetbrains.compose.ui:ui", "Compose UI", setOf("Apache-2.0")),

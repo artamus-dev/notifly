@@ -149,18 +149,18 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 
 **Workaround:** Type the server's `https://host:port` address as the server shows it.
 
-### KI-036: Automatic to-do matches cannot be excluded individually
+### KI-036: Automatic mission matches cannot be excluded individually
 
 - **Status:** Open
 - **Severity:** Low
 - **Area:** ledger
-- **Affects:** to-dos (unreleased), count and amount targets with automatic expense matching
+- **Affects:** missions (unreleased), count and amount targets with automatic expense matching
 - **Found:** 2026-11-06
-- **Tracking:** NOT-12 (follow-up outside transfer-linking scope)
+- **Tracking:** none yet (follow-up outside transfer-linking scope)
 
-**Symptoms:** Removing an expense's explicit To-do tag does not remove it from a count or amount target when it still matches that to-do's account, category, date and minimum. An expense linked to another to-do can also match automatically.
+**Symptoms:** Removing an expense's explicit Mission tag does not remove it from a count or amount target when it still matches that mission's account, category, date and minimum. An expense linked to another mission can also match automatically.
 
-**Cause:** `todoProgress` (`shared/src/commonMain/kotlin/ph/notifly/domain/model/Planner.kt`) evaluates automatic expense matching independently of explicit links. There is no stored per-to-do exclusion.
+**Cause:** `todoProgress` (`shared/src/commonMain/kotlin/ph/notifly/domain/model/Planner.kt`) evaluates automatic expense matching independently of explicit links. There is no stored per-mission exclusion.
 
 **Workaround:** For a payment checklist, use Tick off with explicit transaction links. Count and amount targets can narrow their automatic filters, but cannot exclude one otherwise matching expense. Transfers only count through explicit links, so unlinking a transfer removes its contribution.
 
@@ -214,6 +214,23 @@ transaction stays editable so the user can correct the account before confirming
 
 ## Resolved
 
+### KI-035: The To-dos widget has no static picker preview before Android 15
+
+- **Status:** Fixed in v0.15.0
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** to-dos widget (unreleased), Android 14 and older launchers
+- **Found:** 2026-11-03
+- **Tracking:** none
+
+**Symptoms:** In the launcher's widget picker on Android 14 and older, To-dos shows the app icon instead of a sample widget. Android 15+ shows the generated preview.
+
+**Cause:** `widget_planner.xml` (`app/src/main/res/xml/`) has no `previewImage`. The other widgets' PNG previews were captured on a device, which this change did not have.
+
+**Workaround:** None needed; place the widget to see it.
+
+**Fix:** `widget_planner.xml` now sets `previewImage` to a static preview captured from the synthetic native fixture (#180).
+
 ### KI-020: A debug reinstall can leave the app on a blank screen
 
 - **Status:** Fixed in v0.11.2
@@ -240,7 +257,7 @@ transaction stays editable so the user can correct the account before confirming
 - **Found:** 2026-10-22
 - **Tracking:** none
 
-**Symptoms:** With the device half opened, a bottom sheet was centred on the whole window, so its text and buttons ran across the hinge while the screen behind it sat in one half. The PIN keypad opened from the setup guide took the leading half, away from the guide.
+**Symptoms:** With the device half opened, a bottom sheet was centered on the whole window, so its text and buttons ran across the hinge while the screen behind it sat in one half. The PIN keypad opened from the setup guide took the leading half, away from the guide.
 
 **Cause:** `ModalBottomSheet` and full-window dialogs open in their own window, so they never saw which half their screen used. `FoldableRegion` kept only the screens themselves clear of the hinge.
 
@@ -433,7 +450,7 @@ drive the review count and prompts, which must stay complete.
 
 **Workaround:** Use category labels and amounts to identify shares.
 
-**Fix:** Each palette has 16 categorical colours per mode in two lightness bands, ordered so the first eight stay the most distinct and neighbours differ in hue and lightness (`tools/generate_colors.py`). The wallpaper theme derives the same 16 at runtime from its primary hue (`ui/theme/CategoryPalette.kt`). Light-mode colours now meet 3:1 against chart surfaces. Categories beyond 16 in one window still reuse colours.
+**Fix:** Each palette has 16 categorical colors per mode in two lightness bands, ordered so the first eight stay the most distinct and neighbors differ in hue and lightness (`tools/generate_colors.py`). The wallpaper theme derives the same 16 at runtime from its primary hue (`ui/theme/CategoryPalette.kt`). Light-mode colors now meet 3:1 against chart surfaces. Categories beyond 16 in one window still reuse colors.
 
 ### KI-017: A partial debt credit can't be changed after linking
 
@@ -580,35 +597,20 @@ the dialog and name the failing row and reason.
 
 ## Accepted
 
-### KI-034: Spending to-dos count gross purchases, not refunds
+### KI-034: Spending missions count gross purchases, not refunds
 
 - **Status:** Accepted
 - **Severity:** Low
 - **Area:** ledger
-- **Affects:** to-dos (unreleased), tracking to-dos of type Count transactions or Amount total
+- **Affects:** missions (unreleased), tracking missions of type Count transactions or Amount total
 - **Found:** 2026-11-03
 - **Tracking:** none
 
-**Symptoms:** A `[TEST] ₱15,000 on groceries` to-do reaches its total after ₱15,000 of confirmed grocery expenses even if a ₱2,000 grocery refund was recorded as income later in the month.
+**Symptoms:** A `[TEST] ₱15,000 on groceries` mission reaches its total after ₱15,000 of confirmed grocery expenses even if a ₱2,000 grocery refund was recorded as income later in the month.
 
 **Cause:** `todoProgress` (`shared/src/commonMain/kotlin/ph/notifly/domain/model/Planner.kt`) counts confirmed expenses and explicitly linked transfers. Income never counts, so refunds do not subtract from progress. Card payments count only when explicitly linked; their separate fees are excluded.
 
-**Workaround:** Edit the to-do's total, or delete the refunded expense instead of recording the refund separately.
-
-### KI-035: The To-dos widget has no static picker preview before Android 15
-
-- **Status:** Accepted
-- **Severity:** Low
-- **Area:** ui
-- **Affects:** to-dos widget (unreleased), Android 14 and older launchers
-- **Found:** 2026-11-03
-- **Tracking:** none
-
-**Symptoms:** In the launcher's widget picker on Android 14 and older, To-dos shows the app icon instead of a sample widget. Android 15+ shows the generated preview.
-
-**Cause:** `widget_planner.xml` (`app/src/main/res/xml/`) has no `previewImage`. The other widgets' PNG previews were captured on a device, which this change did not have.
-
-**Workaround:** None needed; place the widget to see it.
+**Workaround:** Edit the mission's total, or delete the refunded expense instead of recording the refund separately.
 
 ### KI-030: An allowed SMS or chat app lets other people add fake review items
 
@@ -660,9 +662,9 @@ Android 8–11 the widgets draw square corners.
 **Cause:** Widgets render through RemoteViews, which cannot load the app's font
 files or font features. Rounded clipping (`cornerRadius` in
 `app/src/main/kotlin/ph/notifly/android/widget/Widgets.kt`) is Android 12+ only,
-and a tinted shape drawable would need a new exception to the colour rule.
+and a tinted shape drawable would need a new exception to the color rule.
 
-**Workaround:** None needed; colours, icons and the ring/check semantics still
+**Workaround:** None needed; colors, icons and the ring/check semantics still
 follow the active palette.
 
 ### KI-022: A card's widget due amount is its current balance, shown until it reaches zero
@@ -754,7 +756,7 @@ shows "Shared image" as its source.
 **Cause:** The source app is taken only when every signal agrees (file owner,
 filename shape, a single bank named in the text). Some apps share through a
 generic provider with a generic filename, so no signal exists. Receipts without
-labelled rows (Amount, Total) fall back to the notification classifier, which was
+labeled rows (Amount, Total) fall back to the notification classifier, which was
 not trained on receipts, so some shares are logged as unrecognized. See
 `docs/SHARE_IMAGE_IMPORT.md`.
 
@@ -837,7 +839,7 @@ notification access is on and Android's battery exemption is granted. Not verifi
 on hardware; the emulator has no One UI.
 
 **Cause:** One UI adds its own "Sleeping apps" and "Deep sleeping apps" lists on top
-of Android's battery optimisation. There is no API to read or change them, so
+of Android's battery optimization. There is no API to read or change them, so
 Notifly cannot detect or fix it.
 
 **Workaround:** In Settings > Battery > Background usage limits, remove Notifly

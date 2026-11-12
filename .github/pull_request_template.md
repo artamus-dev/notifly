@@ -30,11 +30,11 @@ Device (emulator/API, light + dark, demo mode):
 - [ ] Parsed transactions still default to `NEEDS_REVIEW`; pending amounts do not move the headline balance.
 - [ ] Money stays `Long` minor units; no `Double`/`Float`.
 - [ ] No `android.*` types outside `androidMain`.
-- [ ] Colours come from `MaterialTheme.colorScheme` / `MaterialTheme.accents`; icons are Material Symbols.
+- [ ] Colors come from `MaterialTheme.colorScheme` / `MaterialTheme.accents`; icons are Material Symbols.
 - [ ] Room schema change has a migration and an exported schema.
 - [ ] `KNOWN_ISSUES.md` updated (new entry, or moved to **Resolved** with release version).
-- [ ] Docs updated (`DESIGN.md`, `docs/`, `CLAUDE.md`) where behaviour or rules changed.
+- [ ] Docs updated (`DESIGN.md`, `docs/`, `AGENTS.md`) where behavior or rules changed.
 
 ## Risks and follow-ups
 
-<!-- Known limitations, unverified behaviour, rollout notes. -->
+<!-- Known limitations, unverified behavior, rollout notes. -->

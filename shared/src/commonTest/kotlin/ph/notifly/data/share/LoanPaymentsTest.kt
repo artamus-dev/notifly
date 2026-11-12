@@ -28,7 +28,7 @@ class LoanPaymentsTest {
         assertTrue(payment.reason.contains("unlinked"))
     }
 
-    @Test fun paidSummaryStaysOneClearlyLabelledDraftWithAnUnverifiedDate() {
+    @Test fun paidSummaryStaysOneClearlyLabeledDraftWithAnUnverifiedDate() {
         val loan = LoanDraft("[TEST] GLoan", paidMinor = 13_110, monthlyPaymentMinor = 6_555, paymentCount = 18)
         val payment = loan.paidPaymentDrafts(fallback, TimeZone.UTC).single()
         assertEquals("paid-summary", payment.key)

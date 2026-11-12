@@ -191,7 +191,7 @@ private fun SetupStepId.copy(): SetupCopy = when (this) {
         "In Settings, under Your data, choose Back up all data. The file is protected by a password you pick.",
         "Notification text and your PIN are left out. Keep the password safe: the backup can't be opened without it."), "Open Settings")
     LOOK -> SetupCopy("Pick a look", "Choose a palette, and light or dark.", listOf(
-        "Ube is the default. Evergreen, Slate, Clay and your wallpaper colours are there too."), "Open Look & feel")
+        "Ube is the default. Evergreen, Slate, Clay and your wallpaper colors are there too."), "Open Look & feel")
     NOTIFICATIONS -> SetupCopy("Choose your reminders", "Review, bill, goal and budget nudges, at a time you pick.", listOf(
         "Every reminder is off until you turn it on. Pick the ones that help and the time of day they arrive."), "Open notifications")
     IMPORT -> SetupCopy("Import past transactions", "Bring in history from a CSV file.", listOf(

@@ -60,7 +60,7 @@ class BudgetWidgetSetupActivity : ComponentActivity() {
                                     preferences.hideAmounts.first())
                             } catch (e: CancellationException) { throw e }
                             catch (_: Exception) {
-                                Toast.makeText(this@BudgetWidgetSetupActivity, "Couldn't load widget settings. Please try setting up the widget again.", Toast.LENGTH_LONG).show()
+                                Toast.makeText(this@BudgetWidgetSetupActivity, "Couldn't load widget settings. Try setting up the widget again.", Toast.LENGTH_LONG).show()
                                 finish()
                             }
                         }

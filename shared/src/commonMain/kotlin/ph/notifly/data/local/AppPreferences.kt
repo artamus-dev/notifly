@@ -360,7 +360,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     suspend fun setBiometricUnlock(value: Boolean) { store.edit { it[biometricKey] = value } }
     /** After a biometric unlock, restarts lockout doubling like a correct PIN does. An active lockout is left as is. */
     suspend fun resetPinFailures() { store.edit { it.remove(pinFailuresKey); it.remove(pinLockoutsKey) } }
-    /** Seconds left on a PIN lockout, rounded up, or 0. Biometric unlock must honour it too. Read failures propagate: an unreadable lockout is not "no lockout". */
+    /** Seconds left on a PIN lockout, rounded up, or 0. Biometric unlock must honor it too. Read failures propagate: an unreadable lockout is not "no lockout". */
     suspend fun lockoutSeconds(now: Instant = Clock.System.now()): Long {
         val left = (store.data.first()[pinLockedUntilKey] ?: 0L) - now.toEpochMilliseconds()
         return if (left > 0) (left + 999) / 1000 else 0L

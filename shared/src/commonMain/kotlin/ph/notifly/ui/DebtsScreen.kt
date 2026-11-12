@@ -630,7 +630,7 @@ private fun DebtEditorScreenContent(model: DebtEditorModel) {
                 ChoiceField(if (owe) "Money received (optional)" else "Money sent (optional)",
                     s.transactions.find { it.id == s.disbursementId }?.let { "${it.title} · ${shortDate(it.day())}" } ?: "None", options,
                     searchable = true, emptyLabel = "transactions", searchText = { it?.title.orEmpty() },
-                    supporting = if (owe) "Link the loan's cash-in so Insights doesn't count it as income." else "Link the money you sent so Insights doesn't count it as spending.",
+                    supporting = if (owe) "Link the loan's cash-in so Stats doesn't count it as income." else "Link the money you sent so Stats doesn't count it as spending.",
                     label = { t -> t?.let { "${it.title} · ${shortDate(it.day())} · ${money(it.amountMinor)}" } ?: "None" }) { model.edit(disbursementId = it?.id) }
             }
             MoneylessField(s.note, { model.edit(note = it) }, "Note (optional)", null, null, singleLine = false)

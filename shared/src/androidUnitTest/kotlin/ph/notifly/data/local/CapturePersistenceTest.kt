@@ -131,7 +131,7 @@ class CapturePersistenceTest {
             db.seedTestAccounts()
             val repository = CaptureRepositoryImpl(db.rawCaptureDao(), preferences = preferences)
             val capture = RawCapture(sourceApp = "wallet", capturedAt = Clock.System.now(), body = "private",
-                result = CaptureResult.UNRECOGNIZED, reason = "Not recognised")
+                result = CaptureResult.UNRECOGNIZED, reason = "Not recognized")
             repository.record(capture)
             assertNull(repository.observeLog().first().single().body)
             repository.redactBodies()

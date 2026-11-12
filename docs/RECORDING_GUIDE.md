@@ -1,7 +1,7 @@
 # Recording money: expenses, transfers, bills and debts
 
 How to record credit cards, card installments, recurring charges and loans so that
-balances, Insights and reminders stay correct. Each rule describes what the app
+balances, Stats and reminders stay correct. Each rule describes what the app
 does today; code references are given so the guide can be checked against the code.
 
 ## The one question
@@ -11,9 +11,9 @@ does today; code references are given so the guide can be checked against the co
 
 | What happened | Record as | Why |
 |---|---|---|
-| Money went to a shop, biller, insurer, lender or person | **Expense** | Your net worth went down. Insights counts it as spending. |
+| Money went to a shop, biller, insurer, lender or person | **Expense** | Your net worth went down. Stats counts it as spending. |
 | Money came from an employer, customer, refund or person | **Income** | Your net worth went up. |
-| Money moved between two accounts you've added to Notifly (bank → wallet, bank → **credit card**, wallet → cash) | **Transfer** | Your net worth didn't change. One account went down and the other went up (or a card's debt went down). Insights ignores the amount and counts only the fee. |
+| Money moved between two accounts you've added to Notifly (bank → wallet, bank → **credit card**, wallet → cash) | **Transfer** | Your net worth didn't change. One account went down and the other went up (or a card's debt went down). Stats ignores the amount and counts only the fee. |
 
 A credit card added as an account is one of **your** accounts. It holds debt instead
 of money, but it is still an account. Paying it from your bank is a **transfer**.
@@ -25,7 +25,7 @@ is charged once to the sending account, on top of the amount received.
 ## Reusing transactions and changing categories
 
 When a captured transaction has the same explicit Reference ID, exact amount and
-currency as an existing record, the incoming row is labelled **Duplicate** and
+currency as an existing record, the incoming row is labeled **Duplicate** and
 does not count. An already-confirmed record stays confirmed. Open a member of the
 group, inspect every candidate, then choose **Keep selected transaction**. After
 confirmation, the chosen row counts and the others are deleted with their usual
@@ -80,7 +80,7 @@ Generic account identifiers still require an app link. Transfers keep linked-acc
 A card account (type **Card**) shows **debt owed**, not money held
 (`accountBalances` in `shared/.../ui/Accounts.kt`):
 
-| Row on the card | Card's debt | Headline balance | Insights spending |
+| Row on the card | Card's debt | Headline balance | Stats spending |
 |---|---|---|---|
 | Expense (a purchase, fee, interest) | goes **up** | goes down | counted |
 | Income (refund, cashback, reversal) | goes **down** | goes up | not spending |
@@ -102,7 +102,7 @@ already counted as spent.
 4. Link the bank app whose notifications report this card's charges.
 
 With a due day set and debt owed, the card shows in upcoming dues on its due day.
-It shows the card's current debt labelled "owed", less any installments
+It shows the card's current debt labeled "owed", less any installments
 [billed to the card](#a-billed-to-card-recommended) that haven't billed yet. It isn't
 the statement amount ([KI-022](../KNOWN_ISSUES.md)).
 
@@ -210,7 +210,7 @@ phone twice.
 
 | | **A. Billed to card** (recommended) | **B. Monthly installment + Debt** | **C. Full purchase only** |
 |---|---|---|---|
-| Spending in Insights | ₱36,000 in the purchase month | ₱3,000 a month for 12 months | ₱36,000 in the purchase month |
+| Spending in Stats | ₱36,000 in the purchase month | ₱3,000 a month for 12 months | ₱36,000 in the purchase month |
 | Card's debt in Notifly | Everything owed, like the bank | Billed installments only | Everything owed, like the bank |
 | Credit utilization | Matches what the bank holds | Understated until fully billed | Matches what the bank holds |
 | Schedule and progress | Debts tab, moves on by itself each billing date | Debts tab, moves on as you record payments | None |
@@ -265,7 +265,7 @@ confirm the full purchase instead.
 
 ### B. Monthly installment + Debt
 
-Use this if you'd rather see the cost spread over the months in Insights.
+Use this if you'd rather see the cost spread over the months in Stats.
 
 1. **The purchase notification** (₱36,000) arrives in review. **Delete it.** Don't
    confirm it. It's not spending yet under this method, and confirming it would
@@ -299,7 +299,7 @@ installment ₱3,000, finance charge ₱150, late fee ₱500. You pay ₱10,000.
 |---|---|
 | Purchases | Expenses on the card (usually captured as they happen) |
 | Installment amortization | Nothing, if the plan is [billed to the card](#a-billed-to-card-recommended): the purchase is already on the card. With [method B](#b-monthly-installment--debt), an expense on the card linked to the debt. |
-| Finance charge / interest, late fee, annual fee, installment add-on interest | **Expense on the card**. Create an expense category such as "Card interest and fees" so borrowing costs show up in Insights (the built-in "Interest" category is for interest **income**). |
+| Finance charge / interest, late fee, annual fee, installment add-on interest | **Expense on the card**. Create an expense category such as "Card interest and fees" so borrowing costs show up in Stats (the built-in "Interest" category is for interest **income**). |
 | Refund, cashback, fee reversal | Income on the card |
 | Your payment (full, minimum or partial) | **One transfer** bank → card for the amount paid |
 | Previous unpaid balance | Nothing new. It's still in the card's debt from the earlier rows. |
@@ -318,13 +318,13 @@ statement balance plus the installments not billed yet; a plan billed to the car
 that amount as **Left to bill**. If they differ, find the missing or
 duplicate row first. Use **Adjust balance** only for a difference you can't trace. It
 creates a "Balance adjustment" expense or income for the difference, which shows up
-in Insights.
+in Stats.
 
 ### Other installment products on a card
 
 | Product | Record as |
 |---|---|
-| **Cash installment / cash loan credited to your bank** (e.g. "Cash2Go"-style) | A **Debt** (I owe, Installments). The cash-in to your bank is an **income** row: pick it as **Money received** so Insights doesn't count it as income. Each monthly amount billed to the card is **Record payment** → expense on the card. Pay the card by transfer. |
+| **Cash installment / cash loan credited to your bank** (e.g. "Cash2Go"-style) | A **Debt** (I owe, Installments). The cash-in to your bank is an **income** row: pick it as **Money received** so Stats doesn't count it as income. Each monthly amount billed to the card is **Record payment** → expense on the card. Pay the card by transfer. |
 | **Balance conversion** (bank turns part of an existing revolving balance into installments) | Those purchases are already expenses on the card, so record nothing new for them. To track the schedule, add a debt **billed to the card** for the converted amount (method A, without step 1). Record any conversion fee or add-on interest as card expenses when billed, and keep paying by transfer. |
 | **Bill/insurance premium split into installments** | Same as a purchase installment: method A, B or C. |
 
@@ -382,9 +382,7 @@ which is how a card promo is tracked.
   with explicit links for a payment checklist. Transfers require an explicit
   link, so unlinking a transfer removes its contribution.
 
-## Quick reference
-
-### Home review batches
+## Home review batches
 
 Open a Home review shortcut and long-press a row, or use **Select all**, to work
 on the visible queue. Clear selection or cancel a confirmation to leave data
@@ -392,7 +390,7 @@ unchanged. Bulk deletion shows the affected count and has no Undo.
 
 - **Accounts:** assign an active account and explicitly **Assign and confirm**
   selected income/expense drafts using the Other category. Transfers stay
-  unchanged; matching reference groups need individual review. Draft deletion is
+  unchanged; duplicates need individual review. Draft deletion is
   available for every selected type.
 - **Bills:** assign an account while leaving detected bills in review, confirm
   the detected bills, or delete them. Confirmation does not record a payment.
@@ -409,7 +407,7 @@ reference/amount/currency groups require individual duplicate resolution before
 bulk confirmation, draft assignment or bill assignment. Unique references remain
 eligible.
 
-### Split a transaction
+## Split a transaction
 
 Open an ordinary income or expense and choose **Split transaction**. Enter an
 amount above zero and below the original amount. Splitting reduces the original
@@ -425,13 +423,22 @@ also protected, so one purchase cannot become two. Untagged spending-total missi
 keep the same combined amount. Edit or categorize the new row through the normal
 editor after splitting.
 
-### Mission transaction details
+## Mission transaction details
 
-Open a mission from Home or Planner to inspect the exact transactions counted in
+Open a mission from Home or Missions & notes to inspect the exact transactions counted in
 its period. Matching transactions in review appear separately and do not count
 until confirmed. **Attach existing transaction** lets you tag an eligible expense
-or transfer after confirming the attachment; it keeps the transaction's amount and review status. Transactions
-already tagged to a mission, or already listed for this one, are excluded. Remove a link in mission details or Transactions selection mode, or change it in the transaction editor. Editing the mission remains available from its detail view.
+or transfer after confirming the attachment; it keeps the transaction's amount and
+review status. Transactions already tagged to a mission, or already listed for this
+one, are excluded.
+
+Remove a link with **Remove from mission** in mission details, or change it in the
+transaction editor. Rows that match automatically have no remove action; edit the
+mission's category or account to change what it counts. In Transactions selection
+mode, **Add to mission** adds only the eligible rows and reports the rest as
+unchanged, and **Remove from mission** clears the selected links. Both offer Undo.
+
+## Quick reference
 
 | Situation | Type | Account(s) | Link to |
 |---|---|---|---|
@@ -449,7 +456,3 @@ already tagged to a mission, or already listed for this one, are excluded. Remov
 | ATM withdrawal (cash not tracked) | Expense | Bank | (none) |
 | Put money toward a savings goal | **Set aside** on the goal, no transaction | (none) | Goal |
 | Track a card promo ("5× fuel, ₱500 each") | Expenses as usual | Card | Spending mission on that card |
-
-Mission links can be managed from Transactions selection mode: the overflow menu offers **Add to mission** and **Remove from mission**. Add opens a Mission choice field showing current missions as “title · period”. Only eligible expenses and transfers in the period, above any minimum, without another link and not already counted by that mission are added; skipped rows are reported as “M unchanged”. Remove clears selected links, including links to deleted missions. Both actions offer Undo.
-
-Mission details offer **Remove from mission** on explicitly linked Counted and In review rows, with Undo. Automatically matched rows have no remove action; edit the mission's category or account to change their scope. The transaction editor can also change or remove a link.
