@@ -6,7 +6,7 @@ GitHub Issues is the active tracker; Jira keys are historical references only.
 
 ## Work an issue
 
-1. Read the issue and all comments: `gh issue view NUMBER --comments`.
+1. Read the issue and all comments: `gh issue view NUMBER --json title,body,comments`.
 2. Search existing open and closed issues before creating one:
    `gh issue list --state all --search "SEARCH TERMS"`.
 3. Create with `gh issue create --title "TITLE" --body-file temp/issue.md`.
@@ -19,7 +19,8 @@ GitHub Issues is the active tracker; Jira keys are historical references only.
    For a remaining task, update the issue with the exact unfinished scope.
 
 For another repository, pass `--repo OWNER/REPO` explicitly and use its full issue
-URL in the PR body. Read the issue and comments before changing its state or labels.
+URL in the PR body. When merging completes that external issue, use
+`Closes OWNER/REPO#NUMBER`. Read the issue and comments before changing its state or labels.
 Use `gh issue edit` for labels and `gh issue close` when completion is verified.
 
 ## Relationships and history
