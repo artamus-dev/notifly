@@ -8,12 +8,10 @@ from check_conventions import check_body, check_branch, check_commit, check_titl
 
 
 class ConventionsTest(unittest.TestCase):
-    def test_title_ends_with_ticket_not_in_scope(self):
-        self.assertEqual(check_title("feat(widgets): add goals (NOT-3)"), [])
-        self.assertEqual(check_title("fix: crash on empty log (NOT-7)"), [])
-        for title in ("feat(NOT-3): add goals", "feat(NOT-3): add goals (NOT-3)",
-                      "feat(widgets): add goals", "Add goals (NOT-3)",
-                      "feat(widgets): add goals (NOT-3) (#23)"):
+    def test_title_is_conventional_without_pr_number(self):
+        self.assertEqual(check_title("feat(widgets): add goals"), [])
+        self.assertEqual(check_title("fix: crash on empty log"), [])
+        for title in ("Add goals", "feat(widgets): add goals (#23)", "feat:no space"):
             with self.subTest(title=title):
                 self.assertEqual(len(check_title(title)), 1)
 
@@ -28,24 +26,25 @@ class ConventionsTest(unittest.TestCase):
         self.assertEqual(len(check_branch("t3/ff296e69")), 1)
         self.assertEqual(len(check_branch("Feature/X")), 1)
 
-    def test_body_needs_summary_and_ticket(self):
-        self.assertEqual(check_body("## Summary\n\n- Does a thing.\n\nTicket: NOT-1\n"), [])
-        self.assertEqual(check_body("## Summary\n\nok\n\nTicket: https://x.atlassian.net/browse/NOT-1\n"), [])
-        self.assertEqual(len(check_body("## Summary\n\n-\n\nTicket: NOT-1")), 1)
+    def test_body_needs_summary_and_issue(self):
+        self.assertEqual(check_body("## Summary\n\n- Does a thing.\n\nCloses #1\n"), [])
+        self.assertEqual(check_body("## Summary\n\nok\n\nRefs #12\n"), [])
+        self.assertEqual(len(check_body("## Summary\n\n-\n\nCloses #1")), 1)
         self.assertEqual(len(check_body("## Summary\n\nok\n")), 1)
-        self.assertEqual(len(check_body("## Summary\n\nok\n\nTicket: <!-- NOT-123 -->\n")), 1)
+        self.assertEqual(len(check_body("## Summary\n\nok\n\nCloses #\n")), 1)
+        self.assertEqual(len(check_body("## Summary\n\nok\n\nCloses <!-- #123 -->\n")), 1)
 
     def test_title_gets_no_revert_exemption(self):
-        self.assertEqual(len(check_title('Revert "anything" (NOT-3)')), 1)
+        self.assertEqual(len(check_title('Revert "anything"')), 1)
 
-    def test_body_accepts_crlf_and_needs_a_ticket_key(self):
-        self.assertEqual(check_body("## Summary\r\n\r\n- Does a thing.\r\n\r\nTicket: NOT-1\r\n"), [])
-        self.assertEqual(len(check_body("## Summary\n\nok\n\nTicket: https://example.com\n")), 1)
+    def test_body_accepts_crlf_and_needs_an_issue_number(self):
+        self.assertEqual(check_body("## Summary\r\n\r\n- Does a thing.\r\n\r\nCloses #1\r\n"), [])
+        self.assertEqual(len(check_body("## Summary\n\nok\n\nCloses https://example.com\n")), 1)
 
 
 class MainTest(unittest.TestCase):
-    GOOD = {"PR_TITLE": "fix: a thing (NOT-1)", "PR_BRANCH": "fix/a-thing",
-            "PR_BODY": "## Summary\n\n- ok\n\nTicket: NOT-1\n"}
+    GOOD = {"PR_TITLE": "fix: a thing", "PR_BRANCH": "fix/a-thing",
+            "PR_BODY": "## Summary\n\n- ok\n\nCloses #1\n"}
 
     def run_main(self, argv=(), env=None):
         with contextlib.redirect_stderr(io.StringIO()) as err:
@@ -59,12 +58,12 @@ class MainTest(unittest.TestCase):
 
     def test_arguments_override_env(self):
         self.assertEqual(self.run_main(["--title", "a thing"], self.GOOD)[0], 1)
-        self.assertEqual(self.run_main(["--title", "fix: ok (NOT-2)"], {**self.GOOD, "PR_TITLE": "bad"})[0], 0)
+        self.assertEqual(self.run_main(["--title", "fix: ok"], {**self.GOOD, "PR_TITLE": "bad"})[0], 0)
 
     def test_body_file(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "body.md")
-            for text, code in (("## Summary\n\nok\n\nTicket: NOT-1\n", 0), ("## Summary\n\nok\n", 1)):
+            for text, code in (("## Summary\n\nok\n\nCloses #1\n", 0), ("## Summary\n\nok\n", 1)):
                 with open(path, "w", encoding="utf-8") as f:
                     f.write(text)
                 self.assertEqual(self.run_main(["--body-file", path])[0], code)

@@ -156,7 +156,7 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 - **Area:** ledger
 - **Affects:** missions (unreleased), count and amount targets with automatic expense matching
 - **Found:** 2026-11-06
-- **Tracking:** NOT-12 (follow-up outside transfer-linking scope)
+- **Tracking:** none yet (follow-up outside transfer-linking scope)
 
 **Symptoms:** Removing an expense's explicit Mission tag does not remove it from a count or amount target when it still matches that mission's account, category, date and minimum. An expense linked to another mission can also match automatically.
 

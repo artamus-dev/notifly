@@ -363,9 +363,9 @@ Use `.github/pull_request_template.md`, applicable sections and checklist lines.
 (`.github/workflows/conventions.yml`; Dependabot PRs are exempt):
 
 - Commits: `type(scope): subject`; types feat, fix, refactor, perf, docs, test, chore, ci, build, spike.
-- Branch: `<type>/<slug>` with a lowercase slug, e.g. `feat/not-3-bulk-delete`.
-- PR title: commit style with the Jira key last, never in the scope: `feat(widgets): add goals (NOT-3)`.
-- PR body: a filled Summary and a `Ticket: NOT-3` line.
+- Branch: `<type>/<slug>` with a lowercase slug, e.g. `feat/bulk-delete`.
+- PR title: commit style, no issue key or PR number: `feat(widgets): add goals`.
+- PR body: a filled Summary and a `Closes #123` line (`Fixes`, `Resolves` or `Refs` also work).
 
 Check before pushing: `python tools/check_conventions.py --title "<title>" --branch <branch> --body-file <file> --commits origin/master..HEAD`.
 For a new PR use `master`; for existing PRs retain their base.

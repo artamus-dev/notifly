@@ -10,34 +10,25 @@ import subprocess
 import sys
 
 TYPES = "feat|fix|refactor|perf|docs|test|chore|ci|build|spike"
-TICKET = r"[A-Z][A-Z0-9]*-\d+"
 COMMIT = re.compile(rf"^(?:{TYPES})(?:\(([a-z0-9][a-z0-9._/-]*)\))?!?: \S.*$")
-TITLE_TICKET = re.compile(rf" \({TICKET}\)$")
 BRANCH = re.compile(rf"^(?:{TYPES})/[a-z0-9][a-z0-9._-]*$")
-TICKET_REF = re.compile(rf"^Ticket: .*{TICKET}", re.M)
+ISSUE_REF = re.compile(r"^(?:Closes|Fixes|Resolves|Refs) #\d+", re.M | re.I)
 COMMENT = re.compile(r"<!--.*?-->", re.S)
-SUMMARY = re.compile(r"^## Summary[ \t]*\r?\n(.*?)(?=^(?:##|Ticket:)|\Z)", re.S | re.M)
+SUMMARY = re.compile(r"^## Summary[ \t]*\r?\n(.*?)(?=^(?:##|(?:Closes|Fixes|Resolves|Refs) #)|\Z)", re.S | re.M | re.I)
 
 
 def check_commit(subject):
     if subject.startswith('Revert "'):
         return []
-    m = COMMIT.match(subject)
-    if not m:
+    if not COMMIT.match(subject):
         return [f'commit "{subject}" must be "type(scope): subject" with type in {TYPES}']
-    if m.group(1) and re.fullmatch(TICKET, m.group(1), re.I):
-        return [f'commit "{subject}": the ticket is not a scope']
     return []
 
 
 def check_title(title):
-    t = TITLE_TICKET.search(title)
-    if not t:
-        return [f'PR title "{title}" must end with the ticket, e.g. "feat(scope): subject (NOT-123)"']
-    subject = title[:t.start()]
-    if not COMMIT.match(subject):
-        return [f'PR title "{title}" must be "type(scope): subject (NOT-123)" with type in {TYPES}']
-    return check_commit(subject)
+    if re.search(r" \(#\d+\)$", title) or not COMMIT.match(title):
+        return [f'PR title "{title}" must be "type(scope): subject" with type in {TYPES}; GitHub adds the "(#PR)" on squash']
+    return []
 
 
 def check_branch(branch):
@@ -50,8 +41,8 @@ def check_body(body):
     summary = re.sub(r"^-\s*$", "", COMMENT.sub("", m.group(1)), flags=re.M).strip() if m else ""
     if not summary:
         errors.append("PR body needs a filled '## Summary' section (use .github/pull_request_template.md)")
-    if not TICKET_REF.search(COMMENT.sub("", body)):
-        errors.append("PR body needs a 'Ticket: NOT-123' line")
+    if not ISSUE_REF.search(COMMENT.sub("", body)):
+        errors.append("PR body needs a 'Closes #123' (or Fixes, Resolves, Refs) line naming a GitHub issue")
     return errors
 
 

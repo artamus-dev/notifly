@@ -1,28 +1,25 @@
-# Issue tracker: Jira
+# Issue tracker: GitHub Issues
 
-Issues and specs live in Jira project `NOT` (notifly) on `bsumatra.atlassian.net`.
-Use the Atlassian MCP tools (`mcp__*atlassian__*`); pass `bsumatra.atlassian.net`
-as `cloudId`, or resolve it with `getAccessibleAtlassianResources`.
-Code and pull requests stay on GitHub (`kryoware/notifly`).
+Issues and specs live in GitHub Issues on `artamus-dev/notifly`, next to the code and pull requests.
+Use the `gh` CLI.
 
-- Read: `getJiraIssue` with the key (e.g. `NOT-12`); comments are included.
-- List: `searchJiraIssuesUsingJql`, e.g. `project = NOT AND statusCategory != Done`.
-- Create: `createJiraIssue` with `projectKey: "NOT"`, Markdown description, labels in
-  `additional_fields`.
-- Comment: `addCommentToJiraIssue`.
-- Labels and fields: `editJiraIssue`.
-- Close: `getTransitionsForJiraIssue`, then `transitionJiraIssue` to Done.
+- Read: `gh issue view 12 --comments`.
+- List: `gh issue list`, e.g. `gh issue list --label bug`.
+- Create: `gh issue create --title ... --body-file FILE --label ...`.
+- Comment: `gh issue comment 12 --body-file FILE`.
+- Labels: `gh issue edit 12 --add-label ... --remove-label ...`.
+- Close: `gh issue close 12`; a merged PR with `Closes #12` closes it automatically.
 
-Issue types: `Task` is the default. Use `Feature` for a broad capability split into
-`Subtask`s (create with `parent`), `Bug` for broken behavior, `Epic` to group work.
+Reference an issue as `#12` in commits, comments and PR bodies. A PR body names its issue on a
+`Closes #12` line, or `Refs #12` when the PR does not finish it; CI checks that line.
 
-Blocking edges use the native `Blocks` link via `createIssueLink`: `inwardIssue` is the
-blocker, `outwardIssue` is the blocked issue. Still list blockers under "Blocked by" in
-the description so the ticket reads standalone.
+Bugs use the `bug` label, features the `enhancement` label. Split a broad feature into
+issues and link them with task lists (`- [ ] #13`). List blockers under "Blocked by" in the
+description so the issue reads standalone.
 
-Publishing to the issue tracker means creating a Jira issue in `NOT`.
-Fetching a ticket means reading the issue and its comments.
-Label vocabulary is in `triage-labels.md`; Jira labels use the same names.
+Publishing to the issue tracker means creating a GitHub issue.
+Fetching an issue means reading it and its comments.
+Label vocabulary is in `triage-labels.md`.
 
 ## Pull requests as a triage surface
 
