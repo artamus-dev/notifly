@@ -10,6 +10,7 @@ import ph.notifly.data.local.TransactionEntity
 import ph.notifly.data.local.toDomain
 import ph.notifly.data.local.toEntity
 import ph.notifly.domain.model.MerchantRule
+import ph.notifly.domain.model.MerchantRuleSource
 import ph.notifly.domain.model.TransactionType
 import ph.notifly.domain.model.merchantKey
 import ph.notifly.domain.repository.MerchantRuleRepository
@@ -29,6 +30,12 @@ class MerchantRuleRepositoryImpl(
         require(category.type == rule.type.name) { "Choose a category." }
         val stored = if (rule.id != 0L) dao.merchantRules(rule.type.name).find { it.id == rule.id } else null
         require(!category.archived || stored?.categoryId == rule.categoryId) { "Choose an active category." }
+        require((rule.accountId == null) == (rule.sourceApp == null)) { "Choose an app and an account." }
+        if (rule.accountId != null) {
+            require(rule.source == MerchantRuleSource.MANUAL)
+            require(rule.accountId == stored?.accountId && rule.sourceApp == stored.sourceApp ||
+                rule.accountId in dao.linkedAccountIds(rule.sourceApp!!)) { "Choose an account linked to this app." }
+        }
         // REPLACE also removes another row with the same pattern, match and type, so a hand-set rule takes over.
         return dao.putMerchantRule(rule.toEntity())
     }

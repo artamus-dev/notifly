@@ -7,6 +7,7 @@ enum class MerchantRuleSource { LEARNED, MANUAL }
 /**
  * A standing category choice for a merchant. [pattern] is already normalized by [normalizeMerchant].
  * Learned rules track a [candidateId] streak; they prefill only while [settled], and stay hidden until first learned.
+ * A hand-set rule can also name [accountId] for captures from [sourceApp]; both are set or neither.
  */
 data class MerchantRule(
     val id: Long = 0,
@@ -20,6 +21,8 @@ data class MerchantRule(
     val candidateId: Long? = null,
     val streak: Int = 0,
     val learnedAtMillis: Long? = null,
+    val accountId: Long? = null,
+    val sourceApp: String? = null,
 ) {
     /** Whether the rules screen lists it: every hand-set rule, and learned rules once they have been learned. */
     val visible: Boolean get() = source == MerchantRuleSource.MANUAL || learnedAtMillis != null
@@ -60,10 +63,28 @@ fun List<MerchantRule>.matchFor(title: String, type: TransactionType, activeCate
     val live = filter { it.enabled && it.settled && it.type == type && it.categoryId in activeCategoryIds && it.matches(key) }
     val manual = live.filter { it.source == MerchantRuleSource.MANUAL }
     if (manual.isEmpty()) return live.firstOrNull()?.let { RuleMatch.Found(it) } ?: RuleMatch.None
-    val longest = manual.maxOf { it.pattern.length }
-    val top = manual.filter { it.pattern.length == longest }
-    val best = top.filter { it.match == MerchantMatch.EXACT }.ifEmpty { top }
+    val best = mostSpecific(manual)
     return if (best.map { it.categoryId }.distinct().size == 1) RuleMatch.Found(best.first()) else RuleMatch.Conflict(best)
+}
+
+/** The longest patterns, keeping only exact ones when any exact rule ties. */
+private fun mostSpecific(rules: List<MerchantRule>): List<MerchantRule> {
+    val longest = rules.maxOf { it.pattern.length }
+    val top = rules.filter { it.pattern.length == longest }
+    return top.filter { it.match == MerchantMatch.EXACT }.ifEmpty { top }
+}
+
+/**
+ * The account a hand-set rule names for [title] captured from [sourceApp], picked like [matchFor];
+ * null when none applies or equally specific rules name different accounts.
+ * Rules whose account is not in [usableAccountIds] (open and linked to [sourceApp]) are inert.
+ */
+fun List<MerchantRule>.accountFor(title: String, type: TransactionType, sourceApp: String, usableAccountIds: Set<Long>): Long? {
+    val key = merchantKey(title) ?: return null
+    val live = filter { it.enabled && it.source == MerchantRuleSource.MANUAL && it.type == type && it.sourceApp == sourceApp &&
+        it.accountId in usableAccountIds && it.matches(key) }
+    if (live.isEmpty()) return null
+    return mostSpecific(live).map { it.accountId }.distinct().singleOrNull()
 }
 
 /** Confirmations in a row with one category that turn a learned candidate into a prefilling rule. */

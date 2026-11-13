@@ -139,4 +139,14 @@ class AccountPickerTest {
         val y = account(2, linkedApps = setOf("com.maya"))
         assertEquals(AccountGuess.NAME, explainGuess(x, listOf(x, y), "com.maya", null))
     }
+
+    @Test fun historyLeadersListsEveryTiedAccountByName() {
+        val accounts = listOf(account(1, "Maya"), account(2, "BPI"), account(3, "GCash"))
+        val tied = historyLeaders(accounts, listOf(tx(1), tx(2), tx(1), tx(2), tx(3)), "com.maya", "Grab")
+        assertEquals(listOf(2L, 1L), tied.map { it.id })
+        assertEquals("Used BPI and Maya equally. Pick one.", tieNote(tied))
+        assertEquals("Used several accounts equally. Pick one.", tieNote(accounts))
+        assertNull(tieNote(accounts.take(1)))
+        assertNull(tieNote(emptyList()))
+    }
 }

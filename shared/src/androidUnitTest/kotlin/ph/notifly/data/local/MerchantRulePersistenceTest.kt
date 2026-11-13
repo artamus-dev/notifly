@@ -44,12 +44,13 @@ class MerchantRulePersistenceTest {
         MerchantRule(pattern = pattern, match = MerchantMatch.EXACT, type = type, categoryId = category.id,
             source = MerchantRuleSource.LEARNED, settled = true, candidateId = category.id, streak = 2, learnedAtMillis = 1)
 
-    private suspend fun capture(f: Fixture, title: String, type: String, amountMinor: Long, fingerprint: String) {
+    private suspend fun capture(f: Fixture, title: String, type: String, amountMinor: Long, fingerprint: String,
+        accountId: Long? = 1, accountHint: String? = null) {
         f.db.rawCaptureDao().recordDraft(
             RawCaptureEntity(sourceApp = "Sample App", capturedAtMillis = 1_000, body = null, result = "PARSED",
                 matchedAmount = null, matchedDirection = null, reason = "Parsed", fingerprint = fingerprint),
             CapturedDraftEntity(captureId = null, title = title, amountMinor = amountMinor, type = type,
-                inbound = type == "INCOME", occurredAtMillis = 1_000, sourceApp = "test.app", accountId = 1, toAccountId = null, accountHint = null))
+                inbound = type == "INCOME", occurredAtMillis = 1_000, sourceApp = "test.app", accountId = accountId, toAccountId = null, accountHint = accountHint))
     }
 
     @Test fun twoConfirmationsSettleOneLearnedRuleAndOneLeavesAHiddenCandidate() = runTest {
@@ -189,6 +190,62 @@ class MerchantRulePersistenceTest {
             assertEquals(f.other.id, dao.byId(otherMerchant)!!.categoryId)
             assertEquals(f.food.id, dao.byId(confirmed)!!.categoryId)
             assertEquals(0, repository.applyToWaiting(rule))
+        }
+    }
+
+    private suspend fun linkTestApp(f: Fixture) {
+        f.db.allowedAppDao().upsert(AllowedAppEntity("test.app", "Sample App", "Bank", listening = true, finance = true))
+        f.db.ledgerDao().saveAccount(ph.notifly.domain.model.Account(2, "MariBank", ph.notifly.domain.model.AccountType.BANK,
+            lastFour = "1234", linkedApps = setOf("test.app")))
+    }
+
+    private fun accountRule(f: Fixture, accountId: Long) = MerchantRule(pattern = "sample diner", match = MerchantMatch.EXACT,
+        type = TransactionType.EXPENSE, categoryId = f.food.id, source = MerchantRuleSource.MANUAL, accountId = accountId, sourceApp = "test.app")
+
+    @Test fun accountRuleTurnsAnUnassignedCaptureIntoARowInReview() = runTest {
+        withFixture { f ->
+            linkTestApp(f)
+            f.db.transactionDao().putMerchantRule(accountRule(f, 2).toEntity())
+            capture(f, "Sample Diner", "EXPENSE", 1_000, "rule-account", accountId = null)
+            val row = f.db.transactionDao().observeAll().first().single()
+            assertEquals("NEEDS_REVIEW", row.status)
+            assertEquals(2L, row.accountId)
+            assertEquals(f.food.id, row.categoryId)
+            assertEquals(emptyList(), f.db.ledgerDao().drafts())
+        }
+    }
+
+    @Test fun accountRuleBeatsTheGuessButNotADifferentPrintedLastFour() = runTest {
+        withFixture { f ->
+            linkTestApp(f)
+            f.db.transactionDao().putMerchantRule(accountRule(f, 2).toEntity())
+            capture(f, "Sample Diner", "EXPENSE", 1_000, "guess", accountId = 1)
+            capture(f, "Sample Diner", "EXPENSE", 2_000, "same-digits", accountId = 1, accountHint = "1234")
+            capture(f, "Sample Diner", "EXPENSE", 3_000, "other-digits", accountId = 1, accountHint = "9999")
+            val byAmount = f.db.transactionDao().observeAll().first().associate { it.amountMinor to it.accountId }
+            assertEquals(mapOf(1_000L to 2L, 2_000L to 2L, 3_000L to 1L), byAmount)
+        }
+    }
+
+    @Test fun accountRuleForAnAccountNotLinkedToTheAppIsInertButItsCategoryStillApplies() = runTest {
+        withFixture { f ->
+            linkTestApp(f)
+            f.db.transactionDao().putMerchantRule(accountRule(f, 3).toEntity())
+            capture(f, "Sample Diner", "EXPENSE", 1_000, "unlinked", accountId = 1)
+            val row = f.db.transactionDao().observeAll().first().single()
+            assertEquals(1L, row.accountId)
+            assertEquals(f.food.id, row.categoryId)
+        }
+    }
+
+    @Test fun savingAnAccountRuleNeedsAnAccountLinkedToTheApp() = runTest {
+        withFixture { f ->
+            linkTestApp(f)
+            val repository = MerchantRuleRepositoryImpl(f.db.transactionDao())
+            assertFailsWith<IllegalArgumentException> { repository.save(accountRule(f, 3)) }
+            assertFailsWith<IllegalArgumentException> { repository.save(accountRule(f, 2).copy(sourceApp = null)) }
+            repository.save(accountRule(f, 2))
+            assertEquals(2L, f.db.transactionDao().merchantRules("EXPENSE").single().accountId)
         }
     }
 }

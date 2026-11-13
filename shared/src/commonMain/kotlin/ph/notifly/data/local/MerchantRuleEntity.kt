@@ -22,6 +22,8 @@ data class MerchantRuleEntity(
     val candidateId: Long?,
     val streak: Int,
     val learnedAtMillis: Long?,
+    val accountId: Long? = null,
+    val sourceApp: String? = null,
 )
 
 fun MerchantRuleEntity.toDomain() = MerchantRule(
@@ -36,6 +38,8 @@ fun MerchantRuleEntity.toDomain() = MerchantRule(
     candidateId = candidateId,
     streak = streak,
     learnedAtMillis = learnedAtMillis,
+    accountId = accountId,
+    sourceApp = sourceApp,
 )
 
 fun MerchantRule.toEntity() = MerchantRuleEntity(
@@ -50,4 +54,6 @@ fun MerchantRule.toEntity() = MerchantRuleEntity(
     candidateId = candidateId,
     streak = streak,
     learnedAtMillis = learnedAtMillis,
+    accountId = accountId,
+    sourceApp = sourceApp,
 )
