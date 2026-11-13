@@ -113,7 +113,7 @@ class AndroidSharedImageSource(
                         type = draft.type, inbound = draft.inbound, occurredAt = occurredAt, sourceApp = sourcePackage.orEmpty(),
                         accountId = if (draft.type == TransactionType.TRANSFER && from != null && to != null) from.id else account?.id,
                         toAccountId = to?.id.takeIf { draft.type == TransactionType.TRANSFER && from != null && to != null },
-                        accountHint = ACCOUNT_HINT.find(text)?.groupValues?.get(1)?.takeLast(4), feeMinor = draft.feeMinor))
+                        accountHint = ph.notifly.domain.model.printedLastFour(text), feeMinor = draft.feeMinor))
             }
         }
         return when {
@@ -134,7 +134,6 @@ class AndroidSharedImageSource(
     internal companion object {
         // A digit is required, so wording such as "Reference number will follow" is never a reference.
         val REFERENCE = Regex("(?i)\\bref(?:erence)?\\.?\\s*(?:no\\.?|number|#)?\\s*[:#]?\\s*((?=[A-Z0-9]*[0-9])[A-Z0-9]{6,})")
-        val ACCOUNT_HINT = Regex("(?i)(?:ending(?: in)?|card|account)\\s*[:#*xX. -]*([0-9]{4,})")
     }
 }
 

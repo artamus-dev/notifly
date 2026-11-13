@@ -130,11 +130,17 @@ private fun matchCardIdentifiers(candidates: List<Account>, identifiers: List<Pa
         account.lastFour == digits && account.cardType?.let(::normalizeCardNetwork) == network
     } }.singleOrNull()
 
+private val accountIdentifierPattern =
+    Regex("(?i)(?:ending(?:\\s+in)?|ends(?:\\s+in)?|(?:account|acct|card)(?:\\s+(?:number|no\\.?))?)\\s*[:#*xX. -]*([0-9]{4,})\\b")
+
+/** The last four digits [resolveAccount] would key on: a card network's digits first, then an account or card number. */
+fun printedLastFour(body: String): String? = cardIdentifiers(body).firstOrNull()?.second
+    ?: accountIdentifierPattern.find(body)?.groupValues?.get(1)?.takeLast(4)
+
 private fun matchAccount(candidates: List<Account>, body: String, fallback: Account?): Account? {
     val cards = cardIdentifiers(body)
     if (cards.isNotEmpty()) return matchCardIdentifiers(candidates, cards)
-    val identifiers = Regex("(?i)(?:ending(?:\\s+in)?|ends(?:\\s+in)?|(?:account|acct|card)(?:\\s+(?:number|no\\.?))?)\\s*[:#*xX. -]*([0-9]{4,})\\b")
-        .findAll(body).map { it.groupValues[1].takeLast(4) }.toSet()
+    val identifiers = accountIdentifierPattern.findAll(body).map { it.groupValues[1].takeLast(4) }.toSet()
     if (identifiers.isNotEmpty()) return candidates.filter { it.lastFour in identifiers }.singleOrNull()
     val named = candidates.filter { Regex("(?i)(?<![\\p{L}\\p{N}])${Regex.escape(it.name)}(?![\\p{L}\\p{N}])").containsMatchIn(body) }
     return named.singleOrNull() ?: fallback.takeIf { named.isEmpty() }
