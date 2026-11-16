@@ -13,6 +13,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
@@ -75,6 +76,32 @@ class MigrationTest {
             assertEquals(60_000, row.amountMinor)
             dao.upsert(row.copy(todoId = 3))
             assertEquals(3L, dao.byId(7)!!.toDomain().todoId)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
+    @Test fun upgradeFrom32KeepsMerchantRulesWithNoAccount() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-32-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/32.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO merchant_rules(id,pattern,`match`,type,categoryId,source,enabled,settled,candidateId,streak,learnedAtMillis) VALUES (4,'[test] fuel','EXACT','EXPENSE',3,'MANUAL',1,1,NULL,0,NULL)")
+            sqlite.version = 32
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val rule = db.transactionDao().merchantRules("EXPENSE").single()
+            assertEquals("[test] fuel", rule.pattern)
+            assertNull(rule.accountId)
+            assertEquals("", rule.sourceApp)
+            assertNull(rule.toDomain().sourceApp)
         } finally { db.close(); context.deleteDatabase(name) }
     }
 

@@ -145,6 +145,13 @@ class AccountsTest {
         assertEquals(9500L, accountBalances(listOf(bank), listOf(expense.copy(amountMinor = 500))).single().estimate)
         assertEquals(10000L, accountBalances(listOf(bank), emptyList()).single().estimate)
     }
+    @Test fun printedLastFourReadsWhatAccountMatchingKeysOn() {
+        assertEquals("4949", printedLastFour("Visa 4949 charged P10"))
+        assertEquals("4949", printedLastFour("JCB card ending in 4949 charged P10"))
+        assertEquals("5678", printedLastFour("Acct no. 12345678 debited PHP 10"))
+        assertEquals("1234", printedLastFour("Account ending 1234 debited PHP 10"))
+        assertNull(printedLastFour("You paid PHP 10 at Sample Diner"))
+    }
     @Test fun accountMatchingNeverGuessesAcrossIdentifiers() {
         val a = bank.copy(lastFour = "1234", linkedApps = setOf("bank"))
         val b = card.copy(lastFour = "5678", linkedApps = setOf("bank"))

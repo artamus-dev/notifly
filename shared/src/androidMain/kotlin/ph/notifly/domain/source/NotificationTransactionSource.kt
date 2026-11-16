@@ -103,8 +103,7 @@ class NotificationTransactionSource(
                         occurredAt = occurredAt, sourceApp = event.sourceApp, identifiers = identifiers,
                         accountId = if (draft.type == TransactionType.TRANSFER && from != null && to != null) from.id else account?.id,
                         toAccountId = to?.id.takeIf { draft.type == TransactionType.TRANSFER && from != null && to != null },
-                        accountHint = Regex("(?i)(?:ending(?: in)?|card|account)\\s*[:#*xX. -]*([0-9]{4,})")
-                            .find(body)?.groupValues?.get(1)?.takeLast(4)))
+                        accountHint = ph.notifly.domain.model.printedLastFour(body)))
                 if (captured != -1L) {
                     val metricReason = parseMetricReason(result.reason)
                     metrics.record(TransactionMetricEvent.PARSED, event.sourceApp, draft.type, metricReason)

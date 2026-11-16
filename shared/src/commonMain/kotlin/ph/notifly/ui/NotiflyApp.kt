@@ -338,7 +338,7 @@ fun NotiflyApp(
             },
             "merchant-rules" to { onBack ->
                 val m = viewModel(key = "settings-pane-merchant-rules-$demo") { MerchantRulesModel(rules, ledger, transactions) }; Events(m, handle)
-                AppDestination("Merchant rules", snackbar, onBack = onBack, maxWidth = FormWidth) { MerchantRulesScreen(m) }
+                AppDestination("Merchant rules", snackbar, onBack = onBack, maxWidth = FormWidth) { MerchantRulesScreen(m, appLabels) }
             },
             "budgets" to { onBack ->
                 val m = viewModel(key = "settings-pane-budgets") { BudgetsModel(ledger, createSavedStateHandle(), transactions, debts, preferences) }; Events(m, handle)
@@ -673,7 +673,7 @@ fun NotiflyApp(
                 composable("merchant-rule/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val m = viewModel { MerchantRulesModel(rules, ledger, transactions) }; Events(m, handle)
                     AppDestination("Merchant rule", snackbar, maxWidth = FormWidth, sticky = true, onBack = { nav.popBackStack() }) {
-                        MerchantRuleEditorScreen(m, it.arguments?.read { getLong("id") } ?: 0L) } }
+                        MerchantRuleEditorScreen(m, it.arguments?.read { getLong("id") } ?: 0L, appLabels) } }
                 composable("account-review") { settingsPaneBodies.getValue("account-review").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
                 composable("draft/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, draftId = it.arguments?.read { getLong("id") }, debts = debts, planner = planner, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules) }; Events(m, handle)

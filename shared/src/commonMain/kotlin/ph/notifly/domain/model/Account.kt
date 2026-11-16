@@ -130,11 +130,17 @@ private fun matchCardIdentifiers(candidates: List<Account>, identifiers: List<Pa
         account.lastFour == digits && account.cardType?.let(::normalizeCardNetwork) == network
     } }.singleOrNull()
 
+private val accountIdentifierPattern =
+    Regex("(?i)(?:ending(?:\\s+in)?|ends(?:\\s+in)?|(?:account|acct|card)(?:\\s+(?:number|no\\.?))?)\\s*[:#*xX. -]*([0-9]{4,})\\b")
+
+/** The last four digits [resolveAccount] would key on: a card network's digits first, then an account or card number. */
+fun printedLastFour(body: String): String? = cardIdentifiers(body).firstOrNull()?.second
+    ?: accountIdentifierPattern.find(body)?.groupValues?.get(1)?.takeLast(4)
+
 private fun matchAccount(candidates: List<Account>, body: String, fallback: Account?): Account? {
     val cards = cardIdentifiers(body)
     if (cards.isNotEmpty()) return matchCardIdentifiers(candidates, cards)
-    val identifiers = Regex("(?i)(?:ending(?:\\s+in)?|ends(?:\\s+in)?|(?:account|acct|card)(?:\\s+(?:number|no\\.?))?)\\s*[:#*xX. -]*([0-9]{4,})\\b")
-        .findAll(body).map { it.groupValues[1].takeLast(4) }.toSet()
+    val identifiers = accountIdentifierPattern.findAll(body).map { it.groupValues[1].takeLast(4) }.toSet()
     if (identifiers.isNotEmpty()) return candidates.filter { it.lastFour in identifiers }.singleOrNull()
     val named = candidates.filter { Regex("(?i)(?<![\\p{L}\\p{N}])${Regex.escape(it.name)}(?![\\p{L}\\p{N}])").containsMatchIn(body) }
     return named.singleOrNull() ?: fallback.takeIf { named.isEmpty() }
@@ -166,16 +172,26 @@ fun explainGuess(account: Account, accounts: List<Account>, sourceApp: String, a
 }
 
 /** Most-used non-archived account for confirmed transactions with the same app and title; null on tie or no history. [inbound] counts the receiving side of transfers. */
-fun historyGuess(accounts: List<Account>, transactions: List<Transaction>, sourceApp: String?, title: String, inbound: Boolean = false): Account? {
-    if (sourceApp == null || title.isBlank()) return null
+fun historyGuess(accounts: List<Account>, transactions: List<Transaction>, sourceApp: String?, title: String, inbound: Boolean = false): Account? =
+    historyLeaders(accounts, transactions, sourceApp, title, inbound).singleOrNull()
+
+/** The accounts tied for most use by [historyGuess]'s count, by name; more than one is a tie. */
+fun historyLeaders(accounts: List<Account>, transactions: List<Transaction>, sourceApp: String?, title: String, inbound: Boolean = false): List<Account> {
+    if (sourceApp == null || title.isBlank()) return emptyList()
     val live = accounts.filter { !it.archived }.associateBy { it.id }
     val counts = transactions.filter { it.status == TransactionStatus.CONFIRMED && it.sourceApp == sourceApp &&
         it.title.trim().equals(title.trim(), ignoreCase = true) }
         .mapNotNull { if (inbound) it.toAccountId else it.accountId }.filter { it in live }
         .groupingBy { it }.eachCount()
-    val best = counts.maxByOrNull { it.value } ?: return null
-    if (counts.count { it.value == best.value } > 1) return null
-    return live[best.key]
+    val best = counts.maxOfOrNull { it.value } ?: return emptyList()
+    return counts.filterValues { it == best }.keys.mapNotNull { live[it] }.sortedBy { it.name.lowercase() }
+}
+
+/** The note for an account tie, which never preselects: "Used Maya and BPI equally. Pick one." */
+fun tieNote(tied: List<Account>): String? = when {
+    tied.size < 2 -> null
+    tied.size == 2 -> "Used ${tied[0].name} and ${tied[1].name} equally. Pick one."
+    else -> "Used several accounts equally. Pick one."
 }
 
 /** Top account IDs by confirmed use (either side of a transfer) in the last 90 days. */

@@ -80,6 +80,13 @@ interface RawCaptureDao : LedgerDao {
             toAccountId = transaction.toAccountId, accountHint = null, identifiers = transaction.identifiers))
     }
 
+    /** A hand-set rule's account beats capture's guess, except a printed last four that names a different account. */
+    suspend fun ruleAccount(draft: CapturedDraftEntity): Long? {
+        val id = ruleAccountId(draft.title, draft.type, draft.sourceApp) ?: return null
+        val hint = draft.accountHint ?: return id
+        return id.takeIf { accountById(it)?.lastFour == hint }
+    }
+
     @androidx.room.Transaction
     suspend fun recordDraft(capture: RawCaptureEntity, draft: CapturedDraftEntity): Long {
         require(draft.amountMinor > 0 && draft.type in listOf("INCOME", "EXPENSE", "TRANSFER"))
@@ -88,7 +95,7 @@ interface RawCaptureDao : LedgerDao {
         if (captureId == -1L) return -1L
         val incoming = draft.copy(captureId = captureId,
             identifiers = draft.identifiers ?: capture.identifiers,
-            accountId = draft.accountId?.takeIf { accountById(it)?.archived == false },
+            accountId = ruleAccount(draft) ?: draft.accountId?.takeIf { accountById(it)?.archived == false },
             toAccountId = draft.toAccountId?.takeIf { accountById(it)?.archived == false })
         val accountId = incoming.accountId
         val inbound = incoming.inbound

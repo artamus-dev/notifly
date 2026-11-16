@@ -24,14 +24,15 @@ import ph.notifly.ui.theme.Space
 class MerchantRulesModel(private val rules: MerchantRuleRepository, private val ledger: LedgerRepository,
                          transactions: TransactionRepository) : ScreenModel() {
     data class State(val loaded: Boolean = false, val rules: List<MerchantRule> = emptyList(),
-        val categories: List<Category> = emptyList(), val conflictedIds: Set<Long> = emptySet())
-    val state = combine(rules.observe(), ledger.observeCategories(), transactions.observeAll()) { all, categories, history ->
+        val categories: List<Category> = emptyList(), val conflictedIds: Set<Long> = emptySet(),
+        val accounts: List<Account> = emptyList())
+    val state = combine(rules.observe(), ledger.observeCategories(), transactions.observeAll(), ledger.observeAccounts()) { all, categories, history, accounts ->
         val active = categories.filter { !it.archived }.mapTo(HashSet()) { it.id }
         val conflicted = HashSet<Long>()
         history.filter { it.type != TransactionType.TRANSFER }.sortedByDescending { it.occurredAt }.take(500)
             .distinctBy { it.title to it.type }
             .forEach { t -> (all.matchFor(t.title, t.type, active) as? RuleMatch.Conflict)?.rules?.forEach { conflicted += it.id } }
-        State(true, all, categories, conflicted)
+        State(true, all, categories, conflicted, accounts)
     }.flowOn(Dispatchers.Default).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), State())
     private val mutableBusy = MutableStateFlow(false)
     val busy = mutableBusy.asStateFlow()
@@ -60,7 +61,7 @@ class MerchantRulesModel(private val rules: MerchantRuleRepository, private val 
 }
 
 @Composable
-fun MerchantRulesScreen(model: MerchantRulesModel) {
+fun MerchantRulesScreen(model: MerchantRulesModel, appLabels: Map<String, String> = emptyMap()) {
     val s by model.state.collectAsState()
     val read by model.readState.collectAsState()
     val visible = remember(s.rules) { s.rules.filter { it.visible }.sortedBy { it.pattern } }
@@ -68,6 +69,11 @@ fun MerchantRulesScreen(model: MerchantRulesModel) {
     fun subtitle(rule: MerchantRule) = buildList {
         add(byName[rule.categoryId].let { if (it == null) "Category deleted" else if (it.archived) "Category archived" else it.name })
         add(if (rule.type == TransactionType.INCOME) "Income" else "Expense")
+        if (rule.accountId != null) {
+            val account = s.accounts.find { it.id == rule.accountId }
+            add(if (account == null || account.archived || rule.sourceApp !in account.linkedApps) "Account unavailable"
+                else "${account.name} from ${appLabels[rule.sourceApp] ?: rule.sourceApp}")
+        }
         if (rule.source == MerchantRuleSource.LEARNED && !rule.settled) add("Paused · confirm the same category twice to resume")
         if (rule.id in s.conflictedIds) add("Overlaps another rule")
     }.joinToString(" · ")
@@ -99,7 +105,7 @@ fun MerchantRulesScreen(model: MerchantRulesModel) {
 
 @Composable
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-fun MerchantRuleEditorScreen(model: MerchantRulesModel, id: Long) {
+fun MerchantRuleEditorScreen(model: MerchantRulesModel, id: Long, appLabels: Map<String, String> = emptyMap()) {
     val s by model.state.collectAsState()
     val busy by model.busy.collectAsState()
     val preview by model.preview.collectAsState()
@@ -123,9 +129,12 @@ fun MerchantRuleEditorScreen(model: MerchantRulesModel, id: Long) {
     var contains by rememberSaveable(id) { mutableStateOf(original?.match == MerchantMatch.CONTAINS) }
     var income by rememberSaveable(id) { mutableStateOf(original?.type == TransactionType.INCOME) }
     var categoryId by rememberSaveable(id) { mutableStateOf(original?.categoryId) }
+    var sourceApp by rememberSaveable(id) { mutableStateOf(original?.sourceApp) }
+    var accountId by rememberSaveable(id) { mutableStateOf(original?.accountId) }
     var enabled by rememberSaveable(id) { mutableStateOf(original?.enabled ?: true) }
     var merchantError by rememberSaveable(id) { mutableStateOf<String?>(null) }
     var categoryError by rememberSaveable(id) { mutableStateOf<String?>(null) }
+    var accountError by rememberSaveable(id) { mutableStateOf<String?>(null) }
     var saveAttempt by rememberSaveable(id) { mutableIntStateOf(0) }
     var showDelete by remember(id) { mutableStateOf(false) }
     val type = if (income) TransactionType.INCOME else TransactionType.EXPENSE
@@ -138,15 +147,19 @@ fun MerchantRuleEditorScreen(model: MerchantRulesModel, id: Long) {
             formState.animateScrollToItem(1)
             merchantFocus.requestFocus()
         } else if (categoryError != null) formState.animateScrollToItem(4)
+        else if (accountError != null) formState.animateScrollToItem(6)
     }
     val draft = if (pattern.isEmpty() || categoryId == null) null else MerchantRule(id, pattern, match, type, categoryId!!, MerchantRuleSource.MANUAL)
-    LaunchedEffect(pattern, match, type, categoryId) { model.refreshPreview(draft) }
-    val unchanged = original != null && pattern == original.pattern && match == original.match && categoryId == original.categoryId
+        ?.copy(accountId = accountId.takeIf { sourceApp != null }, sourceApp = sourceApp.takeIf { accountId != null })
+    LaunchedEffect(pattern, match, type, categoryId, accountId, sourceApp) { model.refreshPreview(draft) }
+    val unchanged = original != null && pattern == original.pattern && match == original.match && categoryId == original.categoryId &&
+        accountId == original.accountId && sourceApp == original.sourceApp
     val save: () -> Unit = {
         saveAttempt++
         merchantError = if (pattern.isEmpty()) "Enter a merchant name." else null
         categoryError = if (categoryId == null) "Choose a category." else null
-        if (draft != null) model.save(
+        accountError = if (sourceApp != null && accountId == null) "Choose an account." else null
+        if (draft != null && accountError == null) model.save(
             if (original != null && original.source == MerchantRuleSource.LEARNED && unchanged) original.copy(enabled = enabled)
             else draft.copy(enabled = enabled, settled = true, candidateId = null, streak = 0))
     }
@@ -169,6 +182,26 @@ fun MerchantRuleEditorScreen(model: MerchantRulesModel, id: Long) {
                 val choices = s.categories.filter { it.type == type && (!it.archived || it.id == categoryId) }.recommended(LocalCategoryChoices.current)
                 ChoiceField("Category", s.categories.find { it.id == categoryId }?.name ?: "Choose a category", choices,
                     error = categoryError, label = { it.name }) { categoryId = it.id; categoryError = null }
+            }
+            item {
+                val apps = remember(s.accounts, appLabels) {
+                    s.accounts.filter { !it.archived }.flatMap { it.linkedApps }.distinct().sortedBy { (appLabels[it] ?: it).lowercase() }
+                }
+                ChoiceField("Account for app", sourceApp?.let { appLabels[it] ?: it } ?: "None", listOf<String?>(null) + apps,
+                    label = { it?.let { app -> appLabels[app] ?: app } ?: "None" }) {
+                    if (it != sourceApp) { sourceApp = it; accountId = null; accountError = null }
+                }
+            }
+            sourceApp?.let { app ->
+                item {
+                    AccountPicker("Account", accountId,
+                        s.accounts.filter { (!it.archived && app in it.linkedApps) || it.id == original?.accountId && app == original.sourceApp },
+                        error = accountError, searchable = false) { accountId = it; accountError = null }
+                }
+                item {
+                    Text("Captures from this app go to this account unless the notification shows a different card or account number.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             if (original != null) item { SettingsGroup { SettingsRow("Rule on", "When off, Notifly won't prefill this category",
                 checked = enabled, onCheckedChange = { enabled = it }) } }

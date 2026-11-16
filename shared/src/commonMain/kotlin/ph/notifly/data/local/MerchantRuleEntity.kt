@@ -1,5 +1,6 @@
 package ph.notifly.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -9,7 +10,7 @@ import ph.notifly.domain.model.MerchantRuleSource
 import ph.notifly.domain.model.TransactionType
 
 // No foreign keys: a deleted category must leave the rule inert, and an FK would break LedgerDao.deleteCategory.
-@Entity(tableName = "merchant_rules", indices = [Index(value = ["pattern", "match", "type"], unique = true)])
+@Entity(tableName = "merchant_rules", indices = [Index(value = ["pattern", "match", "type", "sourceApp"], unique = true)])
 data class MerchantRuleEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val pattern: String,
@@ -22,6 +23,9 @@ data class MerchantRuleEntity(
     val candidateId: Long?,
     val streak: Int,
     val learnedAtMillis: Long?,
+    val accountId: Long? = null,
+    // Empty, not null, for rules with no app: SQLite treats nulls as distinct, so the unique index would not apply.
+    @ColumnInfo(defaultValue = "''") val sourceApp: String = "",
 )
 
 fun MerchantRuleEntity.toDomain() = MerchantRule(
@@ -36,6 +40,8 @@ fun MerchantRuleEntity.toDomain() = MerchantRule(
     candidateId = candidateId,
     streak = streak,
     learnedAtMillis = learnedAtMillis,
+    accountId = accountId,
+    sourceApp = sourceApp.ifEmpty { null },
 )
 
 fun MerchantRule.toEntity() = MerchantRuleEntity(
@@ -50,4 +56,6 @@ fun MerchantRule.toEntity() = MerchantRuleEntity(
     candidateId = candidateId,
     streak = streak,
     learnedAtMillis = learnedAtMillis,
+    accountId = accountId,
+    sourceApp = sourceApp.orEmpty(),
 )

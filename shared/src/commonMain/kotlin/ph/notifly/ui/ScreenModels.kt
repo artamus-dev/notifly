@@ -812,6 +812,8 @@ data class EditorState(
     val viewing: Boolean = false,
     val frequentAccountIds: List<Long> = emptyList(), val suggestedAccountIds: Set<Long> = emptySet(),
     val accountGuess: AccountGuess? = null, val guessedAccountId: Long? = null,
+    /** Accounts used equally often for this app and title; listed as suggestions, never preselected. */
+    val tiedAccountIds: List<Long> = emptyList(), val tiedInbound: Boolean = false,
     /** The merchant rule that prefilled the loaded category, if any. */
     val rule: MerchantRule? = null,
     /** Field values as loaded; null until loading finishes. */
@@ -942,14 +944,18 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                         val inbound = draft.type == TransactionType.TRANSFER && draft.inbound == true
                         val assignedId = if (inbound) state.value.toAccountId else state.value.accountId
                         val assigned = accounts.find { it.id == assignedId }
-                        val history = if (assignedId == null && draft.accountHint == null) historyGuess(accounts, transactions, draft.sourceApp, draft.title, inbound) else null
+                        val leaders = if (assignedId == null && draft.accountHint == null) historyLeaders(accounts, transactions, draft.sourceApp, draft.title, inbound) else emptyList()
+                        val history = leaders.singleOrNull()
+                        val tied = if (leaders.size > 1) leaders.map { it.id } else emptyList()
                         val guessedId = assigned?.id ?: history?.id
                         mutableState.value = state.value.copy(
                             accountId = if (!inbound && history != null) history.id else state.value.accountId,
                             toAccountId = if (inbound && history != null) history.id else state.value.toAccountId,
                             accountGuess = assigned?.let { explainGuess(it, accounts, draft.sourceApp, draft.accountHint) } ?: history?.let { AccountGuess.HISTORY },
                             guessedAccountId = guessedId,
-                            suggestedAccountIds = if (guessedId == null) accounts.filter { !it.archived && draft.sourceApp in it.linkedApps }.map { it.id }.toSet() else emptySet(),
+                            suggestedAccountIds = if (tied.isNotEmpty()) tied.toSet()
+                                else if (guessedId == null) accounts.filter { !it.archived && draft.sourceApp in it.linkedApps }.map { it.id }.toSet() else emptySet(),
+                            tiedAccountIds = tied, tiedInbound = inbound,
                         )
                     }
                     if (billId != null) {

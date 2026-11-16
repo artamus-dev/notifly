@@ -130,4 +130,27 @@ class MerchantRuleTest {
     @Test fun repeatingSettledConfirmationChangesNothing() {
         assertNull(learnStep(learned("jollibee", 1), "jollibee", expense, 1L, 200L))
     }
+
+    private fun accountRule(pattern: String, accountId: Long, app: String = "com.maya", match: MerchantMatch = MerchantMatch.CONTAINS) =
+        manual(pattern, 1, match).copy(accountId = accountId, sourceApp = app)
+
+    @Test fun accountRuleAppliesOnlyToItsAppAndUsableAccounts() {
+        val rules = listOf(accountRule("jollibee", 10))
+        assertEquals(10L, rules.accountFor("Jollibee Makati", expense, "com.maya", setOf(10L)))
+        assertNull(rules.accountFor("Jollibee Makati", expense, "com.bpi", setOf(10L)))
+        assertNull(rules.accountFor("Jollibee Makati", expense, "com.maya", setOf(11L)))
+        assertNull(rules.accountFor("Jollibee Makati", TransactionType.INCOME, "com.maya", setOf(10L)))
+    }
+
+    @Test fun mostSpecificAccountRuleWinsAndEqualRulesThatDisagreeNameNone() {
+        val usable = setOf(10L, 11L)
+        assertEquals(11L, listOf(accountRule("jollibee", 10), accountRule("jollibee makati", 11)).accountFor("Jollibee Makati", expense, "com.maya", usable))
+        assertEquals(11L, listOf(accountRule("jollibee", 10), accountRule("jollibee", 11, match = MerchantMatch.EXACT)).accountFor("Jollibee", expense, "com.maya", usable))
+        assertNull(listOf(accountRule("jollibee", 10), accountRule("jollibee", 11)).accountFor("Jollibee", expense, "com.maya", usable))
+    }
+
+    @Test fun disabledAndLearnedRulesNeverNameAnAccount() {
+        assertNull(listOf(accountRule("jollibee", 10).copy(enabled = false)).accountFor("Jollibee", expense, "com.maya", setOf(10L)))
+        assertNull(listOf(learned("jollibee", 1).copy(accountId = 10, sourceApp = "com.maya")).accountFor("Jollibee", expense, "com.maya", setOf(10L)))
+    }
 }

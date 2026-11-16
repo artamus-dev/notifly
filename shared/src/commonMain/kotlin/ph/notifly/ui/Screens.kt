@@ -1374,8 +1374,9 @@ internal fun DuplicateReview(s: EditorState, appLabels: Map<String, String>, res
     }
 }
 
-private fun guessNote(state: EditorState, selected: Long?): String? {
-    if (selected == null || selected != state.guessedAccountId) return null
+private fun guessNote(state: EditorState, selected: Long?, inbound: Boolean = false): String? {
+    if (selected == null) return if (inbound != state.tiedInbound) null else tieNote(state.tiedAccountIds.mapNotNull { id -> state.accounts.find { it.id == id } })
+    if (selected != state.guessedAccountId) return null
     return when (state.accountGuess) {
         AccountGuess.LAST_FOUR -> state.accounts.find { it.id == selected }?.lastFour?.let { "Guessed · ending $it matched" } ?: "Guessed"
         AccountGuess.NAME -> "Guessed · account name in notification"
@@ -1491,7 +1492,7 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                         Modifier.align(Alignment.CenterHorizontally), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     AccountPicker("To account", s.toAccountId,
                         s.accounts.filter { (!it.archived || it.id == s.original?.toAccountId) && it.id != s.accountId }, s.toAccountError,
-                        suggested = s.suggestedAccountIds, frequent = s.frequentAccountIds, note = guessNote(s, s.toAccountId)) { model.edit(toAccountId = it) }
+                        suggested = s.suggestedAccountIds, frequent = s.frequentAccountIds, note = guessNote(s, s.toAccountId, inbound = true)) { model.edit(toAccountId = it) }
                 }
                 if (s.accounts.none { !it.archived }) {
                     TextButton(onClick = { model.navigate("account/0") }) { Text("Create an account") }

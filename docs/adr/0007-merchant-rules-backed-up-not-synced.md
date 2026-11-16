@@ -6,3 +6,4 @@ Merchant rules live in a local Room table, so the encrypted local backup carries
 
 - A second approved device starts with no merchant rules and learns its own until rule sync is designed.
 - Rules that point at a deleted or archived category or account are inert rather than removed, so a restore never silently changes what the owner set.
+- A rule's account part is also inert when the account is no longer linked to the rule's app, which is the usual state after restoring onto a device with different links; its category part keeps working.

@@ -8,6 +8,7 @@ import androidx.room.OnConflictStrategy
 import kotlinx.coroutines.flow.Flow
 import ph.notifly.domain.model.RuleMatch
 import ph.notifly.domain.model.TransactionType
+import ph.notifly.domain.model.accountFor
 import ph.notifly.domain.model.learnStep
 import ph.notifly.domain.model.matchFor
 import ph.notifly.domain.model.merchantKey
@@ -104,12 +105,14 @@ interface TransactionDao {
 
     @Query("SELECT * FROM merchant_rules") fun observeMerchantRules(): Flow<List<MerchantRuleEntity>>
     @Query("SELECT * FROM merchant_rules WHERE type = :type") suspend fun merchantRules(type: String): List<MerchantRuleEntity>
-    @Query("SELECT * FROM merchant_rules WHERE pattern = :pattern AND `match` = :match AND type = :type")
+    @Query("SELECT * FROM merchant_rules WHERE pattern = :pattern AND `match` = :match AND type = :type AND sourceApp = ''")
     suspend fun merchantRule(pattern: String, match: String, type: String): MerchantRuleEntity?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putMerchantRule(rule: MerchantRuleEntity): Long
     @Query("DELETE FROM merchant_rules WHERE id = :id") suspend fun deleteMerchantRule(id: Long)
     @Query("SELECT id FROM categories WHERE archived = 0 AND type = :type") suspend fun activeCategoryIds(type: String): List<Long>
     @Query("SELECT id FROM categories WHERE name = 'Other'") suspend fun otherCategoryIds(): List<Long>
+    @Query("SELECT a.id FROM accounts a JOIN account_apps l ON l.accountId = a.id WHERE a.archived = 0 AND l.packageName = :sourceApp")
+    suspend fun linkedAccountIds(sourceApp: String): List<Long>
     @Query("SELECT * FROM transactions WHERE type = :type AND status IN ('CONFIRMED', 'NEEDS_REVIEW')")
     suspend fun ruleCandidates(type: String): List<TransactionEntity>
 
@@ -124,6 +127,13 @@ interface TransactionDao {
         if (type != "EXPENSE" && type != "INCOME") return null
         val rules = merchantRules(type).map { it.toDomain() }
         return (rules.matchFor(title, TransactionType.valueOf(type), activeCategoryIds(type).toSet()) as? RuleMatch.Found)?.rule?.categoryId
+    }
+
+    suspend fun ruleAccountId(title: String, type: String, sourceApp: String): Long? {
+        if (type != "EXPENSE" && type != "INCOME") return null
+        val rules = merchantRules(type).map { it.toDomain() }.filter { it.accountId != null }
+        if (rules.isEmpty()) return null
+        return rules.accountFor(title, TransactionType.valueOf(type), sourceApp, linkedAccountIds(sourceApp).toSet())
     }
 
     @androidx.room.Transaction
