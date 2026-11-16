@@ -47,9 +47,12 @@ class AppPreferencesBackupTest {
         val at = kotlin.time.Instant.fromEpochMilliseconds(1_700_000_000_000)
         val source = AppPreferences(store())
         source.setBackupReminders(true)
-        source.setBackupReminderSent(true)
+        source.markBackupReminderSent(null)
+        assertTrue(source.backupReminderSent.first())
         source.setLastBackup(at)
         assertFalse(source.backupReminderSent.first(), "A new backup re-arms the reminder")
+        source.markBackupReminderSent(null)
+        assertFalse(source.backupReminderSent.first(), "A check that began before the backup must not disarm it")
         val backup = source.backup()
         assertFalse("last_verified_backup" in backup)
 

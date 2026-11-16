@@ -161,7 +161,7 @@ class BillReminderService : JobService() {
         } else if (!sent && postReminder(this, BACKUP_NOTIFICATION_ID,
                 "No backup in $BACKUP_STALE_DAYS days", "Open Settings to save an encrypted backup file.",
                 "Notifly has a reminder", "settings", NotificationChannelType.BACKUP)) {
-            preferences.setBackupReminderSent(true)
+            preferences.markBackupReminderSent(last)
         }
     }
 

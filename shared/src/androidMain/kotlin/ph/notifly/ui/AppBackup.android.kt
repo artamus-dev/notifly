@@ -43,6 +43,7 @@ actual fun rememberAppBackup(onMessage: suspend (String) -> Unit): AppBackupFile
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri == null) { password.fill('\u0000'); busy = false }
         if (uri != null) authorize { val secret = password.copyOf(); scope.launch {
+            var recorded = false
             val saved = try {
                 val prefs = preferences.backup()
                 withContext(Dispatchers.IO) {
@@ -50,13 +51,15 @@ actual fun rememberAppBackup(onMessage: suspend (String) -> Unit): AppBackupFile
                     // The provider can fail or truncate silently, so only a file that reads back counts.
                     AppBackup.verify(checkNotNull(context.contentResolver.openInputStream(uri)), secret)
                 }
-                preferences.setLastBackup(Clock.System.now())
+                // The write can commit before a cancelled caller hears of it, so it must finish and be remembered.
+                withContext(NonCancellable) { preferences.setLastBackup(Clock.System.now()); recorded = true }
                 true
             } catch (e: Exception) {
-                // An unverified file must not be left looking like a backup. Providers may refuse the delete.
-                withContext(NonCancellable + Dispatchers.IO) { runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) } }
+                // An unverified file must not be left looking like a backup; a recorded one must never be deleted.
+                // Providers may refuse the delete.
+                if (!recorded) withContext(NonCancellable + Dispatchers.IO) { runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) } }
                 if (e is CancellationException) throw e
-                false
+                recorded
             } finally { secret.fill('\u0000'); password.fill('\u0000'); busy = false }
             // Outside the try: a snackbar cancelled by leaving the screen must never delete a recorded backup.
             message(if (saved) "Encrypted backup saved and checked. Keep its password separately."
@@ -93,9 +96,11 @@ actual fun rememberAppBackup(onMessage: suspend (String) -> Unit): AppBackupFile
     val restorer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) { password.fill('\u0000'); busy = false }
         if (uri != null) authorize { val secret = password.copyOf(); scope.launch {
+            // Cancellation can drop the block's result after staging finished, so keep the copy where the catch can discard it.
+            var created: AppBackup.Staged? = null
             val chosen = try {
-                withContext(Dispatchers.IO) { AppBackup.stage(context, checkNotNull(context.contentResolver.openInputStream(uri)), secret, legacy) }
-            } catch (e: CancellationException) { secret.fill('\u0000'); throw e }
+                withContext(Dispatchers.IO) { AppBackup.stage(context, checkNotNull(context.contentResolver.openInputStream(uri)), secret, legacy).also { created = it } }
+            } catch (e: CancellationException) { secret.fill('\u0000'); created?.let(AppBackup::discard); throw e }
             catch (_: Exception) {
                 secret.fill('\u0000')
                 busy = false

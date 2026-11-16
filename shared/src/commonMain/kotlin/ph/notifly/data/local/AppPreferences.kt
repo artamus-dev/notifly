@@ -316,7 +316,10 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     }
     suspend fun setCaptureAlertSent(value: Boolean) { store.edit { it[captureAlertSentKey] = value } }
     suspend fun setBackupReminders(value: Boolean) { store.edit { it[backupRemindersKey] = value } }
-    suspend fun setBackupReminderSent(value: Boolean) { store.edit { it[backupReminderSentKey] = value } }
+    /** Marks the reminder sent only if [checked] is still the last backup, so a backup saved meanwhile stays re-armed. */
+    suspend fun markBackupReminderSent(checked: Instant?) {
+        store.edit { if (it[lastBackupKey] == checked?.toEpochMilliseconds()) it[backupReminderSentKey] = true }
+    }
     /** Call only after the saved file was read back; a new backup also re-arms the reminder. */
     suspend fun setLastBackup(at: Instant) { store.edit { it[lastBackupKey] = at.toEpochMilliseconds(); it[backupReminderSentKey] = false } }
     suspend fun setSetupGuideDismissed(value: Boolean) { store.edit { it[setupGuideDismissedKey] = value } }
