@@ -65,6 +65,7 @@ class NotiflyApplication : Application(), KoinComponent {
                     ph.notifly.android.service.NotificationChannelType.CAPTURE.takeIf { settings.captureAlerts },
                     ph.notifly.android.service.NotificationChannelType.BUDGET.takeIf { settings.budgetAlerts },
                     ph.notifly.android.service.NotificationChannelType.SUMMARY.takeIf { settings.weeklySummary },
+                    ph.notifly.android.service.NotificationChannelType.BACKUP.takeIf { settings.backupReminders },
                 ).map { it.id }.toSet()
                 val manager = getSystemService(android.app.NotificationManager::class.java)
                 manager.activeNotifications.filter { it.notification.channelId !in enabled }.forEach { manager.cancel(it.tag, it.id) }

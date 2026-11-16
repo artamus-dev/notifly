@@ -87,9 +87,12 @@ class StorageSecurityTest {
         AppBackup.export(source, "[TEST] preferences", output, password)
         val encoded = output.toByteArray()
         assertFalse(encoded.toString(Charsets.ISO_8859_1).contains("[TEST]"))
+        AppBackup.verify(encoded.inputStream(), password)
         val destination = fixture()
         val staged = AppBackup.stage(destination, encoded.inputStream(), password)
         assertEquals("[TEST] preferences", staged.preferences)
+        assertEquals(0L, staged.summary.transactions)
+        assertEquals(staged.summary, AppBackup.summary(live))
         assertFalse(EncryptedDatabase.isPlaintext(staged.database))
         assertEquals(1L, count(destination, staged.database.path))
         assertFails { EncryptedDatabase.driver(source).open(staged.database.path).use { it.prepare("SELECT * FROM allowed_apps").use { it.step() } } }

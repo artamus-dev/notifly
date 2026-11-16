@@ -41,16 +41,18 @@ class BackupRestoreSyncCredentialTest {
         .setDriver(AndroidSQLiteDriver()).build()
 
     @Test fun successfulReplaceForgetsCredential() {
+        assertTrue(AndroidServerSync.isPaired(context))
         val stagedFile = File(context.getDatabasePath("restore-test.db").path).apply { writeBytes(byteArrayOf(1, 2, 3)) }
-        assertTrue(AppBackup.replace(context, AppBackup.Staged(stagedFile, ""), liveDatabase()))
+        assertTrue(AppBackup.replace(context, AppBackup.Staged(stagedFile, "", ph.notifly.domain.model.LedgerSummary(0, 0, null, null)), liveDatabase()))
         assertFalse(credential.exists())
+        assertFalse(AndroidServerSync.isPaired(context))
         assertFalse(legacyCredential.exists())
         assertEquals(3, context.getDatabasePath(DATABASE_NAME).length())
     }
 
     @Test fun failedReplaceKeepsCredential() {
         val missing = File(context.getDatabasePath("restore-missing.db").path)
-        assertFalse(AppBackup.replace(context, AppBackup.Staged(missing, ""), liveDatabase()))
+        assertFalse(AppBackup.replace(context, AppBackup.Staged(missing, "", ph.notifly.domain.model.LedgerSummary(0, 0, null, null)), liveDatabase()))
         assertTrue(credential.exists())
         assertTrue(legacyCredential.exists())
     }

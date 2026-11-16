@@ -12,6 +12,7 @@ internal enum class NotificationChannelType(val id: String, val title: String, v
     CAPTURE("capture_alerts", "Capture alerts", "Detected loss of notification access", NotificationManager.IMPORTANCE_DEFAULT),
     BUDGET("budget_alerts", "Budget alerts", "Confirmed spending reaching a budget threshold", NotificationManager.IMPORTANCE_LOW),
     SUMMARY("weekly_summaries", "Weekly summaries", "Weekly recorded spending and outstanding reviews", NotificationManager.IMPORTANCE_LOW),
+    BACKUP("backup_reminders", "Backup reminders", "30 days without a saved backup file", NotificationManager.IMPORTANCE_LOW),
 }
 
 internal fun createNotificationChannels(context: Context) {

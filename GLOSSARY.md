@@ -82,6 +82,16 @@ An alert that confirmed spending has reached the person's chosen share of a reco
 **Weekly summary**:
 A digest of the previous completed week's confirmed spending and the transactions currently waiting for review.
 
+**Backup file**:
+A password-encrypted copy of the person's records and settings that they save outside Notifly and can restore on any installation.
+_Avoid_: Android backup, sync
+
+**Verified backup**:
+A backup file Notifly read back and authenticated after saving it. Only a verified backup counts as the person's last backup.
+
+**Backup reminder**:
+A reminder that the person has gone 30 days without a verified backup.
+
 **Payday**:
 A date the person's pay schedule says they are paid, moved off weekends by their chosen weekend rule.
 _Avoid_: Salary date

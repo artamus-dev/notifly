@@ -41,6 +41,13 @@ class BackupEncryptionTest {
         assertFails { decrypt(encrypted.copyOf(encrypted.size - 20)) } // Missing authenticated end marker.
         assertFails { decrypt(encrypted + byteArrayOf(1)) }
     }
+    @Test fun readBackAcceptsOnlyACompleteFileUnderTheSamePassword() {
+        val encrypted = encrypt(ByteArray(150_000) { (it % 251).toByte() })
+        AppBackup.verify(encrypted.inputStream(), password)
+        assertFails { AppBackup.verify(encrypted.copyOf(encrypted.size - 20).inputStream(), password) }
+        assertFails { AppBackup.verify(ByteArray(0).inputStream(), password) }
+        assertFails { AppBackup.verify(encrypted.inputStream(), "[TEST] different password".toCharArray()) }
+    }
     @Test fun rejectsUnboundedChunkLengthAndShortPasswords() {
         val encrypted = encrypt(byteArrayOf(1))
         // Header is 17 bytes of magic, 16 bytes of salt, and 8 bytes of nonce prefix.

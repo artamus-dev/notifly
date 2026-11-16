@@ -138,6 +138,9 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     private val summarySentKey = stringPreferencesKey("notification_summary_sent")
     private val budgetSentKey = stringPreferencesKey("notification_budgets_sent")
     private val captureAlertSentKey = booleanPreferencesKey("notification_capture_alert_sent")
+    private val backupRemindersKey = booleanPreferencesKey("backup_reminders")
+    private val backupReminderSentKey = booleanPreferencesKey("notification_backup_reminder_sent")
+    private val lastBackupKey = longPreferencesKey("last_verified_backup_ms")
     private val payScheduleKey = stringPreferencesKey("pay_schedule")
     private val setupGuideDismissedKey = booleanPreferencesKey("setup_guide_dismissed")
     private val setupGuideSkippedKey = stringPreferencesKey("setup_guide_skipped")
@@ -196,6 +199,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
         minuteOfDay = prefs[notificationTimeKey]?.takeIf { it in 0..1439 } ?: 18 * 60,
         budgetPercent = prefs[budgetAlertPercentKey]?.takeIf { it in 1..100 } ?: 80,
         summaryDay = prefs[summaryDayKey]?.takeIf { it in 1..7 } ?: 1,
+        backupReminders = prefs[backupRemindersKey] ?: false,
     ) }.distinctUntilChanged()
     val goalReminders: Flow<Boolean> = data.map { it[goalRemindersKey] ?: false }
     // Delivery history stays on this device and is deliberately excluded from backups.
@@ -203,6 +207,9 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     val weeklySummarySent = data.map { it[summarySentKey] }
     val budgetAlertsSent = data.map { it[budgetSentKey]?.split('|')?.filter(String::isNotEmpty)?.toSet().orEmpty() }
     val captureAlertSent = data.map { it[captureAlertSentKey] ?: false }
+    val backupReminderSent = data.map { it[backupReminderSentKey] ?: false }
+    /** When this installation last saved a backup file it then read back. Not backed up, so a restore never changes it. */
+    val lastBackup = data.map { prefs -> prefs[lastBackupKey]?.let(Instant::fromEpochMilliseconds) }.distinctUntilChanged()
     /** Null until the user sets a pay schedule, or when the stored value cannot be read. */
     val paySchedule = data.map { prefs -> prefs[payScheduleKey]?.let(::decodePaySchedule) }
     // Setup guide progress is per device and deliberately left out of backups: a restored phone re-derives it from real state.
@@ -237,7 +244,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     // App lock state stays on this device: a backup must never set or clear the PIN.
     private val backupStrings = listOf(recentSearchesKey, paletteKey, themeModeKey, homeAccountOrderKey, payScheduleKey)
     private val backupBooleans = listOf(onboardingKey, hideAmountsKey, hideRewardsKey, retentionKey, crashReportingKey, billPromptDismissedKey,
-        reviewRemindersKey, captureAlertsKey, budgetAlertsKey, weeklySummaryKey, goalRemindersKey)
+        reviewRemindersKey, captureAlertsKey, budgetAlertsKey, weeklySummaryKey, goalRemindersKey, backupRemindersKey)
     private val backupLongs = listOf(monthlyBudgetKey)
     private val backupInts = listOf(billReminderDaysKey, notificationTimeKey, budgetAlertPercentKey, summaryDayKey)
 
@@ -308,6 +315,13 @@ class AppPreferences(private val store: DataStore<Preferences>) {
         }
     }
     suspend fun setCaptureAlertSent(value: Boolean) { store.edit { it[captureAlertSentKey] = value } }
+    suspend fun setBackupReminders(value: Boolean) { store.edit { it[backupRemindersKey] = value } }
+    /** Marks the reminder sent only if [checked] is still the last backup, so a backup saved meanwhile stays re-armed. */
+    suspend fun markBackupReminderSent(checked: Instant?) {
+        store.edit { if (it[lastBackupKey] == checked?.toEpochMilliseconds()) it[backupReminderSentKey] = true }
+    }
+    /** Call only after the saved file was read back; a new backup also re-arms the reminder. */
+    suspend fun setLastBackup(at: Instant) { store.edit { it[lastBackupKey] = at.toEpochMilliseconds(); it[backupReminderSentKey] = false } }
     suspend fun setSetupGuideDismissed(value: Boolean) { store.edit { it[setupGuideDismissedKey] = value } }
     suspend fun setSetupStepSkipped(id: String, skipped: Boolean) { store.edit { it[setupGuideSkippedKey] = it[setupGuideSkippedKey].idSet().let { s -> if (skipped) s + id else s - id }.joinToString("|") } }
     suspend fun markSetupStepRead(id: String) { store.edit { it[setupGuideReadKey] = (it[setupGuideReadKey].idSet() + id).joinToString("|") } }

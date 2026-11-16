@@ -21,12 +21,12 @@ class NotificationChannelsTest {
 
     @Test fun allTypesHaveIndependentChannelsAndExistingDueIdIsPreserved() {
         createNotificationChannels(context)
-        assertEquals(6, manager.notificationChannels.size)
+        assertEquals(7, manager.notificationChannels.size)
         assertEquals("reminders_v2", NotificationChannelType.DUE.id)
         assertEquals(NotificationManager.IMPORTANCE_HIGH, manager.getNotificationChannel(NotificationChannelType.DUE.id).importance)
         assertEquals(NotificationManager.IMPORTANCE_LOW, manager.getNotificationChannel(NotificationChannelType.REVIEW.id).importance)
         createNotificationChannels(context)
-        assertEquals(6, manager.notificationChannels.size)
+        assertEquals(7, manager.notificationChannels.size)
     }
 
     @Test fun postingUsesChosenChannelPrivatePublicVersionAndCorrectRoute() {
@@ -41,7 +41,7 @@ class NotificationChannelsTest {
             assertEquals("settings", intent.getStringExtra(ph.notifly.android.MainActivity.EXTRA_ROUTE))
             assertTrue(shadowOf(notification.contentIntent).flags and PendingIntent.FLAG_IMMUTABLE != 0)
         }
-        assertEquals(6, manager.activeNotifications.size)
+        assertEquals(7, manager.activeNotifications.size)
     }
 
     @Test fun blockedAppDoesNotPostOrClaimTestSuccess() {
