@@ -37,6 +37,20 @@ class AppNavigationTest {
     }
     private val AppNavigation.route get() = controller.currentDestination?.route?.substringBefore('?')
 
+    @Test fun correctionGuardDefersBothTabAndEditorNavigationUntilDiscardIsAccepted() {
+        for (target in listOf("bills", "edit/7")) {
+            val nav = navigation()
+            var pending: (() -> Unit)? = null
+            nav.beforeNavigate = { pending = it; true }
+            if (target == "bills") nav.navigate(target) else nav.open(target)
+            assertEquals("home", nav.route)
+            assertNotNull(pending)
+            nav.beforeNavigate = null
+            pending!!.invoke()
+            assertEquals(target.substringBefore('/'), nav.route?.substringBefore('/'))
+        }
+    }
+
     @Test fun completedBillReviewReturnsToTheSameQueueEntry() {
         for (wide in listOf(false, true)) {
             val nav = navigation(wide)

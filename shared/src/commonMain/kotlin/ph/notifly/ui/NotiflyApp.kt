@@ -573,7 +573,7 @@ fun NotiflyApp(
                     EditorDestination("Record payment", snackbar, m, appLabels) { if (!nav.popBackStack()) navigation.navigate("bills") } }
                 composable("transactions?filter={filter}", arguments = listOf(navArgument("filter") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                     val filter = if (it.arguments?.read { if (contains("filter")) getStringOrNull("filter") else null } == "review") TransactionFilters(needsReview = true) else TransactionFilters()
-                    val m = viewModel { TransactionsModel(transactions, ledger, bills, filter, debts, preferences = if (demo) null else preferences, planner = planner) }; Events(m, handle)
+                    val m = viewModel { TransactionsModel(transactions, ledger, bills, filter, debts, preferences = if (demo) null else preferences, planner = planner, savedState = createSavedStateHandle()) }; Events(m, handle)
                     val editors = viewModel(key = "transaction-editors") { PaneEditors(createSavedStateHandle()) }
                     // One composition and provider key across widths preserve scroll, selection and search.
                     val listHolder = rememberSaveableStateHolder()
@@ -586,7 +586,8 @@ fun NotiflyApp(
                     ListDetailPaneScaffold(directive,
                         calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(),
                             ThreePaneScaffoldDestinationItem(if (paneId == null) ListDetailPaneScaffoldRole.List else ListDetailPaneScaffoldRole.Detail, paneId)),
-                        listPane = { TouchSafePane { listHolder.SaveableStateProvider("list") { TransactionsScreen(m, appLabels, if (paneId == null) snackbar else null, demo) } } },
+                        listPane = { TouchSafePane { listHolder.SaveableStateProvider("list") { TransactionsScreen(m, appLabels, if (paneId == null) snackbar else null, demo,
+                            registerNavigationGuard = { navigation.beforeNavigate = it }) } } },
                         detailPane = { TouchSafePane {
                             paneId?.let { paneEditor(it) } ?: Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text("Select a transaction", color = MaterialTheme.colorScheme.onSurfaceVariant)

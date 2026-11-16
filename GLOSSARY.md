@@ -51,6 +51,12 @@ _Avoid_: Correction rule, auto-categorization
 **Needs review**:
 A transaction waiting for the person to confirm it, such as one drafted from a capture or brought in by import. It never moves the headline balance.
 
+**Review queue**:
+The transactions and captured drafts waiting for the person's review, including those that need a financial account or duplicate resolution. Correcting a draft does not confirm it.
+
+**Possible duplicate**:
+Transactions or captured drafts with the same explicit reference, amount, and currency that may describe the same money movement. The person chooses which transaction to keep before it can count.
+
 **Confirmed transaction**:
 A transaction that counts: one the person has confirmed, or a transfer between their own accounts, which is confirmed when recorded. Only confirmed transactions move balances, budgets and insights.
 

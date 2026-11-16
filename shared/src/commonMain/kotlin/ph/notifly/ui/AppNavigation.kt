@@ -23,6 +23,8 @@ internal class AppNavigation(
     val settingsPane: MutableState<String?>,
     val debtPane: MutableState<Long?>,
 ) {
+    /** A visible inline form can protect its unsaved fields before any destination change. */
+    var beforeNavigate: ((() -> Unit) -> Boolean)? = null
     private val route get() = controller.currentDestination?.route?.substringBefore('?')
 
     val canClosePane get() = when (route) {
@@ -41,6 +43,7 @@ internal class AppNavigation(
     }
 
     fun open(target: String) {
+        if (beforeNavigate?.invoke { open(target) } == true) return
         if (target == "bills" && route == "bill/{id}" &&
             controller.previousBackStackEntry?.destination?.route?.substringBefore('?') == "bill-review") {
             controller.popBackStack()
@@ -60,6 +63,7 @@ internal class AppNavigation(
     }
 
     fun navigate(target: String) {
+        if (beforeNavigate?.invoke { navigate(target) } == true) return
         if (target == "todo-deleted") {
             if (route == "todo-edit/{id}") controller.popBackStack()
             if (route == "todo/{id}") {
