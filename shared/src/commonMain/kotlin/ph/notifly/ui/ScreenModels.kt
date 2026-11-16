@@ -558,13 +558,26 @@ internal fun transactionSearch(query: String, names: Map<Long, String>, labels: 
 data class TransactionsState(val rows: List<Transaction> = emptyList(), val filters: TransactionFilters = TransactionFilters(),
     val accountNames: Map<Long, String> = emptyMap(), val query: String = "", val accountIcons: Map<Long, String> = emptyMap(),
     val accountOptions: List<Long> = emptyList(), val categoryOptions: List<String> = emptyList(), val appOptions: List<String?> = emptyList(),
-    val duplicateIds: Set<Long> = emptySet())
+    val duplicateIds: Set<Long> = emptySet(), val accountIssueIds: Set<Long> = emptySet(),
+    val reviewFilter: ReviewFilter = ReviewFilter.ALL)
 class TransactionsModel(private val repository: TransactionRepository, private val ledger: LedgerRepository,
                         private val bills: BillRepository? = null, initialFilters: TransactionFilters = TransactionFilters(),
                         private val debts: DebtRepository? = null, private val zone: TimeZone = TimeZone.currentSystemDefault(),
                         private val preferences: AppPreferences? = null,
                         computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
-                        private val planner: PlannerRepository? = null) : ScreenModel() {
+                        private val planner: PlannerRepository? = null,
+                        private val savedState: SavedStateHandle? = null) : ScreenModel() {
+    private val reviewFilter = MutableStateFlow(ReviewFilter.entries.find { it.name == savedState?.get<String>("review-filter") } ?: ReviewFilter.ALL)
+    internal var correction by mutableStateOf(savedState?.loadReviewCorrection())
+        private set
+    internal fun editCorrection(value: InlineCorrection?) { correction = value; savedState?.storeReviewCorrection(value) }
+    internal fun startCorrection(row: Transaction) {
+        if (!row.inlineEligible(state.value.duplicateIds)) return
+        val category = row.categoryId ?: bulkCategories.value.find { it.type == row.type && it.name == row.category && !it.archived }?.id
+        editCorrection(InlineCorrection(row.id, amountText(row.amountMinor), row.accountId.takeIf { it > 0 }, category,
+            amountText(row.amountMinor), row.accountId.takeIf { it > 0 }, row.categoryId))
+    }
+    fun reviewFilter(value: ReviewFilter) { reviewFilter.value = value; savedState?.set("review-filter", value.name) }
     val bulkCategories = ledger.observeCategories().guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val bulkAccounts = ledger.observeAccounts().map { it.filterNot { account -> account.archived } }.guarded()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -591,25 +604,33 @@ class TransactionsModel(private val repository: TransactionRepository, private v
         if (preferences != null) preferences.clearRecentSearch(value)
         else sessionSearches.value = if (value == null) emptyList() else sessionSearches.value - value
     }
-    private val filters = MutableStateFlow(initialFilters)
+    private val filters = MutableStateFlow(initialFilters.copy(needsReview = initialFilters.needsReview || correction != null))
     // Hide interest & cashback outlives the screen; the other filters reset with it.
     private val sessionHideRewards = MutableStateFlow(initialFilters.hideRewards)
     private val hideRewards = preferences?.hideRewards ?: sessionHideRewards
     private val query = MutableStateFlow("")
     private val appLabels = MutableStateFlow(emptyMap<String, String>())
     // These choices depend on the ledger and app names, not the query or active filters.
-    private val catalog = combine(repository.observeAll(), ledger.observeAccounts(), appLabels) { rows, accounts, labels ->
+    private val catalog = combine(repository.observeAll(), ledger.observeAccounts(), appLabels, ledger.observeDrafts()) { stored, accounts, labels, drafts ->
+        val rows = (stored + drafts.map { it.reviewRow() }).sortedWith(compareByDescending<Transaction> { it.occurredAt }.thenByDescending { it.id })
         val names = accounts.associate { it.id to it.name }
         TransactionsState(rows = rows, accountNames = names, accountIcons = accountIcons(accounts),
-            duplicateIds = rows.filter { it.status == TransactionStatus.DUPLICATE }.flatMap { duplicateGroup(it, rows) }.map { it.id }.toSet(),
+            duplicateIds = reviewDuplicateIds(rows),
+            accountIssueIds = rows.filter { row -> row.id < 0 || row.status != TransactionStatus.CONFIRMED &&
+                accounts.none { it.id == row.accountId && !it.archived } }.map { it.id }.toSet(),
             accountOptions = rows.flatMap { listOfNotNull(it.accountId, it.toAccountId) }.distinct().sortedBy { names[it]?.lowercase() },
             categoryOptions = rows.map { it.category }.distinct().sortedBy { it.lowercase() },
             appOptions = rows.map { it.sourceApp }.distinct().sortedWith(compareBy(nullsLast()) { app -> app?.let { labels[it] ?: it }?.lowercase() })) to labels
     }
-    val state = combine(catalog, filters, query, hideRewards) { (all, labels), chosen, q, hide ->
+    val state = combine(catalog, filters, query, hideRewards, reviewFilter) { (all, labels), chosen, q, hide, review ->
         val f = chosen.copy(hideRewards = hide)
         val matches = transactionSearch(q, all.accountNames, labels)
-        all.copy(rows = all.rows.filter { f.matches(it, zone) && matches(it) }, filters = f, query = q)
+        all.copy(rows = all.rows.filter { (it.id > 0 || f.needsReview) && f.matches(it, zone) && matches(it) &&
+            (!f.needsReview || when (review) {
+                ReviewFilter.ALL -> true
+                ReviewFilter.ACCOUNTS -> it.id in all.accountIssueIds
+                ReviewFilter.DUPLICATES -> it.id in all.duplicateIds
+            }) }, filters = f, query = q, reviewFilter = review)
     }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TransactionsState())
     fun search(value: String) { query.value = value }
     /** Lets search match a source app by the name the user sees. */
@@ -618,10 +639,48 @@ class TransactionsModel(private val repository: TransactionRepository, private v
         filters.value = value
         if (preferences != null) work { preferences.setHideRewards(value.hideRewards) } else sessionHideRewards.value = value.hideRewards
     }
+    internal fun saveCorrection(): Job {
+        val edit = correction ?: return work {}
+        if (!mutableBatchBusy.compareAndSet(false, true)) return work {}
+        return work {
+            try {
+                val amount = requireNotNull(parseAmountMinor(edit.amount)) { "Enter an amount above zero, with at most two decimal places." }
+                repository.atomically {
+                    val stored = repository.observeAll().first()
+                    val drafts = ledger.observeDrafts().first()
+                    val all = stored + drafts.map { it.reviewRow() }
+                    val original = requireNotNull(all.find { it.id == edit.id }) { "This draft no longer exists. Close corrections and review the list." }
+                    require(original.inlineEligible(reviewDuplicateIds(all))) { "This draft changed or needs duplicate resolution. Open its full editor." }
+                    require(original.amountMinor == parseAmountMinor(edit.baselineAmount) &&
+                        original.accountId.takeIf { it > 0 } == edit.baselineAccount &&
+                        original.categoryId == edit.baselineCategory) {
+                        "This draft changed elsewhere. Keep your edits, or close corrections and reload it."
+                    }
+                    val account = ledger.observeAccounts().first().find { it.id == edit.accountId && (!it.archived || it.id == original.accountId) }
+                    requireNotNull(account) { "Choose an active account." }
+                    val category = ledger.observeCategories().first().find { it.id == edit.categoryId && it.type == original.type &&
+                        (!it.archived || it.id == original.categoryId) }
+                    requireNotNull(category) { "Choose an available category for this transaction type." }
+                    val changed = original.copy(id = original.id.takeIf { it > 0 } ?: 0, amountMinor = amount,
+                        accountId = account.id, categoryId = category.id, category = category.name, status = TransactionStatus.NEEDS_REVIEW)
+                    require(all.none { it.id != original.id && changed.hasDuplicateReference(it) }) { "This correction matches another capture. Review duplicates in the full editor." }
+                    repository.upsert(changed)
+                    if (edit.id < 0) ledger.deleteDraft(-edit.id)
+                }
+                editCorrection(null)
+                mutableEvents.emit(UiEvent.Message("Corrections saved; transaction stays in review"))
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                editCorrection(edit.copy(error = if (e is IllegalArgumentException) e.message else "Couldn't save corrections. Try again."))
+                throw e
+            }
+        }.releasingBatch()
+    }
     fun confirm(t: Transaction) = work {
         val previous = repository.atomically {
             val current = requireNotNull(repository.byId(t.id)) { "This transaction no longer exists." }
-            if (duplicateGroup(current, repository.observeAll().first()).requiresDuplicateResolution()) null
+            val all = repository.observeAll().first() + ledger.observeDrafts().first().map { it.reviewRow() }
+            if (current.id in reviewDuplicateIds(all)) null
             else current.also { repository.upsert(it.copy(status = TransactionStatus.CONFIRMED)) }
         }
         if (previous == null) mutableEvents.emit(UiEvent.Navigate("edit/${t.id}")) else {
@@ -630,6 +689,13 @@ class TransactionsModel(private val repository: TransactionRepository, private v
         }
     }
     fun delete(t: Transaction) = work {
+        if (t.id < 0) {
+            val draft = ledger.observeDrafts().first().find { it.id == -t.id }
+            ledger.deleteDraft(-t.id)
+            draft?.let { recordDiscard(it.sourceApp, it.type) }
+            mutableEvents.emit(UiEvent.Message("Draft discarded"))
+            return@work
+        }
         val linkedPayments = bills?.observePayments()?.first().orEmpty().filter { it.transactionId == t.id }
         val restoreDebt = debtLinkRestorer(debts, t.id)
         repository.delete(t.id)
@@ -657,7 +723,8 @@ class TransactionsModel(private val repository: TransactionRepository, private v
             val confirmed = repository.atomically {
                 val current = rows.distinctBy { it.id }.map { requireNotNull(repository.byId(it.id)) { "A selected transaction no longer exists. Select again." } }
                 val review = current.filter { it.status == TransactionStatus.NEEDS_REVIEW }
-                val all = repository.observeAll().first()
+                require(review.all { it == rows.find { selected -> selected.id == it.id } }) { "The selection changed. Review the summary and try again." }
+                val all = repository.observeAll().first() + ledger.observeDrafts().first().map { it.reviewRow() }
                 require(review.all { duplicateGroup(it, all).size == 1 }) { "Review duplicates one by one before confirming." }
                 review.forEach { repository.upsert(it.copy(status = TransactionStatus.CONFIRMED)) }
                 review

@@ -181,6 +181,7 @@ fun TransactionRow(
     accountIcons: Map<Long, String> = emptyMap(),
     stackAmount: Boolean = false,
     trailingAction: (@Composable () -> Unit)? = null,
+    reviewIssue: String? = null,
 ) {
     val color = when (transaction.type) {
         TransactionType.INCOME -> MaterialTheme.accents.income
@@ -210,6 +211,7 @@ fun TransactionRow(
         transaction.category.takeIf { it.isNotBlank() && transaction.toAccountId == null },
         shortDate(occurredOn),
         statusLabel,
+        reviewIssue,
     ).joinToString(", ")
     val leading: @Composable () -> Unit = {
         Crossfade(selected, Modifier.clearAndSetSemantics {}, label = "avatar") { checked ->
@@ -239,6 +241,8 @@ fun TransactionRow(
                 }
             }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.clearAndSetSemantics {}, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            reviewIssue?.let { Text(it, style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.clearAndSetSemantics {}) }
             if (stackAmount) amount()
         }
     }
@@ -784,7 +788,8 @@ private fun utilizationColor(percent: Int) = when (utilizationLevel(percent)) {
  */
 @Composable
 fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> = emptyMap(),
-                       snackbar: SnackbarHostState? = null, demo: Boolean = false) {
+                       snackbar: SnackbarHostState? = null, demo: Boolean = false,
+                       registerNavigationGuard: (((() -> Unit) -> Boolean)?) -> Unit = {}) {
     val s by model.state.collectAsState()
     val recentSearches by model.recentSearches.collectAsState()
     val batchBusy by model.batchBusy.collectAsState()
@@ -802,12 +807,38 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
     val assignmentLocked = LocalAppLocked.current
     LaunchedEffect(assignmentLocked) { if (assignmentLocked) { assignmentMenu = false; accountDialog = false; billDialog = false; missionDialog = false } }
     val read by model.readState.collectAsState()
-    val listState = rememberLazyListState()
+    val ordinaryListState = rememberLazyListState()
+    val reviewAllState = rememberLazyListState()
+    val reviewAccountsState = rememberLazyListState()
+    val reviewDuplicatesState = rememberLazyListState()
+    val listState = if (!s.filters.needsReview) ordinaryListState else when (s.reviewFilter) {
+        ReviewFilter.ALL -> reviewAllState
+        ReviewFilter.ACCOUNTS -> reviewAccountsState
+        ReviewFilter.DUPLICATES -> reviewDuplicatesState
+    }
+    var pendingCorrectionAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun guarded(action: () -> Unit) {
+        if (batchBusy) return
+        if (model.correction?.dirty == true) pendingCorrectionAction = action
+        else { model.editCorrection(null); action() }
+    }
+    val navigationGuard = remember(model) { { action: () -> Unit ->
+        if (model.batchBusy.value) true
+        else if (model.correction?.dirty == true) { pendingCorrectionAction = action; true } else false
+    } }
+    DisposableEffect(model, registerNavigationGuard) {
+        registerNavigationGuard(navigationGuard)
+        onDispose { registerNavigationGuard(null) }
+    }
+    var confirmReviewBatch by rememberSaveable { mutableStateOf(false) }
     var selectedIds by rememberSaveable(stateSaver = IdSetSaver) { mutableStateOf<Set<Long>>(emptySet()) }
     var confirmBulkDelete by rememberSaveable { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<Transaction?>(null) }
     val selectionMode = selectedIds.isNotEmpty()
-    val selectedRows = s.rows.filter { it.id in selectedIds }
+    val selectedRows = s.rows.filter { it.id > 0 && it.id in selectedIds }
+    val selectableRows = s.rows.filter { it.id > 0 }
+    // The lazy provider must receive the same snapshot as its scroll state when an exception filter changes.
+    val visibleRows = if (selectionMode) selectableRows else s.rows
     LaunchedEffect(selectedIds) { if (selectedIds.isEmpty()) { assignmentMenu = false; accountDialog = false; billDialog = false; missionDialog = false } }
     LaunchedEffect(s.rows) { selectedIds = selectedIds.intersect(s.rows.map { it.id }.toSet()) }
     LaunchedEffect(appLabels) { model.appLabels(appLabels) }
@@ -824,6 +855,8 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None),
         isBackEnabled = s.query.isNotEmpty() && !selectionMode && searchBar.currentValue == SearchBarValue.Collapsed,
         onBackCompleted = { searchField.clearText() })
+    NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = model.correction != null,
+        onBackCompleted = { guarded { model.editCorrection(null) } })
     val searchInput = @Composable {
         SearchBarDefaults.InputField(searchField, searchBar,
             onSearch = { model.rememberSearch(searchField.text.toString()); scope.launch { searchBar.animateToCollapsed() } },
@@ -849,13 +882,12 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                     Icon(painterResource(Res.drawable.symbol_clear), contentDescription = "Cancel selection")
                 } } },
                 actions = {
-                    val allSelected = s.rows.all { it.id in selectedIds }
+                    val allSelected = selectableRows.all { it.id in selectedIds }
                     val selectLabel = if (allSelected) "Clear all" else "Select all"
                     IconTooltip(selectLabel) { IconButton(onClick = {
-                        selectedIds = if (s.rows.all { it.id in selectedIds }) selectedIds - s.rows.map { it.id }.toSet()
-                            else selectedIds + s.rows.map { it.id }
+                        selectedIds = if (allSelected) emptySet() else selectableRows.map { it.id }.toSet()
                     }) { Icon(painterResource(if (allSelected) Res.drawable.symbol_deselect else Res.drawable.symbol_select_all), selectLabel) } }
-                    IconTooltip("Confirm selected transactions") { IconButton(onClick = { model.confirmAll(selectedRows) { selectedIds = emptySet() } },
+                    IconTooltip("Confirm selected transactions") { IconButton(onClick = { guarded { confirmReviewBatch = true } },
                         enabled = !batchBusy && selectedRows.any { it.status == TransactionStatus.NEEDS_REVIEW && it.id !in s.duplicateIds }) {
                         Icon(painterResource(Res.drawable.symbol_check), contentDescription = "Confirm selected transactions")
                     } }
@@ -886,7 +918,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
             LaunchedEffect(locked) { if (locked) searchBar.animateToCollapsed() }
             if (!selectionMode && !locked) {
                 val results: @Composable ColumnScope.() -> Unit = {
-                    TransactionFiltersBar(s, appLabels, model::filter)
+                    TransactionFiltersBar(s, appLabels, { filters -> guarded { model.filter(filters) } })
                     if (searchField.text.isBlank() && s.filters.copy(hideRewards = false) == TransactionFilters()) {
                         LazyColumn(Modifier.fillMaxWidth()) {
                             item {
@@ -919,7 +951,10 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                     } else TransactionSearchResults(s, appLabels) { t ->
                         model.rememberSearch(searchField.text.toString())
                         scope.launch { searchBar.animateToCollapsed() }
-                        model.navigate("edit/${t.id}")
+                        guarded {
+                            if (s.filters.needsReview && t.inlineEligible(s.duplicateIds)) model.startCorrection(t)
+                            else model.navigate(if (t.id < 0) "draft/${-t.id}" else "edit/${t.id}")
+                        }
                     }
                 }
                 // Full screen on phones, a dropdown under the bar once the window is medium or wider.
@@ -929,12 +964,14 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
             }
         },
         snackbarHost = { if (snackbar != null) AppSnackbarHost(snackbar) },
-        floatingActionButton = { if (!selectionMode && !LocalFabInRail.current) AddTransactionFab(expanded = !listState.canScrollBackward) { model.navigate("edit/0") } }
+        floatingActionButton = { if (!selectionMode && model.correction == null && !LocalFabInRail.current) AddTransactionFab(expanded = !listState.canScrollBackward) { model.navigate("edit/0") } }
     ) { padding ->
     val searching = searchBar.currentValue == SearchBarValue.Expanded
     Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
         if (!searching) {
-            TransactionFiltersBar(s, appLabels, model::filter, Modifier.fillMaxWidth())
+            TransactionFiltersBar(s, appLabels, { filters -> guarded { model.filter(filters) } }, Modifier.fillMaxWidth())
+            if (s.filters.needsReview) ReviewFilterChips(s.reviewFilter, { filter -> guarded { model.reviewFilter(filter) } },
+                assignAccounts = if (s.accountIssueIds.any { it < 0 }) {{ guarded { model.navigate("account-review") } }} else null)
         }
         ReadErrorBanner(read.failed && read.loaded, model::retryRead, Modifier.padding(horizontal = Space.lg))
         val filtering = s.filters != TransactionFilters()
@@ -956,20 +993,31 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
             val stackAmount = maxWidth < TransactionRowStackWidth
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = Space.lg), state = listState,
                 contentPadding = PaddingValues(bottom = FAB_CLEARANCE)) {
-                items(s.rows, key = { it.id }) { t ->
-                    val toggle = { selectedIds = if (t.id in selectedIds) selectedIds - t.id else selectedIds + t.id }
+                items(visibleRows, key = { it.id }) { t ->
+                    val toggle = { if (t.id > 0) selectedIds = if (t.id in selectedIds) selectedIds - t.id else selectedIds + t.id }
+                    val open = { guarded {
+                        if (s.filters.needsReview && t.inlineEligible(s.duplicateIds)) model.startCorrection(t)
+                        else model.navigate(if (t.id < 0) "draft/${-t.id}" else "edit/${t.id}")
+                    } }
                     val row: @Composable (Modifier) -> Unit = { rowModifier ->
                         TransactionRow(
-                            t, appLabels, { model.navigate("edit/${t.id}") },
-                            confirm = if (t.status == TransactionStatus.NEEDS_REVIEW && t.id !in s.duplicateIds) { { model.confirm(t) } } else null,
+                            t, appLabels, open,
+                            confirm = if (t.id > 0 && t.status == TransactionStatus.NEEDS_REVIEW && t.id !in s.duplicateIds) { { guarded { model.confirm(t) } } } else null,
                             modifier = rowModifier.clip(RoundedCornerShape(rowCorner)), stackAmount = stackAmount,
                             accountNames = s.accountNames, accountIcons = s.accountIcons, selectionMode = selectionMode,
                             selected = t.id in selectedIds,
                             onToggleSelection = toggle,
-                            onLongClick = { selectedIds = selectedIds + t.id },
+                            onLongClick = if (t.id > 0) { { guarded { selectedIds = selectedIds + t.id } } } else null,
+                            trailingAction = if (t.id < 0) {{ IconTooltip("Discard draft") {
+                                IconButton(enabled = !batchBusy, onClick = { guarded { deleteTarget = t } }) {
+                                    Icon(painterResource(Res.drawable.symbol_delete), "Discard ${t.title}", tint = MaterialTheme.colorScheme.error)
+                                }
+                            } }} else null,
+                            reviewIssue = if (s.filters.needsReview) listOfNotNull("Check account".takeIf { t.id in s.accountIssueIds },
+                                "Possible duplicate · Review group".takeIf { t.id in s.duplicateIds }).joinToString(" · ").ifEmpty { null } else null,
                         )
                     }
-                    if (selectionMode) {
+                    if (selectionMode || t.id < 0 || model.correction?.id == t.id) {
                         row(Modifier.animateItem())
                     } else {
                         val dismissState = rememberSwipeToDismissBoxState(positionalThreshold = { it * SWIPE_THRESHOLD })
@@ -986,8 +1034,8 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                                     // Reset before confirmation removes the swipe anchor from this row.
                                     dismissState.reset()
                                     when (direction) {
-                                        SwipeToDismissBoxValue.StartToEnd -> model.confirm(t)
-                                        SwipeToDismissBoxValue.EndToStart -> deleteTarget = t
+                                        SwipeToDismissBoxValue.StartToEnd -> guarded { model.confirm(t) }
+                                        SwipeToDismissBoxValue.EndToStart -> guarded { deleteTarget = t }
                                         SwipeToDismissBoxValue.Settled -> Unit
                                     }
                                 }
@@ -995,21 +1043,37 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                             modifier = Modifier.animateItem().semantics {
                                 customActions = buildList {
                                     if (t.id in s.duplicateIds)
-                                        add(CustomAccessibilityAction("Review duplicate group") { model.navigate("edit/${t.id}"); true })
+                                        add(CustomAccessibilityAction("Review duplicate group") { open(); true })
                                     else if (t.status == TransactionStatus.NEEDS_REVIEW)
-                                        add(CustomAccessibilityAction("Confirm transaction") { model.confirm(t); true })
-                                    add(CustomAccessibilityAction("Delete transaction") { deleteTarget = t; true })
+                                        add(CustomAccessibilityAction("Confirm transaction") { guarded { model.confirm(t) }; true })
+                                    add(CustomAccessibilityAction("Delete transaction") { guarded { deleteTarget = t }; true })
                                 }
                             },
                             backgroundContent = { SwipeActionBackground(dismissState) },
                             content = { row(Modifier) },
                         )
                     }
+                    model.correction?.takeIf { it.id == t.id }?.let { edit ->
+                        InlineCorrectionForm(edit, bulkAccounts, bulkCategories, t, batchBusy, model::editCorrection,
+                            model::saveCorrection, { guarded { model.editCorrection(null) } },
+                            { guarded { model.navigate(if (t.id < 0) "draft/${-t.id}" else "edit/${t.id}") } })
+                    }
                 }
             }
             }
         }
     }
+    }
+    if (pendingCorrectionAction != null) AlertDialog(onDismissRequest = { pendingCorrectionAction = null },
+        title = { Text("Discard corrections?") }, text = { Text("Your unsaved corrections will be lost. Saved transactions stay unchanged.") },
+        confirmButton = { TextButton(onClick = {
+            val action = pendingCorrectionAction; pendingCorrectionAction = null; model.editCorrection(null); action?.invoke()
+        }) { Text("Discard") } }, dismissButton = { TextButton(onClick = { pendingCorrectionAction = null }) { Text("Keep editing") } })
+    if (confirmReviewBatch) {
+        val batch = reviewBatch(selectedRows, s.duplicateIds)
+        ReviewBatchDialog(batch, batchBusy, { confirmReviewBatch = false }) {
+            model.confirmAll(batch.eligible) { confirmReviewBatch = false; selectedIds = emptySet() }
+        }
     }
     if (accountDialog) ReviewAccountDialog(bulkAccounts, batchBusy,
         "Assigns an account to ${transactionCount(selectedRows.count { it.status == TransactionStatus.NEEDS_REVIEW && it.type != TransactionType.TRANSFER })} still in review. They stay in review. Transfers and confirmed transactions are skipped.",
@@ -1088,8 +1152,8 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
     }
     deleteTarget?.let { target -> AlertDialog(
         onDismissRequest = { deleteTarget = null },
-        title = { Text("Delete transaction?") },
-        text = { Text("You can undo this immediately after deleting.") },
+        title = { Text(if (target.id < 0) "Discard draft?" else "Delete transaction?") },
+        text = { Text(if (target.id < 0) "This action cannot be undone." else "You can undo this immediately after deleting.") },
         confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { deleteTarget = null; model.delete(target) }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Cancel") } },
     ) }

@@ -12,6 +12,8 @@ import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.model.Transaction
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.TransactionType
+import ph.notifly.domain.model.CapturedDraft
+import ph.notifly.domain.repository.LedgerRepository
 import ph.notifly.domain.repository.TransactionRepository
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.test.*
@@ -105,7 +107,10 @@ class ScreenComputationTest {
         val rows = performanceRows()
         val demo = DemoTransactions(rows)
         val repository = ObservedTransactions(demo)
-        val model = TransactionsModel(repository, DemoLedger(demo), computeDispatcher = StandardTestDispatcher(testScheduler))
+        val ledger = object : LedgerRepository by DemoLedger(demo) {
+            override fun observeDrafts() = flowOf(emptyList<CapturedDraft>())
+        }
+        val model = TransactionsModel(repository, ledger, computeDispatcher = StandardTestDispatcher(testScheduler))
         val collect = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.state.collect() }
         try {
             runCurrent()
