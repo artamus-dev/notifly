@@ -14,6 +14,8 @@ import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import kotlin.time.Instant
+import ph.notifly.domain.model.LedgerSummary
 
 /** Count archive bytes as well as decompressed entry sizes, including skips in legacy ZIP parsing. */
 internal fun boundedBackupInput(input: InputStream, maximum: Long): InputStream = object : InputStream() {
@@ -35,6 +37,13 @@ object AppBackup {
     private const val PREFERENCES_ENTRY = "preferences.txt"
     private const val MAX_DATABASE_BYTES = 512L * 1024 * 1024
     private const val MAX_PREFERENCES_BYTES = 256L * 1024
+    private const val MAX_ARCHIVE_BYTES = MAX_DATABASE_BYTES + MAX_PREFERENCES_BYTES + 2 * 1024 * 1024
+    private const val STAGED_PREFIX = "restore-"
+    private val stagedName = Regex("restore-\\d+\\.db(-wal|-shm|-journal)?")
+    private val discard = object : OutputStream() {
+        override fun write(value: Int) {}
+        override fun write(bytes: ByteArray, offset: Int, length: Int) {}
+    }
 
     fun export(context: Context, preferences: String, output: OutputStream, password: CharArray) = output.use {
         val snapshot = File(context.cacheDir, "backup-${System.nanoTime()}.db")
@@ -60,18 +69,43 @@ object AppBackup {
         } finally { portableKey.fill(0); EncryptedDatabase.delete(snapshot) }
     }
 
-    class Staged internal constructor(internal val database: File, val preferences: String)
+    /**
+     * Reads a saved backup through its required final chunk. Throws unless every chunk authenticates under
+     * [password] and nothing follows, so a truncated or altered file is never reported as a backup.
+     */
+    fun verify(input: InputStream, password: CharArray) = input.use { raw ->
+        BackupEncryption.decrypt(boundedBackupInput(raw, MAX_ARCHIVE_BYTES), password).use { it.copyCapped(discard, MAX_ARCHIVE_BYTES) }
+    }
+
+    suspend fun summary(database: AppDatabase): LedgerSummary = database.useReaderConnection { connection ->
+        connection.usePrepared("SELECT (SELECT COUNT(*) FROM transactions), (SELECT COUNT(*) FROM accounts), " +
+            "(SELECT MIN(createdAtMillis) FROM transactions), (SELECT MAX(createdAtMillis) FROM transactions)") { row ->
+            row.step()
+            fun instant(column: Int) = if (row.isNull(column)) null else Instant.fromEpochMilliseconds(row.getLong(column))
+            LedgerSummary(row.getLong(0), row.getLong(1), instant(2), instant(3))
+        }
+    }
+
+    /**
+     * Deletes staged restore copies a killed process left behind. Call once at process start, before any
+     * restore can stage: a later call could delete a copy another open preview still owns.
+     */
+    fun clearAbandoned(context: Context) {
+        context.getDatabasePath(DATABASE_NAME).parentFile?.listFiles { file -> stagedName.matches(file.name) }?.forEach { it.delete() }
+    }
+
+    class Staged internal constructor(internal val database: File, val preferences: String, val summary: LedgerSummary)
 
     /** Legacy plaintext ZIPs are accepted only when the user explicitly selects that mode. */
     suspend fun stage(context: Context, input: InputStream, password: CharArray, legacy: Boolean = false): Staged {
         val portable = File.createTempFile("restore-input-", ".db", context.cacheDir)
-        val staged = context.getDatabasePath("restore-${System.nanoTime()}.db")
+        val staged = context.getDatabasePath("$STAGED_PREFIX${System.nanoTime()}.db")
         val portableKey = if (legacy) byteArrayOf() else BackupEncryption.databasePassword(password)
         try {
             var preferences: String? = null
             val names = mutableSetOf<String>()
             input.use { raw ->
-                val bounded = boundedBackupInput(raw, MAX_DATABASE_BYTES + MAX_PREFERENCES_BYTES + 2 * 1024 * 1024)
+                val bounded = boundedBackupInput(raw, MAX_ARCHIVE_BYTES)
                 val decoded = if (legacy) bounded else BackupEncryption.decrypt(bounded, password)
                 decoded.use { authenticated ->
                     val zip = ZipInputStream(authenticated)
@@ -87,8 +121,7 @@ object AppBackup {
                         }
                         require(names == setOf(DATABASE_ENTRY, PREFERENCES_ENTRY)) { "Not a Notifly backup" }
                         // Verify the required final authentication chunk before opening any supplied SQLite file.
-                        authenticated.copyCapped(object : OutputStream() { override fun write(value: Int) {}
-                            override fun write(bytes: ByteArray, offset: Int, length: Int) {} }, 1024L * 1024)
+                        authenticated.copyCapped(discard, 1024L * 1024)
                     } finally { zip.close() }
                 }
             }
@@ -104,14 +137,13 @@ object AppBackup {
                 connection.execSQL("DROP TABLE IF EXISTS room_master_table") // mobsf-ignore: android_kotlin_sql_raw_query
             }
             val room = getRoomDatabase(Room.databaseBuilder<AppDatabase>(context.applicationContext, portable.path), sourceDriver)
-            try { room.useReaderConnection { it.usePrepared("SELECT COUNT(*) FROM transactions") { it.step() } } }
-            finally { room.close() }
+            val summary = try { summary(room) } finally { room.close() }
             // Rewrap the portable database with this installation's random key. No plaintext intermediate.
             EncryptedDatabase.driver(portableKey).open(portable.path).use { source ->
                 EncryptedDatabase.export(source, staged, StorageEncryption(context).databasePassword())
             }
             EncryptedDatabase.driver(context).open(staged.path).use { EncryptedDatabase.verify(it) }
-            return Staged(staged, checkNotNull(preferences))
+            return Staged(staged, checkNotNull(preferences), summary)
         } catch (e: Throwable) {
             EncryptedDatabase.delete(staged)
             throw e

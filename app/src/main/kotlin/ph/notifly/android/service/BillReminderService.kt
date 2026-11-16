@@ -30,6 +30,8 @@ import ph.notifly.domain.repository.LedgerRepository
 import ph.notifly.domain.repository.AllowListRepository
 import ph.notifly.domain.source.TransactionSource
 import ph.notifly.ui.RoutineNotificationKind
+import ph.notifly.ui.BACKUP_STALE_DAYS
+import ph.notifly.ui.backupStatus
 import ph.notifly.ui.routineNotification
 import ph.notifly.ui.money
 import kotlin.time.Clock
@@ -81,6 +83,7 @@ class BillReminderService : JobService() {
         val now = Clock.System.now()
         val zone = TimeZone.currentSystemDefault()
         val today = now.toLocalDateTime(zone).date
+        if (settings.backupReminders && reminderSlotPassed(now, zone)) checkBackupReminder(now)
         if ((settings.reviewReminders || settings.budgetAlerts || settings.weeklySummary) &&
             reminderSlotPassed(now, zone, settings.minuteOfDay / 60, settings.minuteOfDay % 60) &&
             preferences.routineNotificationSent.first() != today.toString()) {
@@ -146,6 +149,22 @@ class BillReminderService : JobService() {
         }
     }
 
+    /** One reminder per stale period: a verified backup re-arms it, and it never names amounts, counts or dates. */
+    private suspend fun checkBackupReminder(now: kotlin.time.Instant) {
+        val last = preferences.lastBackup.first()
+        val sent = preferences.backupReminderSent.first()
+        if (last == null && sent) return
+        // shortcut: loads every transaction for one timestamp, only while no backup exists and no reminder was sent; add a MIN query if it shows in profiles.
+        val firstAdded = if (last == null) transactions.observeAll().first().minOfOrNull { it.createdAt } else null
+        if (backupStatus(last, firstAdded, now)?.stale != true) {
+            getSystemService(NotificationManager::class.java).cancel(NotificationChannelType.BACKUP.id, BACKUP_NOTIFICATION_ID)
+        } else if (!sent && postReminder(this, BACKUP_NOTIFICATION_ID,
+                "No backup in $BACKUP_STALE_DAYS days", "Open Settings to save an encrypted backup file.",
+                "Notifly has a reminder", "settings", NotificationChannelType.BACKUP)) {
+            preferences.setBackupReminderSent(true)
+        }
+    }
+
     /** Cancels current reminder work and requests rescheduling by returning true. */
     override fun onStopJob(params: JobParameters): Boolean { job?.cancel(); return true }
     /** Cancels all service coroutine work before destruction. */
@@ -159,6 +178,7 @@ class BillReminderService : JobService() {
         const val TEST_NOTIFICATION_ID = Int.MAX_VALUE
         private const val ROUTINE_NOTIFICATION_ID = -10
         private const val CAPTURE_NOTIFICATION_ID = -11
+        private const val BACKUP_NOTIFICATION_ID = -12
 
         private fun channelFor(kind: RoutineNotificationKind) = when (kind) {
             RoutineNotificationKind.REVIEW -> NotificationChannelType.REVIEW

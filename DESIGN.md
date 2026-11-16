@@ -320,7 +320,11 @@ Mission details offer **Remove from mission** on explicitly linked Counted and I
 **The Mission Feedback Rule.** The assignment dialog separates the eligible transaction count (titleMedium), skipped-row explanation and confirmation reminder (onSurfaceVariant body text). Keep its content scrollable and its actions available at large text sizes. Adding a pending transaction leaves it in review. Removal controls use the error role, retain accessible action labels and Material disabled states, and offer Undo through the existing snackbar. Detail rows reuse TransactionRow's narrow-width amount stacking rather than introducing another row layout.
 
 ### Backup and restore
-While backup or restore is busy, disable both actions and show the Material 3 Expressive morphing LoadingIndicator (48dp bounds, 38dp shape, primary). Keep the existing restore confirmation and accessible working description.
+While backup or restore is busy, disable both actions and show the Material 3 Expressive morphing LoadingIndicator (48dp bounds, 38dp shape, primary). Keep the accessible working description.
+
+**The Backup Age Rule.** The Back up all data row leads its supporting text with the age of the last verified backup ("Last backup 12 days ago.") or "No backup yet." once any transaction exists. After 30 days the text turns to the error role, says what to do, and gains a trailing info icon; the state is never color-only. Unverified saves are failures, never "unverified backups".
+
+**The Restore Preview Rule.** Restore asks for the file and password first, then shows one "Replace all data?" dialog: Backup file and This device, each with transaction and account counts and a last-added date, never amounts. Warnings appear only when true (backup older than the device, server sync will disconnect) as error-role text with an icon. "Replace all data" uses the error role; Cancel changes nothing. Keep the content scrollable at large text sizes.
 
 ### Year in review
 

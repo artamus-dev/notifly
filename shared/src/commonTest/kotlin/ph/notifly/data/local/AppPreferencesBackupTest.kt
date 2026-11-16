@@ -42,4 +42,22 @@ class AppPreferencesBackupTest {
         assertFails { prefs.restore("palette=${Base64.encode("Ube".encodeToByteArray())}\nhide_amounts=${Base64.encode("maybe".encodeToByteArray())}") }
         assertEquals(NotiflyPalette.Evergreen, prefs.palette.first())
     }
+
+    @Test fun lastBackupStaysOnTheDeviceWhileTheReminderChoiceTravels() = runTest {
+        val at = kotlin.time.Instant.fromEpochMilliseconds(1_700_000_000_000)
+        val source = AppPreferences(store())
+        source.setBackupReminders(true)
+        source.setBackupReminderSent(true)
+        source.setLastBackup(at)
+        assertFalse(source.backupReminderSent.first(), "A new backup re-arms the reminder")
+        val backup = source.backup()
+        assertFalse("last_verified_backup" in backup)
+
+        val target = AppPreferences(store())
+        val earlier = kotlin.time.Instant.fromEpochMilliseconds(1_600_000_000_000)
+        target.setLastBackup(earlier)
+        target.restore(backup)
+        assertEquals(earlier, target.lastBackup.first())
+        assertTrue(target.notificationSettings.first().backupReminders)
+    }
 }

@@ -2,7 +2,7 @@
 
 **Effective date:** [DATE OF PUBLICATION]
 
-**Last updated:** 12 November 2026
+**Last updated:** 17 November 2026
 
 **Personal information controller:** [DEVELOPER'S LEGAL NAME], an independent app
 developer in the Philippines
@@ -217,7 +217,9 @@ is not backed up; the crash-report preference is included.
 
 New backup files use authenticated AES-256-GCM encryption with a separate
 password of at least 12 characters. Keep this password separately; it cannot be
-recovered. Older unencrypted backups require an explicit legacy-restore choice.
+recovered. Notifly keeps the time of your last verified backup on the device to
+show its age and, if you turn on backup reminders, to remind you after 30 days.
+That time is not included in backup files and is not sent anywhere. Older unencrypted backups require an explicit legacy-restore choice.
 **CSV exports are not encrypted** and are labeled as readable files. Exports and
 restores require a fresh app PIN check when a PIN is set. Files are saved to the
 location you choose. If you select cloud storage or share a file with another app or

@@ -57,7 +57,7 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 
 **Cause:** A restored database rolls back the change-id sequence the server relies on, so `AppBackup.replace` deletes the sync credential (`AndroidServerSync.forgetCredential`). The old device's rows stay on the server.
 
-**Workaround:** Pair again. On a managed server, the shared ledger keeps the old primary's data until the server supports reassigning the primary.
+**Workaround:** Pair again; the restore preview warns before anything is replaced. On a managed server, the shared ledger keeps the old primary's data until the server supports reassigning the primary.
 
 ### KI-042: Self-hosted sync does not download server-side entries
 

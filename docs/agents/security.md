@@ -56,6 +56,14 @@ that enforces it. Each line gives the control, where it lives, and why it exists
   before SQLite opens a new-format backup. It rejects newer schema versions, triggers and views, and drops
   `room_master_table` so Room validates the full schema rather than trusting a matching
   identity hash. A backup file is untrusted input.
+- A save counts only after `AppBackup.verify` reads the written document back through its final
+  authenticated chunk with the same password. Any failure deletes the document where the provider
+  allows it and records nothing. `lastBackup` is a device-local preference outside the `backup*`
+  lists, so a restore cannot forge or reset backup age.
+- Restore stages and validates first, then shows `RestorePreview` (counts and last-added dates only,
+  no amounts) after the PIN check. Nothing is replaced until the person confirms; cancel, dismissal
+  or leaving the screen discards the staged copy, and `AppBackup.clearAbandoned` removes copies a
+  killed process left behind, once at process start before any restore can stage.
 - `AppPreferences.restore` writes only the keys in the `backup*` lists. PIN, salt and lock keys
   are ignored, so a crafted backup can't set or clear the app lock.
 - The manifest sets `allowBackup="false"` and uses `data_extraction_rules`, so cloud and device

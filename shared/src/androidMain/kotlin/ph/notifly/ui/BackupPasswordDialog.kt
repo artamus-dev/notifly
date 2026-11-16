@@ -17,8 +17,8 @@ internal fun BackupPasswordDialog(exporting: Boolean, onDismiss: () -> Unit, onC
         title = { Text(if (exporting) "Encrypt backup" else "Unlock backup") },
         text = { Column {
             ProtectSensitiveWindow()
-            Text(if (exporting) "Use a separate password of 12 to 128 characters. You will need it to restore this backup; it cannot be recovered."
-                else "Enter the password used when this backup was created.")
+            Text(if (exporting) "Use a separate password of 12 to 128 characters. You need it to restore this backup on any device, and it cannot be recovered."
+                else "Enter the password used when this backup was created. You see what the file holds before anything is replaced.")
             OutlinedSecureTextField(password, label = { Text("Backup password") }, isError = lengthError,
                 supportingText = { Text(if (lengthError) "Use 12 to 128 characters." else "12 to 128 characters") })
             if (exporting) OutlinedSecureTextField(confirmation, label = { Text("Confirm password") }, isError = mismatch,

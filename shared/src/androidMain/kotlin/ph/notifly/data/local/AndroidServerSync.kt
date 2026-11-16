@@ -222,6 +222,9 @@ class AndroidServerSync(private val context: Context, private val database: AppD
         private const val CREDENTIAL_FILE = "server-connection.v2"
         private const val LEGACY_CREDENTIAL_FILE = "server-connection.v1"
 
+        internal fun isPaired(context: Context) =
+            listOf(CREDENTIAL_FILE, LEGACY_CREDENTIAL_FILE).any { File(context.noBackupFilesDir, it).exists() }
+
         /** A restored database rolls back change ids, so the device identity must not survive it. */
         internal fun forgetCredential(context: Context) {
             AtomicFile(File(context.noBackupFilesDir, CREDENTIAL_FILE)).delete()

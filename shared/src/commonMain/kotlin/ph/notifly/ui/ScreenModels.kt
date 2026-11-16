@@ -1251,6 +1251,7 @@ class SettingsModel(private val preferences: AppPreferences, private val accurat
     fun captureAlerts(value: Boolean) = work { preferences.setCaptureAlerts(value) }
     fun budgetAlerts(value: Boolean) = work { preferences.setBudgetAlerts(value) }
     fun weeklySummary(value: Boolean) = work { preferences.setWeeklySummary(value) }
+    fun backupReminders(value: Boolean) = work { preferences.setBackupReminders(value) }
     fun notificationTime(value: Int) = work { preferences.setNotificationTime(value) }
     fun budgetAlertPercent(value: Int) = work { preferences.setBudgetAlertPercent(value) }
     fun summaryDay(value: Int) = work { preferences.setSummaryDay(value) }
