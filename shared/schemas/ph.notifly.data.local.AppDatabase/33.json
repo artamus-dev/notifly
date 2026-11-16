@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 33,
-    "identityHash": "afe179891e60be5d9b5b5c1e8de15743",
+    "identityHash": "e2a3cb018d3199252b20765ddc14a777",
     "entities": [
       {
         "tableName": "transactions",
@@ -1626,7 +1626,7 @@
       },
       {
         "tableName": "merchant_rules",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `pattern` TEXT NOT NULL, `match` TEXT NOT NULL, `type` TEXT NOT NULL, `categoryId` INTEGER NOT NULL, `source` TEXT NOT NULL, `enabled` INTEGER NOT NULL, `settled` INTEGER NOT NULL, `candidateId` INTEGER, `streak` INTEGER NOT NULL, `learnedAtMillis` INTEGER, `accountId` INTEGER, `sourceApp` TEXT)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `pattern` TEXT NOT NULL, `match` TEXT NOT NULL, `type` TEXT NOT NULL, `categoryId` INTEGER NOT NULL, `source` TEXT NOT NULL, `enabled` INTEGER NOT NULL, `settled` INTEGER NOT NULL, `candidateId` INTEGER, `streak` INTEGER NOT NULL, `learnedAtMillis` INTEGER, `accountId` INTEGER, `sourceApp` TEXT NOT NULL DEFAULT '')",
         "fields": [
           {
             "fieldPath": "id",
@@ -1700,7 +1700,9 @@
           {
             "fieldPath": "sourceApp",
             "columnName": "sourceApp",
-            "affinity": "TEXT"
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
           }
         ],
         "primaryKey": {
@@ -1711,22 +1713,23 @@
         },
         "indices": [
           {
-            "name": "index_merchant_rules_pattern_match_type",
+            "name": "index_merchant_rules_pattern_match_type_sourceApp",
             "unique": true,
             "columnNames": [
               "pattern",
               "match",
-              "type"
+              "type",
+              "sourceApp"
             ],
             "orders": [],
-            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_merchant_rules_pattern_match_type` ON `${TABLE_NAME}` (`pattern`, `match`, `type`)"
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_merchant_rules_pattern_match_type_sourceApp` ON `${TABLE_NAME}` (`pattern`, `match`, `type`, `sourceApp`)"
           }
         ]
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'afe179891e60be5d9b5b5c1e8de15743')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'e2a3cb018d3199252b20765ddc14a777')"
     ]
   }
 }

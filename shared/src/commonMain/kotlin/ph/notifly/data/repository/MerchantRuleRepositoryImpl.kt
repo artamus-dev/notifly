@@ -36,7 +36,7 @@ class MerchantRuleRepositoryImpl(
             require(rule.accountId == stored?.accountId && rule.sourceApp == stored.sourceApp ||
                 rule.accountId in dao.linkedAccountIds(rule.sourceApp!!)) { "Choose an account linked to this app." }
         }
-        // REPLACE also removes another row with the same pattern, match and type, so a hand-set rule takes over.
+        // REPLACE also removes another row with the same pattern, match, type and app, so a hand-set rule takes over.
         return dao.putMerchantRule(rule.toEntity())
     }
 

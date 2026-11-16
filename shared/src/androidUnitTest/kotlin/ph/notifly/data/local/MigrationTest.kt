@@ -100,7 +100,8 @@ class MigrationTest {
             val rule = db.transactionDao().merchantRules("EXPENSE").single()
             assertEquals("[test] fuel", rule.pattern)
             assertNull(rule.accountId)
-            assertNull(rule.sourceApp)
+            assertEquals("", rule.sourceApp)
+            assertNull(rule.toDomain().sourceApp)
         } finally { db.close(); context.deleteDatabase(name) }
     }
 

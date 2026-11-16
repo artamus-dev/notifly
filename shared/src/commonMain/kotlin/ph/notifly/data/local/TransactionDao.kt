@@ -105,7 +105,7 @@ interface TransactionDao {
 
     @Query("SELECT * FROM merchant_rules") fun observeMerchantRules(): Flow<List<MerchantRuleEntity>>
     @Query("SELECT * FROM merchant_rules WHERE type = :type") suspend fun merchantRules(type: String): List<MerchantRuleEntity>
-    @Query("SELECT * FROM merchant_rules WHERE pattern = :pattern AND `match` = :match AND type = :type")
+    @Query("SELECT * FROM merchant_rules WHERE pattern = :pattern AND `match` = :match AND type = :type AND sourceApp = ''")
     suspend fun merchantRule(pattern: String, match: String, type: String): MerchantRuleEntity?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putMerchantRule(rule: MerchantRuleEntity): Long
     @Query("DELETE FROM merchant_rules WHERE id = :id") suspend fun deleteMerchantRule(id: Long)

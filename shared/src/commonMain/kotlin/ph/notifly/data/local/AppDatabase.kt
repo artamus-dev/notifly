@@ -37,7 +37,10 @@ val databaseMigrations = arrayOf(
         /** Lets a hand-set merchant rule name an account for one app; existing rules name none. Database errors propagate. */
         override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
             connection.prepare("ALTER TABLE merchant_rules ADD COLUMN accountId INTEGER").use { it.step() }
-            connection.prepare("ALTER TABLE merchant_rules ADD COLUMN sourceApp TEXT").use { it.step() }
+            connection.prepare("ALTER TABLE merchant_rules ADD COLUMN sourceApp TEXT NOT NULL DEFAULT ''").use { it.step() }
+            // One rule per merchant and app, so the same merchant can name a different account in each app.
+            connection.prepare("DROP INDEX IF EXISTS `index_merchant_rules_pattern_match_type`").use { it.step() }
+            connection.prepare("CREATE UNIQUE INDEX IF NOT EXISTS `index_merchant_rules_pattern_match_type_sourceApp` ON `merchant_rules` (`pattern`, `match`, `type`, `sourceApp`)").use { it.step() }
         }
     },
     object : androidx.room.migration.Migration(31, 32) {

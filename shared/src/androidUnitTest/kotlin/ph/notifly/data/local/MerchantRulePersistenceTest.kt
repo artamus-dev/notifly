@@ -45,12 +45,12 @@ class MerchantRulePersistenceTest {
             source = MerchantRuleSource.LEARNED, settled = true, candidateId = category.id, streak = 2, learnedAtMillis = 1)
 
     private suspend fun capture(f: Fixture, title: String, type: String, amountMinor: Long, fingerprint: String,
-        accountId: Long? = 1, accountHint: String? = null) {
+        accountId: Long? = 1, accountHint: String? = null, sourceApp: String = "test.app") {
         f.db.rawCaptureDao().recordDraft(
             RawCaptureEntity(sourceApp = "Sample App", capturedAtMillis = 1_000, body = null, result = "PARSED",
                 matchedAmount = null, matchedDirection = null, reason = "Parsed", fingerprint = fingerprint),
             CapturedDraftEntity(captureId = null, title = title, amountMinor = amountMinor, type = type,
-                inbound = type == "INCOME", occurredAtMillis = 1_000, sourceApp = "test.app", accountId = accountId, toAccountId = null, accountHint = accountHint))
+                inbound = type == "INCOME", occurredAtMillis = 1_000, sourceApp = sourceApp, accountId = accountId, toAccountId = null, accountHint = accountHint))
     }
 
     @Test fun twoConfirmationsSettleOneLearnedRuleAndOneLeavesAHiddenCandidate() = runTest {
@@ -246,6 +246,23 @@ class MerchantRulePersistenceTest {
             assertFailsWith<IllegalArgumentException> { repository.save(accountRule(f, 2).copy(sourceApp = null)) }
             repository.save(accountRule(f, 2))
             assertEquals(2L, f.db.transactionDao().merchantRules("EXPENSE").single().accountId)
+        }
+    }
+
+    @Test fun oneMerchantCanNameADifferentAccountInEachApp() = runTest {
+        withFixture { f ->
+            linkTestApp(f)
+            f.db.allowedAppDao().upsert(AllowedAppEntity("other.app", "Other App", "Bank", listening = true, finance = true))
+            f.db.ledgerDao().saveAccount(ph.notifly.domain.model.Account(3, "Other Bank", ph.notifly.domain.model.AccountType.BANK,
+                linkedApps = setOf("other.app")))
+            val repository = MerchantRuleRepositoryImpl(f.db.transactionDao())
+            repository.save(accountRule(f, 2))
+            repository.save(accountRule(f, 3).copy(sourceApp = "other.app"))
+            assertEquals(setOf(2L, 3L), f.db.transactionDao().merchantRules("EXPENSE").mapNotNull { it.accountId }.toSet())
+            capture(f, "Sample Diner", "EXPENSE", 1_000, "from-test", accountId = null)
+            capture(f, "Sample Diner", "EXPENSE", 2_000, "from-other", accountId = null, sourceApp = "other.app")
+            val byAmount = f.db.transactionDao().observeAll().first().associate { it.amountMinor to it.accountId }
+            assertEquals(mapOf(1_000L to 2L, 2_000L to 3L), byAmount)
         }
     }
 }
