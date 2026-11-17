@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 
 package ph.notifly.ui
 
@@ -41,7 +41,7 @@ internal fun AccountSheet(account: AccountBalance, rows: List<Transaction>, acco
                           hidden: Boolean, loaded: Boolean, split: CardDebtSplit? = null,
                           statements: List<StatementStatus> = emptyList(), unbilledMinor: Long = 0, today: LocalDate? = null,
                           estimateOn: (LocalDate) -> Long? = { null }, saveStatement: (CardStatement, done: (saved: Boolean) -> Unit) -> Unit = { _, done -> done(false) },
-                          deleteStatement: (CardStatement) -> Unit = {}, dismiss: () -> Unit, open: (Transaction) -> Unit,
+                          deleteStatement: (CardStatement) -> Unit = {}, payCard: ((amountMinor: Long?) -> Unit)? = null, dismiss: () -> Unit, open: (Transaction) -> Unit,
                           confirm: (Transaction) -> Unit, details: () -> Unit,
                           batchBusy: Boolean = false, deleteReview: (Set<Long>, () -> Unit) -> Unit,
                           adjust: (targetMinor: Long, record: Boolean) -> Unit, reset: () -> Unit,
@@ -99,7 +99,11 @@ internal fun AccountSheet(account: AccountBalance, rows: List<Transaction>, acco
                     split?.takeIf { statements.none { s -> s.current } }?.let { CardDebtBreakdown(it, account.creditUtilizationPercent, hidden) }
                     if (account.account.excludedFromBalance) Text("Locked · not counted in your Home balance",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(Modifier.padding(top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    FlowRow(Modifier.padding(top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        if (card && payCard != null) FilledTonalButton(onClick = {
+                            val stillDue = statements.firstOrNull { it.current }?.stillDueMinor ?: 0L
+                            payCard(stillDue.takeIf { it > 0 } ?: (account.estimate - unbilledMinor).takeIf { it > 0 })
+                        }) { Text("Pay card") }
                         FilledTonalButton(onClick = { adjusting = true }) { Text("Adjust balance") }
                         OutlinedButton(onClick = details) { Text(if (card) "Edit account & limit" else "Edit account") }
                     }

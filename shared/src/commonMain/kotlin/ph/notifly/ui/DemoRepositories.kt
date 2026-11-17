@@ -467,7 +467,13 @@ class DemoBills(rows: List<Transaction> = emptyList()) : BillRepository {
     /** Returns false for a matching app (including null), case-insensitive name, and start date; otherwise saves with a new ID. */
     override suspend fun recordDetected(bill: Bill): Boolean {
         if (bills.value.any { it.sourceApp == bill.sourceApp && it.name.equals(bill.name, true) && it.startsOn == bill.startsOn }) return false
+        if (bill.sourceApp != null && bills.value.any { it.replacedByDebtId != null && it.sourceApp == bill.sourceApp && it.name.equals(bill.name, true) }) return false
         save(bill.copy(id = 0)); return true
+    }
+    override suspend fun markReplaced(id: Long, debtId: Long) {
+        val bill = byId(id)
+        require(bill != null && bill.status == TransactionStatus.CONFIRMED && bill.replacedByDebtId == null) { "This bill changed. Open it again and retry." }
+        save(bill.copy(replacedByDebtId = debtId))
     }
     /** Records an available scheduled occurrence and recomputes the contiguous settled count. */
     override suspend fun settle(billId: Long, dueOn: LocalDate, transactionId: Long?): Long {

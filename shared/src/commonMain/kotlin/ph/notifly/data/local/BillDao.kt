@@ -21,6 +21,9 @@ interface BillDao {
     /** Counts bills of any status matching the app, case-insensitive name, and start date in epoch days. */
     @Query("SELECT COUNT(*) FROM bills WHERE sourceApp = :sourceApp AND name = :name COLLATE NOCASE AND startsOnDay = :day")
     suspend fun duplicates(sourceApp: String, name: String, day: Long): Int
+    /** Counts bills from the app with the case-insensitive name that a debt replaced. */
+    @Query("SELECT COUNT(*) FROM bills WHERE replacedByDebtId IS NOT NULL AND sourceApp = :sourceApp AND name = :name COLLATE NOCASE")
+    suspend fun replacedFrom(sourceApp: String, name: String): Int
     @Upsert suspend fun upsert(bill: BillEntity): Long
     @Insert suspend fun insertPayment(payment: BillPaymentEntity): Long
     @Query("DELETE FROM bills WHERE id = :id") suspend fun delete(id: Long)
@@ -28,6 +31,8 @@ interface BillDao {
     @Query("UPDATE bills SET settled = :settled WHERE id = :id") suspend fun setSettled(id: Long, settled: Int)
     @Query("UPDATE bills SET status = 'CONFIRMED' WHERE id = :id") suspend fun markConfirmed(id: Long)
     @Query("UPDATE bills SET remindedForDay = :day WHERE id = :id") suspend fun markReminded(id: Long, day: Long)
+    @Query("UPDATE bills SET replacedByDebtId = :debtId WHERE id = :id AND replacedByDebtId IS NULL AND status = 'CONFIRMED'")
+    suspend fun markReplaced(id: Long, debtId: Long): Int
 
     /**
      * Confirms the bill or merges its amount into a matching confirmed bill, clearing the reminder marker.
@@ -55,12 +60,13 @@ interface BillDao {
 
     /**
      * Upserts the supplied row unless its nonnull app, case-insensitive name, and start date already exist.
+     * A bill replaced by a debt also counts as a duplicate for any start date.
      * Returns false for a duplicate; null app names bypass deduplication. Status is preserved; storage failures propagate.
      */
     @androidx.room.Transaction
     suspend fun recordDetected(bill: BillEntity): Boolean {
         val source = bill.sourceApp
-        if (source != null && duplicates(source, bill.name, bill.startsOnDay) > 0) return false
+        if (source != null && (duplicates(source, bill.name, bill.startsOnDay) > 0 || replacedFrom(source, bill.name) > 0)) return false
         upsert(bill)
         return true
     }

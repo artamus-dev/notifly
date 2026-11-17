@@ -28,7 +28,8 @@ interface BillRepository {
     suspend fun confirm(id: Long)
     /**
      * Stores a detected bill with a new ID, preserving the supplied status; callers provide NEEDS_REVIEW.
-     * Returns false for a duplicate app, case-insensitive name, and start date. Storage failures propagate.
+     * Returns false for a duplicate app, case-insensitive name, and start date, or when a bill from the same app
+     * with the same name (ignoring case) was replaced by a debt. Storage failures propagate.
      *
      * @throws IllegalArgumentException if the name is blank or the amount in centavos is not positive.
      */
@@ -44,4 +45,11 @@ interface BillRepository {
     suspend fun unsettle(paymentId: Long)
     /** Records the due date already notified, so reminders can suppress that occurrence; missing IDs are ignored. */
     suspend fun markReminded(id: Long, due: LocalDate)
+    /**
+     * Hides the confirmed bill behind [debtId], keeping its payment records, so it stops counting, reminding
+     * and showing. Linking its payments to the debt is the caller's job, inside the same atomic block.
+     *
+     * @throws IllegalArgumentException if the bill is missing, unconfirmed or already replaced.
+     */
+    suspend fun markReplaced(id: Long, debtId: Long)
 }

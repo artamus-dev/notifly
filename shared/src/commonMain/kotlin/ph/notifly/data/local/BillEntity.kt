@@ -27,6 +27,7 @@ data class BillEntity(
     val captureId: Long?,
     val remindedForDay: Long?,
     val createdAtMillis: Long,
+    val replacedByDebtId: Long? = null,
 )
 
 @Entity(tableName = "bill_payments", indices = [Index("billId")], foreignKeys = [
@@ -46,11 +47,11 @@ data class BillPaymentEntity(
  */
 fun BillEntity.toDomain() = Bill(id, name, amountMinor, category, accountId, LocalDate.fromEpochDays(startsOnDay),
     BillRepeat.valueOf(repeats), settled, TransactionStatus.valueOf(status), detected, sourceApp, captureId,
-    remindedForDay?.let(LocalDate::fromEpochDays), Instant.fromEpochMilliseconds(createdAtMillis))
+    remindedForDay?.let(LocalDate::fromEpochDays), Instant.fromEpochMilliseconds(createdAtMillis), replacedByDebtId)
 
 /** Encodes dates as epoch days, timestamps as epoch milliseconds, and enums by name. */
 fun Bill.toEntity() = BillEntity(id, name, amountMinor, category, accountId, startsOn.toEpochDays(), repeat.name,
-    settled, status.name, detected, sourceApp, captureId, remindedFor?.toEpochDays(), createdAt.toEpochMilliseconds())
+    settled, status.name, detected, sourceApp, captureId, remindedFor?.toEpochDays(), createdAt.toEpochMilliseconds(), replacedByDebtId)
 
 /**
  * Restores the due date from epoch days and settlement time from epoch milliseconds.

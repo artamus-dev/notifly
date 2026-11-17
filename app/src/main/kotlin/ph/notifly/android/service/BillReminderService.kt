@@ -19,10 +19,16 @@ import ph.notifly.android.MainActivity
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.diagnostics.ErrorReporter
 import ph.notifly.domain.diagnostics.ErrorSite
+import ph.notifly.domain.model.AccountType
+import ph.notifly.domain.model.CardDuePayment
+import ph.notifly.domain.model.CardOwed
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.GoalStatus
+import ph.notifly.domain.model.currentStatements
 import ph.notifly.domain.model.debtStatuses
+import ph.notifly.domain.model.duePayments
 import ph.notifly.domain.repository.BillRepository
+import ph.notifly.domain.repository.CardStatementRepository
 import ph.notifly.domain.repository.DebtRepository
 import ph.notifly.domain.repository.GoalRepository
 import ph.notifly.domain.repository.TransactionRepository
@@ -33,6 +39,7 @@ import ph.notifly.ui.RoutineNotificationKind
 import ph.notifly.ui.BACKUP_STALE_DAYS
 import ph.notifly.ui.backupStatus
 import ph.notifly.ui.routineNotification
+import ph.notifly.ui.accountBalances
 import ph.notifly.ui.money
 import kotlin.time.Clock
 
@@ -46,6 +53,7 @@ class BillReminderService : JobService() {
     private val goals: GoalRepository by inject()
     private val transactions: TransactionRepository by inject()
     private val ledger: LedgerRepository by inject()
+    private val statementRepo: CardStatementRepository by inject()
     private val apps: AllowListRepository by inject()
     private val source: TransactionSource by inject()
     private val preferences: AppPreferences by inject()
@@ -111,7 +119,7 @@ class BillReminderService : JobService() {
         }
         val lead = preferences.billReminderDays.first() ?: return
         if (!reminderSlotPassed(now, zone) || !notificationChannelEnabled(this, NotificationChannelType.DUE)) return
-        bills.observeBills().first().filter { it.status == TransactionStatus.CONFIRMED }.forEach { bill ->
+        bills.observeBills().first().filter { it.status == TransactionStatus.CONFIRMED && it.replacedByDebtId == null }.forEach { bill ->
             val due = bill.nextDue ?: return@forEach
             val days = due.toEpochDays() - today.toEpochDays()
             if (days > lead || days < 0 || bill.remindedFor == due) return@forEach
@@ -133,6 +141,21 @@ class BillReminderService : JobService() {
             if (postReminder(this, id, "${debt.name} payment due $whenText",
                 if (quiet) "Tap to record it" else "${money(due.amountMinor)} · Tap to record it",
                 "A payment is due $whenText", "debt/${debt.id}")) debts.markReminded(debt.id, due.dueOn)
+        }
+        val rows = transactions.observeAll().first()
+        val accounts = ledger.observeAccounts().first()
+        val cards = accountBalances(accounts, rows).filter { it.account.type == AccountType.CARD }.map { CardOwed(it.account, it.estimate) }
+        val statements = currentStatements(accounts, statementRepo.observeStatements().first(), rows, today, zone).values
+        val reminded = preferences.cardRemindersSent.first()
+        duePayments(emptyList(), statuses, cards, statements, today).filterIsInstance<CardDuePayment>().forEach { card ->
+            val account = card.account
+            val days = card.dueOn.toEpochDays() - today.toEpochDays()
+            if (days > lead || days < 0 || reminded[account.id] == card.dueOn) return@forEach
+            val whenText = when (days) { 0L -> "today"; 1L -> "tomorrow"; else -> "in $days days" }
+            val id = CARD_NOTIFICATION_OFFSET + account.id.toInt()
+            if (postReminder(this, id, "${account.name} payment due $whenText",
+                if (quiet) "Tap to pay it" else "${money(card.amountMinor)} ${if (card.owed) "owed" else "still due"} · Tap to pay it",
+                "A card payment is due $whenText", "bills")) preferences.markCardReminded(account.id, card.dueOn)
         }
     }
 
@@ -175,6 +198,8 @@ class BillReminderService : JobService() {
         const val CHANNEL = "reminders_v2"
         /** Keeps debt notification IDs clear of bill IDs, which share this channel. */
         const val DEBT_NOTIFICATION_OFFSET = 1 shl 30
+        /** Offsets keep bill, debt, goal and card IDs apart. */
+        const val CARD_NOTIFICATION_OFFSET = 1 shl 28
         const val TEST_NOTIFICATION_ID = Int.MAX_VALUE
         private const val ROUTINE_NOTIFICATION_ID = -10
         private const val CAPTURE_NOTIFICATION_ID = -11

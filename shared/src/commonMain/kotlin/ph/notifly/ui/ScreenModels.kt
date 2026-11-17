@@ -190,8 +190,19 @@ class HomeModel(
             unbilledByCard(debtStatuses(all.filter { it.billedToCard }, emptyList(), emptyList(), today))
         }
     } ?: flowOf(emptyMap())
-    private val billLine = (bills?.observeBills() ?: flowOf(emptyList())).combine(localToday()) { all, today ->
-        val next = upcoming(all, today).all.firstOrNull()?.let { NextBill(it.bill.name, it.bill.amountMinor, (it.dueOn.toEpochDays() - today.toEpochDays()).toInt()) }
+    private val billLine = combine(
+        combine(bills?.observeBills() ?: flowOf(emptyList()), debts?.observeDebts() ?: flowOf(emptyList()),
+            debts?.observePayments() ?: flowOf(emptyList()), statements?.observeStatements() ?: flowOf(emptyList())) { b, d, p, s ->
+            Pair(Pair(b, d), Pair(p, s))
+        },
+        combine(repository.observeAll(), ledger.observeAccounts(), localToday(), ::Triple),
+    ) { (billsAndDebts, linksAndStatements), (rows, accounts, today) ->
+        val (all, debtList) = billsAndDebts
+        val (links, statementList) = linksAndStatements
+        val cards = accountBalances(accounts, rows).filter { it.account.type == AccountType.CARD }.map { CardOwed(it.account, it.estimate) }
+        val current = currentStatements(accounts, statementList, rows, today, TimeZone.currentSystemDefault()).values
+        val next = duePayments(all, debtStatuses(debtList, links, rows, today), cards, current, today).grouped(today).all.firstOrNull()
+            ?.let { NextBill(it.name, it.amountMinor, (it.dueOn.toEpochDays() - today.toEpochDays()).toInt()) }
         next to all.count { it.status == TransactionStatus.NEEDS_REVIEW }
     }
     private val pendingOrder = MutableStateFlow<List<Long>?>(null)
@@ -963,7 +974,8 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                   /** Where unsaved fields survive process death; [savedKey] names this editor's slot when several share one handle. */
                   private val savedState: SavedStateHandle? = null, private val savedKey: String = "editor-draft",
                   private val duplicateId: Long? = null, private val categoryPreferences: AppPreferences? = null,
-                  private val rules: MerchantRuleRepository? = null) : ScreenModel() {
+                  private val rules: MerchantRuleRepository? = null,
+                  private val payingCardId: Long? = null, private val payingCardAmountMinor: Long? = null) : ScreenModel() {
     private suspend fun ruleFor(title: String, type: TransactionType, categories: List<Category>): MerchantRule? {
         val active = categories.filter { !it.archived && it.type == type }.map { it.id }.toSet()
         return (rules?.observe()?.first().orEmpty().matchFor(title, type, active) as? RuleMatch.Found)?.rule
@@ -1082,6 +1094,12 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                         val categoryId = ledger.observeCategories().first().find { it.type == type && it.name == DEBT_PAYMENTS_CATEGORY }?.id
                         mutableState.value = state.value.copy(type = type, title = debt.name, amount = amount?.takeIf { it > 0 }?.let(::amountText).orEmpty(),
                             category = DEBT_PAYMENTS_CATEGORY, categoryId = categoryId, debtId = debt.id)
+                    }
+                    if (payingCardId != null) {
+                        val card = ledger.observeAccounts().first().find { it.id == payingCardId }
+                        if (card == null || card.type != AccountType.CARD) { mutableState.value = state.value.copy(ready = false, error = "Card no longer exists."); emit(Unit); return@flow }
+                        mutableState.value = state.value.copy(type = TransactionType.TRANSFER, title = "Card payment", category = "Transfer",
+                            toAccountId = card.id, amount = payingCardAmountMinor?.takeIf { it > 0 }?.let(::amountText).orEmpty())
                     }
                     mutableState.value = state.value.copy(identifiers = t?.identifiers ?: draft?.identifiers)
                     val linkedCaptureId = captureId ?: draft?.captureId ?: t?.captureId
@@ -1279,6 +1297,8 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     mutableEvents.emit(UiEvent.Navigate("debt/$payingDebtId"))
                     // Deleting the transaction also removes its link, so Undo needs nothing else.
                     mutableEvents.emit(UiEvent.Message("Payment recorded", onUndo = { repository.delete(savedId) }))
+                } else if (payingCardId != null && s.original == null && draftId == null) {
+                    mutableEvents.emit(UiEvent.Navigate("bills"))
                 } else mutableEvents.emit(UiEvent.Navigate("transactions"))
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -1413,32 +1433,77 @@ data class BillsState(
     val accountNames: Map<Long, String> = emptyMap(),
     /** True until the saved preference arrives, so the placeholder frame never shows figures. */
     val hideAmounts: Boolean = true,
-    /** Payments still to make on debts you owe, soonest first. They stay debts: paying one records a debt payment. */
-    val debtDues: List<Pair<DebtStatus, InstallmentDue>> = emptyList(),
     val reminderDays: Int? = null,
     /** True until the saved preference arrives, so the prompt never flashes. */
     val promptDismissed: Boolean = true,
     val loaded: Boolean = false,
+    /** Every debt's status, including loans you gave and plans billed to a card. */
+    val debtStatuses: List<DebtStatus> = emptyList(),
+    /** Every card account, archived included, with what it owes by the ledger's estimate. */
+    val cards: List<CardOwed> = emptyList(),
+    val statements: List<StatementStatus> = emptyList(),
+    val goalStatuses: List<GoalStatus> = emptyList(),
 ) {
-    val due = upcoming(bills, today)
     val detected = bills.filter { it.status == TransactionStatus.NEEDS_REVIEW }
-    val summary = due.summary(today)
+    val duePayments = duePayments(bills, debtStatuses, cards, statements, today)
+    val groups = duePayments.grouped(today)
+    val dueSummary = duePayments.summary(today)
+    val attention = dueNeedingAttention(duePayments, bills, today)
+    val setAsides = plannedSetAsides(goalStatuses, today, today, today.plus(31, DateTimeUnit.DAY)).distinctBy { it.goal.id }
+    fun calendar(from: LocalDate, to: LocalDate) = dueCalendar(bills, payments, debtStatuses, cards, statements, today, from, to)
+}
+
+/** What replacing [bill] with [debt] would move: its paid occurrences' expenses. [blockedBy] names another debt an expense is already tied to. */
+data class DebtReplacement(val moving: List<Transaction>, val alreadyLinked: List<Transaction>, val blockedBy: String?, val remainingAfterMinor: Long)
+
+internal fun debtReplacement(bill: Bill, payments: List<BillPayment>, transactions: List<Transaction>, target: DebtStatus,
+    links: List<DebtPayment>, debts: List<Debt>): DebtReplacement {
+    val byId = transactions.associateBy { it.id }
+    val candidates = payments.filter { it.billId == bill.id }.mapNotNull { it.transactionId }.distinct().mapNotNull { byId[it] }
+    val linkedTo = links.associate { it.transactionId to it.debtId }
+    val debtById = debts.associateBy { it.id }
+    val moving = mutableListOf<Transaction>()
+    val already = mutableListOf<Transaction>()
+    var blockedBy: String? = null
+    for (t in candidates) {
+        val owner = linkedTo[t.id] ?: debts.firstOrNull { it.disbursementTransactionId == t.id }?.id
+        when {
+            owner == null -> moving += t
+            owner == target.debt.id -> already += t
+            else -> if (blockedBy == null) blockedBy = debtById[owner]?.name
+        }
+    }
+    val movedMinor = moving.filter { it.status == TransactionStatus.CONFIRMED }.sumOf { it.amountMinor }
+    return DebtReplacement(moving, already, blockedBy, target.remainingMinor - movedMinor)
 }
 
 enum class BillReviewAction { DELETE, CONFIRM, ACCOUNT }
 
 class BillsModel(private val bills: BillRepository, private val transactions: TransactionRepository,
-                 private val ledger: LedgerRepository, private val preferences: AppPreferences, debts: DebtRepository? = null,
-                 computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
-    private val debtDues = debts?.let { repo ->
+                 private val ledger: LedgerRepository, private val preferences: AppPreferences, private val debts: DebtRepository? = null,
+                 computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
+                 statements: CardStatementRepository? = null, goals: GoalRepository? = null) : ScreenModel() {
+    private val debtStatusFlow = debts?.let { repo ->
         combine(repo.observeDebts(), repo.observePayments(), transactions.observeAll(), localToday()) { d, p, t, today ->
-            debtPaymentsDue(debtStatuses(d, p, t, today))
+            debtStatuses(d, p, t, today)
+        }
+    } ?: flowOf(emptyList())
+    private val cardData = combine(ledger.observeAccounts(), transactions.observeAll(),
+        statements?.observeStatements() ?: flowOf(emptyList()), localToday()) { accounts, rows, list, today ->
+        val cards = accountBalances(accounts, rows).filter { it.account.type == AccountType.CARD }.map { CardOwed(it.account, it.estimate) }
+        cards to allStatementStatuses(accounts, list, rows, today, TimeZone.currentSystemDefault())
+    }
+    private val goalStatusFlow = goals?.let { repo ->
+        combine(repo.observeGoals(), repo.observeEntries(), preferences.paySchedule, localToday()) { g, e, schedule, today ->
+            g.map { GoalStatus(it, e, schedule, today) }
         }
     } ?: flowOf(emptyList())
     val state = combine(bills.observeBills(), bills.observePayments(), transactions.observeAll(), ledger.observeAccounts()) { b, p, t, a ->
         val unresolved = t.filter { it.status == TransactionStatus.DUPLICATE }.flatMap { duplicateGroup(it, t) }.map { it.id }.toSet()
         BillsState(bills = b, payments = p, transactions = t.filter { it.id !in unresolved }, accountNames = a.associate { it.id to it.name }, loaded = true)
-    }.combine(debtDues) { s, d -> s.copy(debtDues = d) }
+    }.combine(debtStatusFlow) { s, d -> s.copy(debtStatuses = d) }
+        .combine(cardData) { s, (cards, list) -> s.copy(cards = cards, statements = list) }
+        .combine(goalStatusFlow) { s, g -> s.copy(goalStatuses = g) }
         .combine(preferences.hideAmounts) { s, hide -> s.copy(hideAmounts = hide) }
         .combine(preferences.billReminderDays) { s, days -> s.copy(reminderDays = days) }
         .combine(preferences.billPromptDismissed) { s, dismissed -> s.copy(promptDismissed = dismissed) }
@@ -1532,9 +1597,48 @@ data class BillEditorState(
 
 class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepository, id: Long, prefillDue: LocalDate? = null,
                       private val savedState: SavedStateHandle? = null, private val savedKey: String = "bill-draft:$id",
-                      private val captures: CaptureRepository? = null, private val categoryPreferences: AppPreferences? = null) : ScreenModel() {
+                      private val captures: CaptureRepository? = null, private val categoryPreferences: AppPreferences? = null,
+                      private val transactions: TransactionRepository? = null, private val debts: DebtRepository? = null) : ScreenModel() {
     private val mutableState = MutableStateFlow(BillEditorState())
     val state = mutableState.asStateFlow()
+    val replaceableDebts: StateFlow<List<DebtStatus>> = run {
+        val txs = transactions
+        val repo = debts
+        if (txs == null || repo == null) flowOf(emptyList<DebtStatus>())
+        else combine(repo.observeDebts(), repo.observePayments(), txs.observeAll(), localToday()) { d, p, t, day ->
+            debtStatuses(d, p, t, day).filter { it.debt.direction == DebtDirection.I_OWE && !it.debt.billedToCard }
+                .sortedBy { it.debt.name.lowercase() }
+        }
+    }.guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private suspend fun replacementFor(bill: Bill, target: DebtStatus): DebtReplacement {
+        val repo = requireNotNull(debts) { "Loans aren't available." }
+        return debtReplacement(bill, bills.observePayments().first(), requireNotNull(transactions) { "Loans aren't available." }.observeAll().first(), target,
+            repo.observePayments().first(), repo.observeDebts().first())
+    }
+    private suspend fun targetStatus(debtId: Long): DebtStatus? {
+        val repo = debts ?: return null
+        val debt = repo.byId(debtId) ?: return null
+        return debtStatuses(listOf(debt), repo.observePayments().first(), requireNotNull(transactions) { "Loans aren't available." }.observeAll().first(), today()).single()
+    }
+    /** What replacing [bill] with the debt would move, from current data; null when the debt no longer exists. */
+    suspend fun previewReplacement(bill: Bill, debtId: Long): DebtReplacement? = targetStatus(debtId)?.let { replacementFor(bill, it) }
+    /** Links the bill's paid expenses to the debt and hides the bill, atomically. No Undo. */
+    fun replaceWithDebt(bill: Bill, debtId: Long, onDone: () -> Unit = {}) = work {
+        val repo = requireNotNull(debts) { "Loans aren't available." }
+        val txs = requireNotNull(transactions) { "Loans aren't available." }
+        var name = ""
+        txs.atomically {
+            val status = targetStatus(debtId)
+            require(status != null && status.debt.direction == DebtDirection.I_OWE && !status.debt.billedToCard) { "Choose a loan you owe that isn't billed to a card." }
+            val replacement = replacementFor(bill, status)
+            require(replacement.blockedBy == null) { "An expense on this bill is already linked to ${replacement.blockedBy}. Unlink it there first." }
+            replacement.moving.forEach { repo.link(debtId, it.id) }
+            bills.markReplaced(bill.id, debtId)
+            name = status.debt.name
+        }
+        onDone()
+        mutableEvents.emit(UiEvent.Message("${bill.name} replaced by $name"))
+    }
     private var keepDraft = true
     private fun discardSavedDraft() { keepDraft = false; savedState?.remove<SavedState>(savedKey) }
     private var explicitCategory: String? = null

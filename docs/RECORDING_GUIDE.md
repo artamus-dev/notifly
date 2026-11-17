@@ -146,7 +146,8 @@ already counted as spent.
    entering this if the card carries installment plans.
 4. Link the bank app whose notifications report this card's charges.
 
-With a due day set and debt owed, the card shows in upcoming dues on its due day.
+With a due day set and debt owed, the card shows in upcoming dues on the Bills tab,
+its calendar, the widget and Home on its due day, and sends a due reminder.
 Until you add its statement, it shows the card's current debt labeled "owed", less
 any installments [billed to the card](#a-billed-to-card-recommended) that haven't
 billed yet. That isn't the statement amount ([KI-022](../KNOWN_ISSUES.md)).
@@ -179,7 +180,12 @@ statement's due date, and shows as overdue if the date passes with money left. O
 the card's next statement day passes, the old statement moves under **Earlier
 statements** as Paid, Partly paid or Unpaid (its unpaid part is in the next
 statement), and the card goes back to showing "owed" until you add the new one.
-Statements are kept in backups but don't sync to other devices.
+Statements are kept in backups but don't sync to other devices. The calendar keeps
+each statement on its due date: Paid, still due, or "Carried to next statement".
+
+**Pay card** on the card's due row, or in the card's sheet on Home, opens a transfer
+into the card with the amount still due (or the owed figure) filled in. Choose the
+account it comes from and save.
 
 ### Paying the card: transfer, never expense
 
@@ -195,7 +201,7 @@ the amount paid. Transfers you record yourself are saved `CONFIRMED`.
 **Don't create a Bill for the card payment.** A bill can only be marked paid with an
 **expense** (`paymentCandidates` in `shared/.../domain/model/Bill.kt`), which would
 make the card payment count as spending. The card's due day already gives you the
-reminder.
+reminder and a row in upcoming dues.
 
 **Exception:** if you don't add the card as an account and never record its
 individual purchases, record each card payment as an expense instead. Use one method
@@ -228,10 +234,16 @@ Rules that follow from the code:
   ([ADR 0007](adr/0007-savings-goals-track-set-asides-not-balances.md)). If the money
   also moved between two of your accounts, record that move as its own transfer.
 - A bill and a debt are not linked to each other. Don't also make a bill for an
-  installment debt. The debt's next payment already shows on the Bills tab under
-  "Debt payments" ([KI-010](../KNOWN_ISSUES.md), [KI-015](../KNOWN_ISSUES.md)).
-- A bill's **Pay from account** is a suggestion for the payment it records. It
-  doesn't tie the bill to a card's balance.
+  installment debt: its installments already show on the Bills tab and calendar.
+  If you already made one, open the bill → **Replace with debt**. Its recorded
+  payments are linked to the debt and the bill is hidden; later due notices for it
+  from the same app are ignored.
+- Each due payment counts once, where the money leaves
+  ([ADR 0010](adr/0010-due-payments-count-where-money-leaves.md)). A bill whose
+  **Pay from account** is a card is **charged to card**: it's listed, but left out of
+  "Due in the next 30 days", because paying the card pays it.
+- Planned set-asides for savings goals show on the Bills tab and calendar as
+  optional. They are never totaled or overdue.
 
 ### Confirming detected bills
 
@@ -257,7 +269,8 @@ separate ₱1,700 expense from your bank: that would count it twice.
 it was charged:
 
 1. **Bills → Add bill**: Name `Insurance`, Amount `1,700.00`, Repeats `Monthly`,
-   Category `Insurance`, **Pay from account** = the card.
+   Category `Insurance`, **Pay from account** = the card. The bill shows as
+   "Charged to card" and isn't added to the 30-day total: the card's due covers it.
 2. **Due date**: pick the **latest** day it usually posts (e.g. the 5th). Bills
    repeat on a fixed day of the month. There's no "relative to statement" schedule.
 3. When it posts, open the bill → **Mark Insurance paid**. The sheet suggests card
@@ -319,8 +332,8 @@ What the app does with a plan billed to a card:
   next one bills. It moves on each billing date by itself.
 - It has no **Record payment** or **Link existing**, and payments can't be linked to
   it: the card payment already pays it.
-- It isn't listed under Bills → Debt payments, doesn't badge the Debts tab and sends
-  no reminders. The card's due date is the reminder.
+- Its installments aren't listed as their own dues on the Bills tab, don't badge the
+  Debts tab and send no reminders. The card's due date is the reminder.
 - The card's "owed" amount in upcoming dues leaves out what the plan hasn't billed
   yet, so it is closer to what the statement asks for.
 - The card's account sheet (tap the card on Home) splits its debt into **Billed so
@@ -349,7 +362,7 @@ Use this if you'd rather see the cost spread over the months in Stats.
 2. **Debts → Add debt** with the same terms as method A, but leave **Billed to card**
    as None. **First due date** is the first statement date the installment appears
    on. **Money received**: None. No cash came to you; the shop got it.
-3. **Each statement**: open the debt (or its row under Bills → Debt payments) →
+3. **Each statement**: open the debt (or its installment row on the Bills tab) →
    **Record payment**. It opens an **expense** for ₱3,000 under "Debt payments",
    already linked. Set **Account = the card** and the date to the statement date. You
    can change the category to e.g. "Gadgets"; the debt link stays.

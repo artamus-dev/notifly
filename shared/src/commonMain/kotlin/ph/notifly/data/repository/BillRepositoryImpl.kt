@@ -28,5 +28,8 @@ class BillRepositoryImpl(private val dao: BillDao) : BillRepository {
     override suspend fun settle(billId: Long, dueOn: LocalDate, transactionId: Long?) =
         dao.settle(billId, dueOn, transactionId, Clock.System.now().toEpochMilliseconds())
     override suspend fun unsettle(paymentId: Long) = dao.unsettle(paymentId)
+    override suspend fun markReplaced(id: Long, debtId: Long) {
+        require(dao.markReplaced(id, debtId) == 1) { "This bill changed. Open it again and retry." }
+    }
     override suspend fun markReminded(id: Long, due: LocalDate) = dao.markReminded(id, due.toEpochDays())
 }
