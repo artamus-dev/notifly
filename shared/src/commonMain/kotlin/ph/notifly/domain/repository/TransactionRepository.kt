@@ -21,6 +21,9 @@ interface TransactionRepository {
     /** Atomically appends drafts, skipping exact duplicates. Progress counts processed rows, starting at zero; only return means committed. */
     suspend fun importTransactions(transactions: List<Transaction>, onProgress: suspend (Int) -> Unit = {}): Int
     suspend fun delete(id: Long)
+    /** Deletes unchanged saved rows atomically; the temporary Undo restores exact rows and links or fails without writing. */
+    suspend fun deleteRecoverably(expected: List<Transaction>): suspend () -> Unit =
+        throw IllegalArgumentException("Undo is unavailable in this transaction store.")
     /**
      * Confirms [keepId] and deletes the other inspected candidates in one commit, using normal deletion/link rules.
      * [candidateIds] must be the complete current reference group: a concurrent capture forces a reload.

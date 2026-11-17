@@ -52,7 +52,9 @@ import org.koin.mp.KoinPlatformTools
 sealed interface UiEvent {
     data class Navigate(val route: String) : UiEvent
     /** [undo] restores a deleted or confirmed transaction; [onUndo] reverses anything else, such as a bill payment. */
-    data class Message(val text: String, val undo: Transaction? = null, val onUndo: (suspend () -> Unit)? = null) : UiEvent
+    data class Message(val text: String, val undo: Transaction? = null, val onUndo: (suspend () -> Unit)? = null,
+                       /** Only atomic actions that roll back on failure can safely offer Retry. */
+                       val retryUndo: Boolean = false) : UiEvent
 }
 
 /** Whether a model's observation broke ([failed]) and whether it ever delivered data ([loaded]); an empty ledger is loaded, not failed. */
@@ -98,12 +100,13 @@ open class ScreenModel : ViewModel() {
                               onDone: () -> Unit, selected: suspend () -> List<Transaction>): Job {
         if (!busy.compareAndSet(false, true)) return work {}
         return work {
-            val rows = repository.atomically {
-                selected().distinctBy { it.id }.also { rows -> rows.forEach { repository.delete(it.id) } }
+            val (rows, undo) = repository.atomically {
+                val rows = selected().distinctBy { it.id }
+                rows to if (rows.isEmpty()) suspend {} else repository.deleteRecoverably(rows)
             }
             rows.filter { it.status == TransactionStatus.NEEDS_REVIEW }.forEach { recordDiscard(it.sourceApp, it.type) }
             onDone()
-            if (rows.isNotEmpty()) mutableEvents.emit(UiEvent.Message("${rows.size} transactions deleted"))
+            if (rows.isNotEmpty()) mutableEvents.emit(UiEvent.Message("${rows.size} transactions deleted", onUndo = undo, retryUndo = true))
         }.apply { invokeOnCompletion { busy.value = false } }
     }
     /** Runs UI work in this model's scope, preserving cancellation and reporting other failures to the user. */
@@ -776,8 +779,7 @@ class TransactionsModel(private val repository: TransactionRepository, private v
         }.releasingBatch()
     }
     /**
-     * Deletes [rows] in one unit, without an undo payload: either every row goes (with its bill settlements and
-     * debt links) or none does. [onDone] runs only after the commit. Failures and cancellation behave as in [confirmAll].
+     * Deletes [rows] in one unit and offers temporary undo. [onDone] runs only after the commit.
      */
     fun deleteAll(rows: List<Transaction>, onDone: () -> Unit = {}): kotlinx.coroutines.Job {
         if (rows.isEmpty()) return work {}

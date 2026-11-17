@@ -14,6 +14,10 @@ interface DebtDao {
     @Query("SELECT * FROM debts ORDER BY createdAtMillis") fun observeDebts(): Flow<List<DebtEntity>>
     @Query("SELECT * FROM debt_payments ORDER BY linkedAtMillis") fun observePayments(): Flow<List<DebtPaymentEntity>>
     @Query("SELECT * FROM debts WHERE id = :id") suspend fun byId(id: Long): DebtEntity?
+    @Query("SELECT * FROM debts WHERE disbursementTransactionId = :id") suspend fun disbursementsFor(id: Long): List<DebtEntity>
+    @Query("SELECT * FROM debt_payments WHERE transactionId = :id") suspend fun paymentsForTransaction(id: Long): List<DebtPaymentEntity>
+    @Query("SELECT * FROM debt_payments WHERE debtId = :id ORDER BY id") suspend fun paymentsForDebt(id: Long): List<DebtPaymentEntity>
+    @Query("SELECT * FROM debt_payments WHERE id = :id") suspend fun paymentById(id: Long): DebtPaymentEntity?
     @Query("SELECT * FROM transactions WHERE id = :id") suspend fun transaction(id: Long): TransactionEntity?
     @Query("SELECT COUNT(*) FROM debt_payments WHERE transactionId = :id") suspend fun paymentLinks(id: Long): Int
     @Query("SELECT COUNT(*) FROM debts WHERE disbursementTransactionId = :id AND id != :excluding") suspend fun disbursementLinks(id: Long, excluding: Long): Int

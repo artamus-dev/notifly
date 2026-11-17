@@ -251,12 +251,7 @@ fun NotiflyApp(
     val handle: (UiEvent) -> Unit = { event -> when (event) {
         is UiEvent.Navigate -> navigation.open(event.route)
         is UiEvent.Message -> { if (event.undo != null) { paneId = null; navigation.navigate("transactions") }; scope.launch {
-            val undoable = event.undo != null || event.onUndo != null
-            if (snackbar.showSnackbar(event.text, actionLabel = if (undoable) "Undo" else null, duration = if (undoable) SnackbarDuration.Long else SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
-                try { event.undo?.let { transactions.upsert(it) }; event.onUndo?.invoke() }
-                catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) { snackbar.showSnackbar("Couldn't restore the transaction. Try again.", duration = SnackbarDuration.Short) }
-            }
+            snackbar.showMessage(event) { transactions.upsert(it) }
         }; Unit }
     } }
     val celebrationFlow = remember(goals, debts, transactions) {
@@ -678,6 +673,14 @@ fun NotiflyApp(
                 composable("account/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val m = viewModel { LedgerSettingsModel(ledger, apps, preferences = preferences, statements = cardStatements) }; Events(m, handle)
                     AppDestination("Account details", snackbar, maxWidth = FormWidth, sticky = true, onBack = { nav.popBackStack() }) { AccountEditorScreen(m, it.arguments?.read { getLong("id") } ?: 0L) } }
+                composable("reconcile/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
+                    val id = it.arguments?.read { getLong("id") } ?: 0L
+                    val records = if (demo) null else koinInject<ph.notifly.domain.repository.ReconciliationRepository>()
+                    val m = viewModel { ReconciliationModel(id, records, transactions, ledger, preferences) }; Events(m, handle)
+                    AppDestination("Compare with statement", snackbar, maxWidth = FormWidth, onBack = { nav.popBackStack() }) {
+                        ReconciliationScreen(m) { row -> navigation.navigate("edit/${row.id}") }
+                    }
+                }
                 composable("categories") { settingsPaneBodies.getValue("categories").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
                 composable("category/{id}/{type}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val m = viewModel { LedgerSettingsModel(ledger, apps, preferences = preferences, statements = cardStatements) }; Events(m, handle)
@@ -1038,4 +1041,32 @@ internal fun ImportDestination(model: TransactionImportModel, snackbar: Snackbar
 private fun Events(model: ScreenModel, handle: (UiEvent) -> Unit) {
     val current by rememberUpdatedState(handle)
     LaunchedEffect(model) { model.events.collect { current(it) } }
+}
+
+internal suspend fun SnackbarHostState.showMessage(event: UiEvent.Message,
+    restoreTransaction: suspend (ph.notifly.domain.model.Transaction) -> Unit) {
+    val undoable = event.undo != null || event.onUndo != null
+    val retryable = event.retryUndo && event.undo == null && event.onUndo != null
+    var text = event.text
+    var action = if (undoable) "Undo" else null
+    while (showSnackbar(text, actionLabel = action,
+            duration = if (undoable) SnackbarDuration.Long else SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
+        try {
+            event.undo?.let { restoreTransaction(it) }
+            event.onUndo?.invoke()
+            return
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: IllegalArgumentException) {
+            showSnackbar(if (retryable) e.message ?: "Couldn't restore the transaction. Try again."
+                else "Couldn't restore the transaction. Try again.", duration = SnackbarDuration.Short)
+            return
+        } catch (_: Exception) {
+            if (!retryable) {
+                showSnackbar("Couldn't restore the transaction. Try again.", duration = SnackbarDuration.Short)
+                return
+            }
+            text = "Couldn't restore transactions. Try again."
+            action = "Retry"
+        }
+    }
 }

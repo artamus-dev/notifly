@@ -31,6 +31,13 @@ _Avoid_: Duplicate transaction
 A financial account's recorded balance at a specific effective date, from which later confirmed movements contribute to its estimated balance.
 _Avoid_: Opening balance, current balance
 
+**Statement match**:
+A person's acknowledgment that a confirmed transaction appears on a financial account's external statement. A transfer can be matched separately for each financial account; matching is distinct from confirming the transaction.
+
+**Reconciliation record**:
+A saved comparison of a financial account's external end-of-day balance with its ledger balance and statement matches. It is unresolved until the difference is zero and all relevant confirmed transactions are matched; later changes to its financial evidence make it changed.
+_Avoid_: Balance checkpoint
+
 **Allowed app**:
 An app the person has chosen to let Notifly read notifications from. Notifications from every other app are ignored.
 
@@ -85,6 +92,17 @@ A digest of the previous completed week's confirmed spending and the transaction
 **Backup file**:
 A password-encrypted copy of the person's records and settings that they save outside Notifly and can restore on any installation.
 _Avoid_: Android backup, sync
+
+**Deleted transaction**:
+A transaction the person removed from their ledger. It contributes nothing to balances or progress while deleted.
+
+**Transaction trash**:
+Deleted transactions kept temporarily so the person can choose to restore them.
+_Avoid_: Backup
+
+**Transaction edit history**:
+A local record explaining changes to a transaction's financial details and relationships.
+_Avoid_: Notification log
 
 **Verified backup**:
 A backup file Notifly read back and authenticated after saving it. Only a verified backup counts as the person's last backup.

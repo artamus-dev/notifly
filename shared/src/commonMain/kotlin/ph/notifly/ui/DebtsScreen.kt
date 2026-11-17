@@ -314,7 +314,17 @@ private fun DebtHero(status: DebtStatus, hidden: Boolean, animated: Boolean) {
 }
 
 @Composable
-internal fun Fact(label: String, value: String, money: Boolean, hidden: Boolean, onClick: (() -> Unit)? = null) {
+internal fun Fact(label: String, value: String, money: Boolean, hidden: Boolean, stackValue: Boolean = false, onClick: (() -> Unit)? = null) {
+    if (stackValue) {
+        Column(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .then(if (onClick != null) Modifier.clickableRow(onClick) else Modifier).padding(horizontal = 4.dp, vertical = 8.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.bodyMedium.tabular(),
+                color = if (onClick != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                modifier = if (money) hiddenMoneyModifier(hidden) else Modifier)
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (onClick != null) Modifier.clickableRow(onClick) else Modifier).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

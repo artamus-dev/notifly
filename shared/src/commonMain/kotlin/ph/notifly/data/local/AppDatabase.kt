@@ -8,11 +8,12 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 
-const val DATABASE_VERSION = 35
+const val DATABASE_VERSION = 36
 
 @Database(
-    entities = [TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class, BudgetGroupEntity::class, BudgetGroupCategoryEntity::class, FinancialConfigEntity::class, RecordIdentityAliasEntity::class, DebtEntity::class, DebtPaymentEntity::class, GoalEntity::class, GoalEntryEntity::class, GoalImageEntity::class, TodoEntity::class, NoteEntity::class, MerchantRuleEntity::class, CardStatementEntity::class],
+    entities = [ReconciliationEvidenceEntity::class, ReconciliationEntity::class, TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class, BudgetGroupEntity::class, BudgetGroupCategoryEntity::class, FinancialConfigEntity::class, RecordIdentityAliasEntity::class, DebtEntity::class, DebtPaymentEntity::class, GoalEntity::class, GoalEntryEntity::class, GoalImageEntity::class, TodoEntity::class, NoteEntity::class, MerchantRuleEntity::class, CardStatementEntity::class],
     version = DATABASE_VERSION,
+    // Reconciliation evidence is local and travels only in encrypted database backups.
 )
 @ConstructedBy(AppDatabaseConstructor::class)
 abstract class AppDatabase : RoomDatabase() {
@@ -24,6 +25,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun debtDao(): DebtDao
     abstract fun goalDao(): GoalDao
     abstract fun plannerDao(): PlannerDao
+    abstract fun reconciliationDao(): ReconciliationDao
     abstract fun cardStatementDao(): CardStatementDao
 }
 
@@ -34,10 +36,16 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
 }
 
 val databaseMigrations = arrayOf(
-    object : androidx.room.migration.Migration(34, 35) {
+    object : androidx.room.migration.Migration(35, 36) {
         /** Lets a bill point at the debt that replaced it; existing bills point at none. Database errors propagate. */
         override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
             connection.prepare("ALTER TABLE bills ADD COLUMN replacedByDebtId INTEGER DEFAULT NULL").use { it.step() }
+        }
+    },
+    object : androidx.room.migration.Migration(34, 35) {
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            connection.prepare("CREATE TABLE IF NOT EXISTS reconciliations (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, accountId INTEGER NOT NULL, accountType TEXT NOT NULL, anchorMinor INTEGER NOT NULL, anchorMillis INTEGER NOT NULL, startMillis INTEGER NOT NULL, endMillis INTEGER NOT NULL, day TEXT NOT NULL, zone TEXT NOT NULL, externalMinor INTEGER NOT NULL, ledgerMinor INTEGER NOT NULL, reconciled INTEGER NOT NULL, changed INTEGER NOT NULL)").use { it.step() }
+            connection.prepare("CREATE TABLE IF NOT EXISTS reconciliation_evidence (recordId INTEGER NOT NULL, transactionId INTEGER NOT NULL, amountMinor INTEGER NOT NULL, feeMinor INTEGER NOT NULL, currency TEXT NOT NULL, type TEXT NOT NULL, status TEXT NOT NULL, atMillis INTEGER NOT NULL, accountId INTEGER NOT NULL, toAccountId INTEGER, matched INTEGER NOT NULL, PRIMARY KEY(recordId, transactionId), FOREIGN KEY(recordId) REFERENCES reconciliations(id) ON UPDATE NO ACTION ON DELETE CASCADE)").use { it.step() }
         }
     },
     object : androidx.room.migration.Migration(33, 34) {
@@ -45,6 +53,7 @@ val databaseMigrations = arrayOf(
         override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
             connection.prepare("CREATE TABLE IF NOT EXISTS `card_statements` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `cardAccountId` INTEGER NOT NULL, `closingDay` INTEGER NOT NULL, `closingBalanceMinor` INTEGER NOT NULL, `minimumDueMinor` INTEGER NOT NULL, `dueDay` INTEGER NOT NULL)").use { it.step() }
             connection.prepare("CREATE UNIQUE INDEX IF NOT EXISTS `index_card_statements_cardAccountId_closingDay` ON `card_statements` (`cardAccountId`, `closingDay`)").use { it.step() }
+
         }
     },
     object : androidx.room.migration.Migration(32, 33) {

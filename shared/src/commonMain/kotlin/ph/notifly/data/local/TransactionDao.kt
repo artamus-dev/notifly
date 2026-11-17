@@ -24,7 +24,7 @@ import ph.notifly.domain.model.requiresDuplicateResolution
 import ph.notifly.domain.model.duplicateReferences
 
 @Dao
-interface TransactionDao {
+interface TransactionDao : ReconciliationQueries {
     @Query("SELECT * FROM transactions ORDER BY occurredAtMillis DESC, createdAtMillis DESC")
     fun observeAll(): Flow<List<TransactionEntity>>
 
@@ -166,13 +166,13 @@ interface TransactionDao {
     }
 
     /** [importing] lets drafts keep an archived category, as edits of existing rows may; imports restore history. */
-    suspend fun validated(entity: TransactionEntity, importing: Boolean = false): TransactionEntity {
+    suspend fun validated(entity: TransactionEntity, importing: Boolean = false, restoring: Boolean = false): TransactionEntity {
         require(entity.title.isNotBlank() && entity.amountMinor > 0 && entity.currency == "PHP")
         require(entity.type in listOf("INCOME", "EXPENSE", "TRANSFER"))
         require(entity.feeMinor >= 0 && entity.amountMinor <= Long.MAX_VALUE - entity.feeMinor)
         require(entity.type == "TRANSFER" || entity.feeMinor == 0L)
         require(entity.status in listOf("CONFIRMED", "NEEDS_REVIEW", "DUPLICATE"))
-        val previous = if (entity.id != 0L) byId(entity.id) else null
+        val previous = (if (entity.id != 0L) byId(entity.id) else null) ?: entity.takeIf { restoring }
         if (previous != null && previous.type != entity.type) {
             val linked = debtPaymentDirections(entity.id).any { ph.notifly.domain.model.DebtDirection.valueOf(it).paymentType.name != entity.type } ||
                 debtDisbursementDirections(entity.id).any { ph.notifly.domain.model.DebtDirection.valueOf(it).disbursementType.name != entity.type }
@@ -197,10 +197,40 @@ interface TransactionDao {
     }
 
     @Upsert
-    suspend fun upsert(entity: TransactionEntity): Long
+    suspend fun upsertRow(entity: TransactionEntity): Long
+
+    @androidx.room.Transaction
+    suspend fun upsert(entity: TransactionEntity): Long {
+        val previous = entity.id.takeIf { it != 0L }?.let { byId(it) }
+        if (previous == null || previous.financialEvidence() != entity.financialEvidence()) {
+            previous?.let { invalidateEvidence(it) }
+            invalidateEvidence(entity)
+        }
+        return upsertRow(entity)
+    }
+
+    suspend fun invalidateEvidence(entity: TransactionEntity) {
+        invalidateReconciliations(entity.accountId, entity.occurredAtMillis)
+        if (entity.type == "TRANSFER") entity.toAccountId?.let { invalidateReconciliations(it, entity.occurredAtMillis) }
+    }
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertExactRow(entity: TransactionEntity): Long
+
+    @androidx.room.Transaction
+    suspend fun insertExact(entity: TransactionEntity): Long {
+        invalidateEvidence(entity)
+        return insertExactRow(entity)
+    }
 
     @Query("DELETE FROM transactions WHERE id = :id")
-    suspend fun delete(id: Long)
+    suspend fun deleteRow(id: Long)
+
+    @androidx.room.Transaction
+    suspend fun delete(id: Long) {
+        byId(id)?.let { invalidateEvidence(it) }
+        deleteRow(id)
+    }
 
     @androidx.room.Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
     suspend fun enqueue(change: PendingChangeEntity)

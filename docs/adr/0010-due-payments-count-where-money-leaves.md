@@ -18,6 +18,7 @@ for deciding which representation counts.
   record pointing at the debt, and detection drops later due notices with the
   same source app and name, so the loan never comes back as a bill to review.
 - A card's due is its current card statement's amount still due, on the
-  statement's due date, and it can be overdue (ADR 0009). A card with no current
+  statement's due date, and it can be overdue
+  ([ADR 0009](0009-statement-payments-are-derived-not-stored.md)). A card with no current
   statement shows its owed balance less unbilled installments on its next due
   day (KI-022). That figure is never overdue and has no paid state.

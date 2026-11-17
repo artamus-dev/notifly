@@ -348,7 +348,8 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             dismiss = { openAccountId = null }, open = { model.navigate("edit/${it.id}") }, confirm = model::confirmInPlace,
             details = { openAccountId = null; model.navigate("account/$id") },
             batchBusy = batchBusy, deleteReview = { ids, done -> model.deleteAccountReview(id, ids, done) },
-            adjust = { target, record -> model.adjustBalance(id, target, record) }, reset = { model.setBalance(id, null) })
+            adjust = { target, record -> model.adjustBalance(id, target, record) }, reset = { model.setBalance(id, null) },
+            reconcile = { model.navigate("reconcile/$id") })
     }
     Box(Modifier.fillMaxSize()) {
     Scaffold(
