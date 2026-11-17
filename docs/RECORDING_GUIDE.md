@@ -401,7 +401,8 @@ which is how a card promo is tracked.
 
 Open a Home review shortcut and long-press a row, or use **Select all**, to work
 on the visible queue. Clear selection or cancel a confirmation to leave data
-unchanged. Bulk deletion shows the affected count and has no Undo.
+unchanged. Bulk deletion shows the affected count. Transaction and account-review
+deletion offer **Undo**; bill deletion has no Undo.
 
 - **Accounts:** assign an active account and explicitly **Assign and confirm**
   selected income/expense drafts using the Other category. Transfers stay

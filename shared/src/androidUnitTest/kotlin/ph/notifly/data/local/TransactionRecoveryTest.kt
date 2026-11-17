@@ -103,6 +103,49 @@ class TransactionRecoveryTest {
             assertTrue(db.billDao().observePayments().first().isEmpty())
         } finally { db.close() }
     }
+    @Test fun changedOrMissingParentsRejectRestoreWithoutWriting() = runTest {
+        for (change in listOf("missing bill", "missing debt", "missing mission", "missing account", "missing category", "changed debt", "changed mission")) {
+            val db = Room.inMemoryDatabaseBuilder<AppDatabase>(ApplicationProvider.getApplicationContext()).setDriver(AndroidSQLiteDriver()).build()
+            try {
+                db.seedTestAccounts()
+                val dao = db.transactionDao()
+                val bills = db.billDao()
+                val debts = db.debtDao()
+                val planner = db.plannerDao()
+                val repo = TransactionRepositoryImpl(dao, bills = bills, database = db)
+                val categoryId = db.ledgerDao().saveCategory(Category(name = "Recovery", type = TransactionType.EXPENSE))
+                val missionId = planner.upsertTodo(Todo(title = "mission", period = TodoPeriod.MONTHLY, kind = TodoKind.SPEND_TOTAL,
+                    targetMinor = 1000, startedOn = LocalDate(2026, 10, 1), createdAt = now).toEntity())
+                val payment = repo.byId(repo.upsert(row("payment").copy(category = "Recovery", categoryId = categoryId, todoId = missionId)))!!
+                val other = repo.byId(repo.upsert(row("other")))!!
+                val date = LocalDate(2026, 10, 3)
+                val billId = bills.save(Bill(name = "bill", amountMinor = 100, startsOn = date, repeat = BillRepeat.ONCE,
+                    status = TransactionStatus.CONFIRMED, createdAt = now).toEntity())
+                bills.settle(billId, date, payment.id, 123L)
+                val debtId = debts.save(Debt(name = "debt", direction = DebtDirection.I_OWE, kind = DebtKind.OPEN,
+                    principalMinor = 1000, totalPayableMinor = 1000, createdAt = now).toEntity())
+                debts.link(debtId, payment.id, 456L, 333L)
+                val undo = repo.deleteRecoverably(listOf(payment, other))
+                when (change) {
+                    "missing bill" -> bills.delete(billId)
+                    "missing debt" -> debts.delete(debtId)
+                    "missing mission" -> planner.deleteTodo(missionId)
+                    "missing account" -> db.ledgerDao().deleteAccount(payment.accountId)
+                    "missing category" -> db.ledgerDao().deleteCategory(categoryId, null)
+                    "changed debt" -> debts.upsert(debts.byId(debtId)!!.copy(name = "changed"))
+                    "changed mission" -> planner.upsertTodo(planner.todo(missionId)!!.copy(title = "changed"))
+                }
+                suspend fun state() = listOf(dao.all(), bills.byId(billId), bills.paymentsFor(billId), debts.byId(debtId),
+                    debts.paymentsForDebt(debtId), planner.todo(missionId), dao.accountById(payment.accountId),
+                    dao.categoryById(categoryId), dao.pendingChanges())
+                val before = state()
+                assertFailsWith<IllegalArgumentException>(change) { undo() }
+                assertEquals(before, state(), change)
+                assertTrue(dao.all().isEmpty(), change)
+            } finally { db.close() }
+        }
+    }
+
     @Test fun duplicateReferenceRejectsWholeRestore() = runTest {
         val db = Room.inMemoryDatabaseBuilder<AppDatabase>(ApplicationProvider.getApplicationContext()).setDriver(AndroidSQLiteDriver()).build()
         try {

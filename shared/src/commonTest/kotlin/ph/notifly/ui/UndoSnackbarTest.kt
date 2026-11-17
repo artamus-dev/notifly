@@ -97,4 +97,19 @@ class UndoSnackbarTest {
         assertTrue(job.isCompleted)
         assertEquals(1, attempts)
     }
+
+    @Test fun otherValidationErrorsKeepTheGenericMessage() = runTest {
+        val snackbar = SnackbarHostState()
+        val job = launch { snackbar.showMessage(UiEvent.Message("Changed", onUndo = {
+            throw IllegalArgumentException("Callback details")
+        })) {} }
+        runCurrent()
+        snackbar.currentSnackbarData!!.performAction()
+        runCurrent()
+        assertEquals("Couldn't restore the transaction. Try again.", snackbar.currentSnackbarData?.visuals?.message)
+        assertNull(snackbar.currentSnackbarData?.visuals?.actionLabel)
+        snackbar.currentSnackbarData!!.dismiss()
+        runCurrent()
+        assertTrue(job.isCompleted)
+    }
 }

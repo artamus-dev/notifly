@@ -1021,7 +1021,8 @@ internal suspend fun SnackbarHostState.showMessage(event: UiEvent.Message,
             return
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: IllegalArgumentException) {
-            showSnackbar(e.message ?: "Couldn't restore the transaction. Try again.", duration = SnackbarDuration.Short)
+            showSnackbar(if (retryable) e.message ?: "Couldn't restore the transaction. Try again."
+                else "Couldn't restore the transaction. Try again.", duration = SnackbarDuration.Short)
             return
         } catch (_: Exception) {
             if (!retryable) {
