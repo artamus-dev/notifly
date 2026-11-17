@@ -5,7 +5,9 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
 import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.TimeZone
 import kotlinx.datetime.plus
+import kotlinx.datetime.toLocalDateTime
 import org.junit.Test
 import ph.notifly.domain.model.*
 import kotlin.random.Random
@@ -15,6 +17,7 @@ import kotlin.time.Clock
 @OptIn(ExperimentalCoroutinesApi::class)
 class BillReplaceTest {
     private val now = Clock.System.now()
+    private fun today() = now.toLocalDateTime(TimeZone.currentSystemDefault()).date
     private val rows = demoRows(Random(7))
     private val template = rows.first { it.type == TransactionType.EXPENSE && it.status == TransactionStatus.CONFIRMED }
 
