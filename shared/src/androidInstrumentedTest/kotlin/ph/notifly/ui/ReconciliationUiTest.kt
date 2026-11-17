@@ -86,7 +86,8 @@ class ReconciliationUiTest {
     @Test fun restoredSelectionsRequireRematching() = verify(false, 1f, restore = true)
     @Test fun darkLargeTextKeepsMatchingAndSaveAccessible() = verify(true, 1.5f)
 
-    private fun verifyChangedEvidence(restore: Boolean, change: (Transaction, Transaction) -> List<Transaction>) {
+    private fun verifyChangedEvidence(restore: Boolean, openConfirmation: Boolean = false,
+        change: (Transaction, Transaction) -> List<Transaction>) {
         val account = Account(1, "[TEST] Wallet", AccountType.WALLET, balanceMinor = 100_000)
         val first = Transaction(1, "[TEST] First", 1000, type = TransactionType.EXPENSE,
             status = TransactionStatus.CONFIRMED, category = "Other", occurredAt = Clock.System.now(),
@@ -120,8 +121,15 @@ class ReconciliationUiTest {
             compose.onNodeWithContentDescription(description).performClick()
         }
         compose.onNodeWithText("Save reconciliation").assertExists()
+        if (openConfirmation) {
+            compose.onNodeWithText("Save reconciliation").performClick()
+            compose.onNodeWithText("Save reconciliation?").assertIsDisplayed()
+        }
         runBlocking { change(first, second).forEach { transactions.upsert(it) } }
         compose.waitUntil(10_000) { change(first, second).all { changed -> model.state.value.rows.any { it == changed } } }
+        if (openConfirmation) compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Save reconciliation?").fetchSemanticsNodes().isEmpty()
+        }
         if (restore) restoration.emulateSavedInstanceStateRestore()
         compose.onNodeWithText("Save reconciliation").assertDoesNotExist()
         compose.onNodeWithContentDescription("Match [TEST] Second to statement").assertIsOff()
@@ -150,5 +158,8 @@ class ReconciliationUiTest {
     }
     @Test fun statusChangeInvalidatesRestoredMatches() = verifyChangedEvidence(true) { a, _ ->
         listOf(a.copy(status = TransactionStatus.NEEDS_REVIEW))
+    }
+    @Test fun changedEvidenceDismissesConfirmationWithoutSaving() = verifyChangedEvidence(false, openConfirmation = true) { a, _ ->
+        listOf(a.copy(amountMinor = 1500), a.copy(id = 2, title = "[TEST] Second", amountMinor = 1500))
     }
 }

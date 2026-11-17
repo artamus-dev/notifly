@@ -83,6 +83,9 @@ fun ReconciliationScreen(model: ReconciliationModel, open: (Transaction) -> Unit
     }
     val comparison = result.getOrNull()
     val record = comparison?.record
+    LaunchedEffect(record) {
+        if (pendingRecord != null && pendingRecord != record) pendingRecord = null
+    }
     val stackFacts = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f ||
         (listOfNotNull(record) + s.records).any { maxOf(money(it.ledgerMinor).length, money(it.externalMinor).length, money(it.differenceMinor).length) > 12 }
     val failure = result.exceptionOrNull()?.message
