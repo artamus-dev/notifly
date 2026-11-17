@@ -39,7 +39,10 @@ app. `app/proguard-rules.pro` keeps the JNI classes because the AAR ships no rul
   it to Sentry or sync. Store it in `RawCapture.body` only under "Keep raw text on
   device", and purge or redact it on the same schedule.
 - **Never write the image to storage.** Decode in memory, run OCR, recycle the
-  bitmap. Keep no URI or file path after reading.
+  bitmap. Keep no URI or file path after reading. The one exception is a detected
+  loan: its bitmap stays in memory (`ReviewImageStore`) for **Review loan** and is
+  dropped when that review is saved or closed, another share replaces it, or the
+  process ends. See `docs/LOAN_IMAGE_IMPORT.md`.
 - **Drafts are `NEEDS_REVIEW`.** No amount means `Unrecognized`, which leaves
   the log's existing "Create transaction manually" path.
 - **Don't repair OCR inside amounts** (O/0, S/5, l/1, comma/period). An amount

@@ -14,6 +14,7 @@ import ph.notifly.data.parser.ParseOutcome
 import ph.notifly.data.parser.ReceiptParser
 import ph.notifly.data.share.DateSource
 import ph.notifly.data.share.OcrRows
+import ph.notifly.data.share.ReviewImageStore
 import ph.notifly.data.share.ReceiptDates
 import ph.notifly.data.share.ShareSourceRules
 import ph.notifly.data.share.SharedImageReader
@@ -31,8 +32,9 @@ import ph.notifly.domain.repository.LedgerRepository
 
 /**
  * Mirrors [NotificationTransactionSource.capture] for one shared image. Not gated by the allow-list:
- * sharing is the user's explicit action. The image and its text are never logged or kept beyond the
- * capture row, which follows the same raw-text retention rules as notifications.
+ * sharing is the user's explicit action. The image and its text are never logged or written to storage;
+ * the text is kept only in the capture row, which follows the same raw-text retention rules as
+ * notifications. A loan image stays in memory for its review ([ReviewImageStore]).
  */
 class AndroidSharedImageSource(
     private val context: Context,
@@ -52,74 +54,79 @@ class AndroidSharedImageSource(
         } catch (e: SharedImageRejected) {
             return SharedImageResult.Rejected(e.message ?: "Couldn't import that image.")
         }
-        val text = try {
-            // Not cancellable: the bitmap is recycled below and the OCR engine may still be reading it.
-            OcrRows.toText(withContext(NonCancellable) { recognizer.recognize(image.bitmap) })
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            return SharedImageResult.Rejected("Couldn't read text from that image.")
-        } finally {
-            image.bitmap.recycle()
-        }
-        if (text.isBlank()) return SharedImageResult.Rejected("No text found in that image.")
-
-        val zone = TimeZone.currentSystemDefault()
-        val now = Clock.System.now()
-        val imageTime = ShareSourceRules.fileNameTime(image.meta.displayName, zone)
-            ?: image.meta.imageTimeMillis?.let { Instant.fromEpochMilliseconds(it) }
-        val loans = ph.notifly.data.parser.LoanParser()
-        if (loans.isLoan(text)) {
-            val hint = image.meta.displayName.orEmpty().substringBeforeLast('.').substringAfterLast('_')
-            val draft = loans.parse(text, hint)
-                ?: return SharedImageResult.Rejected("Couldn't read loan terms from that image. Enter them manually.")
-            val paidDrafts = captures.recordLoanPayments(draft, now, imageTime ?: now, zone,
-                fingerprint(text, null), text)
-            return SharedImageResult.Loan(draft, paidDrafts)
-        }
-
-        val apps = allowList.observeAll().first()
-        val sourcePackage = ShareSourceRules.decide(image.meta.copy(referrerPackage = referrerPackage), text, apps.associate { it.label.lowercase() to it.packageName }, context.packageName)
-        val sourceLabel = apps.firstOrNull { it.packageName == sourcePackage }?.label.orEmpty()
-        val logLabel = sourceLabel.ifBlank { "Shared image" }
-        val receiptAt = ReceiptDates.fromText(text, imageTime, zone)
-        val (occurredAt, dateSource) = when {
-            receiptAt != null -> receiptAt to DateSource.RECEIPT
-            imageTime != null -> imageTime to DateSource.IMAGE_TIME
-            else -> now to DateSource.SHARE_TIME
-        }
-        val dateNote = when (dateSource) {
-            DateSource.RECEIPT -> ""
-            DateSource.IMAGE_TIME -> " No date on the image; using when the image was saved."
-            DateSource.SHARE_TIME -> " No date on the image; using when it was shared."
-        }
-        val fingerprint = fingerprint(text, sourcePackage)
-
-        var drafted = false
-        val financeApps = apps.filter { it.finance && it.packageName != sourcePackage }.map { it.label }
-        val id = when (val result = parseShared(receipts, parser, sourceLabel, text, financeApps)) {
-            is ParseOutcome.Unrecognized -> captures.record(RawCapture(sourceApp = logLabel, capturedAt = now, body = text,
-                result = CaptureResult.UNRECOGNIZED, reason = "From a shared image. ${result.reason}", fingerprint = fingerprint))
-            is ParseOutcome.Parsed -> {
-                drafted = true
-                val draft = result.draft
-                val (from, to) = resolveTransactionAccounts(ledger.observeAccounts().first(), sourcePackage.orEmpty(), text, draft.type, draft.inbound)
-                val account = if (draft.type == TransactionType.TRANSFER && draft.inbound == true) to else from
-                val reason = (if (account == null) "Choose an account before creating this transaction. ${result.reason}" else result.reason)
-                captures.recordDraft(RawCapture(sourceApp = logLabel, capturedAt = now, body = text, result = CaptureResult.NEEDS_REVIEW,
-                    matchedAmount = draft.matchedAmount, matchedDirection = draft.matchedDirection,
-                    reason = "From a shared image. $reason$dateNote", fingerprint = fingerprint),
-                    CapturedDraft(title = draft.merchant ?: "Payment from $logLabel", amountMinor = draft.amountMinor,
-                        type = draft.type, inbound = draft.inbound, occurredAt = occurredAt, sourceApp = sourcePackage.orEmpty(),
-                        accountId = if (draft.type == TransactionType.TRANSFER && from != null && to != null) from.id else account?.id,
-                        toAccountId = to?.id.takeIf { draft.type == TransactionType.TRANSFER && from != null && to != null },
-                        accountHint = ph.notifly.domain.model.printedLastFour(text), feeMinor = draft.feeMinor))
+        var kept = false
+        try {
+            val text = try {
+                // Not cancellable: the bitmap is recycled after this returns and the OCR engine may still be reading it.
+                OcrRows.toText(withContext(NonCancellable) { recognizer.recognize(image.bitmap) })
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return SharedImageResult.Rejected("Couldn't read text from that image.")
             }
-        }
-        return when {
-            id == -1L -> SharedImageResult.Rejected("That image was already imported.")
-            drafted -> SharedImageResult.Drafted(ledger.observeDrafts().first().any { it.captureId == id })
-            else -> SharedImageResult.Unrecognized
+            if (text.isBlank()) return SharedImageResult.Rejected("No text found in that image.")
+
+            val zone = TimeZone.currentSystemDefault()
+            val now = Clock.System.now()
+            val imageTime = ShareSourceRules.fileNameTime(image.meta.displayName, zone)
+                ?: image.meta.imageTimeMillis?.let { Instant.fromEpochMilliseconds(it) }
+            val loans = ph.notifly.data.parser.LoanParser()
+            if (loans.isLoan(text)) {
+                val hint = image.meta.displayName.orEmpty().substringBeforeLast('.').substringAfterLast('_')
+                val draft = loans.parse(text, hint)
+                    ?: return SharedImageResult.Rejected("Couldn't read loan terms from that image. Enter them manually.")
+                val paidDrafts = captures.recordLoanPayments(draft, now, imageTime ?: now, zone,
+                    fingerprint(text, null), text)
+                val handle = ReviewImageStore.put(image.bitmap)
+                kept = true
+                return SharedImageResult.Loan(draft, paidDrafts, handle)
+            }
+
+            val apps = allowList.observeAll().first()
+            val sourcePackage = ShareSourceRules.decide(image.meta.copy(referrerPackage = referrerPackage), text, apps.associate { it.label.lowercase() to it.packageName }, context.packageName)
+            val sourceLabel = apps.firstOrNull { it.packageName == sourcePackage }?.label.orEmpty()
+            val logLabel = sourceLabel.ifBlank { "Shared image" }
+            val receiptAt = ReceiptDates.fromText(text, imageTime, zone)
+            val (occurredAt, dateSource) = when {
+                receiptAt != null -> receiptAt to DateSource.RECEIPT
+                imageTime != null -> imageTime to DateSource.IMAGE_TIME
+                else -> now to DateSource.SHARE_TIME
+            }
+            val dateNote = when (dateSource) {
+                DateSource.RECEIPT -> ""
+                DateSource.IMAGE_TIME -> " No date on the image; using when the image was saved."
+                DateSource.SHARE_TIME -> " No date on the image; using when it was shared."
+            }
+            val fingerprint = fingerprint(text, sourcePackage)
+
+            var drafted = false
+            val financeApps = apps.filter { it.finance && it.packageName != sourcePackage }.map { it.label }
+            val id = when (val result = parseShared(receipts, parser, sourceLabel, text, financeApps)) {
+                is ParseOutcome.Unrecognized -> captures.record(RawCapture(sourceApp = logLabel, capturedAt = now, body = text,
+                    result = CaptureResult.UNRECOGNIZED, reason = "From a shared image. ${result.reason}", fingerprint = fingerprint))
+                is ParseOutcome.Parsed -> {
+                    drafted = true
+                    val draft = result.draft
+                    val (from, to) = resolveTransactionAccounts(ledger.observeAccounts().first(), sourcePackage.orEmpty(), text, draft.type, draft.inbound)
+                    val account = if (draft.type == TransactionType.TRANSFER && draft.inbound == true) to else from
+                    val reason = (if (account == null) "Choose an account before creating this transaction. ${result.reason}" else result.reason)
+                    captures.recordDraft(RawCapture(sourceApp = logLabel, capturedAt = now, body = text, result = CaptureResult.NEEDS_REVIEW,
+                        matchedAmount = draft.matchedAmount, matchedDirection = draft.matchedDirection,
+                        reason = "From a shared image. $reason$dateNote", fingerprint = fingerprint),
+                        CapturedDraft(title = draft.merchant ?: "Payment from $logLabel", amountMinor = draft.amountMinor,
+                            type = draft.type, inbound = draft.inbound, occurredAt = occurredAt, sourceApp = sourcePackage.orEmpty(),
+                            accountId = if (draft.type == TransactionType.TRANSFER && from != null && to != null) from.id else account?.id,
+                            toAccountId = to?.id.takeIf { draft.type == TransactionType.TRANSFER && from != null && to != null },
+                            accountHint = ph.notifly.domain.model.printedLastFour(text), feeMinor = draft.feeMinor))
+                }
+            }
+            return when {
+                id == -1L -> SharedImageResult.Rejected("That image was already imported.")
+                drafted -> SharedImageResult.Drafted(ledger.observeDrafts().first().any { it.captureId == id })
+                else -> SharedImageResult.Unrecognized
+            }
+        } finally {
+            if (!kept) image.bitmap.recycle()
         }
     }
 

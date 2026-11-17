@@ -307,7 +307,7 @@ class MainActivity : FragmentActivity() {
             val result = try {
                 when (val result = images.import(pending.uri.toString(), pending.sender)) {
                     is ph.notifly.domain.source.SharedImageResult.Loan -> {
-                        val token = launchModel.stageLoanDraft(result.draft.toDebtReviewDraft(result.paidPaymentDrafts))
+                        val token = launchModel.stageLoanDraft(result.draft.toDebtReviewDraft(result.paidPaymentDrafts, result.imageHandle.orEmpty()))
                         val message = when (result.paidPaymentDrafts) {
                             0 -> "Loan details read. Review them before saving a debt."
                             1 -> "Loan details read. One payment draft needs review."

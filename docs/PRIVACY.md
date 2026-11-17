@@ -133,8 +133,9 @@ The notification log can be cleared separately from your transactions.
 ## 4. Shared images, file imports and downloads
 
 When you explicitly share a receipt or screenshot with Notifly, Tesseract reads
-its text on your device. Notifly holds the image in memory for processing and
-does not save or upload it. The original image remains wherever you stored it.
+its text on your device. Notifly holds the image in memory for processing, and
+keeps a loan statement in memory while you review it so you can compare amounts.
+It does not save or upload the image. The original image remains wherever you stored it.
 Recognized text follows the raw-text retention rules; extracted financial fields
 may become ledger records.
 
