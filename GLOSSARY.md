@@ -31,6 +31,13 @@ _Avoid_: Duplicate transaction
 A financial account's recorded balance at a specific effective date, from which later confirmed movements contribute to its estimated balance.
 _Avoid_: Opening balance, current balance
 
+**Statement match**:
+A person's acknowledgment that a confirmed transaction appears on a financial account's external statement. A transfer can be matched separately for each financial account; matching is distinct from confirming the transaction.
+
+**Reconciliation record**:
+A saved comparison of a financial account's external end-of-day balance with its ledger balance and statement matches. It is unresolved until the difference is zero and all relevant confirmed transactions are matched; later changes to its financial evidence make it changed.
+_Avoid_: Balance checkpoint
+
 **Allowed app**:
 An app the person has chosen to let Notifly read notifications from. Notifications from every other app are ignored.
 

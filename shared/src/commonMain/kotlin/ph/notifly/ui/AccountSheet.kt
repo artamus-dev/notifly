@@ -40,7 +40,8 @@ internal fun AccountSheet(account: AccountBalance, rows: List<Transaction>, acco
                           hidden: Boolean, loaded: Boolean, split: CardDebtSplit? = null, dismiss: () -> Unit, open: (Transaction) -> Unit,
                           confirm: (Transaction) -> Unit, details: () -> Unit,
                           batchBusy: Boolean = false, deleteReview: (Set<Long>, () -> Unit) -> Unit,
-                          adjust: (targetMinor: Long, record: Boolean) -> Unit, reset: () -> Unit) {
+                          adjust: (targetMinor: Long, record: Boolean) -> Unit, reset: () -> Unit,
+                          reconcile: (() -> Unit)? = null) {
     val history = remember(account, rows) { accountHistory(account, rows) }
     val pending = history.filterIsInstance<AccountHistoryItem.Row>().map { it.transaction }
         .filter { it.status == TransactionStatus.NEEDS_REVIEW }
@@ -98,6 +99,7 @@ internal fun AccountSheet(account: AccountBalance, rows: List<Transaction>, acco
                         FilledTonalButton(onClick = { adjusting = true }) { Text("Adjust balance") }
                         OutlinedButton(onClick = details) { Text(if (card) "Edit account & limit" else "Edit account") }
                     }
+                    if (reconcile != null) Button(onClick = reconcile, modifier = Modifier.fillMaxWidth()) { Text("Compare with statement") }
                 }
             }
             item(key = "heading") { SectionHeader("Transactions", topPadding = Space.lg) }

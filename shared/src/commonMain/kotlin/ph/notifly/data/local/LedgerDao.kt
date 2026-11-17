@@ -181,14 +181,23 @@ interface LedgerDao : TransactionDao {
     @Query("SELECT * FROM captured_drafts ORDER BY occurredAtMillis DESC") fun observeDrafts(): Flow<List<CapturedDraftEntity>>
     @Query("SELECT * FROM captured_drafts") suspend fun drafts(): List<CapturedDraftEntity>
     @Query("SELECT * FROM captured_drafts WHERE id = :id") suspend fun draft(id: Long): CapturedDraftEntity?
-    @Upsert suspend fun upsertAccount(account: AccountEntity): Long
+    @Upsert suspend fun upsertAccountRow(account: AccountEntity): Long
+    @androidx.room.Transaction
+    suspend fun upsertAccount(account: AccountEntity): Long {
+        val old = accountById(account.id)
+        if (old != null && (old.balanceMinor != account.balanceMinor || old.balanceAsOfMillis != account.balanceAsOfMillis || old.type != account.type))
+            invalidateAccountReconciliations(account.id)
+        return upsertAccountRow(account)
+    }
     @Upsert suspend fun upsertCategory(category: CategoryEntity): Long
     @Insert suspend fun insertLinks(links: List<AccountAppEntity>)
     @Query("DELETE FROM account_apps WHERE accountId = :id") suspend fun clearLinks(id: Long)
     @Query("UPDATE account_apps SET isPrimary = 0 WHERE packageName = :pkg AND accountId != :id") suspend fun clearPrimary(pkg: String, id: Long)
     @Query("SELECT EXISTS(SELECT 1 FROM allowed_apps WHERE packageName = :pkg AND finance = 1)") suspend fun financeApp(pkg: String): Boolean
     @Query("SELECT COUNT(*) FROM transactions WHERE accountId = :id OR toAccountId = :id") suspend fun references(id: Long): Int
-    @Query("DELETE FROM accounts WHERE id = :id") suspend fun removeAccount(id: Long)
+    @Query("DELETE FROM accounts WHERE id = :id") suspend fun removeAccountRow(id: Long)
+    @androidx.room.Transaction
+    suspend fun removeAccount(id: Long) { invalidateAccountReconciliations(id); removeAccountRow(id) }
     @Query("SELECT COUNT(*) FROM debts WHERE cardAccountId = :id") suspend fun cardPlans(id: Long): Int
     @Query("DELETE FROM captured_drafts WHERE id = :id") suspend fun deleteDraft(id: Long)
     @Insert suspend fun insertDraft(draft: CapturedDraftEntity): Long

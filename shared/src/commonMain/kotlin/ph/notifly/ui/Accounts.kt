@@ -82,15 +82,6 @@ internal fun homeAccountOrder(accounts: List<AccountBalance>, ids: List<Long>): 
     return saved + accounts.filter { it.account.id !in known }.sortedWith(autoAccountOrder)
 }
 
-/** Money into (+) or out of (−) [account] from [row] in centavos, fees included; zero when the row doesn't touch it. */
-fun accountMovement(row: Transaction, account: Account): Long = when {
-    row.type == TransactionType.TRANSFER && row.toAccountId == account.id -> row.amountMinor
-    row.accountId != account.id -> 0L
-    row.type == TransactionType.INCOME -> row.amountMinor
-    row.type == TransactionType.TRANSFER -> -row.amountMinor - row.feeMinor
-    else -> -row.amountMinor
-}
-
 /** Whether [row] moves [account]'s estimate: confirmed PHP rows after the account's set balance. */
 private fun countsToward(row: Transaction, account: Account) =
     row.status == TransactionStatus.CONFIRMED && row.currency == "PHP" && row.occurredAt > account.balanceAsOf

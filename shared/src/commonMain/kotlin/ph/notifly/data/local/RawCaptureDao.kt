@@ -33,7 +33,13 @@ interface RawCaptureDao : LedgerDao {
     }
 
     @Insert
-    suspend fun insertTransaction(entity: TransactionEntity): Long
+    suspend fun insertTransactionRow(entity: TransactionEntity): Long
+
+    @androidx.room.Transaction
+    suspend fun insertTransaction(entity: TransactionEntity): Long {
+        invalidateEvidence(entity)
+        return insertTransactionRow(entity)
+    }
 
     /**
      * Returns review drafts matching the amount in minor units and currency, newest occurrence first.
@@ -56,7 +62,14 @@ interface RawCaptureDao : LedgerDao {
     suspend fun sourceAppFor(id: Long): String?
 
     @Query("UPDATE transactions SET type = :type, category = :category, title = :title, fromApp = :fromApp, toApp = :toApp WHERE id = :id")
-    suspend fun mergeIntoTransfer(id: Long, type: String, category: String, title: String, fromApp: String, toApp: String)
+    suspend fun mergeIntoTransferRow(id: Long, type: String, category: String, title: String, fromApp: String, toApp: String)
+
+    @androidx.room.Transaction
+    suspend fun mergeIntoTransfer(id: Long, type: String, category: String, title: String, fromApp: String, toApp: String) {
+        byId(id)?.let { invalidateEvidence(it) }
+        mergeIntoTransferRow(id, type, category, title, fromApp, toApp)
+        byId(id)?.let { invalidateEvidence(it) }
+    }
 
     /**
      * Stores a unique capture and its review draft atomically, returning the capture ID or `-1` for a duplicate.

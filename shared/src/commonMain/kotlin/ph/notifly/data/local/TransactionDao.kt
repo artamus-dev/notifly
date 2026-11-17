@@ -24,7 +24,7 @@ import ph.notifly.domain.model.requiresDuplicateResolution
 import ph.notifly.domain.model.duplicateReferences
 
 @Dao
-interface TransactionDao {
+interface TransactionDao : ReconciliationQueries {
     @Query("SELECT * FROM transactions ORDER BY occurredAtMillis DESC, createdAtMillis DESC")
     fun observeAll(): Flow<List<TransactionEntity>>
 
@@ -197,10 +197,31 @@ interface TransactionDao {
     }
 
     @Upsert
-    suspend fun upsert(entity: TransactionEntity): Long
+    suspend fun upsertRow(entity: TransactionEntity): Long
+
+    @androidx.room.Transaction
+    suspend fun upsert(entity: TransactionEntity): Long {
+        val previous = entity.id.takeIf { it != 0L }?.let { byId(it) }
+        if (previous == null || previous.financialEvidence() != entity.financialEvidence()) {
+            previous?.let { invalidateEvidence(it) }
+            invalidateEvidence(entity)
+        }
+        return upsertRow(entity)
+    }
+
+    suspend fun invalidateEvidence(entity: TransactionEntity) {
+        invalidateReconciliations(entity.accountId, entity.occurredAtMillis)
+        if (entity.type == "TRANSFER") entity.toAccountId?.let { invalidateReconciliations(it, entity.occurredAtMillis) }
+    }
 
     @Query("DELETE FROM transactions WHERE id = :id")
-    suspend fun delete(id: Long)
+    suspend fun deleteRow(id: Long)
+
+    @androidx.room.Transaction
+    suspend fun delete(id: Long) {
+        byId(id)?.let { invalidateEvidence(it) }
+        deleteRow(id)
+    }
 
     @androidx.room.Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
     suspend fun enqueue(change: PendingChangeEntity)

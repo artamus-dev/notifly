@@ -12,6 +12,7 @@ import ph.notifly.domain.model.RawCapture
 import kotlin.time.Duration.Companion.hours
 
 val sharedModule: Module = module {
+    single<ph.notifly.domain.repository.ReconciliationRepository> { ph.notifly.data.repository.ReconciliationRepositoryImpl(get<AppDatabase>().reconciliationDao()) }
     single { NotificationParser() }
     single { ph.notifly.data.parser.BillReminderParser(get()) }
     single<ph.notifly.domain.repository.LedgerRepository> { ph.notifly.data.repository.LedgerRepositoryImpl(get<AppDatabase>().ledgerDao(), get()) }
