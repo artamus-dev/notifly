@@ -39,6 +39,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toLocalDateTime
@@ -573,6 +575,25 @@ private fun DebtEditorScreenContent(model: DebtEditorModel) {
             if (s.error != null && !s.ready) Text(s.error!!, color = MaterialTheme.colorScheme.error)
             if (s.reviewingLoan) Text("Read from a loan image. Check every term before saving. Missing amounts stay blank; the note holds the dated repayments and charge breakdown.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            s.contradictions.forEach { message ->
+                Surface(color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text(message, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+                }
+            }
+            if (s.reviewingLoan && s.imageHandle.isNotBlank()) {
+                val image = remember(s.imageHandle) { reviewImageBitmap(s.imageHandle) }
+                if (image != null) {
+                    var showImage by rememberSaveable { mutableStateOf(false) }
+                    FilledTonalButton(onClick = { showImage = true }) {
+                        Icon(painterResource(Res.drawable.symbol_image), null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("View image")
+                    }
+                    if (showImage) LoanImageDialog(image) { showImage = false }
+                } else Text("The image is no longer open. Share it again to compare.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (s.paidPaymentDrafts > 0) {
                 Text("Payment drafts from this image need review. Check dates and accounts, or discard duplicates. If Already paid includes a payment, keep it unlinked or subtract its amount before linking. Otherwise, link the confirmed payment to the debt or add its amount to Already paid, once only.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -587,13 +608,22 @@ private fun DebtEditorScreenContent(model: DebtEditorModel) {
                 Text(if (s.kind == DebtKind.INSTALLMENT) "A fixed payment on a schedule, with reminders." else "Pay any amount, any time. No due dates.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
             }
-            AmountField(s.principal, { model.edit(principal = it) }, if (owe) "Amount borrowed" else "Amount lent", s.principalError, principalFocus)
+            AmountField(s.principal, { model.edit(principal = it) }, if (owe) "Amount borrowed" else "Amount lent", s.principalError, principalFocus,
+                unverified = DebtField.PRINCIPAL in s.unverified, onAcknowledge = { model.acknowledge(DebtField.PRINCIPAL) })
             if (s.kind == DebtKind.INSTALLMENT) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    AmountField(s.installment, { model.edit(installment = it) }, "Each payment", s.installmentError, installmentFocus, Modifier.weight(1.4f))
-                    OutlinedTextField(s.count, { value -> model.edit(count = value.filter(Char::isDigit).take(3)) }, label = { Text("Payments") },
-                        singleLine = true, isError = s.countError != null, supportingText = s.countError?.let { { Text(it) } },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f).focusRequester(countFocus))
+                    AmountField(s.installment, { model.edit(installment = it) }, "Each payment", s.installmentError, installmentFocus, Modifier.weight(1.4f),
+                        unverified = DebtField.INSTALLMENT in s.unverified, onAcknowledge = { model.acknowledge(DebtField.INSTALLMENT) })
+                    val countUnverified = DebtField.COUNT in s.unverified
+                    Column(Modifier.weight(1f)) {
+                        OutlinedTextField(s.count, { value -> model.edit(count = value.filter(Char::isDigit).take(3)) }, label = { Text("Payments") },
+                            singleLine = true, isError = s.countError != null,
+                            supportingText = (s.countError ?: if (countUnverified) UNVERIFIED_HINT else null)?.let { text ->
+                                { Text(text, color = if (s.countError == null) MaterialTheme.colorScheme.tertiary else Color.Unspecified) }
+                            },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth().focusRequester(countFocus))
+                        if (countUnverified) MatchesImageButton("Payments", { model.acknowledge(DebtField.COUNT) })
+                    }
                 }
                 Segments(listOf("Weekly", "Monthly"), if (s.repeat == BillRepeat.WEEKLY) 0 else 1) {
                     model.edit(repeat = if (it == 0) BillRepeat.WEEKLY else BillRepeat.MONTHLY)
@@ -607,24 +637,28 @@ private fun DebtEditorScreenContent(model: DebtEditorModel) {
                 }
                 AmountField(s.total, { model.edit(total = it) }, if (s.reviewingLoan) "Total to repay" else "Total to repay (optional)", s.totalError, totalFocus,
                     supporting = if (s.reviewingLoan) "Use the printed total or the complete schedule's exact sum."
-                        else "Leave blank to use each payment × count. An exact total preserves the final payment adjustment.")
+                        else "Leave blank to use each payment × count. An exact total preserves the final payment adjustment.",
+                    unverified = DebtField.TOTAL in s.unverified, onAcknowledge = { model.acknowledge(DebtField.TOTAL) })
                 OutlinedTextField(if (s.firstDueConfirmed) shortDate(s.firstDue) + " ${s.firstDue.year}" else "Choose first installment date", {}, readOnly = true,
                     label = { Text(if (s.billedToCard) "First billed on" else "First due date") }, modifier = Modifier.fillMaxWidth(),
                     trailingIcon = { IconTooltip("Choose date") { IconButton(onClick = { showDate = true }) {
                         Icon(painterResource(Res.drawable.symbol_calendar_today), "Choose date") } } })
             } else {
                 AmountField(s.total, { model.edit(total = it) }, "Total to repay (optional)", s.totalError, totalFocus,
-                    supporting = "Leave blank if it's the same as the amount.")
+                    supporting = "Leave blank if it's the same as the amount.",
+                    unverified = DebtField.TOTAL in s.unverified, onAcknowledge = { model.acknowledge(DebtField.TOTAL) })
             }
             AmountField(s.fee, { model.edit(fee = it) }, "Fee (optional)", s.feeError, feeFocus,
-                supporting = "Processing or installment fee, if the lender charges one.")
+                supporting = "Processing or installment fee, if the lender charges one.",
+                unverified = DebtField.FEE in s.unverified, onAcknowledge = { model.acknowledge(DebtField.FEE) })
             if (s.fee.isNotBlank() && s.preview?.feeMinor.let { it != null && it > 0 }) {
                 SettingsRow("Fee paid upfront", "Paid at the start, so it isn't in the total to repay.", checked = s.feeUpfront,
                     onCheckedChange = { model.edit(feeUpfront = it) })
             }
             s.preview?.let { CostEstimate(it, s.repeat) }
             if (!s.billedToCard) AmountField(s.paidBefore, { model.edit(paidBefore = it) }, "Already paid before tracking (optional)", s.paidBeforeError, paidBeforeFocus,
-                supporting = "Counts toward what's paid without adding old transactions.")
+                supporting = "Counts toward what's paid without adding old transactions.",
+                unverified = DebtField.PAID_BEFORE in s.unverified, onAcknowledge = { model.acknowledge(DebtField.PAID_BEFORE) })
             if (!s.billedToCard) {
                 val options = listOf<Transaction?>(null) + (listOfNotNull(s.transactions.find { it.id == s.disbursementId }) + s.disbursementCandidates).distinctBy { it.id }
                 ChoiceField(if (owe) "Money received (optional)" else "Money sent (optional)",
@@ -676,10 +710,28 @@ private fun MoneylessField(value: String, onChange: (String) -> Unit, label: Str
 
 @Composable
 private fun AmountField(value: String, onChange: (String) -> Unit, label: String, error: String?, focus: FocusRequester,
-                        modifier: Modifier = Modifier.fillMaxWidth(), supporting: String? = null) {
-    MoneyField(value, onChange, label = { Text(label) },
-        isError = error != null, supportingText = (error ?: supporting)?.let { { Text(it) } }, placeholder = { Text("0.00") },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = modifier.focusRequester(focus))
+                        modifier: Modifier = Modifier.fillMaxWidth(), supporting: String? = null,
+                        unverified: Boolean = false, onAcknowledge: () -> Unit = {}) {
+    Column(modifier) {
+        MoneyField(value, onChange, label = { Text(label) },
+            isError = error != null, placeholder = { Text("0.00") },
+            supportingText = (error ?: if (unverified) UNVERIFIED_HINT else supporting)?.let { text ->
+                { Text(text, color = if (error == null && unverified) MaterialTheme.colorScheme.tertiary else Color.Unspecified) }
+            },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth().focusRequester(focus))
+        if (unverified) MatchesImageButton(label, onAcknowledge)
+    }
+}
+
+private const val UNVERIFIED_HINT = "Not checked against a printed total"
+
+@Composable
+private fun MatchesImageButton(label: String, onAcknowledge: () -> Unit) {
+    TextButton(onClick = onAcknowledge, modifier = Modifier.semantics { contentDescription = "${label.removeSuffix(" (optional)")} matches image" }) {
+        Icon(painterResource(Res.drawable.symbol_check), null, Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("Matches image")
+    }
 }
 
 /** What borrowing costs beyond the principal, spread per payment: the amount to set aside each period to offset it. */

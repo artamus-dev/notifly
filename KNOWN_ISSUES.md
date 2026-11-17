@@ -164,21 +164,6 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 
 **Workaround:** For a payment checklist, use Tick off with explicit transaction links. Count and amount targets can narrow their automatic filters, but cannot exclude one otherwise matching expense. Transfers only count through explicit links, so unlinking a transfer removes its contribution.
 
-### KI-033: A misread loan amount can survive when no printed total covers it
-
-- **Status:** Open
-- **Severity:** Medium
-- **Area:** parser
-- **Affects:** v0.11.2+, shared loan screenshots (SLoan, GLoan and similar layouts)
-- **Found:** 2026-10-22
-- **Tracking:** none
-
-**Symptoms:** In **Review loan**, a fee or installment amount can be wrong. For example, `₱0.00` reads as `10.00`, or a partial-schedule row `₱414.00` reads as `1414.00`, which is still below the whole loan. The value shows as read, not as missing. Paid rows still create `NEEDS_REVIEW` drafts that need account and date confirmation.
-
-**Cause:** Tesseract's `eng` model has no `₱` glyph, so it can read the sign as a leading `1`. `LoanParser.parse` (`shared/src/commonMain/kotlin/ph/notifly/data/parser/LoanParser.kt`) catches this only where a printed total covers the amount: a complete schedule, the GLoan charge breakdown, Amount Paid, and an installment above the whole loan. It cannot verify fees when the schedule matches without them. With a partial schedule, it cannot verify rows below the bound, or the principal and interest. It cannot verify screens that print no total.
-
-**Workaround:** Check every amount against the screenshot before choosing **Save debt** or confirming a paid-payment draft.
-
 ### KI-031: Preference changes made in demo mode apply to your own app
 
 - **Status:** Open
@@ -213,6 +198,23 @@ transaction stays editable so the user can correct the account before confirming
 **Workaround:** Review the account on the transaction. The account editor can change the primary account per linked app; catalog setup also offers an explicit Link existing choice. These controls reduce repeated corrections, but an alert with no account evidence still needs review.
 
 ## Resolved
+
+### KI-033: A misread loan amount can survive when no printed total covers it
+
+- **Status:** Fixed in v0.16.0
+- **Severity:** Medium
+- **Area:** parser
+- **Affects:** v0.11.2+, shared loan screenshots (SLoan, GLoan and similar layouts)
+- **Found:** 2026-10-22
+- **Tracking:** #196
+
+**Symptoms:** In **Review loan**, a fee or installment amount can be wrong. For example, `₱0.00` reads as `10.00`, or a partial-schedule row `₱414.00` reads as `1414.00`, which is still below the whole loan. The value shows as read, not as missing. Paid rows still create `NEEDS_REVIEW` drafts that need account and date confirmation.
+
+**Cause:** Tesseract's `eng` model has no `₱` glyph, so it can read the sign as a leading `1`. `LoanParser.parse` (`shared/src/commonMain/kotlin/ph/notifly/data/parser/LoanParser.kt`) catches this only where a printed total covers the amount: a complete schedule, the GLoan charge breakdown, Amount Paid, and an installment above the whole loan. It cannot verify fees when the schedule matches without them. With a partial schedule, it cannot verify rows below the bound, or the principal and interest. It cannot verify screens that print no total.
+
+**Workaround:** Check every amount against the screenshot before choosing **Save debt** or confirming a paid-payment draft.
+
+**Fix:** `LoanParser` now marks an amount verified only when a printed total equals its printed parts, and reports each contradictory total with the values as read. In **Review loan**, every pre-filled amount no printed total confirmed reads "Not checked against a printed total" and has a **Matches image** action; **Save debt** stays blocked until each one is confirmed or corrected. **View image** shows the shared image, held in memory only, for comparison. Paid-payment drafts say when their amount is unchecked.
 
 ### KI-035: The To-dos widget has no static picker preview before Android 15
 

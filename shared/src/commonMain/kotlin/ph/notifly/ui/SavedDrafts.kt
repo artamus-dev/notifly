@@ -156,6 +156,9 @@ internal fun DebtEditorState.toSavedDraft(): SavedState = savedState {
     putBoolean("feeUpfront", feeUpfront)
     disbursementId?.let { putLong("disbursementId", it) }
     cardAccountId?.let { putLong("cardAccountId", it) }
+    putStringList("unverified", unverified.map { it.name })
+    putStringList("contradictions", contradictions)
+    putString("imageHandle", imageHandle)
     nameError?.let { putString("e:name", it) }
     principalError?.let { putString("e:principal", it) }
     totalError?.let { putString("e:total", it) }
@@ -186,6 +189,9 @@ internal fun DebtEditorState.withSavedDraft(draft: SavedState): DebtEditorState 
     copy(cardAccountId = cardAccountId, paidPaymentDrafts = if (contains("paidPaymentDrafts")) getInt("paidPaymentDrafts") else 0,
         reviewingLoan = if (contains("reviewingLoan")) getBoolean("reviewingLoan") else false,
         firstDueConfirmed = if (contains("firstDueConfirmed")) getBoolean("firstDueConfirmed") else true,
+        unverified = if (contains("unverified")) getStringList("unverified").mapNotNull { n -> DebtField.entries.firstOrNull { it.name == n } }.toSet() else emptySet(),
+        contradictions = if (contains("contradictions")) getStringList("contradictions") else emptyList(),
+        imageHandle = getStringOrNull("imageHandle").orEmpty(),
         name = name, counterparty = counterparty, principal = principal, total = total, installment = installment, count = count, paidBefore = paidBefore, note = note, fee = fee, direction = direction, kind = kind, repeat = repeat, firstDue = firstDue, feeUpfront = feeUpfront, disbursementId = disbursementId,
         nameError = getStringOrNull("e:name"), principalError = getStringOrNull("e:principal"), totalError = getStringOrNull("e:total"), installmentError = getStringOrNull("e:installment"), countError = getStringOrNull("e:count"), paidBeforeError = getStringOrNull("e:paidBefore"), feeError = getStringOrNull("e:fee"), error = getStringOrNull("e:error"))
 }

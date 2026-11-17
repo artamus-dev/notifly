@@ -96,6 +96,10 @@ that enforces it. Each line gives the control, where it lives, and why it exists
   `0@<ours>` authority. The provider's `getType` decides the type, and the reader caps bytes,
   sides and decoded pixels. The byte cap applies to one actual in-memory snapshot, not just
   provider metadata; bounds and image decoding use those same bytes. It never writes the image.
+- A detected loan image is the only shared image kept after OCR, in memory only
+  (`ReviewImageStore`), until its review is saved or closed, a new share replaces it, or the
+  process ends. Its full-screen viewer is a separate window, so it calls `ProtectSensitiveWindow()`
+  to follow the app's screen-capture policy.
 - `MainActivity` queues one incoming share until unlock and explicit confirmation. A shared
   intent is not proof of user consent. OCR work cannot queue behind an outstanding import.
   External route extras are restricted to published widget/reminder routes.

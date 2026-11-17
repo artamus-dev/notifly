@@ -40,6 +40,14 @@ A notification from an allowed app, or a shared image, that Notifly read on-devi
 **App category**:
 A spending category the person assigns to an allowed app that has no financial account, such as a shopping or food app. Expense captures from that app take it; Notifly suggests one for apps it knows.
 
+**Unverified amount**:
+An amount read from a shared image that no printed total confirms. Before it can be saved, the person must confirm it matches the image or correct it.
+_Avoid_: Low-confidence amount, uncertain field
+
+**Contradictory total**:
+A printed total that disagrees with the printed amounts it should add up to. Every amount it involves stays blank for the person to enter, because the image cannot show which one was misread.
+_Avoid_: Mismatch, conflict (a ledger conflict is different)
+
 **Merchant**:
 The business or person a transaction is with, as named in its title.
 _Avoid_: Payee, counterparty (a debt's other party)

@@ -116,6 +116,9 @@ class DebtsModel(private val debts: DebtRepository, private val transactions: Tr
     }
 }
 
+/** Debt editor fields that can be pre-filled from a shared loan image. */
+enum class DebtField { PRINCIPAL, TOTAL, INSTALLMENT, COUNT, PAID_BEFORE, FEE }
+
 data class DebtEditorState(
     val original: Debt? = null,
     val direction: DebtDirection = DebtDirection.I_OWE,
@@ -131,6 +134,12 @@ data class DebtEditorState(
     val cardAccountId: Long? = null,
     val reviewingLoan: Boolean = false, val firstDueConfirmed: Boolean = true,
     val paidPaymentDrafts: Int = 0,
+    /** Pre-filled image amounts still waiting for "Matches image" or a correction; Save is blocked until empty. */
+    val unverified: Set<DebtField> = emptySet(),
+    /** One message per contradictory total in the shared image, with the values as read. */
+    val contradictions: List<String> = emptyList(),
+    /** In-memory shared image for this review; blank when none. See [reviewImageBitmap]. */
+    val imageHandle: String = "",
     val nameError: String? = null, val principalError: String? = null, val totalError: String? = null,
     val installmentError: String? = null, val countError: String? = null, val paidBeforeError: String? = null, val feeError: String? = null,
     val error: String? = null, val ready: Boolean = false, val saving: Boolean = false,
@@ -212,7 +221,16 @@ class DebtEditorModel(private val debts: DebtRepository, private val transaction
              fee: String = state.value.fee, feeUpfront: Boolean = state.value.feeUpfront,
              disbursementId: Long? = state.value.disbursementId, cardAccountId: Long? = state.value.cardAccountId) {
         // The disbursement must move the opposite way to payments, so switching direction drops it.
-        mutableState.value = state.value.copy(direction = direction, kind = kind, name = name, counterparty = counterparty,
+        val old = state.value
+        val corrected = buildSet {
+            if (parseAmountMinor(old.principal) != parseAmountMinor(principal)) add(DebtField.PRINCIPAL)
+            if (parseAmountMinor(old.total) != parseAmountMinor(total)) add(DebtField.TOTAL)
+            if (parseAmountMinor(old.installment) != parseAmountMinor(installment)) add(DebtField.INSTALLMENT)
+            if (old.count.trim().toIntOrNull() != count.trim().toIntOrNull()) add(DebtField.COUNT)
+            if (parseFeeMinor(old.paidBefore) != parseFeeMinor(paidBefore)) add(DebtField.PAID_BEFORE)
+            if (parseFeeMinor(old.fee) != parseFeeMinor(fee)) add(DebtField.FEE)
+        }
+        mutableState.value = state.value.copy(unverified = old.unverified - corrected, direction = direction, kind = kind, name = name, counterparty = counterparty,
             principal = principal, total = total, installment = installment, count = count, repeat = repeat, firstDue = firstDue,
             paidBefore = paidBefore, note = note, fee = fee, feeUpfront = feeUpfront, disbursementId = disbursementId.takeIf { direction == state.value.direction }, cardAccountId = cardAccountId,
             nameError = null, principalError = null, totalError = null, installmentError = null, countError = null,
@@ -255,8 +273,20 @@ class DebtEditorModel(private val debts: DebtRepository, private val transaction
                 else -> null
             },
         )
-        if (listOf(errors.nameError, errors.principalError, errors.installmentError, errors.countError, errors.totalError, errors.paidBeforeError, errors.feeError).any { it != null }) {
-            mutableState.value = errors.copy(error = "Correct the highlighted fields.")
+        val pending = s.unverified.filter { when (it) {
+            DebtField.INSTALLMENT, DebtField.COUNT -> installments
+            DebtField.PAID_BEFORE -> !s.billedToCard
+            else -> true
+        } }.toSet()
+        val confirm = "Confirm this matches the image, or correct it."
+        fun DebtField.ack(real: String?) = real ?: if (this in pending) confirm else null
+        val checked = errors.copy(
+            principalError = DebtField.PRINCIPAL.ack(errors.principalError), totalError = DebtField.TOTAL.ack(errors.totalError),
+            installmentError = DebtField.INSTALLMENT.ack(errors.installmentError), countError = DebtField.COUNT.ack(errors.countError),
+            paidBeforeError = DebtField.PAID_BEFORE.ack(errors.paidBeforeError), feeError = DebtField.FEE.ack(errors.feeError))
+        val fieldErrors = listOf(checked.nameError, checked.principalError, checked.installmentError, checked.countError, checked.totalError, checked.paidBeforeError, checked.feeError)
+        if (fieldErrors.any { it != null }) {
+            mutableState.value = checked.copy(error = if (fieldErrors.all { it == null || it == confirm }) "Confirm or correct the highlighted amounts." else "Correct the highlighted fields.")
             return null
         }
         if (installments && !s.firstDueConfirmed) {
@@ -276,6 +306,22 @@ class DebtEditorModel(private val debts: DebtRepository, private val transaction
             remindedFor = if (moved) null else base.remindedFor)
     }
 
+    /** The person checked this pre-filled image amount against the image. */
+    fun acknowledge(field: DebtField) {
+        val s = state.value
+        val next = s.copy(unverified = s.unverified - field,
+            principalError = s.principalError.takeIf { field != DebtField.PRINCIPAL }, totalError = s.totalError.takeIf { field != DebtField.TOTAL },
+            installmentError = s.installmentError.takeIf { field != DebtField.INSTALLMENT }, countError = s.countError.takeIf { field != DebtField.COUNT },
+            paidBeforeError = s.paidBeforeError.takeIf { field != DebtField.PAID_BEFORE }, feeError = s.feeError.takeIf { field != DebtField.FEE })
+        val fieldErrors = listOf(next.nameError, next.principalError, next.totalError, next.installmentError, next.countError, next.paidBeforeError, next.feeError)
+        mutableState.value = next.copy(error = next.error.takeIf { fieldErrors.any { it != null } })
+    }
+
+    override fun onCleared() {
+        state.value.imageHandle.takeIf { it.isNotBlank() }?.let(::releaseReviewImage)
+        super.onCleared()
+    }
+
     fun confirmFirstDue(date: LocalDate) { edit(firstDue = date); mutableState.value = state.value.copy(firstDueConfirmed = true) }
 
     /** Saves, then files the linked disbursement under [LOAN_CATEGORY] so it reads as a loan in Transactions too. */
@@ -291,6 +337,7 @@ class DebtEditorModel(private val debts: DebtRepository, private val transaction
                     transactions.upsert(it.copy(category = LOAN_CATEGORY, categoryId = null))
                 }
                 discardSavedDraft()
+                state.value.imageHandle.takeIf { it.isNotBlank() }?.let(::releaseReviewImage)
                 mutableEvents.emit(UiEvent.Navigate("debt/$id"))
                 mutableEvents.emit(UiEvent.Message("${debt.name} saved"))
             } finally { mutableState.value = state.value.copy(saving = false) }

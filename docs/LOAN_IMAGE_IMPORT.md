@@ -35,7 +35,22 @@ editor and its saved-draft restoration; the existing repository validates saves.
   **Amount Paid** must not exceed its "out of" total. On a mismatch, every amount in
   that check stays missing for review, because OCR can misread `₱` as a leading `1`
   and the image does not show which value was misread. Dates, counts, rates and
-  amounts outside the check are kept. Remaining gaps are tracked as KI-033.
+  amounts outside the check are kept.
+- Only a passing equality check verifies an amount. Bound checks (a partial-schedule
+  row below the whole loan, **Amount Paid** within its total) catch only large misreads
+  and verify nothing. `LoanDraft.verified` and `verifiedFees` list what was confirmed;
+  `contradictions` keeps each failed check with the values as read.
+- **Review loan** shows each contradictory total once, with those values, so the person
+  can find the misread row. The values are never used to fill a field.
+- Every pre-filled amount or payment count that is not verified reads "Not checked
+  against a printed total" and offers **Matches image**. **Save debt** stays blocked
+  until each visible one is confirmed or its value is changed; reformatting the same
+  value does not count. Unverified note lines carry the same words. KI-033 (resolved)
+  records the original gap.
+- **View image** opens the shared image in a full-screen zoom view. The image stays in
+  memory only (`ReviewImageStore`) while its review is open, including a trip to
+  **Review paid payments**. Saving, closing the review, a new share or process death
+  drops it; a restored review then asks the person to share the image again.
 
 ### SLoan
 

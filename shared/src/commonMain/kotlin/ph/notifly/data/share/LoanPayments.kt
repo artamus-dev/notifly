@@ -6,6 +6,7 @@ import kotlinx.datetime.toInstant
 import ph.notifly.domain.model.CapturedDraft
 import ph.notifly.domain.model.CaptureResult
 import ph.notifly.domain.model.LoanDraft
+import ph.notifly.domain.model.LoanField
 import ph.notifly.domain.model.RawCapture
 import ph.notifly.domain.model.TransactionType
 import ph.notifly.domain.repository.CaptureRepository
@@ -26,13 +27,15 @@ internal fun LoanDraft.paidPaymentDrafts(fallbackAt: Instant, zone: TimeZone): L
             CapturedDraft(title = "$name paid installment ${payment.number} (check date)", amountMinor = payment.amountMinor,
                 type = TransactionType.EXPENSE, inbound = null,
                 occurredAt = payment.dueOn?.atTime(12, 0)?.toInstant(zone) ?: fallbackAt, sourceApp = ""),
-            "From a shared loan image. Installment marked Paid. $dateNote $caveat")
+            "From a shared loan image. Installment marked Paid. " +
+                (if (LoanField.SCHEDULE !in verified) "The amount is not checked against a printed total. " else "") + "$dateNote $caveat")
     }
     val total = paidMinor?.takeIf { it > 0 } ?: return emptyList()
     return listOf(LoanPaymentDraft("paid-summary",
         CapturedDraft(title = "$name amount paid (summary; check dates)", amountMinor = total,
             type = TransactionType.EXPENSE, inbound = null, occurredAt = fallbackAt, sourceApp = ""),
-        "From a shared loan image. Aggregate amount paid, not an individual payment. Individual amounts and dates are missing; image/share time is a placeholder. $caveat"))
+        "From a shared loan image. Aggregate amount paid, not an individual payment. " +
+            (if (LoanField.PAID !in verified) "The amount is not checked against a printed total. " else "") + "Individual amounts and dates are missing; image/share time is a placeholder. $caveat"))
 }
 
 /** Uses the existing atomic capture/draft write and its persistent per-image replay reservation. */
