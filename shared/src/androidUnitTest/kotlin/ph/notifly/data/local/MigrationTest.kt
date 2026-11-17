@@ -79,6 +79,58 @@ class MigrationTest {
         } finally { db.close(); context.deleteDatabase(name) }
     }
 
+    @Test fun upgradeFrom33KeepsMerchantRulesAndAddsReconciliation() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-33-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/33.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO merchant_rules(id,pattern,`match`,type,categoryId,source,enabled,settled,candidateId,streak,learnedAtMillis,accountId,sourceApp) VALUES (4,'[test] fuel','EXACT','EXPENSE',3,'MANUAL',1,1,NULL,0,NULL,NULL,'')")
+            sqlite.version = 33
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val rule = db.transactionDao().merchantRules("EXPENSE").single()
+            assertEquals("[test] fuel", rule.pattern)
+            assertNull(rule.accountId)
+            assertEquals("", rule.sourceApp)
+            assertNull(rule.toDomain().sourceApp)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
+    @Test fun upgradeFrom34KeepsCardStatementsAndAddsReconciliation() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-34-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/34.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO card_statements(id,cardAccountId,closingDay,closingBalanceMinor,minimumDueMinor,dueDay) VALUES (1,1,20000,500000,50000,20030)")
+            sqlite.version = 34
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver()).addMigrations(*databaseMigrations).build()
+        try {
+            assertEquals(500000L, db.cardStatementDao().byId(1)!!.closingBalanceMinor)
+            db.useReaderConnection { connection ->
+                connection.usePrepared("SELECT COUNT(*) FROM reconciliations") { statement ->
+                    assertTrue(statement.step())
+                    assertEquals(0L, statement.getLong(0))
+                }
+            }
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
     @Test fun upgradeFrom32KeepsMerchantRulesWithNoAccount() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-32-${System.nanoTime()}.db"

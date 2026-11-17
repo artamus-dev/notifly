@@ -662,6 +662,14 @@ fun NotiflyApp(
                 composable("account/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val m = viewModel { LedgerSettingsModel(ledger, apps, preferences = preferences, statements = cardStatements) }; Events(m, handle)
                     AppDestination("Account details", snackbar, maxWidth = FormWidth, sticky = true, onBack = { nav.popBackStack() }) { AccountEditorScreen(m, it.arguments?.read { getLong("id") } ?: 0L) } }
+                composable("reconcile/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
+                    val id = it.arguments?.read { getLong("id") } ?: 0L
+                    val records = if (demo) null else koinInject<ph.notifly.domain.repository.ReconciliationRepository>()
+                    val m = viewModel { ReconciliationModel(id, records, transactions, ledger, preferences) }; Events(m, handle)
+                    AppDestination("Compare with statement", snackbar, maxWidth = FormWidth, onBack = { nav.popBackStack() }) {
+                        ReconciliationScreen(m) { row -> navigation.navigate("edit/${row.id}") }
+                    }
+                }
                 composable("categories") { settingsPaneBodies.getValue("categories").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
                 composable("category/{id}/{type}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val m = viewModel { LedgerSettingsModel(ledger, apps, preferences = preferences, statements = cardStatements) }; Events(m, handle)

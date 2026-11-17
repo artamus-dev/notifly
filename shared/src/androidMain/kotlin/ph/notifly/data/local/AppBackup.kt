@@ -137,7 +137,10 @@ object AppBackup {
                 connection.execSQL("DROP TABLE IF EXISTS room_master_table") // mobsf-ignore: android_kotlin_sql_raw_query
             }
             val room = getRoomDatabase(Room.databaseBuilder<AppDatabase>(context.applicationContext, portable.path), sourceDriver)
-            val summary = try { summary(room) } finally { room.close() }
+            val summary = try {
+                room.reconciliationDao().validateRestoredReconciliations()
+                summary(room)
+            } finally { room.close() }
             // Rewrap the portable database with this installation's random key. No plaintext intermediate.
             EncryptedDatabase.driver(portableKey).open(portable.path).use { source ->
                 EncryptedDatabase.export(source, staged, StorageEncryption(context).databasePassword())

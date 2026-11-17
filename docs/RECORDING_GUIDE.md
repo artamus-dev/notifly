@@ -22,6 +22,36 @@ When capture pairs the two sides of a transfer, it keeps the sending side's fee
 whether that side arrives first or second (`RawCaptureDao.recordDraft`). The fee
 is charged once to the sending account, on top of the amount received.
 
+## Comparing an account with a statement
+
+Open an account and choose **Compare with statement**, then enter the statement's
+end-of-day balance and date. The date retains its local time zone. The ledger
+starts from the account's recorded balance and counts confirmed PHP movements
+after that balance through the selected day. Transfers affect both accounts;
+their fee leaves the sending account only. A card's displayed figure is debt,
+so money into it reduces that figure. In-review transactions and duplicates
+never move the comparison total.
+
+Match each confirmed transaction against the statement for that account. A
+transfer's two accounts have independent statement matches. Matching does not
+confirm a transaction. The next comparison matches transactions after the latest
+still-valid reconciled comparison; the first starts after the account's starting
+balance. Dates before that starting point are unavailable.
+
+Save an **Unresolved** comparison when a difference or unmatched confirmed
+transactions remain. **Reconciled** means the difference is zero and every
+confirmed transaction in the period is matched. Neither action changes balances,
+confirms transactions, or creates a balancing transaction. **Adjust balance**
+remains a separate, explicit action.
+
+Saved comparisons retain original totals and financial evidence. Changes to that
+evidence mark them **Changed**, even if later edits reverse the change; create a
+fresh comparison. View original transactions to inspect the saved amounts, fees,
+dates, states and matches, including evidence of deleted transactions. These
+records are local, included in encrypted backups, and checked against the restored
+ledger before they can define another comparison period. They do not contain raw
+notification text or images. See [ADR 0009](adr/0009-local-reconciliation-evidence.md).
+
 ## Reusing transactions and changing categories
 
 When a captured transaction has the same explicit Reference ID, exact amount and

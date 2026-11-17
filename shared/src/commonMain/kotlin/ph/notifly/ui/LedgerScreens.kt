@@ -544,7 +544,9 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
                 isError = balanceError, supportingText = { Text(if (balanceError) "Enter a balance with at most two decimal places." else if (type == AccountType.CARD) "Negative debt represents credit." else "Enter the balance at your last reconciliation.") },
                 signed = true, modifier = Modifier.fillMaxWidth().focusRequester(balanceFocus)) }
             item { SettingsGroup {
-                SettingsRow("Reconcile balance now", "Only later confirmed transactions will change this balance",
+                if (id != 0L) SettingsRow("Compare with statement", "Match transactions and save a dated comparison",
+                    onClick = { model.navigate("reconcile/$id") })
+                SettingsRow("Set balance as of now", "Only later confirmed transactions will change this balance",
                     checked = reconcile, onCheckedChange = { reconcile = it })
                 if (type != AccountType.CARD) SettingsRow("Lock funds",
                     "Keep savings out of your Home balance and hide this account's amount until you tap its lock",
