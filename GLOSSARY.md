@@ -86,6 +86,17 @@ A digest of the previous completed week's confirmed spending and the transaction
 A password-encrypted copy of the person's records and settings that they save outside Notifly and can restore on any installation.
 _Avoid_: Android backup, sync
 
+**Deleted transaction**:
+A transaction the person removed from their ledger. It contributes nothing to balances or progress while deleted.
+
+**Transaction trash**:
+Deleted transactions kept temporarily so the person can choose to restore them.
+_Avoid_: Backup
+
+**Transaction edit history**:
+A local record explaining changes to a transaction's financial details and relationships.
+_Avoid_: Notification log
+
 **Verified backup**:
 A backup file Notifly read back and authenticated after saving it. Only a verified backup counts as the person's last backup.
 

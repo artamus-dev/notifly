@@ -304,7 +304,7 @@ class ScreenModelsTest {
             model.confirmAll(rows)
             runCurrent()
             assertTrue(repository.observeAll().first().all { it.status == TransactionStatus.CONFIRMED })
-            model.deleteAll(rows)
+            model.deleteAll(repository.observeAll().first())
             runCurrent()
             assertTrue(repository.observeAll().first().isEmpty())
             model.viewModelScope.cancel()

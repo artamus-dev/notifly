@@ -45,6 +45,19 @@ class FakeTransactionRepository : TransactionRepository {
         store.update { list -> list.filterNot { it.id == id } }
     }
 
+    override suspend fun deleteRecoverably(expected: List<Transaction>): suspend () -> Unit {
+        val selected = expected.distinctBy { it.id }
+        require(expected.groupBy { it.id }.values.all { group -> group.all { it == group.first() } })
+        require(selected.all { byId(it.id) == it })
+        store.value = store.value.filterNot { row -> selected.any { it.id == row.id } }
+        var restored = false
+        return {
+            check(!restored && selected.all { byId(it.id) == null })
+            store.value = store.value + selected
+            restored = true
+        }
+    }
+
     override suspend fun resolveDuplicates(keepId: Long, candidateIds: Set<Long>): Long {
         val kept = requireNotNull(byId(keepId))
         val group = duplicateGroup(kept, store.value)

@@ -247,6 +247,7 @@ fun NotiflyApp(
             if (snackbar.showSnackbar(event.text, actionLabel = if (undoable) "Undo" else null, duration = if (undoable) SnackbarDuration.Long else SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
                 try { event.undo?.let { transactions.upsert(it) }; event.onUndo?.invoke() }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: IllegalArgumentException) { snackbar.showSnackbar(e.message ?: "Couldn't restore the transaction. Try again.", duration = SnackbarDuration.Short) }
             catch (_: Exception) { snackbar.showSnackbar("Couldn't restore the transaction. Try again.", duration = SnackbarDuration.Short) }
             }
         }; Unit }
