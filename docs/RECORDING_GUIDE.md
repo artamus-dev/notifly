@@ -62,7 +62,8 @@ transaction changed after selection, deletion asks you to select it again.
 
 If related records change before Undo, the entire recovery fails and leaves the
 ledger as it is; it never overwrites newer data or restores only part of the
-selection. The recovery opportunity lasts only as long as the snackbar and does
+selection. A temporary storage failure offers **Retry** for the same recovery;
+dismissing it ends the opportunity. Recovery lasts only as long as the snackbar and does
 not survive closing the app. Persistent transaction trash and local edit history
 remain future work; see [Transaction recovery](RECOVERY.md).
 

@@ -52,7 +52,9 @@ import org.koin.mp.KoinPlatformTools
 sealed interface UiEvent {
     data class Navigate(val route: String) : UiEvent
     /** [undo] restores a deleted or confirmed transaction; [onUndo] reverses anything else, such as a bill payment. */
-    data class Message(val text: String, val undo: Transaction? = null, val onUndo: (suspend () -> Unit)? = null) : UiEvent
+    data class Message(val text: String, val undo: Transaction? = null, val onUndo: (suspend () -> Unit)? = null,
+                       /** Only atomic actions that roll back on failure can safely offer Retry. */
+                       val retryUndo: Boolean = false) : UiEvent
 }
 
 /** Whether a model's observation broke ([failed]) and whether it ever delivered data ([loaded]); an empty ledger is loaded, not failed. */
@@ -104,7 +106,7 @@ open class ScreenModel : ViewModel() {
             }
             rows.filter { it.status == TransactionStatus.NEEDS_REVIEW }.forEach { recordDiscard(it.sourceApp, it.type) }
             onDone()
-            if (rows.isNotEmpty()) mutableEvents.emit(UiEvent.Message("${rows.size} transactions deleted", onUndo = undo))
+            if (rows.isNotEmpty()) mutableEvents.emit(UiEvent.Message("${rows.size} transactions deleted", onUndo = undo, retryUndo = true))
         }.apply { invokeOnCompletion { busy.value = false } }
     }
     /** Runs UI work in this model's scope, preserving cancellation and reporting other failures to the user. */
