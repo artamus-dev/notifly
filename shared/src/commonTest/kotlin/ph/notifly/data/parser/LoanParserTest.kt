@@ -1,8 +1,10 @@
 package ph.notifly.data.parser
 
 import kotlinx.datetime.LocalDate
+import ph.notifly.domain.model.LoanContradiction
 import ph.notifly.domain.model.LoanDraft
 import ph.notifly.domain.model.LoanDraftPayment
+import ph.notifly.domain.model.LoanField
 import kotlin.test.*
 
 class LoanParserTest {
@@ -186,4 +188,77 @@ class LoanParserTest {
         }
     }
 
+    @Test fun completeScheduleThatMatchesItsPrintedTermsVerifiesWhatItConfirmed() {
+        val draft = assertNotNull(parser.parse(sloan, "Shopee"))
+        assertEquals(setOf(LoanField.PRINCIPAL, LoanField.INTEREST, LoanField.SCHEDULE, LoanField.PAYMENT_COUNT, LoanField.MONTHLY_PAYMENT), draft.verified)
+        assertEquals(setOf("Admin fee", "Total processing fee"), draft.verifiedFees)
+        assertTrue(draft.contradictions.isEmpty())
+    }
+
+    @Test fun misreadPesoInCompleteScheduleReportsScheduleTotalContradiction() {
+        val draft = assertNotNull(parser.parse(sloan.replace("3/3, PHP 414.01", "3/3, PHP 1414.01"), "Shopee"))
+        assertEquals(listOf(LoanContradiction(LoanContradiction.Kind.SCHEDULE_TOTAL, 224_201L, 123_001L, 124_201L)), draft.contradictions)
+        assertNull(draft.principalMinor)
+        assertTrue(draft.verified.isEmpty())
+        assertTrue(draft.verifiedFees.isEmpty())
+    }
+
+    @Test fun partialScheduleBelowTheBoundKeepsValuesButVerifiesNothing() {
+        val partial = sloan.replace("3/3, PHP 414.01 Unpaid", "").replace("2/3, PHP 414.00", "")
+            .replace("PHP 1,200.00", "PHP 12,000.00").replace("1/3, PHP 414.00 Paid", "1/3, PHP 1414.00 Paid")
+        val draft = assertNotNull(parser.parse(partial, "Shopee"))
+        assertEquals(listOf(141_400L), draft.payments.map { it.amountMinor })
+        assertEquals(141_400L, draft.monthlyPaymentMinor)
+        assertEquals(1_200_000L, draft.principalMinor)
+        assertTrue(draft.verified.isEmpty())
+        assertTrue(draft.verifiedFees.isEmpty())
+        assertTrue(draft.contradictions.isEmpty())
+    }
+
+    @Test fun partialRowAboveTheWholeLoanReportsPaymentNumber() {
+        val partial = sloan.replace("3/3, PHP 414.01 Unpaid", "").replace("2/3, PHP 414.00", "")
+            .replace("1/3, PHP 414.00 Paid", "1/3, PHP 1414.00 Paid")
+        val draft = assertNotNull(parser.parse(partial, "Shopee"))
+        assertEquals(listOf(LoanContradiction(LoanContradiction.Kind.PAYMENT_ABOVE_LOAN, 141_400L, 124_201L, payment = 1)), draft.contradictions)
+        assertTrue(draft.verified.isEmpty())
+    }
+
+    @Test fun matchingChargeBreakdownVerifiesChargesButNotPaidOrTotalPayable() {
+        val draft = assertNotNull(parser.parse(gloan))
+        assertEquals(setOf(LoanField.PAYMENT_PRINCIPAL, LoanField.MONTHLY_PAYMENT, LoanField.INTEREST), draft.verified)
+        assertEquals(setOf("Penalties due", "Previous balance"), draft.verifiedFees)
+        assertFalse(LoanField.PAID in draft.verified)
+        assertFalse(LoanField.TOTAL_PAYABLE in draft.verified)
+        assertTrue(draft.contradictions.isEmpty())
+    }
+
+    @Test fun chargeMismatchReportsChargesContradiction() {
+        val draft = assertNotNull(parser.parse(gloan.replace("Total Amount Due PHP 65.55", "Total Amount Due PHP 165.55")))
+        assertEquals(listOf(LoanContradiction(LoanContradiction.Kind.CHARGES, 6_555L, 16_555L)), draft.contradictions)
+        assertTrue(draft.verified.isEmpty())
+        assertTrue(draft.verifiedFees.isEmpty())
+    }
+
+    @Test fun paidAboveTotalReportsContradictionAndVerifiesNeitherAmount() {
+        val draft = assertNotNull(parser.parse(gloan.replace("PHP 131.10 out of 1,180.00", "PHP 1,311.00 out of 1,180.00")))
+        assertEquals(listOf(LoanContradiction(LoanContradiction.Kind.PAID_ABOVE_TOTAL, 131_100L, 118_000L)), draft.contradictions)
+        assertFalse(LoanField.PAID in draft.verified)
+        assertFalse(LoanField.TOTAL_PAYABLE in draft.verified)
+    }
+
+    @Test fun screenWithNoPrintedTotalVerifiesNothing() {
+        val text = "[TEST] Loan Details\nTotal loan amount PHP 1,200.00\nLoan Tenure 3 months\nMonthly Repayment Details\n1/3, PHP 414.00\nAmount Paid\nPHP 0.00 out of 200.00"
+        val draft = assertNotNull(parser.parse(text))
+        assertEquals(120_000L, draft.principalMinor)
+        assertTrue(draft.verified.isEmpty())
+        assertTrue(draft.verifiedFees.isEmpty())
+        assertTrue(draft.contradictions.isEmpty())
+    }
+
+    @Test fun malformedPrincipalStaysNullAndUnverified() {
+        val draft = assertNotNull(parser.parse(sloan.replace("1,200.00", "1,2OO.00"), "Shopee"))
+        assertNull(draft.principalMinor)
+        assertTrue(draft.verified.isEmpty())
+        assertTrue(draft.contradictions.isEmpty())
+    }
 }

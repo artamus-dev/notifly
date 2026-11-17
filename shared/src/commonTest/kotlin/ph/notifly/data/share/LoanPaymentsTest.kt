@@ -80,4 +80,11 @@ class LoanPaymentsTest {
         assertFalse(reason.contains("These payments are included"))
     }
 
+    @Test fun paidInstallmentReasonFlagsAnAmountNoPrintedTotalChecked() {
+        val loan = LoanDraft("[TEST] unchecked", paymentCount = 1, payments = listOf(LoanDraftPayment(1, 41_400, null, true)))
+        val note = "The amount is not checked against a printed total."
+        assertTrue(loan.paidPaymentDrafts(fallback, TimeZone.UTC).single().reason.contains(note))
+        assertFalse(loan.copy(verified = setOf(LoanField.SCHEDULE)).paidPaymentDrafts(fallback, TimeZone.UTC).single().reason.contains(note))
+    }
+
 }

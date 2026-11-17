@@ -4,7 +4,9 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import ph.notifly.data.share.ReceiptDates
+import ph.notifly.domain.model.LoanContradiction
 import ph.notifly.domain.model.LoanDraft
+import ph.notifly.domain.model.LoanField
 import ph.notifly.domain.model.LoanDraftPayment
 
 /** Shared-image loan statements are terms to review, never evidence of money moving. */
@@ -94,15 +96,42 @@ class LoanParser {
         // ₱ into a leading 1) and which one is unknowable, so every amount involved stays missing.
         val scheduleTotal = LoanDraft("", paymentCount = paymentCount, payments = schedule).scheduleTotalMinor
         val feeTotal = LoanDraft("", fees = fees).feeMinor
-        val scheduleConflict = principal != null && totalInterest != null && (principal + totalInterest).let { base ->
-            // Lenders differ on whether fees are added to the repayments or deducted at disbursement.
-            val totalMismatch = scheduleTotal != null && scheduleTotal != base && scheduleTotal != feeTotal?.let { base + it }
-            // Partial schedules have no total to compare, but no single installment can exceed the whole loan.
-            totalMismatch || schedule.any { it.amountMinor > base + (feeTotal ?: 0) }
-        }
+        val base = if (principal != null && totalInterest != null) principal + totalInterest else null
+        // Lenders differ on whether fees are added to the repayments or deducted at disbursement.
+        val totalMismatch = base != null && scheduleTotal != null && scheduleTotal != base && scheduleTotal != feeTotal?.let { base + it }
+        // Partial schedules have no total to compare, but no single installment can exceed the whole loan.
+        val bound = base?.let { it + (feeTotal ?: 0) }
+        val overRow = bound?.let { limit -> schedule.firstOrNull { it.amountMinor > limit } }
+        val scheduleConflict = totalMismatch || overRow != null
         val charges = listOfNotNull(paymentPrincipal, interestDue, fees["Penalties due"], fees["Previous balance"])
         val chargeConflict = totalDue != null && charges.size == 4 && charges.sum() != totalDue
         val paidConflict = paid != null && totalPayable != null && paid > totalPayable
+        // Only a passed equality check verifies; bound checks and absent inputs prove nothing.
+        val scheduleVerified = base != null && scheduleTotal != null && !scheduleConflict
+        val chargeVerified = totalDue != null && charges.size == 4 && charges.sum() == totalDue
+        val monthlyFromDue = totalDue != null && totalDue > 0
+        val verified = buildSet {
+            if (scheduleVerified) {
+                addAll(listOf(LoanField.PRINCIPAL, LoanField.INTEREST, LoanField.SCHEDULE, LoanField.PAYMENT_COUNT))
+                if (!monthlyFromDue && schedule.isNotEmpty()) add(LoanField.MONTHLY_PAYMENT)
+            }
+            if (chargeVerified) {
+                add(LoanField.PAYMENT_PRINCIPAL)
+                if (monthlyFromDue) add(LoanField.MONTHLY_PAYMENT)
+                if (totalInterest == null) add(LoanField.INTEREST)
+            }
+        }
+        val verifiedFees = buildSet {
+            if (scheduleVerified && scheduleTotal != base && feeTotal != null && scheduleTotal == base!! + feeTotal)
+                addAll(fees.keys.intersect(setOf("Admin fee", "Total processing fee")))
+            if (chargeVerified) addAll(setOf("Penalties due", "Previous balance"))
+        }
+        val contradictions = listOfNotNull(
+            if (totalMismatch) LoanContradiction(LoanContradiction.Kind.SCHEDULE_TOTAL, scheduleTotal!!, base!!, feeTotal?.let { base + it })
+            else overRow?.let { LoanContradiction(LoanContradiction.Kind.PAYMENT_ABOVE_LOAN, it.amountMinor, bound!!, payment = it.number) },
+            if (chargeConflict) LoanContradiction(LoanContradiction.Kind.CHARGES, charges.sum(), totalDue!!) else null,
+            if (paidConflict) LoanContradiction(LoanContradiction.Kind.PAID_ABOVE_TOTAL, paid!!, totalPayable!!) else null,
+        )
         val conflictingFees = (if (scheduleConflict) setOf("Admin fee", "Total processing fee") else emptySet()) +
             (if (chargeConflict) setOf("Penalties due", "Previous balance") else emptySet())
         return LoanDraft(
@@ -122,6 +151,7 @@ class LoanParser {
                 else interestDue.takeUnless { chargeConflict },
             fees = fees - conflictingFees, rates = rates + listOfNotNull(breakdownRate?.let { "Interest due rate" to it }).toMap(),
             payments = if (scheduleConflict) emptyList() else schedule,
+            verified = verified, verifiedFees = verifiedFees, contradictions = contradictions,
         )
     }
 
