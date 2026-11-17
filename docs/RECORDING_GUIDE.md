@@ -52,6 +52,21 @@ chosen type are offered. All matching rows change together, keeping their amount
 accounts, links and review status; rows already in that category are skipped. If a write fails, none change and selection
 remains available for retry.
 
+## Recovering bulk deletion
+
+Deleting selected transactions in Transactions or account review offers **Undo**
+in the existing snackbar. Undo restores the deleted transactions together, with
+their exact amounts, review statuses, and bill, debt and mission relationships.
+Transactions still in review remain outside the headline balance. If a saved
+transaction changed after selection, deletion asks you to select it again.
+
+If related records change before Undo, the entire recovery fails and leaves the
+ledger as it is; it never overwrites newer data or restores only part of the
+selection. A temporary storage failure offers **Retry** for the same recovery;
+dismissing it ends the opportunity. Recovery lasts only as long as the snackbar and does
+not survive closing the app. Persistent transaction trash and local edit history
+remain future work; see [Transaction recovery](RECOVERY.md).
+
 ## Categories from non-finance apps
 
 In **Settings → Allowed apps**, enable an app, then choose its **Category**. Food,
@@ -386,7 +401,8 @@ which is how a card promo is tracked.
 
 Open a Home review shortcut and long-press a row, or use **Select all**, to work
 on the visible queue. Clear selection or cancel a confirmation to leave data
-unchanged. Bulk deletion shows the affected count and has no Undo.
+unchanged. Bulk deletion shows the affected count. Transaction and account-review
+deletion offer **Undo**; bill deletion has no Undo.
 
 - **Accounts:** assign an active account and explicitly **Assign and confirm**
   selected income/expense drafts using the Other category. Transfers stay

@@ -182,6 +182,25 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         return id
     }
     override suspend fun delete(id: Long) { rows.value = rows.value.filterNot { it.id == id } }
+    override suspend fun deleteRecoverably(expected: List<Transaction>): suspend () -> Unit {
+        val selected = expected.distinctBy { it.id }
+        require(selected.all { it.id > 0 && rows.value.find { row -> row.id == it.id } == it }) {
+            "The selection changed. Select the transactions again."
+        }
+        val ids = selected.map { it.id }.toSet()
+        val groups = selected.associate { it.id to duplicateGroup(it, rows.value) }
+        rows.value = rows.value.filterNot { it.id in ids }
+        var restored = false
+        return {
+            require(!restored) { "These transactions have already been restored." }
+            val current = rows.value
+            require(current.none { it.id in ids } && selected.all {
+                duplicateGroup(it, current + selected) == groups[it.id]
+            }) { "Couldn't restore transactions because related data changed. Review the transactions and try again." }
+            rows.value = (current + selected).sortedWith(compareByDescending<Transaction> { it.occurredAt }.thenByDescending { it.createdAt })
+            restored = true
+        }
+    }
     override fun observeConfirmedNetMinor() = rows.map { list ->
         list.filter { it.status == TransactionStatus.CONFIRMED }.sumOf {
             when (it.type) { TransactionType.INCOME -> it.amountMinor; TransactionType.EXPENSE -> -it.amountMinor; TransactionType.TRANSFER -> -it.feeMinor }

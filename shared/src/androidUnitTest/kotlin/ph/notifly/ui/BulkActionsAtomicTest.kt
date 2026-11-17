@@ -2,6 +2,7 @@ package ph.notifly.ui
 
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
+import androidx.room.useWriterConnection
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.Dispatchers
@@ -88,15 +89,8 @@ class BulkActionsAtomicTest {
             val debtId = h.debt("[TEST] debt")
             h.debts.link(debtId, ids[1], 4_000)
             val queueBefore = h.db.transactionDao().pendingChanges()
-            val deletes = mutableListOf<Long>()
-            val failing = object : TransactionRepository by h.transactions {
-                override suspend fun delete(id: Long) {
-                    if (deletes.size == 2) throw IllegalStateException("storage failed")
-                    deletes += id
-                    h.transactions.delete(id)
-                }
-            }
-            val model = TransactionsModel(failing, h.ledger, h.bills, debts = h.debts)
+            h.db.useWriterConnection { it.usePrepared("CREATE TRIGGER fail_bulk_delete BEFORE DELETE ON transactions WHEN OLD.id = ${ids[2]} BEGIN SELECT RAISE(ABORT, 'test failure'); END") { statement -> statement.step() } }
+            val model = TransactionsModel(h.transactions, h.ledger, h.bills, debts = h.debts)
             val events = mutableListOf<UiEvent>()
             val collector = backgroundScopeLaunch(model, events)
             var done = 0
@@ -105,7 +99,6 @@ class BulkActionsAtomicTest {
                 model.awaitIdle()
 
                 assertEquals(0, done)
-                assertEquals(2, deletes.size)
                 assertEquals(ids.toSet(), h.db.transactionDao().all().map { it.id }.toSet())
                 assertEquals(ids[0], h.db.billDao().paymentsFor(billId).single().transactionId)
                 assertEquals(1, h.db.billDao().byId(billId)!!.settled)
@@ -114,7 +107,7 @@ class BulkActionsAtomicTest {
                 assertEquals("Couldn't save or load data. Try again.", (events.single() as UiEvent.Message).text)
 
                 // Retrying without the failure removes everything together, with its settlement and link.
-                deletes.clear()
+                h.db.useWriterConnection { it.usePrepared("DROP TRIGGER fail_bulk_delete") { statement -> statement.step() } }
                 val plain = TransactionsModel(h.transactions, h.ledger, h.bills, debts = h.debts)
                 try {
                     plain.deleteAll(ids.map { h.transactions.byId(it)!! }) { done++ }
