@@ -28,6 +28,16 @@ private const val DEMO_LOAN_PAYMENT = "SLoan payment"
 private const val DEMO_FAMILY_PAYMENT = "GCash to Mama"
 private const val DEMO_LENT = "Sent to Jun"
 
+private const val DEMO_CARD_ID = 3L
+private const val DEMO_STATEMENT_DAY = 5
+private const val DEMO_DUE_DAY = 25
+
+/** The demo card's latest closing date that leaves at least one day before [today] for a payment. */
+private fun demoClosingOn(today: LocalDate): LocalDate {
+    val closing = suggestedClosingOn(DEMO_STATEMENT_DAY, today)
+    return if (closing < today) closing else suggestedClosingOn(DEMO_STATEMENT_DAY, closing.minus(1, DateTimeUnit.DAY))
+}
+
 private class DemoExpense(val title: String, val category: String, val app: String, val lowPesos: Int, val highPesos: Int)
 
 private val DEMO_EXPENSES = listOf(
@@ -62,6 +72,11 @@ fun demoRows(random: Random = Random.Default): List<Transaction> {
     val transfer = Transaction(title = "GCash to Maya", amountMinor = pesos(2000, 5000), type = TransactionType.TRANSFER,
         status = TransactionStatus.CONFIRMED, category = "Transfer", occurredAt = ago(20), sourceApp = GCASH, captureId = null,
         fromApp = GCASH, toApp = MAYA, toAccountId = 2, accountId = 1)
+    val cardPayment = Transaction(title = "GCash to credit card", amountMinor = 500_000, type = TransactionType.TRANSFER,
+        status = TransactionStatus.CONFIRMED, category = "Transfer", sourceApp = GCASH, captureId = null, fromApp = GCASH,
+        toAccountId = DEMO_CARD_ID, accountId = 1,
+        occurredAt = minOf(now, demoClosingOn(now.toLocalDateTime(TimeZone.currentSystemDefault()).date).plus(1, DateTimeUnit.DAY)
+            .atTime(12, 0).toInstant(TimeZone.currentSystemDefault())))
     // Fixed debt activity that DemoDebts links by title: a loan that arrived, payments made and pending, money lent.
     fun debtRow(title: String, minor: Long, type: TransactionType, status: TransactionStatus, category: String, at: Instant) =
         Transaction(title = title, amountMinor = minor, type = type, status = status, category = category, occurredAt = at,
@@ -73,7 +88,7 @@ fun demoRows(random: Random = Random.Default): List<Transaction> {
         debtRow(DEMO_FAMILY_PAYMENT, 50_000, TransactionType.EXPENSE, TransactionStatus.CONFIRMED, DEBT_PAYMENTS_CATEGORY, now - 9.days),
         debtRow(DEMO_LENT, 350_000, TransactionType.EXPENSE, TransactionStatus.CONFIRMED, LOAN_CATEGORY, now - 12.days),
     )
-    return (expenses + pending + cashIns + salary + freelance + refund + transfer + debtRows + demoHistory(now, random, ::pesos))
+    return (expenses + pending + cashIns + salary + freelance + refund + transfer + cardPayment + debtRows + demoHistory(now, random, ::pesos))
         .sortedByDescending { it.occurredAt }
         .mapIndexed { index, row -> row.copy(id = index + 1L) }
 }
@@ -242,11 +257,13 @@ class DemoCaptures : CaptureRepository {
     override suspend fun purgeExpired() { rows.value = rows.value.filter { it.capturedAt >= Clock.System.now() - kotlin.time.Duration.parse("24h") } }
 }
 
-class DemoLedger(private val transactions: TransactionRepository, private val bills: DemoBills = DemoBills()) : LedgerRepository {
+class DemoLedger(private val transactions: TransactionRepository, private val bills: DemoBills = DemoBills(),
+    private val statements: DemoCardStatements? = null) : LedgerRepository {
     private val accounts = MutableStateFlow(listOf(
         Account(1, "GCash wallet", AccountType.WALLET, linkedApps = setOf(GCASH)),
         Account(2, "Maya wallet", AccountType.WALLET, linkedApps = setOf(MAYA)),
-        Account(3, "Everyday rewards credit card", AccountType.CARD, cardType = "Visa", balanceMinor = 1750000, creditLimitMinor = 5000000),
+        Account(3, "Everyday rewards credit card", AccountType.CARD, cardType = "Visa", balanceMinor = 1750000, creditLimitMinor = 5000000,
+            statementDate = DEMO_STATEMENT_DAY, dueDate = DEMO_DUE_DAY),
         Account(4, "Emergency savings", AccountType.BANK, balanceMinor = 2500000, excludedFromBalance = true)))
     private val categories = MutableStateFlow((DEFAULT_EXPENSE_CATEGORIES.map { it to TransactionType.EXPENSE } +
         (DEFAULT_INCOME_CATEGORIES + "Income").map { it to TransactionType.INCOME }).mapIndexed { i, (name, type) -> Category(i + 1L, name, type) })
@@ -265,6 +282,9 @@ class DemoLedger(private val transactions: TransactionRepository, private val bi
         val old = accounts.value.find { it.id == account.id }
         require(old == null || (old.type == AccountType.CARD) == (account.type == AccountType.CARD) ||
             transactions.observeAll().first().none { it.accountId == account.id || it.toAccountId == account.id })
+        require(old?.type != AccountType.CARD || account.type == AccountType.CARD || statements?.hasStatements(account.id) != true) {
+            "Statements are saved for this card. Delete them before changing its type."
+        }
         require(accounts.value.none { it.id != account.id && it.name.equals(account.name, true) })
         val id = account.id.takeIf { it > 0 } ?: (accounts.value.maxOfOrNull { it.id } ?: 0) + 1
         accounts.value = accounts.value.filterNot { it.id == id }.map { it.copy(primaryApps = it.primaryApps - account.primaryApps) } + account.copy(id = id)
@@ -272,6 +292,7 @@ class DemoLedger(private val transactions: TransactionRepository, private val bi
     }
     override suspend fun deleteAccount(id: Long) {
         require(transactions.observeAll().first().none { it.accountId == id || it.toAccountId == id })
+        statements?.deleteForCard(id)
         accounts.value = accounts.value.filterNot { it.id == id }
     }
     override suspend fun saveCategory(category: Category): Long {
@@ -640,6 +661,26 @@ class DemoPlanner : PlannerRepository {
         return id
     }
     override suspend fun deleteNote(id: Long) { notes.value = notes.value.filterNot { it.id == id } }
+}
+
+/** One current statement for the demo card; edits are discarded with the demo. */
+class DemoCardStatements : CardStatementRepository {
+    private val rows = MutableStateFlow(demoClosingOn(Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date).let { closing ->
+        listOf(CardStatement(1, DEMO_CARD_ID, closing, 1_420_050, 71_000, suggestedDueOn(closing, DEMO_DUE_DAY) ?: closing.plus(20, DateTimeUnit.DAY)))
+    })
+    override fun observeStatements() = rows
+    override suspend fun save(statement: CardStatement, today: LocalDate): Long {
+        statement.validate(today)
+        require(rows.value.none { it.id != statement.id && it.cardAccountId == statement.cardAccountId && it.closingOn == statement.closingOn }) {
+            "This card already has a statement for that closing date."
+        }
+        val id = if (statement.id != 0L) statement.id else (rows.value.maxOfOrNull { it.id } ?: 0) + 1
+        rows.value = rows.value.filterNot { it.id == id } + statement.copy(id = id)
+        return id
+    }
+    override suspend fun delete(id: Long) { rows.value = rows.value.filterNot { it.id == id } }
+    fun hasStatements(cardAccountId: Long) = rows.value.any { it.cardAccountId == cardAccountId }
+    fun deleteForCard(cardAccountId: Long) { rows.value = rows.value.filterNot { it.cardAccountId == cardAccountId } }
 }
 
 /** Demo rules start empty, learn nothing and are discarded with the demo. */

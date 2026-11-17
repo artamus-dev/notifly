@@ -130,6 +130,11 @@ data class LedgerState(val rows: List<Transaction> = emptyList(), val net: Long 
     val lockedAccounts: Int = 0,
     /** Per card account ID: installments billed to it that no statement has asked for yet. */
     val unbilled: Map<Long, Long> = emptyMap(),
+    val statements: List<CardStatement> = emptyList(),
+    /** Plans billed to a card. */
+    val cardPlans: List<Debt> = emptyList(),
+    /** Replaced by the local date on first emission. */
+    val today: LocalDate = LocalDate(1970, 1, 1),
 )
 /** [days] is negative once the bill is overdue. */
 data class NextBill(val name: String, val amountMinor: Long, val days: Int)
@@ -172,7 +177,10 @@ class HomeModel(
     bills: BillRepository? = null,
     private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
     debts: DebtRepository? = null,
+    private val statements: CardStatementRepository? = null,
 ) : ScreenModel() {
+    private val cardData = combine(statements?.observeStatements() ?: flowOf(emptyList()),
+        debts?.observeDebts()?.map { all -> all.filter { it.billedToCard } } ?: flowOf(emptyList()), localToday(), ::Triple)
     private val unbilled = debts?.let { repo ->
         combine(repo.observeDebts(), localToday()) { all, today ->
             // Card plans take no payment links, so their status needs no links or transactions.
@@ -195,6 +203,7 @@ class HomeModel(
         if (pending == null) saved else saved.copy(accounts = homeAccountOrder(saved.accounts, pending))
     }.combine(billLine) { s, (next, detected) -> s.copy(nextBill = next, detectedBills = detected)
     }.combine(unbilled) { s, cards -> s.copy(unbilled = cards)
+    }.combine(cardData) { s, (list, plans, today) -> s.copy(statements = list, cardPlans = plans, today = today)
     }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LedgerState())
 
     fun reorderAccounts(ids: List<Long>) {
@@ -236,6 +245,26 @@ class HomeModel(
         if (adjustment == null) { mutableEvents.emit(UiEvent.Message("${account.name} already has that balance")); return@work }
         val saved = repository.upsert(adjustment)
         mutableEvents.emit(UiEvent.Message("Balance adjustment recorded", onUndo = { repository.delete(saved) }))
+    }
+    private fun today() = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+    /** [done] reports whether the statement was stored, so the form stays open with its figures when it wasn't. */
+    fun saveStatement(statement: CardStatement, done: (saved: Boolean) -> Unit = {}) {
+        val repo = statements ?: return done(false)
+        work {
+            var saved = false
+            try {
+                repo.save(statement, today())
+                saved = true
+                mutableEvents.emit(UiEvent.Message("Statement saved"))
+            } finally { done(saved) }
+        }
+    }
+    fun deleteStatement(statement: CardStatement) {
+        val repo = statements ?: return
+        work {
+            repo.delete(statement.id)
+            mutableEvents.emit(UiEvent.Message("Statement deleted", onUndo = { repo.save(statement, today()) }))
+        }
     }
     fun confirm(t: Transaction) = work {
         if (duplicateGroup(requireNotNull(repository.byId(t.id)), repository.observeAll().first()).requiresDuplicateResolution()) {

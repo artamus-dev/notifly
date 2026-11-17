@@ -1,0 +1,103 @@
+package ph.notifly.data.local
+
+import androidx.room.Room
+import androidx.sqlite.driver.AndroidSQLiteDriver
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import ph.notifly.domain.model.*
+import kotlin.test.*
+
+@RunWith(RobolectricTestRunner::class)
+class CardStatementPersistenceTest {
+    private val today = LocalDate(2030, 12, 1)
+
+    private fun statement(card: Long, closingOn: LocalDate = LocalDate(2030, 11, 5)) = CardStatement(cardAccountId = card,
+        closingOn = closingOn, closingBalanceMinor = 500_000, minimumDueMinor = 50_000, dueOn = LocalDate(2030, 11, 25))
+
+    private suspend fun withDb(block: suspend (AppDatabase) -> Unit) {
+        val db = Room.inMemoryDatabaseBuilder<AppDatabase>(ApplicationProvider.getApplicationContext())
+            .setDriver(AndroidSQLiteDriver()).build()
+        try {
+            db.seedTestAccounts()
+            block(db)
+        } finally { db.close() }
+    }
+
+    private suspend fun AppDatabase.card(name: String) = ledgerDao().saveAccount(Account(name = name, type = AccountType.CARD))
+
+    @Test fun saveStoresAndUpdateKeepsTheId() = runTest {
+        withDb { db ->
+            val dao = db.cardStatementDao()
+            val card = db.card("[TEST] Card")
+            val id = dao.save(statement(card), today)
+            assertEquals(listOf(statement(card).copy(id = id)), dao.observe().first().map { it.toDomain() })
+            assertEquals(id, dao.save(statement(card).copy(id = id, closingBalanceMinor = 400_000), today))
+            val stored = dao.observe().first().single().toDomain()
+            assertEquals(id, stored.id)
+            assertEquals(400_000L, stored.closingBalanceMinor)
+        }
+    }
+
+    @Test fun invalidStatementsAreRejected() = runTest {
+        withDb { db ->
+            val dao = db.cardStatementDao()
+            val card = db.card("[TEST] Card")
+            assertFailsWith<IllegalArgumentException> { dao.save(statement(card, closingOn = LocalDate(2030, 12, 2)), today) }
+            assertFailsWith<IllegalArgumentException> { dao.save(statement(card).copy(minimumDueMinor = 500_001), today) }
+            assertFailsWith<IllegalArgumentException> { dao.save(statement(card).copy(dueOn = LocalDate(2030, 11, 5)), today) }
+            assertTrue(dao.observe().first().isEmpty())
+        }
+    }
+
+    @Test fun onlyAnExistingCardTakesStatements() = runTest {
+        withDb { db ->
+            val dao = db.cardStatementDao()
+            val wallet = db.ledgerDao().saveAccount(Account(name = "[TEST] Wallet", type = AccountType.WALLET))
+            assertEquals("Choose a card.", assertFailsWith<IllegalArgumentException> { dao.save(statement(wallet), today) }.message)
+            assertEquals("Choose a card.", assertFailsWith<IllegalArgumentException> { dao.save(statement(9_999), today) }.message)
+        }
+    }
+
+    @Test fun aCardHasOneStatementPerClosingDate() = runTest {
+        withDb { db ->
+            val dao = db.cardStatementDao()
+            val card = db.card("[TEST] Card")
+            val other = db.card("[TEST] Other card")
+            dao.save(statement(card), today)
+            assertEquals("This card already has a statement for that closing date.",
+                assertFailsWith<IllegalArgumentException> { dao.save(statement(card), today) }.message)
+            dao.save(statement(other), today)
+            assertEquals(2, dao.observe().first().size)
+        }
+    }
+
+    @Test fun deletingACardRemovesOnlyItsStatements() = runTest {
+        withDb { db ->
+            val dao = db.cardStatementDao()
+            val card = db.card("[TEST] Card")
+            val other = db.card("[TEST] Other card")
+            dao.save(statement(card), today)
+            dao.save(statement(other), today)
+            db.ledgerDao().deleteAccount(card)
+            assertEquals(listOf(other), dao.observe().first().map { it.cardAccountId })
+        }
+    }
+
+    @Test fun aCardWithStatementsCannotChangeType() = runTest {
+        withDb { db ->
+            val dao = db.cardStatementDao()
+            val ledger = db.ledgerDao()
+            val card = db.card("[TEST] Card")
+            val id = dao.save(statement(card), today)
+            assertFailsWith<IllegalArgumentException> { ledger.saveAccount(Account(card, "[TEST] Card", AccountType.WALLET)) }
+            assertEquals(1, dao.observe().first().size)
+            dao.delete(id)
+            ledger.saveAccount(Account(card, "[TEST] Card", AccountType.WALLET))
+        }
+    }
+}

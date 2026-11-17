@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import notifly.shared.generated.resources.*
@@ -37,7 +38,10 @@ import ph.notifly.ui.theme.tabular
  */
 @Composable
 internal fun AccountSheet(account: AccountBalance, rows: List<Transaction>, accountNames: Map<Long, String>,
-                          hidden: Boolean, loaded: Boolean, split: CardDebtSplit? = null, dismiss: () -> Unit, open: (Transaction) -> Unit,
+                          hidden: Boolean, loaded: Boolean, split: CardDebtSplit? = null,
+                          statements: List<StatementStatus> = emptyList(), unbilledMinor: Long = 0, today: LocalDate? = null,
+                          estimateOn: (LocalDate) -> Long? = { null }, saveStatement: (CardStatement, done: (saved: Boolean) -> Unit) -> Unit = { _, done -> done(false) },
+                          deleteStatement: (CardStatement) -> Unit = {}, dismiss: () -> Unit, open: (Transaction) -> Unit,
                           confirm: (Transaction) -> Unit, details: () -> Unit,
                           batchBusy: Boolean = false, deleteReview: (Set<Long>, () -> Unit) -> Unit,
                           adjust: (targetMinor: Long, record: Boolean) -> Unit, reset: () -> Unit) {
@@ -91,7 +95,7 @@ internal fun AccountSheet(account: AccountBalance, rows: List<Transaction>, acco
                     Text(account.manual?.let { "${if (card) "Debt" else "Balance"} set ${shortDate(it.setAt.toLocalDateTime(TimeZone.currentSystemDefault()).date)}, plus confirmed transactions since" }
                         ?: "Estimated from confirmed transactions",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    split?.let { CardDebtBreakdown(it, account.creditUtilizationPercent, hidden) }
+                    split?.takeIf { statements.none { s -> s.current } }?.let { CardDebtBreakdown(it, account.creditUtilizationPercent, hidden) }
                     if (account.account.excludedFromBalance) Text("Locked · not counted in your Home balance",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(Modifier.padding(top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -99,6 +103,9 @@ internal fun AccountSheet(account: AccountBalance, rows: List<Transaction>, acco
                         OutlinedButton(onClick = details) { Text(if (card) "Edit account & limit" else "Edit account") }
                     }
                 }
+            }
+            if (card && today != null) item(key = "statement") {
+                CardStatementSection(account, statements, unbilledMinor, today, hidden, estimateOn, saveStatement, deleteStatement)
             }
             item(key = "heading") { SectionHeader("Transactions", topPadding = Space.lg) }
             if (history.none { it is AccountHistoryItem.Row }) item(key = "empty") {
@@ -136,8 +143,8 @@ internal fun AccountSheet(account: AccountBalance, rows: List<Transaction>, acco
 }
 
 /**
- * Splits a card's debt into installments not billed yet and the rest. The rest is not the statement balance:
- * the app keeps no statements, so it also holds anything charged since the last one.
+ * Splits the debt of a card without a current statement into installments not billed yet and the rest. The rest is
+ * not the statement balance, so it also holds anything charged since the last one.
  */
 @Composable
 private fun CardDebtBreakdown(split: CardDebtSplit, utilization: Int?, hidden: Boolean) {

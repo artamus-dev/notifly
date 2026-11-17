@@ -113,6 +113,18 @@ An amount the person takes back out of a savings goal, lowering its progress.
 **Installment plan**:
 A debt with a fixed payment schedule. When it is billed to a credit card, each installment counts on that card's bill by its date, and paying the card pays it.
 
+**Card statement**:
+What a credit card's bank asks the person to pay for one billing cycle: its closing date, closing balance, minimum due and due date, entered by the person from the bank's statement. Only the latest card statement can still be due, and only until the card's next statement day; an older one's unpaid part is carried into the next.
+_Avoid_: Bill (a recurring charge), statement balance (alone)
+
+**Statement payment**:
+A confirmed transfer into a credit card dated after a card statement's closing date and no later than the next closing date. It counts toward that statement only; any excess lowers the card's current debt but never the next statement.
+_Avoid_: Allocation, card bill payment
+
+**Amount still due**:
+What a card statement still asks for: its closing balance less its statement payments, never below zero. It is separate from the card's current debt, which also holds charges since the closing date and installments not billed yet.
+_Avoid_: Owed, outstanding balance
+
 **Paid-off debt**:
 A debt with nothing left to pay, either through recorded payments or because the person closed it early.
 _Avoid_: Cleared debt, settled debt

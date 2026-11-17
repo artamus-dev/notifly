@@ -13,6 +13,8 @@ import ph.notifly.domain.model.AccountType
 import ph.notifly.domain.model.Bill
 import ph.notifly.domain.model.BillRepeat
 import ph.notifly.domain.model.CapturedDraft
+import ph.notifly.domain.model.CardStatement
+import ph.notifly.domain.model.StatementStatus
 import ph.notifly.domain.model.Debt
 import ph.notifly.domain.model.DebtDirection
 import ph.notifly.domain.model.DebtKind
@@ -98,6 +100,57 @@ class WidgetsTest {
         // Once every billed installment is paid, the card drops off even though it still holds the plan.
         val paid = card.copy(estimate = 900_000)
         assertEquals(emptyList(), duesWithin(emptyList(), listOf(DebtStatus(plan, emptyList())), listOf(paid), today))
+    }
+
+    private val day2030 = LocalDate(2030, 6, 10)
+
+    private fun statusFor(cardId: Long, dueOn: LocalDate, closingMinor: Long, paidMinor: Long = 0) = StatementStatus(
+        CardStatement(cardAccountId = cardId, closingOn = LocalDate(2030, 5, 20), closingBalanceMinor = closingMinor,
+            minimumDueMinor = 0, dueOn = dueOn), paidMinor, LocalDate(2030, 6, 20), current = true)
+
+    private fun testCard(id: Long, estimate: Long, archived: Boolean = false) =
+        AccountBalance(Account(id = id, name = "[TEST] Card $id", type = AccountType.CARD, dueDate = 14, archived = archived), estimate)
+
+    @Test
+    fun statementCardShowsAmountStillDueNotTheEstimate() {
+        val dues = duesWithin(emptyList(), emptyList(), listOf(testCard(8, 900_000)), day2030,
+            statements = mapOf(8L to statusFor(8, LocalDate(2030, 6, 12), 500_000, paidMinor = 100_000)))
+        assertEquals(listOf("account/8"), dues.map { it.route })
+        assertEquals(LocalDate(2030, 6, 12), dues.single().dueOn)
+        assertEquals(400_000, dues.single().amountMinor)
+        assertEquals(false, dues.single().owed)
+    }
+
+    @Test
+    fun paidStatementDropsCardThatStillHasDebt() {
+        val dues = duesWithin(emptyList(), emptyList(), listOf(testCard(8, 900_000)), day2030,
+            statements = mapOf(8L to statusFor(8, LocalDate(2030, 6, 12), 500_000, paidMinor = 500_000)))
+        assertEquals(emptyList(), dues)
+    }
+
+    @Test
+    fun overdueStatementIsListed() {
+        val dues = duesWithin(emptyList(), emptyList(), listOf(testCard(8, 900_000)), day2030,
+            statements = mapOf(8L to statusFor(8, LocalDate(2030, 6, 8), 500_000)))
+        assertEquals(listOf(LocalDate(2030, 6, 8)), dues.map { it.dueOn })
+        assertEquals(false, dues.single().owed)
+    }
+
+    @Test
+    fun cardWithoutStatementStillShowsOwed() {
+        val dues = duesWithin(emptyList(), emptyList(), listOf(testCard(8, 900_000), testCard(9, 700_000)), day2030,
+            statements = mapOf(9L to statusFor(9, LocalDate(2030, 6, 12), 500_000)))
+        // Card 9's statement is due on the 12th, before card 8's due day on the 14th.
+        assertEquals(listOf("account/9", "account/8"), dues.map { it.route })
+        assertEquals(listOf(false, true), dues.map { it.owed })
+        assertEquals(900_000, dues.last().amountMinor)
+    }
+
+    @Test
+    fun archivedStatementCardAndFarStatementAreLeftOut() {
+        val dues = duesWithin(emptyList(), emptyList(), listOf(testCard(8, 900_000, archived = true), testCard(9, 700_000)), day2030,
+            statements = mapOf(8L to statusFor(8, LocalDate(2030, 6, 12), 500_000), 9L to statusFor(9, LocalDate(2030, 6, 16), 500_000)))
+        assertEquals(emptyList(), dues)
     }
 
     @Test
