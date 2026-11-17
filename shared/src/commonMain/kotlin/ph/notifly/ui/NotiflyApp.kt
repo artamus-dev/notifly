@@ -127,7 +127,8 @@ class DemoDataModel : ViewModel() {
         val bills = DemoBills(demoRows(kotlin.random.Random(seed)))
         val debts = DemoDebts(demoRows(kotlin.random.Random(seed)))
         val transactions = DemoTransactions(demoRows(kotlin.random.Random(seed)), bills, debts)
-        val ledger = DemoLedger(transactions, bills)
+        val cardStatements = DemoCardStatements()
+        val ledger = DemoLedger(transactions, bills, statements = cardStatements)
         val goals = DemoGoals()
         val planner = DemoPlanner()
         val apps = DemoAllowList()
@@ -193,6 +194,7 @@ fun NotiflyApp(
     val realBills = koinInject<BillRepository>()
     val realDebts = koinInject<DebtRepository>()
     val realGoals = koinInject<GoalRepository>()
+    val realCardStatements = koinInject<CardStatementRepository>()
     val realPlanner = koinInject<ph.notifly.domain.repository.PlannerRepository>()
     val catalog = koinInject<AppCatalogRepository>()
     val realRules = koinInject<ph.notifly.domain.repository.MerchantRuleRepository>()
@@ -207,6 +209,7 @@ fun NotiflyApp(
     val bills = demoData?.bills ?: realBills
     val debts = demoData?.debts ?: realDebts
     val goals = demoData?.goals ?: realGoals
+    val cardStatements = demoData?.cardStatements ?: realCardStatements
     val planner = demoData?.planner ?: realPlanner
     val apps = demoData?.apps ?: realApps
     val demoRules = remember(demo) { DemoMerchantRules() }
@@ -243,12 +246,7 @@ fun NotiflyApp(
     val handle: (UiEvent) -> Unit = { event -> when (event) {
         is UiEvent.Navigate -> navigation.open(event.route)
         is UiEvent.Message -> { if (event.undo != null) { paneId = null; navigation.navigate("transactions") }; scope.launch {
-            val undoable = event.undo != null || event.onUndo != null
-            if (snackbar.showSnackbar(event.text, actionLabel = if (undoable) "Undo" else null, duration = if (undoable) SnackbarDuration.Long else SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
-                try { event.undo?.let { transactions.upsert(it) }; event.onUndo?.invoke() }
-                catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) { snackbar.showSnackbar("Couldn't restore the transaction. Try again.", duration = SnackbarDuration.Short) }
-            }
+            snackbar.showMessage(event) { transactions.upsert(it) }
         }; Unit }
     } }
     val celebrationFlow = remember(goals, debts, transactions) {
@@ -329,11 +327,11 @@ fun NotiflyApp(
                 }
             },
             "accounts" to { onBack ->
-                val m = viewModel(key = "settings-pane-accounts") { LedgerSettingsModel(ledger, apps, preferences = preferences) }; Events(m, handle)
+                val m = viewModel(key = "settings-pane-accounts") { LedgerSettingsModel(ledger, apps, preferences = preferences, statements = cardStatements) }; Events(m, handle)
                 AppDestination("Accounts", snackbar, onBack = onBack, maxWidth = FormWidth) { AccountsScreen(m) }
             },
             "categories" to { onBack ->
-                val m = viewModel(key = "settings-pane-categories") { LedgerSettingsModel(ledger, apps, preferences = preferences) }; Events(m, handle)
+                val m = viewModel(key = "settings-pane-categories") { LedgerSettingsModel(ledger, apps, preferences = preferences, statements = cardStatements) }; Events(m, handle)
                 AppDestination("Categories", snackbar, onBack = onBack, maxWidth = FormWidth) { CategoriesScreen(m) }
             },
             "merchant-rules" to { onBack ->
@@ -392,7 +390,7 @@ fun NotiflyApp(
                         }
                     }
                 }
-                composable("home") { val m = viewModel { HomeModel(transactions, apps, preferences, ledger, bills, debts = debts) }; Events(m, handle)
+                composable("home") { val m = viewModel { HomeModel(transactions, apps, preferences, ledger, bills, debts = debts, statements = cardStatements) }; Events(m, handle)
                     val goalActions = viewModel { GoalsModel(goals, ledger, preferences) }; Events(goalActions, handle)
                     val plannerActions = viewModel { PlannerModel(planner, transactions, ledger, preferences) }; Events(plannerActions, handle)
                     HomeScreen(m, appLabels, snackbar, demo,
@@ -662,7 +660,7 @@ fun NotiflyApp(
                 }
                 composable("accounts") { settingsPaneBodies.getValue("accounts").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
                 composable("account/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
-                    val m = viewModel { LedgerSettingsModel(ledger, apps, preferences = preferences) }; Events(m, handle)
+                    val m = viewModel { LedgerSettingsModel(ledger, apps, preferences = preferences, statements = cardStatements) }; Events(m, handle)
                     AppDestination("Account details", snackbar, maxWidth = FormWidth, sticky = true, onBack = { nav.popBackStack() }) { AccountEditorScreen(m, it.arguments?.read { getLong("id") } ?: 0L) } }
                 composable("reconcile/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
@@ -674,7 +672,7 @@ fun NotiflyApp(
                 }
                 composable("categories") { settingsPaneBodies.getValue("categories").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
                 composable("category/{id}/{type}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
-                    val m = viewModel { LedgerSettingsModel(ledger, apps, preferences = preferences) }; Events(m, handle)
+                    val m = viewModel { LedgerSettingsModel(ledger, apps, preferences = preferences, statements = cardStatements) }; Events(m, handle)
                     AppDestination("Category details", snackbar, maxWidth = FormWidth, sticky = true, onBack = { nav.popBackStack() }) {
                         CategoryEditorScreen(m, it.arguments?.read { getLong("id") } ?: 0L,
                             ph.notifly.domain.model.TransactionType.valueOf(it.arguments?.read { getString("type") } ?: "EXPENSE")) } }
@@ -1018,4 +1016,32 @@ internal fun ImportDestination(model: TransactionImportModel, snackbar: Snackbar
 private fun Events(model: ScreenModel, handle: (UiEvent) -> Unit) {
     val current by rememberUpdatedState(handle)
     LaunchedEffect(model) { model.events.collect { current(it) } }
+}
+
+internal suspend fun SnackbarHostState.showMessage(event: UiEvent.Message,
+    restoreTransaction: suspend (ph.notifly.domain.model.Transaction) -> Unit) {
+    val undoable = event.undo != null || event.onUndo != null
+    val retryable = event.retryUndo && event.undo == null && event.onUndo != null
+    var text = event.text
+    var action = if (undoable) "Undo" else null
+    while (showSnackbar(text, actionLabel = action,
+            duration = if (undoable) SnackbarDuration.Long else SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
+        try {
+            event.undo?.let { restoreTransaction(it) }
+            event.onUndo?.invoke()
+            return
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: IllegalArgumentException) {
+            showSnackbar(if (retryable) e.message ?: "Couldn't restore the transaction. Try again."
+                else "Couldn't restore the transaction. Try again.", duration = SnackbarDuration.Short)
+            return
+        } catch (_: Exception) {
+            if (!retryable) {
+                showSnackbar("Couldn't restore the transaction. Try again.", duration = SnackbarDuration.Short)
+                return
+            }
+            text = "Couldn't restore transactions. Try again."
+            action = "Retry"
+        }
+    }
 }

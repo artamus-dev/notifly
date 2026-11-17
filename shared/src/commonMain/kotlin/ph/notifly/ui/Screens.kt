@@ -336,6 +336,14 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
         val batchBusy by model.batchBusy.collectAsState()
         AccountSheet(account, s.rows, s.accounts.associate { it.account.id to it.account.name }, s.hideAmounts, s.loaded,
             split = account.debtSplit(s.unbilled[id]),
+            statements = remember(account, s.statements, s.rows, s.today) {
+                if (account.account.type == AccountType.CARD)
+                    statementStatuses(account.account, s.statements, s.rows, s.today, TimeZone.currentSystemDefault())
+                else emptyList()
+            },
+            unbilledMinor = s.unbilled[id] ?: 0L, today = s.today,
+            estimateOn = { day -> statementEstimate(account.account, s.rows, s.cardPlans, day, TimeZone.currentSystemDefault()) },
+            saveStatement = model::saveStatement, deleteStatement = model::deleteStatement,
             dismiss = { openAccountId = null }, open = { model.navigate("edit/${it.id}") }, confirm = model::confirmInPlace,
             details = { openAccountId = null; model.navigate("account/$id") },
             batchBusy = batchBusy, deleteReview = { ids, done -> model.deleteAccountReview(id, ids, done) },

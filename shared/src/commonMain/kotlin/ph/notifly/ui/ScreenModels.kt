@@ -52,7 +52,9 @@ import org.koin.mp.KoinPlatformTools
 sealed interface UiEvent {
     data class Navigate(val route: String) : UiEvent
     /** [undo] restores a deleted or confirmed transaction; [onUndo] reverses anything else, such as a bill payment. */
-    data class Message(val text: String, val undo: Transaction? = null, val onUndo: (suspend () -> Unit)? = null) : UiEvent
+    data class Message(val text: String, val undo: Transaction? = null, val onUndo: (suspend () -> Unit)? = null,
+                       /** Only atomic actions that roll back on failure can safely offer Retry. */
+                       val retryUndo: Boolean = false) : UiEvent
 }
 
 /** Whether a model's observation broke ([failed]) and whether it ever delivered data ([loaded]); an empty ledger is loaded, not failed. */
@@ -98,12 +100,13 @@ open class ScreenModel : ViewModel() {
                               onDone: () -> Unit, selected: suspend () -> List<Transaction>): Job {
         if (!busy.compareAndSet(false, true)) return work {}
         return work {
-            val rows = repository.atomically {
-                selected().distinctBy { it.id }.also { rows -> rows.forEach { repository.delete(it.id) } }
+            val (rows, undo) = repository.atomically {
+                val rows = selected().distinctBy { it.id }
+                rows to if (rows.isEmpty()) suspend {} else repository.deleteRecoverably(rows)
             }
             rows.filter { it.status == TransactionStatus.NEEDS_REVIEW }.forEach { recordDiscard(it.sourceApp, it.type) }
             onDone()
-            if (rows.isNotEmpty()) mutableEvents.emit(UiEvent.Message("${rows.size} transactions deleted"))
+            if (rows.isNotEmpty()) mutableEvents.emit(UiEvent.Message("${rows.size} transactions deleted", onUndo = undo, retryUndo = true))
         }.apply { invokeOnCompletion { busy.value = false } }
     }
     /** Runs UI work in this model's scope, preserving cancellation and reporting other failures to the user. */
@@ -130,6 +133,11 @@ data class LedgerState(val rows: List<Transaction> = emptyList(), val net: Long 
     val lockedAccounts: Int = 0,
     /** Per card account ID: installments billed to it that no statement has asked for yet. */
     val unbilled: Map<Long, Long> = emptyMap(),
+    val statements: List<CardStatement> = emptyList(),
+    /** Plans billed to a card. */
+    val cardPlans: List<Debt> = emptyList(),
+    /** Replaced by the local date on first emission. */
+    val today: LocalDate = LocalDate(1970, 1, 1),
 )
 /** [days] is negative once the bill is overdue. */
 data class NextBill(val name: String, val amountMinor: Long, val days: Int)
@@ -172,7 +180,10 @@ class HomeModel(
     bills: BillRepository? = null,
     private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
     debts: DebtRepository? = null,
+    private val statements: CardStatementRepository? = null,
 ) : ScreenModel() {
+    private val cardData = combine(statements?.observeStatements() ?: flowOf(emptyList()),
+        debts?.observeDebts()?.map { all -> all.filter { it.billedToCard } } ?: flowOf(emptyList()), localToday(), ::Triple)
     private val unbilled = debts?.let { repo ->
         combine(repo.observeDebts(), localToday()) { all, today ->
             // Card plans take no payment links, so their status needs no links or transactions.
@@ -195,6 +206,7 @@ class HomeModel(
         if (pending == null) saved else saved.copy(accounts = homeAccountOrder(saved.accounts, pending))
     }.combine(billLine) { s, (next, detected) -> s.copy(nextBill = next, detectedBills = detected)
     }.combine(unbilled) { s, cards -> s.copy(unbilled = cards)
+    }.combine(cardData) { s, (list, plans, today) -> s.copy(statements = list, cardPlans = plans, today = today)
     }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LedgerState())
 
     fun reorderAccounts(ids: List<Long>) {
@@ -236,6 +248,26 @@ class HomeModel(
         if (adjustment == null) { mutableEvents.emit(UiEvent.Message("${account.name} already has that balance")); return@work }
         val saved = repository.upsert(adjustment)
         mutableEvents.emit(UiEvent.Message("Balance adjustment recorded", onUndo = { repository.delete(saved) }))
+    }
+    private fun today() = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+    /** [done] reports whether the statement was stored, so the form stays open with its figures when it wasn't. */
+    fun saveStatement(statement: CardStatement, done: (saved: Boolean) -> Unit = {}) {
+        val repo = statements ?: return done(false)
+        work {
+            var saved = false
+            try {
+                repo.save(statement, today())
+                saved = true
+                mutableEvents.emit(UiEvent.Message("Statement saved"))
+            } finally { done(saved) }
+        }
+    }
+    fun deleteStatement(statement: CardStatement) {
+        val repo = statements ?: return
+        work {
+            repo.delete(statement.id)
+            mutableEvents.emit(UiEvent.Message("Statement deleted", onUndo = { repo.save(statement, today()) }))
+        }
     }
     fun confirm(t: Transaction) = work {
         if (duplicateGroup(requireNotNull(repository.byId(t.id)), repository.observeAll().first()).requiresDuplicateResolution()) {
@@ -736,8 +768,7 @@ class TransactionsModel(private val repository: TransactionRepository, private v
         }.releasingBatch()
     }
     /**
-     * Deletes [rows] in one unit, without an undo payload: either every row goes (with its bill settlements and
-     * debt links) or none does. [onDone] runs only after the commit. Failures and cancellation behave as in [confirmAll].
+     * Deletes [rows] in one unit and offers temporary undo. [onDone] runs only after the commit.
      */
     fun deleteAll(rows: List<Transaction>, onDone: () -> Unit = {}): kotlinx.coroutines.Job {
         if (rows.isEmpty()) return work {}

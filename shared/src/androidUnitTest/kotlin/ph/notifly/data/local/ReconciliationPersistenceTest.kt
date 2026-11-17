@@ -54,6 +54,27 @@ class ReconciliationPersistenceTest {
         } finally { db.close() }
     }
 
+    @Test fun exactUndoInsertInvalidatesNewComparisonAndKeepsOriginalEvidence() = runTest {
+        val db = database()
+        try {
+            val dao = db.reconciliationDao()
+            dao.saveAccount(account)
+            dao.upsert(row.toEntity())
+            dao.saveReconciliation(compareAccount(account, listOf(row), emptyList(), day, zone, 99_000, setOf(1)).record)
+            dao.delete(1)
+            val fresh = compareAccount(account, emptyList(), dao.reconciliations(1).map { it.toDomain() }, day, zone, 100_000, emptySet()).record
+            dao.saveReconciliation(fresh)
+
+            dao.insertExact(row.toEntity())
+
+            val records = dao.reconciliations(1).map { it.toDomain() }
+            assertEquals(2, records.size)
+            assertTrue(records.all { it.changed })
+            assertEquals(setOf(1L), records.single { it.ledgerMinor == 99_000L }.matchedIds)
+            assertEquals(row.amountMinor, records.single { it.ledgerMinor == 99_000L }.evidence.single().amountMinor)
+        } finally { db.close() }
+    }
+
     @Test fun staleSavesFailAndAccountCheckpointEditsInvalidateEvidence() = runTest {
         val db = database()
         try {

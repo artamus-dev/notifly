@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 35,
-    "identityHash": "86bc466556409c9c1a79cf51f0f96f3f",
+    "identityHash": "c0b83fbe416dca3853a8e920da206c20",
     "entities": [
       {
         "tableName": "reconciliation_evidence",
@@ -1906,11 +1906,71 @@
             "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_merchant_rules_pattern_match_type_sourceApp` ON `${TABLE_NAME}` (`pattern`, `match`, `type`, `sourceApp`)"
           }
         ]
+      },
+      {
+        "tableName": "card_statements",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `cardAccountId` INTEGER NOT NULL, `closingDay` INTEGER NOT NULL, `closingBalanceMinor` INTEGER NOT NULL, `minimumDueMinor` INTEGER NOT NULL, `dueDay` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cardAccountId",
+            "columnName": "cardAccountId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "closingDay",
+            "columnName": "closingDay",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "closingBalanceMinor",
+            "columnName": "closingBalanceMinor",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "minimumDueMinor",
+            "columnName": "minimumDueMinor",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dueDay",
+            "columnName": "dueDay",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_card_statements_cardAccountId_closingDay",
+            "unique": true,
+            "columnNames": [
+              "cardAccountId",
+              "closingDay"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_card_statements_cardAccountId_closingDay` ON `${TABLE_NAME}` (`cardAccountId`, `closingDay`)"
+          }
+        ]
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '86bc466556409c9c1a79cf51f0f96f3f')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'c0b83fbe416dca3853a8e920da206c20')"
     ]
   }
 }

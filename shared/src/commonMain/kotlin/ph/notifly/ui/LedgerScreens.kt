@@ -55,7 +55,11 @@ import kotlin.time.Clock
 import ph.notifly.ui.theme.Space
 
 class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListRepository,
-                          private val transactions: TransactionRepository? = null, preferences: AppPreferences? = null) : ScreenModel() {
+                          private val transactions: TransactionRepository? = null, preferences: AppPreferences? = null,
+                          statements: CardStatementRepository? = null) : ScreenModel() {
+    val statementCounts: StateFlow<Map<Long, Int>?> = (statements?.observeStatements() ?: flowOf(emptyList()))
+        .map<_, Map<Long, Int>?> { list -> list.groupingBy { it.cardAccountId }.eachCount() }
+        .guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), if (statements == null) emptyMap() else null)
     data class State(val accounts: List<Account> = emptyList(), val categories: List<Category> = emptyList(),
         val apps: List<AllowedApp> = emptyList(), val drafts: List<CapturedDraft> = emptyList(), val loaded: Boolean = false,
         val installedPackages: Set<String> = emptySet(), val hideAmounts: Boolean = true)
@@ -409,6 +413,7 @@ internal val StringSetSaver = Saver<Set<String>, List<String>>(save = { it.toLis
 fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
     val s by model.state.collectAsState()
     val busy by model.busy.collectAsState()
+    val statementCounts by model.statementCounts.collectAsState()
     val read by model.readState.collectAsState()
     if (!s.loaded && read.failed) { ReadErrorState(model::retryRead, Modifier.fillMaxSize()); return }
     if (!s.loaded) {
@@ -581,9 +586,17 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
             if (original != null) item { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { deleting = true }, enabled = !busy) { Text("Delete unused account") } }
         }
     }
+    val countsPending = statementCounts == null && original?.type == AccountType.CARD
     if (deleting) AlertDialog(onDismissRequest = { deleting = false }, title = { Text("Delete account?") },
-        text = { Text("Accounts with transactions or captured drafts must be archived instead.") },
-        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { deleting = false; model.deleteAccount(id) }) { Text("Delete") } },
+        text = {
+            val n = statementCounts?.get(id) ?: 0
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Accounts with transactions or captured drafts must be archived instead." +
+                    if (n > 0) " Its $n saved ${if (n == 1) "statement" else "statements"} will be deleted too." else "")
+                if (countsPending) CircularProgressIndicator()
+            }
+        },
+        confirmButton = { TextButton(enabled = !countsPending, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { deleting = false; model.deleteAccount(id) }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } })
 }
 

@@ -3,6 +3,8 @@ package ph.notifly.data.repository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import androidx.room.useWriterConnection
 import androidx.room.Transactor.SQLiteTransactionType
 import ph.notifly.data.local.AppDatabase
@@ -52,18 +54,95 @@ class TransactionRepositoryImpl(
 
     /**
      * Reverses linked bill settlements when a bill DAO is available, then deletes the transaction locally.
-     * Confirmed transactions queue a sync deletion. Storage failures propagate; bill updates may already
-     * be committed if transaction deletion fails.
+     * Confirmed transactions queue a sync deletion. With the shared database, all effects commit together.
      */
     override suspend fun delete(id: Long) {
-        if (database == null || bills == null) {
+        if (database == null) {
             dao.deleteLocally(id)
             return
         }
         database.useWriterConnection { connection ->
             connection.withTransaction(SQLiteTransactionType.IMMEDIATE) {
-                bills.transactionDeleted(id)
+                (bills ?: database.billDao()).transactionDeleted(id)
                 dao.deleteLocally(id)
+            }
+        }
+    }
+
+    override suspend fun deleteRecoverably(expected: List<Transaction>): suspend () -> Unit {
+        val db = requireNotNull(database) { "Undo is unavailable in this transaction store." }
+        val billDao = bills ?: db.billDao()
+        val debtDao = db.debtDao()
+        val planner = db.plannerDao()
+        val selection = expected.distinctBy { it.id }
+        require(selection.all { it.id > 0 }) {
+            "Drafts can't be deleted here. Open them individually."
+        }
+        require(expected.groupBy { it.id }.values.all { group -> group.all { it == group.first() } }) {
+            "The selection changed. Select the transactions again."
+        }
+        if (selection.isEmpty()) return {}
+        return atomically {
+            val rows = selection.map { item ->
+                val row = requireNotNull(dao.byId(item.id)) { "The selection changed. Select the transactions again." }
+                require(row.toDomain() == item) { "The selection changed. Select the transactions again." }
+                row
+            }
+            val billPayments = rows.flatMap { billDao.paymentsForTransaction(it.id) }
+            val debtPayments = rows.flatMap { debtDao.paymentsForTransaction(it.id) }
+            val disbursements = rows.flatMap { debtDao.disbursementsFor(it.id) }
+            val billIds = billPayments.map { it.billId }.distinct()
+            val debtIds = (debtPayments.map { it.debtId } + disbursements.map { it.id }).distinct()
+            val billsBefore = billIds.associateWith { requireNotNull(billDao.byId(it)) }
+            val debtsBefore = debtIds.associateWith { requireNotNull(debtDao.byId(it)) }
+            val accounts = rows.flatMap { listOfNotNull(it.accountId, it.toAccountId) }.distinct()
+                .associateWith { requireNotNull(dao.accountById(it)) }
+            val categories = rows.mapNotNull { it.categoryId }.distinct()
+                .associateWith { requireNotNull(dao.categoryById(it)) }
+            val missions = rows.mapNotNull { it.todoId }.distinct().associateWith {
+                requireNotNull(planner.todo(it)) { "A linked mission no longer exists." }
+            }
+            rows.forEach { delete(it.id) }
+            val billsAfter = billIds.associateWith { billDao.byId(it) }
+            val billPaymentsAfter = billIds.associateWith { billDao.paymentsFor(it).sortedBy { payment -> payment.id } }
+            val debtsAfter = debtIds.associateWith { debtDao.byId(it) }
+            val debtPaymentsAfter = debtIds.associateWith { debtDao.paymentsForDebt(it) }
+            val referenceGroupsAfter = rows.associate { row ->
+                row.id to dao.duplicateGroupFor(row).filter { it.id != row.id }.sortedBy { it.id }
+            }
+            val mutex = Mutex()
+            var restored = false
+            suspend {
+              mutex.withLock {
+                require(!restored) { "These transactions have already been restored." }
+                atomically {
+                    val conflict = "Couldn't restore transactions because related data changed. Review the transactions and try again."
+                    require(rows.all { dao.byId(it.id) == null }) { conflict }
+                    require(billIds.all { billDao.byId(it) == billsAfter[it] && billDao.paymentsFor(it).sortedBy { p -> p.id } == billPaymentsAfter[it] }) { conflict }
+                    require(debtIds.all { debtDao.byId(it) == debtsAfter[it] && debtDao.paymentsForDebt(it) == debtPaymentsAfter[it] }) { conflict }
+                    require(missions.all { (id, mission) -> planner.todo(id) == mission }) { conflict }
+                    require(accounts.all { (id, account) -> dao.accountById(id) == account } &&
+                        categories.all { (id, category) -> dao.categoryById(id) == category }) { conflict }
+                    require(rows.all { billDao.paymentsForTransaction(it.id).isEmpty() &&
+                        debtDao.paymentsForTransaction(it.id).isEmpty() && debtDao.disbursementsFor(it.id).isEmpty() }) { conflict }
+                    require(billPayments.all { billDao.paymentById(it.id) == null } && debtPayments.all { debtDao.paymentById(it.id) == null }) { conflict }
+                    rows.forEach { row ->
+                        require(dao.duplicateGroupFor(row).filter { it.id != row.id }.sortedBy { it.id } == referenceGroupsAfter[row.id]) { conflict }
+                        val valid = try { dao.validated(row, importing = true, restoring = true) }
+                            catch (_: IllegalArgumentException) { throw IllegalArgumentException(conflict) }
+                        require(valid == row) { conflict }
+                    }
+                    rows.forEach { row ->
+                        dao.insertExact(row)
+                        if (row.status == "CONFIRMED") dao.enqueue(ph.notifly.data.local.PendingChangeEntity(transactionId = row.id, operation = "UPSERT"))
+                    }
+                    billPayments.forEach { billDao.insertPayment(it) }
+                    billsBefore.values.forEach { billDao.upsert(it) }
+                    debtPayments.forEach { debtDao.insertPayment(it) }
+                    debtsBefore.values.forEach { debtDao.upsert(it) }
+                }
+                restored = true
+              }
             }
         }
     }

@@ -14,6 +14,7 @@ import ph.notifly.domain.model.CapturedDraft
 import ph.notifly.domain.model.DebtStatus
 import ph.notifly.domain.model.PayPeriod
 import ph.notifly.domain.model.PaySchedule
+import ph.notifly.domain.model.StatementStatus
 import ph.notifly.domain.model.Transaction
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.TransactionType
@@ -44,7 +45,7 @@ fun capturesOn(rows: List<Transaction>, drafts: List<CapturedDraft>, today: Loca
 
 const val DUE_WINDOW_DAYS = 5
 
-/** [owed] marks a card balance: what the card holds now, not a statement amount, and never overdue. */
+/** [owed] marks a card balance estimate: what the card holds now, not a statement amount, and never overdue. A statement's amount still due is not [owed]. */
 data class WidgetDue(val name: String, val dueOn: LocalDate, val amountMinor: Long, val route: String, val owed: Boolean = false)
 
 /** The card's next due day on or after [today], clamped to short months. */
@@ -57,17 +58,22 @@ fun nextCardDue(dueDay: Int, today: LocalDate): LocalDate {
 
 /**
  * Overdue bills and installments plus everything due through [today] + [days], soonest first.
- * Cards with a due day and an owed balance join, less installments not billed to them yet. A bill's
- * pay-from account says nothing about whether it pays the card.
+ * A card with a current statement in [statements] joins with its amount still due on the statement's due date,
+ * so a missed date shows as overdue like a bill; it drops off once paid and never falls back to the estimate,
+ * which would overstate what the bank asked for. Other cards with a due day and an owed balance join, less
+ * installments not billed to them yet. A bill's pay-from account says nothing about whether it pays the card.
  */
 fun duesWithin(bills: List<Bill>, debts: List<DebtStatus>, balances: List<AccountBalance>, today: LocalDate,
-    days: Int = DUE_WINDOW_DAYS): List<WidgetDue> {
+    days: Int = DUE_WINDOW_DAYS, statements: Map<Long, StatementStatus> = emptyMap()): List<WidgetDue> {
     val end = today.plus(days, DateTimeUnit.DAY)
     val confirmedBills = bills.filter { it.status == TransactionStatus.CONFIRMED }
     val billDues = upcoming(confirmedBills, today).all.map { WidgetDue(it.bill.name, it.dueOn, it.bill.amountMinor, "bills") }
     val debtDues = debtPaymentsDue(debts).map { (status, due) -> WidgetDue(status.debt.name, due.dueOn, due.amountMinor, "debt/${status.debt.id}") }
     val unbilled = unbilledByCard(debts.map { it.copy(today = today) })
-    val cardDues = balances.filter { it.account.type == AccountType.CARD && !it.account.archived }
+    val cards = balances.filter { it.account.type == AccountType.CARD && !it.account.archived }
+    val statementDues = cards.mapNotNull { b -> statements[b.account.id]?.takeIf { it.stillDueMinor > 0 }
+        ?.let { WidgetDue(b.account.name, it.statement.dueOn, it.stillDueMinor, "account/${b.account.id}") } }
+    val cardDues = statementDues + cards.filter { it.account.id !in statements }
         .map { it to it.estimate - (unbilled[it.account.id] ?: 0L) }.filter { it.second > 0 }
         .mapNotNull { (b, owed) -> b.account.dueDate?.let { WidgetDue(b.account.name, nextCardDue(it, today), owed, "account/${b.account.id}", owed = true) } }
     return (billDues + debtDues + cardDues).filter { it.dueOn <= end }
