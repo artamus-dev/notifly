@@ -137,6 +137,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     private val routineSentKey = stringPreferencesKey("notification_routine_sent")
     private val summarySentKey = stringPreferencesKey("notification_summary_sent")
     private val budgetSentKey = stringPreferencesKey("notification_budgets_sent")
+    private val cardRemindersKey = stringPreferencesKey("notification_cards_reminded")
     private val captureAlertSentKey = booleanPreferencesKey("notification_capture_alert_sent")
     private val backupRemindersKey = booleanPreferencesKey("backup_reminders")
     private val backupReminderSentKey = booleanPreferencesKey("notification_backup_reminder_sent")
@@ -206,6 +207,8 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     val routineNotificationSent = data.map { it[routineSentKey] }
     val weeklySummarySent = data.map { it[summarySentKey] }
     val budgetAlertsSent = data.map { it[budgetSentKey]?.split('|')?.filter(String::isNotEmpty)?.toSet().orEmpty() }
+    /** Card account id to the due date already reminded, one entry per card. */
+    val cardRemindersSent: Flow<Map<Long, LocalDate>> = data.map { it[cardRemindersKey].decodeCardReminders() }
     val captureAlertSent = data.map { it[captureAlertSentKey] ?: false }
     val backupReminderSent = data.map { it[backupReminderSentKey] ?: false }
     /** When this installation last saved a backup file it then read back. Not backed up, so a restore never changes it. */
@@ -314,6 +317,13 @@ class AppPreferences(private val store: DataStore<Preferences>) {
             if (budgetKeys != null) it[budgetSentKey] = budgetKeys.joinToString("|")
         }
     }
+    /** Replaces [accountId]'s entry, so storage stays at one entry per card. */
+    suspend fun markCardReminded(accountId: Long, dueOn: LocalDate) {
+        store.edit {
+            val kept = it[cardRemindersKey].decodeCardReminders() - accountId
+            it[cardRemindersKey] = (kept + (accountId to dueOn)).entries.joinToString("|") { (id, on) -> "$id:${on.toEpochDays()}" }
+        }
+    }
     suspend fun setCaptureAlertSent(value: Boolean) { store.edit { it[captureAlertSentKey] = value } }
     suspend fun setBackupReminders(value: Boolean) { store.edit { it[backupRemindersKey] = value } }
     /** Marks the reminder sent only if [checked] is still the last backup, so a backup saved meanwhile stays re-armed. */
@@ -418,3 +428,9 @@ class AppPreferences(private val store: DataStore<Preferences>) {
         }
     }
 }
+
+private fun String?.decodeCardReminders(): Map<Long, LocalDate> = this?.split('|').orEmpty().mapNotNull { entry ->
+    val (id, day) = entry.split(':').takeIf { it.size == 2 } ?: return@mapNotNull null
+    val on = day.toIntOrNull()?.let { runCatching { LocalDate.fromEpochDays(it) }.getOrNull() }
+    id.toLongOrNull()?.let { key -> on?.let { key to it } }
+}.toMap()

@@ -214,6 +214,49 @@ transaction stays editable so the user can correct the account before confirming
 
 ## Resolved
 
+### KI-015: Debt payments on the Bills tab skip the calendar, summary and Paid history
+
+- **Status:** Fixed in v0.16.0
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Bills tab, installment debts you owe
+- **Found:** 2026-10-10
+- **Tracking:** #195
+
+_Renumbered from KI-009, which was also used by the search-title entry._
+
+**Symptoms:** The Bills tab lists each installment debt's next payment under
+"Debt payments", but the Calendar tab, the "Due in the next 30 days" total and
+the Paid history leave debts out. Open-balance debts have no schedule, so they
+neither appear there nor get a per-payment cost estimate in the debt editor.
+
+**Cause:** Debt payments are read live from the debt rather than stored as bills,
+so progress and reminders stay in one place (`BillsModel.debtDues`).
+
+**Workaround:** Open the Debts tab for the full schedule and payment history.
+
+**Fix:** Bills, debt installments and card dues come from one list of due payments, so the Upcoming list, the calendar (with each installment paid or unpaid), the 30-day total, the widget and Home agree (`duePayments`, `dueCalendar` in `shared/src/commonMain/kotlin/ph/notifly/domain/model/DuePayment.kt`). Open-balance debts still have no schedule and stay on the Debts tab (#195).
+
+### KI-010: A bill made by hand for a loan shows beside the debt's own payment
+
+- **Status:** Fixed in v0.16.0
+- **Severity:** Low
+- **Area:** ledger
+- **Affects:** Users who created a bill for an installment debt before debts could appear on the Bills tab
+- **Found:** 2026-10-10
+- **Tracking:** #195
+
+**Symptoms:** The loan is listed twice on the Bills tab and sends two due
+reminders. Paying the bill does not mark the debt's installment paid.
+
+**Cause:** Bills and debts are separate records with no link between them. Only a
+transaction linked to the debt counts toward it.
+
+**Workaround:** Delete the hand-made bill, or link its payment transaction to the
+debt with "Link existing" on the debt page.
+
+**Fix:** The bill's page offers **Replace with debt**. Its recorded payments are linked to the debt, and the bill is hidden, so it stops showing and reminding. Later due notices with the same app and name are ignored, so the loan never comes back as a bill to review (`BillDao.recordDetected`). The Add bill form points loans to Add debt (#195).
+
 ### KI-035: The To-dos widget has no static picker preview before Android 15
 
 - **Status:** Fixed in v0.15.0
@@ -672,7 +715,7 @@ follow the active palette.
 - **Status:** Accepted
 - **Severity:** Low
 - **Area:** ledger
-- **Affects:** Upcoming bills widget, credit cards with a due day and an owed balance but no current card statement
+- **Affects:** Bills tab, Upcoming bills widget and card reminders, credit cards with a due day and an owed balance but no current card statement
 - **Found:** 2026-10-11
 - **Tracking:** #194 narrowed this to cards without a current statement
 
@@ -683,8 +726,8 @@ is zero. The same happens after the card's next statement day passes until the
 new statement is added.
 
 **Cause:** Without a current card statement there is no amount the bank asked
-for (`duesWithin` in `shared/src/commonMain/kotlin/ph/notifly/ui/Widgets.kt`), so
-the widget labels the figure "owed" rather than inventing a due amount.
+for (`duePayments` in `shared/src/commonMain/kotlin/ph/notifly/domain/model/DuePayment.kt`), so
+the Bills tab, the widget and the card reminder label the figure "owed" rather than inventing a due amount.
 Installments billed to the card (debts with **Billed to card**) that haven't
 billed yet are subtracted, since no statement asks for them; everything else on
 the card still counts. Cards with a current statement show its amount still due
@@ -766,45 +809,6 @@ not trained on receipts, so some shares are logged as unrecognized. See
 
 **Workaround:** Pick the account in review, or create the transaction manually
 from the log entry.
-
-### KI-015: Debt payments on the Bills tab skip the calendar, summary and Paid history
-
-- **Status:** Accepted
-- **Severity:** Low
-- **Area:** ui
-- **Affects:** Bills tab, installment debts you owe
-- **Found:** 2026-10-10
-- **Tracking:** none
-
-_Renumbered from KI-009, which was also used by the search-title entry._
-
-**Symptoms:** The Bills tab lists each installment debt's next payment under
-"Debt payments", but the Calendar tab, the "Due in the next 30 days" total and
-the Paid history leave debts out. Open-balance debts have no schedule, so they
-neither appear there nor get a per-payment cost estimate in the debt editor.
-
-**Cause:** Debt payments are read live from the debt rather than stored as bills,
-so progress and reminders stay in one place (`BillsModel.debtDues`).
-
-**Workaround:** Open the Debts tab for the full schedule and payment history.
-
-### KI-010: A bill made by hand for a loan shows beside the debt's own payment
-
-- **Status:** Accepted
-- **Severity:** Low
-- **Area:** ledger
-- **Affects:** Users who created a bill for an installment debt before debts could appear on the Bills tab
-- **Found:** 2026-10-10
-- **Tracking:** none
-
-**Symptoms:** The loan is listed twice on the Bills tab and sends two due
-reminders. Paying the bill does not mark the debt's installment paid.
-
-**Cause:** Bills and debts are separate records with no link between them. Only a
-transaction linked to the debt counts toward it.
-
-**Workaround:** Delete the hand-made bill, or link its payment transaction to the
-debt with "Link existing" on the debt page.
 
 ### KI-023: Restoring a backup drops kept notification text and keeps the device PIN
 

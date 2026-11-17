@@ -24,6 +24,7 @@ import ph.notifly.domain.model.Transaction
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.TransactionType
 import ph.notifly.domain.model.WeekendRule
+import ph.notifly.domain.model.nextCardDue
 
 class WidgetsTest {
     private val zone = TimeZone.UTC
@@ -84,6 +85,16 @@ class WidgetsTest {
         assertEquals(listOf("bills", "account/9", "debt/3", "account/8", "bills"), dues.map { it.route })
         assertEquals(42_000, dues[3].amountMinor)
         assertEquals(listOf(false, true, false, true, false), dues.map { it.owed })
+    }
+
+    @Test
+    fun replacedBillIsNotListedAndCardChargedBillIs() {
+        fun bill(id: Long, name: String, accountId: Long? = null, replacedByDebtId: Long? = null) = Bill(id = id, name = name,
+            amountMinor = 1_000, accountId = accountId, startsOn = LocalDate(2026, 10, 15), repeat = BillRepeat.MONTHLY,
+            status = TransactionStatus.CONFIRMED, createdAt = created, replacedByDebtId = replacedByDebtId)
+        val bills = listOf(bill(1, "[TEST] Replaced", replacedByDebtId = 5), bill(2, "[TEST] On card", accountId = 9))
+        val card = AccountBalance(Account(id = 9, name = "[TEST] Card", type = AccountType.CARD), 0)
+        assertEquals(listOf("[TEST] On card"), duesWithin(bills, emptyList(), listOf(card), today).map { it.name })
     }
 
     @Test

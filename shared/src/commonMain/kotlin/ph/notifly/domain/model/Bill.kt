@@ -30,6 +30,7 @@ data class Bill(
     val captureId: Long? = null,
     val remindedFor: LocalDate? = null,
     val createdAt: Instant,
+    val replacedByDebtId: Long? = null, // set when the person replaced this hand-made or detected bill with a debt; the bill then stays hidden and only keeps detection from re-proposing it
 ) {
     /** Always computed from the anchor, so Jan 31 gives Feb 28 and then Mar 31 with no drift. */
     fun occurrence(n: Int): LocalDate = when (repeat) {

@@ -110,6 +110,14 @@ A payday notification asking the person to make a savings goal's planned set-asi
 **Withdrawal**:
 An amount the person takes back out of a savings goal, lowering its progress.
 
+**Planned set-aside**:
+The set-aside a savings goal's plan asks for on a date. It is optional: it never counts as owed and is never overdue.
+_Avoid_: Goal payment, due set-aside
+
+**Due payment**:
+A payment the person expects to make by a date: a bill occurrence, a debt installment, or a credit card's due. A card's due is its card statement's amount still due; a card with no current card statement shows what it owes now, which is never overdue. Each payment is counted once, where the money actually leaves; a bill charged to a credit card, or an installment billed to one, is paid through that card's due. It moves no money; only the transaction that pays it does.
+_Avoid_: Bill (for all three), obligation
+
 **Installment plan**:
 A debt with a fixed payment schedule. When it is billed to a credit card, each installment counts on that card's bill by its date, and paying the card pays it.
 

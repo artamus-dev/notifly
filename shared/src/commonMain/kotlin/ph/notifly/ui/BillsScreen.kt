@@ -30,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -131,10 +132,10 @@ fun BillsScreen(model: BillsModel, appLabels: Map<String, String> = emptyMap(), 
 @Composable
 private fun UpcomingTab(model: BillsModel, s: BillsState, appLabels: Map<String, String>, listState: androidx.compose.foundation.lazy.LazyListState,
                         notificationsAllowed: Boolean, requestNotifications: () -> Unit, pay: (BillDue) -> Unit) {
-    val active = s.due.all
+    val active = s.duePayments
     val showPrompt = s.reminderDays == null && !s.promptDismissed && active.isNotEmpty()
     if (!s.loaded) return
-    if (active.isEmpty() && s.detected.isEmpty() && s.debtDues.isEmpty()) {
+    if (active.isEmpty() && s.detected.isEmpty() && s.setAsides.isEmpty()) {
         EmptyState("Nothing due.", "Add a bill, or let Notifly spot due notices from your allowed apps.", Modifier.fillMaxSize())
         return
     }
@@ -157,41 +158,76 @@ private fun UpcomingTab(model: BillsModel, s: BillsState, appLabels: Map<String,
                 DetectedRow(s.detected[i], appLabels, s.hideAmounts, model)
             }
         }
-        listOf("Overdue" to s.due.overdue, "This week" to s.due.thisWeek, "Later" to s.due.later).forEach { (title, rows) ->
+        listOf("Overdue" to s.groups.overdue, "This week" to s.groups.thisWeek, "Later" to s.groups.later).forEach { (title, rows) ->
             if (rows.isNotEmpty()) {
                 item { SectionHeader(title) }
-                items(rows.size, key = { "bill:" + rows[it].bill.id }) { i ->
-                    val row = rows[i]
-                    BillRow(row.bill.name, row.bill.amountMinor, row.dueOn, s.today, row.bill.repeat, s.hideAmounts,
-                        open = { model.navigate("bill/${row.bill.id}") }, pay = { pay(row) })
-                }
+                items(rows.size, key = { i -> when (val p = rows[i]) {
+                    is BillDuePayment -> "bill:${p.bill.id}"
+                    is InstallmentDuePayment -> "debt:${p.status.debt.id}"
+                    is CardDuePayment -> "card:${p.account.id}"
+                } }) { i -> DuePaymentRow(rows[i], s, model, pay) }
             }
         }
-        if (s.debtDues.isNotEmpty()) {
-            item { SectionHeader("Debt payments") }
-            items(s.debtDues.size, key = { "debt:" + s.debtDues[it].first.debt.id }) { i ->
-                val (status, due) = s.debtDues[i]
-                BillRow(status.debt.name, due.amountMinor, due.dueOn, s.today, status.debt.repeat ?: BillRepeat.MONTHLY, s.hideAmounts,
-                    open = { model.navigate("debt/${status.debt.id}") }, pay = { model.navigate("pay-debt/${status.debt.id}") },
-                    payLabel = "Record ${status.debt.name} payment")
+        if (s.setAsides.isNotEmpty()) {
+            item { SectionHeader("Planned set-asides") }
+            items(s.setAsides.size, key = { "setaside:" + s.setAsides[it].goal.id }) { i ->
+                val a = s.setAsides[i]
+                val words = dueWords(a.on, s.today)
+                ListItem(
+                    onClick = { model.navigate("goal/${a.goal.id}") },
+                    modifier = Modifier.semantics {
+                        contentDescription = listOfNotNull(a.goal.name, "optional set-aside", if (s.hideAmounts) null else money(a.amountMinor), words).joinToString(", ")
+                    },
+                    leadingContent = { DateStamp(a.on) },
+                    supportingContent = { Text("Optional · $words", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    trailingContent = {
+                        Text(money(a.amountMinor), style = MaterialTheme.typography.titleMedium.tabular(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = hiddenMoneyModifier(s.hideAmounts))
+                    },
+                    content = { Text(a.goal.name, style = MaterialTheme.typography.titleMedium) },
+                )
             }
         }
     }
 }
 
 @Composable
+private fun DuePaymentRow(p: DuePayment, s: BillsState, model: BillsModel, pay: (BillDue) -> Unit) {
+    val late = p.overdue(s.today)
+    when (p) {
+        is BillDuePayment -> BillRow(p.name, p.amountMinor, p.dueOn, s.today, p.bill.repeat, s.hideAmounts,
+            open = { model.navigate("bill/${p.bill.id}") }, pay = { pay(BillDue(p.bill, p.dueOn)) },
+            detail = (if (p.chargedToCard) "Charged to card · " else "") + p.bill.repeat.label(), late = late, uncounted = p.chargedToCard)
+        is InstallmentDuePayment -> {
+            val count = p.status.debt.installmentCount
+            BillRow(p.name, p.amountMinor, p.dueOn, s.today, BillRepeat.MONTHLY, s.hideAmounts,
+                open = { model.navigate("debt/${p.status.debt.id}") }, pay = { model.navigate("pay-debt/${p.status.debt.id}") },
+                payLabel = "Record ${p.name} payment",
+                detail = "Installment ${p.due.index + 1}" + (count?.let { " of $it" } ?: ""), late = late)
+        }
+        is CardDuePayment -> {
+            val target = "pay-card/${p.account.id}?amount=${p.amountMinor}"
+            BillRow(p.name, p.amountMinor, p.dueOn, s.today, BillRepeat.MONTHLY, s.hideAmounts,
+                open = { model.navigate(target) }, pay = { model.navigate(target) }, payLabel = "Pay ${p.name}",
+                detail = if (p.statement != null) "Card statement · still due" else "Card · owed", late = late)
+        }
+    }
+}
+
+@Composable
 private fun SummaryCard(s: BillsState) {
-    val sum = s.summary
+    val sum = s.dueSummary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, colors = brandCardColors()) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Bills due in the next 30 days", style = MaterialTheme.typography.labelLarge)
-            Text("Debt payments are listed separately below.", style = MaterialTheme.typography.bodySmall, color = muted)
+            Text("Due in the next 30 days", style = MaterialTheme.typography.labelLarge)
+            if (s.duePayments.any { it is BillDuePayment && it.chargedToCard })
+                Text("Charged-to-card bills are paid through the card.", style = MaterialTheme.typography.bodySmall, color = muted)
             Text(splitMoney(sum.dueSoonMinor, LocalContentColor.current.copy(alpha = 0.55f)),
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold).tabular(),
                 modifier = hiddenMoneyModifier(s.hideAmounts))
-            val next = sum.next?.let { " · next ${it.bill.name} ${shortDate(it.dueOn)}" }.orEmpty()
-            Text("${sum.dueSoonCount} ${if (sum.dueSoonCount == 1) "bill" else "bills"}$next", style = MaterialTheme.typography.bodySmall, color = muted)
+            val next = sum.next?.let { " · next ${it.name} ${shortDate(it.dueOn)}" }.orEmpty()
+            Text("${sum.dueSoonCount} ${if (sum.dueSoonCount == 1) "payment" else "payments"}$next", style = MaterialTheme.typography.bodySmall, color = muted)
             if (sum.overdueCount > 0) Row {
                 Text(money(sum.overdueMinor), style = MaterialTheme.typography.bodyMedium.tabular(), color = MaterialTheme.colorScheme.tertiary,
                     modifier = hiddenMoneyModifier(s.hideAmounts))
@@ -213,25 +249,28 @@ private fun DateStamp(date: LocalDate) {
 /** One bill occurrence. [pay] shows the ring button; [paidText] marks the row paid instead. */
 @Composable
 private fun BillRow(name: String, amountMinor: Long, due: LocalDate, today: LocalDate, repeat: BillRepeat, hidden: Boolean,
-                    open: () -> Unit, pay: (() -> Unit)? = null, paidText: String? = null, payLabel: String = "Mark $name paid") {
-    val overdue = paidText == null && due < today
+                    open: () -> Unit, pay: (() -> Unit)? = null, paidText: String? = null, payLabel: String = "Mark $name paid",
+                    detail: String = repeat.label(), late: Boolean = due < today, uncounted: Boolean = false, carried: Boolean = false) {
+    val overdue = paidText == null && late
     val words = paidText ?: dueWords(due, today)
     ListItem(
         onClick = open,
         modifier = Modifier.semantics {
-            contentDescription = listOfNotNull(name, if (hidden) null else money(amountMinor), words).joinToString(", ")
+            contentDescription = listOfNotNull(name, if (hidden) null else money(amountMinor), words,
+                if (uncounted) "charged to card, not in total" else null).joinToString(", ")
         },
         leadingContent = { DateStamp(due) },
         supportingContent = {
-            Text(if (paidText != null) words else repeat.label() + " · " + words, style = MaterialTheme.typography.bodySmall,
+            Text(if (paidText != null) words else detail + " · " + words, style = MaterialTheme.typography.bodySmall,
                 color = if (overdue) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
         },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (paidText == null) Text(money(amountMinor), style = MaterialTheme.typography.titleMedium.tabular(), modifier = hiddenMoneyModifier(hidden))
+                if (paidText == null) Text(money(amountMinor), style = MaterialTheme.typography.titleMedium.tabular(), modifier = hiddenMoneyModifier(hidden),
+                    color = if (uncounted) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified)
                 if (pay != null) IconTooltip(payLabel) {
                     IconButton(onClick = pay, modifier = Modifier.size(48.dp).semantics { contentDescription = payLabel }) { StatusMark(confirmed = false) }
-                } else Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { StatusMark(confirmed = true) }
+                } else Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { if (!carried) StatusMark(confirmed = true) }
             }
         },
         content = { Text(name, style = MaterialTheme.typography.titleMedium) },
@@ -313,32 +352,58 @@ private fun CalendarTab(model: BillsModel, s: BillsState, appLabels: Map<String,
         HorizontalPager(pager, Modifier.fillMaxWidth()) { page -> MonthGrid(monthAt(page), s, selected, select) }
         val monthStart = month
         val monthEnd = monthStart.plus(1, DateTimeUnit.MONTH).minus(1, DateTimeUnit.DAY)
-        val inMonth = remember(s.bills, s.payments, monthStart, monthEnd) { billOccurrences(s.bills, s.payments, monthStart, monthEnd) }
-        val dueTotal = inMonth.filter { !it.paid }.sumOf { it.bill.amountMinor }
-        val paidTotal = inMonth.filter { it.paid }.sumOf { occ -> s.transactions.find { it.id == occ.payment?.transactionId }?.amountMinor ?: occ.bill.amountMinor }
+        val totals = remember(s, monthStart, monthEnd) { s.calendar(monthStart, monthEnd).totals() }
         Row(Modifier.padding(top = 8.dp).then(hiddenMoneyModifier(s.hideAmounts))) {
-            Text("${money(dueTotal)} bills due · ${money(paidTotal)} bills paid", style = MaterialTheme.typography.bodyMedium.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Bills only · debt payments are on Debts", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = { model.navigate("debts") }) { Text("Debt schedule") }
+            Text("${money(totals.dueMinor)} due · ${money(totals.paidMinor)} paid", style = MaterialTheme.typography.bodyMedium.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         SectionHeader("${weekday(selected)}, ${shortDate(selected)}")
-        val dayRows = remember(s.bills, s.payments, selected) { billOccurrences(s.bills, s.payments, selected, selected) }
+        val dayRows = remember(s, selected) { s.calendar(selected, selected) }
         if (dayRows.isEmpty()) {
             Text("Nothing due on ${shortDate(selected)}.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp))
             TextButton(onClick = { model.navigate("bill/0?due=$selected") }) { Text("Add bill on this day") }
-        } else dayRows.forEach { occ ->
-            val tx = occ.payment?.transactionId?.let { id -> s.transactions.find { it.id == id } }
-            val paidText = if (occ.paid) listOfNotNull("Paid", tx?.let { appLabels[it.sourceApp] ?: s.accountNames[it.accountId] },
-                tx?.let { if (s.hideAmounts) null else "−" + money(it.amountMinor) }).joinToString(" · ") else null
-            BillRow(occ.bill.name, occ.bill.amountMinor, occ.dueOn, s.today, occ.bill.repeat, s.hideAmounts,
-                open = { model.navigate("bill/${occ.bill.id}") },
-                pay = if (occ.paid) null else { { pay(BillDue(occ.bill, occ.dueOn)) } }, paidText = paidText)
+        } else dayRows.forEach { due ->
+            val id = when (val p = due.payment) {
+                is BillDuePayment -> "bill:${p.bill.id}"
+                is InstallmentDuePayment -> "debt:${p.status.debt.id}:${p.due.index}"
+                is CardDuePayment -> "card:${p.account.id}"
+            }
+            key(id, due.payment.dueOn) { CalendarDueRow(due, s, appLabels, model, pay) }
         }
         Spacer(Modifier.height(FAB_CLEARANCE))
+    }
+}
+
+@Composable
+private fun CalendarDueRow(due: CalendarDue, s: BillsState, appLabels: Map<String, String>, model: BillsModel, pay: (BillDue) -> Unit) {
+    val p = due.payment
+    val late = !due.paid && !due.carried && p.overdue(s.today)
+    when (p) {
+        is BillDuePayment -> {
+            val occ = due.billOccurrence
+            val tx = occ?.payment?.transactionId?.let { id -> s.transactions.find { it.id == id } }
+            val paidText = if (due.paid) listOfNotNull("Paid", tx?.let { appLabels[it.sourceApp] ?: s.accountNames[it.accountId] },
+                tx?.let { if (s.hideAmounts) null else "−" + money(it.amountMinor) }).joinToString(" · ") else null
+            BillRow(p.name, p.amountMinor, p.dueOn, s.today, p.bill.repeat, s.hideAmounts,
+                open = { model.navigate("bill/${p.bill.id}") },
+                pay = if (due.paid) null else { { pay(BillDue(p.bill, p.dueOn)) } }, paidText = paidText,
+                detail = (if (p.chargedToCard) "Charged to card · " else "") + p.bill.repeat.label(), late = late, uncounted = p.chargedToCard)
+        }
+        is InstallmentDuePayment -> {
+            val debt = p.status.debt
+            BillRow(p.name, p.amountMinor, p.dueOn, s.today, BillRepeat.MONTHLY, s.hideAmounts,
+                open = { model.navigate("debt/${debt.id}") }, pay = if (due.paid) null else { { model.navigate("pay-debt/${debt.id}") } },
+                paidText = if (due.paid) "Paid" else null, payLabel = "Record ${p.name} payment",
+                detail = "Installment ${p.due.index + 1}" + (debt.installmentCount?.let { " of $it" } ?: ""), late = late)
+        }
+        is CardDuePayment -> {
+            val target = "pay-card/${p.account.id}?amount=${p.amountMinor}"
+            val settled = due.paid || due.carried
+            BillRow(p.name, p.amountMinor, p.dueOn, s.today, BillRepeat.MONTHLY, s.hideAmounts,
+                open = { model.navigate(target) }, pay = if (settled) null else { { model.navigate(target) } },
+                paidText = if (due.carried) "Carried to next statement" else if (due.paid) "Paid" else null, payLabel = "Pay ${p.name}",
+                detail = if (p.statement != null) "Card statement" else "Card · owed", late = late, carried = due.carried)
+        }
     }
 }
 
@@ -347,8 +412,8 @@ private fun CalendarTab(model: BillsModel, s: BillsState, appLabels: Map<String,
 private fun MonthGrid(month: LocalDate, s: BillsState, selected: LocalDate, select: (LocalDate) -> Unit) {
     val offset = month.dayOfWeek.isoDayNumber % 7
     val gridStart = month.minus(offset, DateTimeUnit.DAY)
-    val rows = remember(s.bills, s.payments, gridStart) {
-        billOccurrences(s.bills, s.payments, gridStart, gridStart.plus(41, DateTimeUnit.DAY)).groupBy { it.dueOn }
+    val rows = remember(s, gridStart) {
+        s.calendar(gridStart, gridStart.plus(41, DateTimeUnit.DAY)).groupBy { it.payment.dueOn }
     }
     Column(Modifier.fillMaxWidth()) {
         repeat(6) { week ->
@@ -363,13 +428,14 @@ private fun MonthGrid(month: LocalDate, s: BillsState, selected: LocalDate, sele
 }
 
 @Composable
-private fun DayCell(date: LocalDate, inMonth: Boolean, today: Boolean, selected: Boolean, items: List<BillOccurrence>, modifier: Modifier, onClick: () -> Unit) {
+private fun DayCell(date: LocalDate, inMonth: Boolean, today: Boolean, selected: Boolean, all: List<CalendarDue>, modifier: Modifier, onClick: () -> Unit) {
+    val items = all.filter { !it.carried }
     val unpaid = items.count { !it.paid }
     val paid = items.count { it.paid }
     val description = buildString {
         append("${longMonth(date.month)} ${date.day}, ${date.year}")
-        if (unpaid > 0) append(", $unpaid ${if (unpaid == 1) "bill" else "bills"} due")
-        if (paid > 0) append(", $paid paid")
+        if (unpaid > 0) append(", $unpaid ${if (unpaid == 1) "payment" else "payments"} due")
+        if (paid > 0) append(", $paid ${if (paid == 1) "payment" else "payments"} paid")
     }
     val scheme = MaterialTheme.colorScheme
     Column(modifier.heightIn(min = 48.dp).clip(MaterialTheme.shapes.small).clickable(onClick = onClick).semantics { contentDescription = description; this.selected = selected },
@@ -472,6 +538,8 @@ private fun BillEditorScreenContent(model: BillEditorModel, appLabels: Map<Strin
     val s by model.state.collectAsState()
     var showDate by rememberSaveable { mutableStateOf(false) }
     var delete by rememberSaveable { mutableStateOf(false) }
+    var replace by rememberSaveable { mutableStateOf(false) }
+    val debts by model.replaceableDebts.collectAsState()
     val reviewing = s.reviewing
     val saveLabel = if (reviewing) "Confirm bill" else "Save bill"
     val save: () -> Unit = { if (reviewing) model.confirm() else model.save() }
@@ -504,6 +572,13 @@ private fun BillEditorScreenContent(model: BillEditorModel, appLabels: Map<Strin
             }
             item { OutlinedTextField(s.name, { model.edit(name = it) }, label = { Text("Name") }, singleLine = true, isError = s.nameError != null,
                 supportingText = s.nameError?.let { { Text(it) } }, modifier = Modifier.fillMaxWidth()) }
+            if (s.original == null && !reviewing) item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Paying off a loan or installment? Add a debt instead.", Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = { model.navigate("debt-edit/0") }) { Text("Add debt") }
+                }
+            }
             item { MoneyField(s.amount, { model.edit(amount = it) }, label = { Text("Amount") },
                 isError = s.amountError != null, supportingText = s.amountError?.let { { Text(it) } }, placeholder = { Text("0.00") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth()) }
@@ -523,9 +598,14 @@ private fun BillEditorScreenContent(model: BillEditorModel, appLabels: Map<Strin
                     label = { it?.name ?: "Any account" }) { model.edit(accountId = it?.id) }
             }
             if (reviewing) item { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = model::dismiss) { Text("Dismiss") } }
-            else if (s.original != null) item { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { delete = true }) { Text("Delete bill") } }
+            else if (s.original != null) {
+                if (s.original?.replacedByDebtId == null && debts.isNotEmpty()) item { TextButton(onClick = { replace = true }) { Text("Replace with debt") } }
+                item { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { delete = true }) { Text("Delete bill") } }
+            }
         }
     }
+    val original = s.original
+    if (replace && original != null) ReplaceWithDebtSheet(model, original, debts, onDismiss = { replace = false })
     if (showDate) {
         val pickerState = rememberDatePickerState(initialSelectedDateMillis = s.due.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds())
         DatePickerDialog(onDismissRequest = { showDate = false },
@@ -539,6 +619,49 @@ private fun BillEditorScreenContent(model: BillEditorModel, appLabels: Map<Strin
         text = { Text("Payments already recorded stay in your transactions.") },
         confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { delete = false; model.delete() }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { delete = false }) { Text("Cancel") } })
+}
+
+/** Picks a debt, previews what moves, then replaces the bill; no Undo. */
+@Composable
+private fun ReplaceWithDebtSheet(model: BillEditorModel, bill: Bill, debts: List<DebtStatus>, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var chosen by remember { mutableStateOf<DebtStatus?>(null) }
+    var preview by remember { mutableStateOf<DebtReplacement?>(null) }
+    var missing by remember { mutableStateOf(false) }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    FoldAwareBottomSheet(onDismissRequest = onDismiss) {
+        val debt = chosen
+        val p = preview
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (debt == null) {
+                Text("Replace ${bill.name} with a debt", style = MaterialTheme.typography.titleLarge)
+                debts.forEach { d ->
+                    ListItem(
+                        onClick = { chosen = d; preview = null; missing = false
+                            scope.launch { preview = model.previewReplacement(bill, d.debt.id); missing = preview == null } },
+                        content = { Text(d.debt.name, style = MaterialTheme.typography.titleMedium) },
+                        supportingContent = { Text("${money(d.remainingMinor)} left", style = MaterialTheme.typography.bodySmall.tabular(), color = muted) },
+                    )
+                }
+                TextButton(onClick = onDismiss, Modifier.fillMaxWidth()) { Text("Cancel") }
+            } else {
+                Text("Replace ${bill.name} with ${debt.debt.name}?", style = MaterialTheme.typography.titleLarge)
+                if (missing) Text("This debt is no longer available.", color = MaterialTheme.colorScheme.error)
+                else if (p == null) Text("Checking payments…", color = muted)
+                else {
+                    Text("${p.moving.size} recorded ${if (p.moving.size == 1) "payment" else "payments"} will count toward ${debt.debt.name}." +
+                        if (p.alreadyLinked.isNotEmpty()) " ${p.alreadyLinked.size} already do." else "")
+                    Text(if (p.remainingAfterMinor < 0) "Overpaid by ${money(-p.remainingAfterMinor)}" else "Left to pay after: ${money(p.remainingAfterMinor)}",
+                        style = MaterialTheme.typography.bodyMedium.tabular())
+                    Text("The bill stops showing and reminding. Due notices for it from the same app are ignored.", style = MaterialTheme.typography.bodySmall, color = muted)
+                    p.blockedBy?.let { Text("A payment on this bill is already linked to $it. Unlink it there first.", color = MaterialTheme.colorScheme.error) }
+                }
+                Button(onClick = { model.replaceWithDebt(bill, debt.debt.id) { onDismiss(); model.navigate("bills") } },
+                    enabled = p != null && p.blockedBy == null, modifier = WideButton) { Text("Replace") }
+                TextButton(onClick = onDismiss, Modifier.fillMaxWidth()) { Text("Cancel") }
+            }
+        }
+    }
 }
 
 /** Home line: the next bill, or detections waiting for review. Never merged into the balance. */

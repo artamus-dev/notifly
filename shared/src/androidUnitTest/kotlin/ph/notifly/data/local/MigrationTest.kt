@@ -105,6 +105,35 @@ class MigrationTest {
         } finally { db.close(); context.deleteDatabase(name) }
     }
 
+    @Test fun upgradeFrom34KeepsBillsAndAddsNoReplacement() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-34-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/34.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO accounts(id,name,nameKey,type,freeTransfer,balanceMinor,balanceAsOfMillis,archived,preferencesImported,excludedFromBalance) VALUES (1,'[TEST] Card','[test] card','CARD',0,0,0,0,1,0)")
+            sqlite.execSQL("INSERT INTO transactions(id,title,amountMinor,currency,type,status,category,occurredAtMillis,createdAtMillis,note,accountId) VALUES (7,'[TEST] Fuel',60000,'PHP','EXPENSE','CONFIRMED','Transport',1000,1000,'',1)")
+            sqlite.execSQL("INSERT INTO bills(id,name,amountMinor,category,accountId,startsOnDay,repeats,settled,status,detected,sourceApp,captureId,remindedForDay,createdAtMillis) VALUES (3,'[TEST] Water',45000,'Bills',1,20000,'MONTHLY',0,'CONFIRMED',0,NULL,NULL,NULL,1000)")
+            sqlite.version = 34
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            assertEquals(60_000L, db.transactionDao().byId(7)!!.amountMinor)
+            val bill = db.billDao().byId(3)!!
+            assertEquals(45_000L, bill.amountMinor)
+            assertNull(bill.replacedByDebtId)
+            db.billDao().save(bill.copy(replacedByDebtId = 5))
+            assertEquals(5L, db.billDao().byId(3)!!.replacedByDebtId)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
     @Test fun upgradeFrom33KeepsLedgerAndAddsEmptyCardStatements() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-33-${System.nanoTime()}.db"

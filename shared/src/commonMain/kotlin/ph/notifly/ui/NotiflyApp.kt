@@ -73,7 +73,12 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapConcat
 import kotlinx.coroutines.flow.runningFold
 import ph.notifly.domain.model.TransactionStatus
-import ph.notifly.domain.model.billsNeedingAttention
+import ph.notifly.domain.model.AccountType
+import ph.notifly.domain.model.CardOwed
+import ph.notifly.domain.model.currentStatements
+import ph.notifly.domain.model.dueNeedingAttention
+import ph.notifly.domain.model.duePayments
+import kotlinx.datetime.TimeZone
 import ph.notifly.domain.model.debtStatuses
 import ph.notifly.domain.model.debtsNeedingAttention
 import ph.notifly.domain.model.GoalPlan
@@ -531,18 +536,24 @@ fun NotiflyApp(
                     val id = it.arguments?.read { getLong("id") } ?: 0L
                     val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, debts = debts, planner = planner, payingDebtId = id, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules) }; Events(m, handle)
                     EditorDestination("Record payment", snackbar, m, appLabels) { if (!nav.popBackStack()) navigation.navigate("debts") } }
+                composable("pay-card/{id}?amount={amount}", arguments = listOf(navArgument("id") { type = NavType.LongType },
+                    navArgument("amount") { type = NavType.LongType; defaultValue = -1L })) {
+                    val id = it.arguments?.read { getLong("id") } ?: 0L
+                    val amount = it.arguments?.read { getLong("amount") } ?: -1L
+                    val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, debts = debts, planner = planner, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules, payingCardId = id, payingCardAmountMinor = amount.takeIf { it > 0 }) }; Events(m, handle)
+                    EditorDestination("Pay card", snackbar, m, appLabels) { if (!nav.popBackStack()) navigation.navigate("bills") } }
                 composable("bill-review") {
-                    val m = viewModel { BillsModel(bills, transactions, ledger, preferences, debts) }; Events(m, handle)
+                    val m = viewModel { BillsModel(bills, transactions, ledger, preferences, debts, statements = cardStatements, goals = goals) }; Events(m, handle)
                     AppDestination("Review bills", snackbar, maxWidth = FormWidth,
                         onBack = { if (!nav.popBackStack()) navigation.navigate("home") }) { BillReviewScreen(m) } }
-                composable("bills") { val m = viewModel { BillsModel(bills, transactions, ledger, preferences, debts) }; Events(m, handle)
+                composable("bills") { val m = viewModel { BillsModel(bills, transactions, ledger, preferences, debts, statements = cardStatements, goals = goals) }; Events(m, handle)
                     val editors = viewModel(key = "bill-editors") { PaneEditors(createSavedStateHandle()) }
                     val listHolder = rememberSaveableStateHolder()
                     val paneEditor: @Composable (String) -> Unit = { args -> key(args) {
                         val id = args.substringBefore('?').removePrefix("bill/").toLongOrNull() ?: 0L
                         val due = args.substringAfter("?due=", "").takeIf { it.isNotEmpty() }
                             ?.let { runCatching { kotlinx.datetime.LocalDate.parse(it) }.getOrNull() }
-                        val editor = viewModel(viewModelStoreOwner = editors.owner(args)) { BillEditorModel(bills, ledger, id, due, savedState = editors.saved, savedKey = args, captures = captures, categoryPreferences = if (demo) null else preferences) }; Events(editor, handle)
+                        val editor = viewModel(viewModelStoreOwner = editors.owner(args)) { BillEditorModel(bills, ledger, id, due, savedState = editors.saved, savedKey = args, captures = captures, categoryPreferences = if (demo) null else preferences, transactions = transactions, debts = debts) }; Events(editor, handle)
                         // Released once this pane is gone and no longer selected; a one/two-pane switch disposes it too but keeps it.
                         DisposableEffect(args) { onDispose { if (billPane != args) editors.release(args) } }
                         val detected = editor.state.collectAsState().value.reviewing
@@ -564,7 +575,7 @@ fun NotiflyApp(
                     navArgument("due") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
                     val due = it.arguments?.read { if (contains("due")) getStringOrNull("due") else null }?.let { d -> runCatching { kotlinx.datetime.LocalDate.parse(d) }.getOrNull() }
-                    val m = viewModel { BillEditorModel(bills, ledger, id, due, savedState = createSavedStateHandle(), captures = captures, categoryPreferences = if (demo) null else preferences) }; Events(m, handle)
+                    val m = viewModel { BillEditorModel(bills, ledger, id, due, savedState = createSavedStateHandle(), captures = captures, categoryPreferences = if (demo) null else preferences, transactions = transactions, debts = debts) }; Events(m, handle)
                     val detected = m.state.collectAsState().value.reviewing
                     AppDestination(if (detected) "Review bill" else if (id == 0L) "Add bill" else "Edit bill", snackbar, maxWidth = FormWidth, sticky = true,
                         onBack = { if (!nav.popBackStack()) navigation.navigate("bills") }) { BillEditorScreen(m, appLabels) } }
@@ -713,7 +724,21 @@ fun NotiflyApp(
         val fabInRail = showRail && route in listOf("transactions", "bills")
         val reviewCount by remember(transactions) { transactions.observeAll().map { rows -> rows.count { it.status != TransactionStatus.CONFIRMED } } }.collectAsState(0)
         val draftCount by remember(ledger) { ledger.observeDrafts().map { it.size } }.collectAsState(0)
-        val billCount by remember(bills) { bills.observeBills().combine(localToday(), ::billsNeedingAttention).flowOn(Dispatchers.Default) }.collectAsState(0)
+        val billCount by remember(bills, debts, transactions, ledger, cardStatements) {
+            combine(
+                bills.observeBills(),
+                combine(debts.observeDebts(), debts.observePayments(), ::Pair),
+                transactions.observeAll(),
+                combine(ledger.observeAccounts(), cardStatements.observeStatements(), ::Pair),
+                localToday(),
+            ) { billList, debtData, rows, cardData, today ->
+                val (debtList, payments) = debtData
+                val (accounts, statements) = cardData
+                val cards = accountBalances(accounts, rows).filter { it.account.type == AccountType.CARD }.map { CardOwed(it.account, it.estimate) }
+                val current = currentStatements(accounts, statements, rows, today, TimeZone.currentSystemDefault()).values
+                dueNeedingAttention(duePayments(billList, debtStatuses(debtList, payments, rows, today), cards, current, today), billList, today)
+            }.flowOn(Dispatchers.Default)
+        }.collectAsState(0)
         val debtCount by remember(debts, transactions) {
             combine(debts.observeDebts(), debts.observePayments(), transactions.observeAll(), localToday()) { d, p, t, today ->
                 debtsNeedingAttention(debtStatuses(d, p, t, today), today)
