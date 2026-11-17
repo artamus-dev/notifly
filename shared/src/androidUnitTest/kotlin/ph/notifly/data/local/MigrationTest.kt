@@ -105,6 +105,45 @@ class MigrationTest {
         } finally { db.close(); context.deleteDatabase(name) }
     }
 
+    @Test fun upgradeFrom33KeepsLedgerAndAddsEmptyCardStatements() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-33-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/33.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO accounts(id,name,nameKey,type,freeTransfer,balanceMinor,balanceAsOfMillis,archived,preferencesImported,excludedFromBalance) VALUES (1,'[TEST] Card','[test] card','CARD',0,0,0,0,1,0)")
+            sqlite.execSQL("INSERT INTO transactions(id,title,amountMinor,currency,type,status,category,occurredAtMillis,createdAtMillis,note,accountId) VALUES (7,'[TEST] Fuel',60000,'PHP','EXPENSE','CONFIRMED','Transport',1000,1000,'',1)")
+            sqlite.version = 33
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            assertEquals("[TEST] Card", db.ledgerDao().accounts().single().name)
+            assertEquals(60_000L, db.transactionDao().byId(7)!!.amountMinor)
+            val dao = db.cardStatementDao()
+            assertEquals(emptyList(), dao.observe().first())
+            val statement = ph.notifly.domain.model.CardStatement(cardAccountId = 1, closingOn = kotlinx.datetime.LocalDate(2030, 1, 15),
+                closingBalanceMinor = 500_000, minimumDueMinor = 50_000, dueOn = kotlinx.datetime.LocalDate(2030, 2, 10))
+            val id = dao.save(statement, kotlinx.datetime.LocalDate(2030, 1, 20))
+            assertEquals(500_000L, dao.byId(id)!!.closingBalanceMinor)
+            assertEquals(1, dao.observe().first().size)
+            db.close()
+            // @Upsert turns a unique conflict into an update, so check the migrated index with a plain insert.
+            context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+                kotlin.test.assertFailsWith<android.database.sqlite.SQLiteConstraintException> {
+                    sqlite.execSQL("INSERT INTO card_statements(cardAccountId,closingDay,closingBalanceMinor,minimumDueMinor,dueDay) " +
+                        "VALUES (1,${statement.closingOn.toEpochDays()},1,0,${statement.dueOn.toEpochDays()})")
+                }
+            }
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
     @Test fun upgradeFrom31KeepsTransactionsAndAddsAWorkingMerchantRulesTable() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-31-${System.nanoTime()}.db"

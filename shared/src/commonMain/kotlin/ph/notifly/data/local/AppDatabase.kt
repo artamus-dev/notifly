@@ -8,10 +8,10 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 
-const val DATABASE_VERSION = 33
+const val DATABASE_VERSION = 34
 
 @Database(
-    entities = [TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class, BudgetGroupEntity::class, BudgetGroupCategoryEntity::class, FinancialConfigEntity::class, RecordIdentityAliasEntity::class, DebtEntity::class, DebtPaymentEntity::class, GoalEntity::class, GoalEntryEntity::class, GoalImageEntity::class, TodoEntity::class, NoteEntity::class, MerchantRuleEntity::class],
+    entities = [TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class, BudgetGroupEntity::class, BudgetGroupCategoryEntity::class, FinancialConfigEntity::class, RecordIdentityAliasEntity::class, DebtEntity::class, DebtPaymentEntity::class, GoalEntity::class, GoalEntryEntity::class, GoalImageEntity::class, TodoEntity::class, NoteEntity::class, MerchantRuleEntity::class, CardStatementEntity::class],
     version = DATABASE_VERSION,
 )
 @ConstructedBy(AppDatabaseConstructor::class)
@@ -24,6 +24,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun debtDao(): DebtDao
     abstract fun goalDao(): GoalDao
     abstract fun plannerDao(): PlannerDao
+    abstract fun cardStatementDao(): CardStatementDao
 }
 
 // The Room compiler generates the `actual` implementation for each platform target.
@@ -33,6 +34,13 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
 }
 
 val databaseMigrations = arrayOf(
+    object : androidx.room.migration.Migration(33, 34) {
+        /** Adds card statements; existing data is unchanged. Database errors propagate. */
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            connection.prepare("CREATE TABLE IF NOT EXISTS `card_statements` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `cardAccountId` INTEGER NOT NULL, `closingDay` INTEGER NOT NULL, `closingBalanceMinor` INTEGER NOT NULL, `minimumDueMinor` INTEGER NOT NULL, `dueDay` INTEGER NOT NULL)").use { it.step() }
+            connection.prepare("CREATE UNIQUE INDEX IF NOT EXISTS `index_card_statements_cardAccountId_closingDay` ON `card_statements` (`cardAccountId`, `closingDay`)").use { it.step() }
+        }
+    },
     object : androidx.room.migration.Migration(32, 33) {
         /** Lets a hand-set merchant rule name an account for one app; existing rules name none. Database errors propagate. */
         override fun migrate(connection: androidx.sqlite.SQLiteConnection) {

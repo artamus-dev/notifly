@@ -117,9 +117,39 @@ already counted as spent.
 4. Link the bank app whose notifications report this card's charges.
 
 With a due day set and debt owed, the card shows in upcoming dues on its due day.
-It shows the card's current debt labeled "owed", less any installments
-[billed to the card](#a-billed-to-card-recommended) that haven't billed yet. It isn't
-the statement amount ([KI-022](../KNOWN_ISSUES.md)).
+Until you add its statement, it shows the card's current debt labeled "owed", less
+any installments [billed to the card](#a-billed-to-card-recommended) that haven't
+billed yet. That isn't the statement amount ([KI-022](../KNOWN_ISSUES.md)).
+
+### Adding the card's statement
+
+When the bank's statement arrives, tap the card on Home → **Statement → Add
+statement** and copy four figures from it: **Closing date**, **Closing balance**,
+**Minimum due** and **Due date**. The closing and due dates start from the card's
+statement and due days. The form shows Notifly's own estimate for the closing date
+with **Use estimate**, but the bank's figure is the one to enter: Notifly never sees
+interest, fees or charges it missed. The card needs a **Monthly statement day**.
+
+| What you do | What the statement shows |
+|---|---|
+| Transfer into the card after the closing date | **Paid since** goes up, **Still due** goes down |
+| Pay the full closing balance (one or several transfers) | **Paid**; the card leaves upcoming dues |
+| Pay less | **Still due** shows the rest; "Minimum met" once payments reach the minimum due |
+| Pay more than the closing balance | **Still due** stops at ₱0; the extra lowers the card's debt, not the next statement |
+| Edit or delete a payment | Everything recalculates; nothing is stored per payment |
+| Charge the card after the closing date | **Charged since**; it belongs to the next statement |
+
+Only confirmed transfers into the card count as statement payments, by date: after
+the closing date and up to the next statement day. Refunds and other income on the
+card don't count, since banks show them on the next statement. The card's debt
+(the big number) stays separate from what the statement asks for.
+
+In upcoming dues, a card with a current statement shows **Still due** on the
+statement's due date, and shows as overdue if the date passes with money left. Once
+the card's next statement day passes, the old statement moves under **Earlier
+statements** as Paid, Partly paid or Unpaid (its unpaid part is in the next
+statement), and the card goes back to showing "owed" until you add the new one.
+Statements are kept in backups but don't sync to other devices.
 
 ### Paying the card: transfer, never expense
 
@@ -266,7 +296,8 @@ What the app does with a plan billed to a card:
 - The card's account sheet (tap the card on Home) splits its debt into **Billed so
   far** and **Unbilled installments**. Utilization still uses the whole debt. Billed
   so far isn't the statement balance: it also includes charges since the last
-  statement.
+  statement. Once you [add the statement](#adding-the-cards-statement), the sheet
+  shows **Still due**, **Charged since** and **Installments not billed yet** instead.
 - Once every installment is billed, the plan moves to **Paid off** as "Fully billed
   to card". If the bank bills the rest at once (pre-termination), use **Mark paid
   off**.

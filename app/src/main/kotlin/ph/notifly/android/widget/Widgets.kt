@@ -17,6 +17,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -95,13 +96,16 @@ import ph.notifly.data.local.Appearance
 import ph.notifly.domain.model.Account
 import ph.notifly.domain.model.Bill
 import ph.notifly.domain.model.CapturedDraft
+import ph.notifly.domain.model.CardStatement
 import ph.notifly.domain.model.PaySchedule
 import ph.notifly.domain.model.Transaction
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.TransactionType
 import ph.notifly.domain.model.DebtStatus
+import ph.notifly.domain.model.currentStatements
 import ph.notifly.domain.model.debtStatuses
 import ph.notifly.domain.repository.BillRepository
+import ph.notifly.domain.repository.CardStatementRepository
 import ph.notifly.domain.repository.DebtRepository
 import ph.notifly.domain.repository.LedgerRepository
 import ph.notifly.domain.repository.TransactionRepository
@@ -371,10 +375,11 @@ class CapturesWidgetReceiver : GlanceAppWidgetReceiver() {
 
 // ---------------------------------------------------------------- Upcoming bills
 
-private data class BillsData(val bills: List<Bill>, val debts: List<DebtStatus>, val balances: List<AccountBalance>, val look: Look)
+private data class BillsData(val bills: List<Bill>, val debts: List<DebtStatus>, val balances: List<AccountBalance>, val statements: List<CardStatement>, val rows: List<Transaction>, val look: Look)
 
 class BillsWidget : GlanceAppWidget(), KoinComponent {
     private val bills: BillRepository by inject()
+    private val cardStatements: CardStatementRepository by inject()
     private val debts: DebtRepository by inject()
     private val transactions: TransactionRepository by inject()
     private val ledger: LedgerRepository by inject()
@@ -389,18 +394,20 @@ class BillsWidget : GlanceAppWidget(), KoinComponent {
     }
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val ledgerState = combine(debts.observeDebts(), debts.observePayments(), transactions.observeAll(), ledger.observeAccounts()) {
-            debtList, payments, rows, accounts: List<Account> -> debtStatuses(debtList, payments, rows, today()) to accountBalances(accounts, rows)
+        val ledgerState = combine(debts.observeDebts(), debts.observePayments(), transactions.observeAll(), ledger.observeAccounts(), cardStatements.observeStatements()) {
+            debtList, payments, rows, accounts: List<Account>, statementList ->
+            Triple(debtStatuses(debtList, payments, rows, today()), accountBalances(accounts, rows), statementList to rows)
         }
-        val data = combine(bills.observeBills(), ledgerState, looks(preferences)) { billList, (statuses, balances), look ->
-            BillsData(billList, statuses, balances, look)
+        val data = combine(bills.observeBills(), ledgerState, looks(preferences)) { billList, (statuses, balances, statementInputs), look ->
+            BillsData(billList, statuses, balances, statementInputs.first, statementInputs.second, look)
         }
         val seed = data.first()
         provideContent {
             val state by data.collectAsState(seed)
             val today by todayFlow().collectAsState(today())
+            val current = remember(state, today) { currentStatements(state.balances.map { it.account }, state.statements, state.rows, today, zone()) }
             WidgetTheme(schemes(LocalContext.current, state.look.appearance)) {
-                Bills(duesWithin(state.bills, state.debts, state.balances, today), today, state.look.quiet)
+                Bills(duesWithin(state.bills, state.debts, state.balances, today, statements = current), today, state.look.quiet)
             }
         }
     }

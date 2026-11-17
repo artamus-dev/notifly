@@ -667,28 +667,32 @@ and a tinted shape drawable would need a new exception to the color rule.
 **Workaround:** None needed; colors, icons and the ring/check semantics still
 follow the active palette.
 
-### KI-022: A card's widget due amount is its current balance, shown until it reaches zero
+### KI-022: Without a current statement, a card's widget due amount is its current balance
 
 - **Status:** Accepted
 - **Severity:** Low
 - **Area:** ledger
-- **Affects:** Upcoming bills widget, credit cards with a due day and an owed balance
+- **Affects:** Upcoming bills widget, credit cards with a due day and an owed balance but no current card statement
 - **Found:** 2026-10-11
-- **Tracking:** none
+- **Tracking:** #194 narrowed this to cards without a current statement
 
-**Symptoms:** A `[TEST]` card owing ₱12,480.00 shows "₱12,480.00 owed" on its due
-day, even when the statement amount is lower or the card was already paid
-through another bank. It drops off once the card's balance is zero.
+**Symptoms:** A `[TEST]` card owing ₱12,480.00 with no statement added shows
+"₱12,480.00 owed" on its due day, even when the statement amount is lower or the
+card was already paid through another bank. It drops off once the card's balance
+is zero. The same happens after the card's next statement day passes until the
+new statement is added.
 
-**Cause:** Cards store a due day but no statement amount or paid flag
-(`duesWithin` in `shared/src/commonMain/kotlin/ph/notifly/ui/Widgets.kt`), so
+**Cause:** Without a current card statement there is no amount the bank asked
+for (`duesWithin` in `shared/src/commonMain/kotlin/ph/notifly/ui/Widgets.kt`), so
 the widget labels the figure "owed" rather than inventing a due amount.
 Installments billed to the card (debts with **Billed to card**) that haven't
 billed yet are subtracted, since no statement asks for them; everything else on
-the card still counts.
+the card still counts. Cards with a current statement show its amount still due
+on the statement's due date instead.
 
-**Workaround:** None. A monthly bill for the statement amount shows beside the
-card's row, so the card can appear twice.
+**Workaround:** Add the card's statement (tap the card on Home → Statement → Add
+statement). Don't add a monthly bill for the statement amount: it shows beside the
+card's row, so the card appears twice.
 
 ### KI-014: Pay schedule moves weekend paydays only, not public holidays
 
