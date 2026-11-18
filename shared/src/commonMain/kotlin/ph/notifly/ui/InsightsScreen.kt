@@ -65,6 +65,7 @@ import kotlinx.datetime.daysUntil
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
+import ph.notifly.domain.model.satSub
 import ph.notifly.domain.model.BudgetCadence
 import ph.notifly.domain.model.PayPeriod
 import ph.notifly.ui.theme.accents
@@ -726,15 +727,16 @@ private fun BudgetCard(m: MonthInsights, budget: Long?, carry: Long, cadence: Bu
             } else {
                 val over = spent > budget || budget < 0L
                 val trendingOver = m.projected > budget
-                Meter(if (budget <= 0L && over) 1f else ratio(spent, budget), if (over || trendingOver) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary, grow = grow)
+                // A meter would show carried-over deficits even with figures hidden.
+                if (!hidden) Meter(if (budget <= 0L && over) 1f else ratio(spent, budget), if (over || trendingOver) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary, grow = grow)
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
                     Text("${money(spent)} spent", style = MaterialTheme.typography.titleSmall.tabular(), modifier = amount)
                     Text("of ${money(budget)}", style = LocalTextStyle.current.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = amount)
                 }
                 if (carry != 0L) Text(carryText(carry), style = MaterialTheme.typography.bodySmall.tabular(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = amount)
-                Text(if (over) "Over budget by ${money(spent - budget)}."
-                    else "${money(budget - spent)} left · about ${money(m.perDayLeft(budget))}/day for ${m.daysLeft} day${if (m.daysLeft == 1) "" else "s"}",
+                Text(if (over) "Over budget by ${money(satSub(spent, budget))}."
+                    else "${money(satSub(budget, spent))} left · about ${money(m.perDayLeft(budget))}/day for ${m.daysLeft} day${if (m.daysLeft == 1) "" else "s"}",
                     style = LocalTextStyle.current.tabular(), modifier = amount)
                 Text(if (trendingOver) "At this pace: ${money(m.projected)} by $end, ${money(m.projected - budget)} over."
                     else "At this pace: ${money(m.projected)} by $end, within budget.",
@@ -905,7 +907,7 @@ private fun ShareDonut(shares: List<Pair<String, Long>>, caption: String, chart:
 private fun CategoryBudgetCard(m: MonthInsights, budgets: Map<String, Long>, carries: Map<String, Long>, groups: List<GroupBudgetInsight>, cadence: BudgetCadence, hidden: Boolean, grow: () -> Float, manage: () -> Unit) {
     val rows = budgets.map { (category, budget) -> BudgetRow(category, m.categories[category] ?: 0L, budget, carries[category] ?: 0L) } +
         groups.map { group -> BudgetRow("Group · ${group.name}", group.categories.sumOf { m.categories[it] ?: 0L }, group.limit, group.carry) }
-    val sorted = rows.sortedByDescending { (_, spent, budget) -> budgetUtilizationOrder(spent, budget) }
+    val sorted = if (hidden) rows else rows.sortedByDescending { (_, spent, budget) -> budgetUtilizationOrder(spent, budget) }
     Card(Modifier.fillMaxWidth(), colors = brandCardColors()) {
         Column(Modifier.padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -921,10 +923,10 @@ private fun CategoryBudgetCard(m: MonthInsights, budgets: Map<String, Long>, car
                         if (carry != 0L) Text(carryText(carry), style = MaterialTheme.typography.bodySmall.tabular(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = hiddenMoneyModifier(hidden))
                     }
-                    Meter(if (budget <= 0L && over) 1f else ratio(spent, budget), if (over) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary, grow = grow)
-                    Text(if (over) "Over by ${money(spent - budget)}" else "${money(budget - spent)} left",
+                    if (!hidden) Meter(if (budget <= 0L && over) 1f else ratio(spent, budget), if (over) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary, grow = grow)
+                    Text(if (over) "Over by ${money(satSub(spent, budget))}" else "${money(satSub(budget, spent))} left",
                         style = MaterialTheme.typography.bodySmall.tabular(), modifier = hiddenMoneyModifier(hidden),
-                        color = if (over) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        color = if (over && !hidden) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

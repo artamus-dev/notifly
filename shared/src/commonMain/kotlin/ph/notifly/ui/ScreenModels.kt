@@ -409,7 +409,7 @@ class YearModel(repository: TransactionRepository, preferences: AppPreferences, 
         val cashRows = rows.filter { it.id !in excluded }
         val monthlyCap = config.monthlyCapMinor?.let { cap ->
             if (config.period.cadence == BudgetCadence.MONTHLY) cap
-            else convertLimit(cap, config.period.schedule(paySchedule).periodsInFourYears(), 48)
+            else runCatching { convertLimit(cap, config.period.schedule(paySchedule).periodsInFourYears(), 48) }.getOrNull()
         }
         val insights = yearInsights(cashRows, year, today, zone, categoryTree(categories).parentOf)
         YearState(insights, hide, loaded = true, progress = yearProgress(cashRows, insights, today, zone,
@@ -498,13 +498,15 @@ class PayScheduleModel(private val preferences: AppPreferences, private val ledg
         val config = ledger.observeFinancialConfiguration().first()
         if (config.period.cadence != BudgetCadence.PAY_SCHEDULE) return false
         val oldSchedule = preferences.paySchedule.first()
-        // Re-saving the same schedule must not move rollover starts, or corrections to past periods stop counting.
-        if (!fallBackToMonthly && newSchedule == oldSchedule) return true
+        val today = localToday().first()
+        // Re-saving the same calendar must not move rollover starts, or corrections to past periods stop counting.
+        val window = today.minus(93, DateTimeUnit.DAY) to today.plus(93, DateTimeUnit.DAY)
+        if (!fallBackToMonthly && newSchedule != null &&
+            oldSchedule?.paydays(window.first, window.second) == newSchedule.paydays(window.first, window.second)) return true
         val excluded = disbursementIds(debts).first()
         val rows = transactions?.observePersonalSpending(debts)?.first().orEmpty().filter { it.id !in excluded }
         val categories = ledger.observeCategories().first()
         val groups = ledger.observeBudgetGroups().first()
-        val today = localToday().first()
         val plan = planPeriodChange(config, categories, groups,
             { cut -> budgetProgress(rows, categories, groups, config, oldSchedule, today, TimeZone.currentSystemDefault(), cut) }, config.period.schedule(oldSchedule),
             if (fallBackToMonthly) BudgetPeriod() else config.period, newSchedule, today, convert = false, startFresh = false)
@@ -567,7 +569,10 @@ class BudgetsModel(private val ledger: LedgerRepository, savedState: SavedStateH
     fun requestPeriod(request: PeriodRequest?) { periodRequest.value = request }
     /** What changing the period would store, for review before [changePeriod]; null without a request or transactions. */
     val periodPreview: StateFlow<PeriodPlan?> = if (inputs == null) MutableStateFlow(null) else
-        combine(inputs, periodRequest) { i, r -> r?.let { i.periodPlan(it).copy(request = it) } }
+        combine(inputs, periodRequest) { i, r ->
+            // Caught per request so an unconvertible selection doesn't end the preview for later ones.
+            r?.let { try { i.periodPlan(it).copy(request = it) } catch (_: IllegalArgumentException) { null } }
+        }
             .flowOn(computeDispatcher).catch { emit(null) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     private val mutableBusy = MutableStateFlow(false)
     val busy = mutableBusy.asStateFlow()
@@ -639,7 +644,8 @@ class BudgetsModel(private val ledger: LedgerRepository, savedState: SavedStateH
         return work {
         try {
         require(!hasDrafts) { "Save or discard budget changes first." }
-        val plan = loadPlanInputs().periodPlan(request)
+        // Save what the person reviewed; recompute only if no matching preview is showing.
+        val plan = periodPreview.value?.takeIf { it.request == request } ?: loadPlanInputs().periodPlan(request)
         ledger.saveBudgetPlan(plan.config, plan.budgets, plan.groups, plan.rollovers)
         val savedGroups = ledger.observeBudgetGroups().first()
         discardDrafts()

@@ -111,4 +111,17 @@ class BudgetTest {
         assertEquals(budgetSchedule(BudgetCadence.WEEKLY, d("2026-01-05"), null).periodsInFourYears(),
             budgetSchedule(BudgetCadence.WEEKLY, d("2026-01-08"), null).periodsInFourYears())
     }
+
+    @Test
+    fun checkpointAfterTheCutoffCarriesNothing() {
+        val r = Rollover(RolloverPolicy.SURPLUS, d("2026-09-21"), 3_000)
+        assertEquals(0L, r.carryInto(d("2026-09-01"), 1_000, budgetSchedule(BudgetCadence.MONTHLY, d("2026-01-01"), null)) { _, _ -> 0L })
+    }
+
+    @Test
+    fun conversionGuardUsesTheRoundedRemainderAndPaydaysCountOnce() {
+        assertFailsWith<IllegalArgumentException> { convertLimit(2_128_470_470_043_409_823, 208, 48) }
+        assertEquals(Long.MAX_VALUE, convertLimit(Long.MAX_VALUE, 48, 48))
+        assertTrue(PaySchedule.MonthDays(listOf(30, 31), WeekendRule.AS_SCHEDULED).periodsInFourYears() < 96)
+    }
 }

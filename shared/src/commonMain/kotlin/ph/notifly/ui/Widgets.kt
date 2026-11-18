@@ -24,6 +24,7 @@ import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.TransactionType
 import ph.notifly.domain.model.duePayments
 import ph.notifly.domain.model.periodOn
+import ph.notifly.domain.model.satSub
 
 /** One captured ping on the home-screen widget. Drafts still waiting for an account are pending too. */
 data class WidgetCapture(
@@ -69,10 +70,11 @@ fun duesWithin(bills: List<Bill>, debts: List<DebtStatus>, balances: List<Accoun
 }
 
 data class BudgetLeft(val period: PayPeriod, val limitMinor: Long, val spentMinor: Long, val pendingMinor: Long, val today: LocalDate) {
-    val leftMinor get() = limitMinor - spentMinor
+    val leftMinor get() = satSub(limitMinor, spentMinor)
     /** Today included. */
     val daysLeft get() = (period.next.toEpochDays() - today.toEpochDays()).toInt()
-    val perDayMinor get() = leftMinor.coerceAtLeast(0L) / daysLeft
+    // The widget's date can tick past [period] before its progress refreshes.
+    val perDayMinor get() = leftMinor.coerceAtLeast(0L) / daysLeft.coerceAtLeast(1)
 }
 
 /**

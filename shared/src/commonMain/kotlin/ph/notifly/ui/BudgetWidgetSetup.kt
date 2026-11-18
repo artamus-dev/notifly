@@ -67,7 +67,7 @@ fun BudgetWidgetSetup(initial: BudgetWidgetConfig?, paySchedule: PaySchedule?, m
     val period = widgetSchedule.periodOn(today)
     // The cap is stored per budget period; spread the same yearly amount over the widget's period.
     val suggested = monthlyCapMinor?.takeIf { !quiet }?.let {
-        convertLimit(it, budgetsPeriod.schedule(paySchedule).periodsInFourYears(), widgetSchedule.periodsInFourYears())
+        runCatching { convertLimit(it, budgetsPeriod.schedule(paySchedule).periodsInFourYears(), widgetSchedule.periodsInFourYears()) }.getOrNull()
     }?.takeIf { it > 0 }
     LaunchedEffect(suggested) { if (!edited && suggested != null) amount = amountText(suggested) }
     val parsed = parseAmountMinor(amount)?.takeIf { it > 0 }

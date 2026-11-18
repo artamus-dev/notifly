@@ -13,10 +13,10 @@ When the limit, the rollover policy, a budget group's categories or the budget p
 ## Consequences
 
 - Edits to transactions dated before a budget's rollover start no longer change its carry-over.
-- At a budget period change only old periods that ended by the new current period's start feed carry-over. Any old period overlapping the new one contributes nothing; its spending counts toward the new current period by date, so nothing counts twice.
+- At a budget period change only old periods that ended by the new current period's start feed carry-over. Any old period overlapping the new one contributes nothing; its spending counts toward the new current period by date, so nothing counts twice. A budget whose carry-over was frozen after the new period's start (for example, a limit edited mid-month before switching to monthly) restarts from zero, since its frozen amount already holds spending the new period counts.
 - Editing or removing the pay schedule while budgets follow pay periods is a budget period change: carry-over freezes and limits stay as set. Removal falls back to a month from the 1st.
 - Carry-over belongs to a limit. Clearing the limit, archiving the category or moving it into a budget group drops its carry-over; a new limit starts fresh.
 - Deleting a grouped category, or moving it under a parent, removes it from its group without a freeze, so that group's carry-over is recalculated from its remaining categories.
-- A pay schedule edit writes budgets before the schedule. If the app stops between the two writes, saving the schedule again repeats the same freeze rather than stacking a second one.
+- A pay schedule edit writes budgets before the schedule. If the app stops between the two writes, saving the schedule again during the same period repeats the same freeze; retrying after a period boundary can skip one old period.
 - Under both directions there is no floor: overspending can make the effective limit negative.
 - Carry-over rides with the database in backups and, like the rest of budgets, is not synced.

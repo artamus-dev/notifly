@@ -48,8 +48,10 @@ fun Rollover.carryInto(
     spentMinor: (start: LocalDate, nextExclusive: LocalDate) -> Long,
 ): Long {
     if (policy == RolloverPolicy.RESET || start == null) return 0L
+    // A checkpoint after the cutoff already holds spending the new period counts, so carrying it would count it twice.
+    if (start > currentStart) return 0L
     var carry = policy.normalize(startCarryMinor)
-    if (start >= currentStart) return carry
+    if (start == currentStart) return carry
     schedule.paydays(start, currentStart).zipWithNext().forEach { (s, next) ->
         carry = policy.normalize(satSub(satAdd(carry, limitMinor), spentMinor(s, next)))
     }
@@ -66,7 +68,8 @@ fun Rollover.frozen(carryMinor: Long, policy: RolloverPolicy, currentStart: Loca
 /** Periods in four years (1,461 days), independent of phase so moving only the start day never rescales a limit. */
 fun PaySchedule.periodsInFourYears(): Int = when (this) {
     is PaySchedule.EveryWeeks -> 1461 / (7 * weeks)
-    is PaySchedule.MonthDays -> 48 * days.distinct().size
+    // Real paydays over fixed calendar years, so days that clamp or shift onto the same date count once.
+    is PaySchedule.MonthDays -> paydays(LocalDate(2024, 1, 1), LocalDate(2027, 12, 31)).size.coerceAtLeast(1)
 }
 
 /** The same yearly amount spread over a different period count, rounded half up, at least 1 for a positive limit. */
@@ -76,8 +79,9 @@ fun convertLimit(limitMinor: Long, fromPeriods: Int, toPeriods: Int): Long {
     val from = fromPeriods.toLong()
     val q = limitMinor / to
     val r = limitMinor % to
-    require(q <= (Long.MAX_VALUE - to) / from) { "Budget limits are too large to convert." }
-    val converted = q * from + (r * from + to / 2) / to
+    val rounded = (r * from + to / 2) / to
+    require(q <= (Long.MAX_VALUE - rounded) / from) { "Budget limits are too large to convert." }
+    val converted = q * from + rounded
     return if (limitMinor > 0) maxOf(1L, converted) else converted
 }
 
