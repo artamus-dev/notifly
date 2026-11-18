@@ -139,6 +139,7 @@ object AppBackup {
             val room = getRoomDatabase(Room.databaseBuilder<AppDatabase>(context.applicationContext, portable.path), sourceDriver)
             val summary = try {
                 room.reconciliationDao().validateRestoredReconciliations()
+                room.validatePurchaseAdjustments()
                 summary(room)
             } finally { room.close() }
             // Rewrap the portable database with this installation's random key. No plaintext intermediate.

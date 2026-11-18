@@ -131,20 +131,41 @@ data class InstallmentDue(val index: Int, val dueOn: LocalDate, val amountMinor:
  * [today] nothing counts as billed yet.
  */
 data class DebtStatus(val debt: Debt, val payments: List<Transaction>, val credits: Map<Long, Long> = emptyMap(),
-                      val today: LocalDate? = null) {
+                      val today: LocalDate? = null, val refundedMinor: Long = 0, val sharedPurchase: Boolean = false,
+                      val paymentOrder: Map<Long, Long> = emptyMap()) {
     /** What [payment] counts toward the debt. Capped at its amount, since editing the transaction leaves the credit as it was. */
     fun counted(payment: Transaction) = minOf(credits[payment.id] ?: payment.amountMinor, payment.amountMinor)
-    val confirmedMinor = payments.filter { it.status == TransactionStatus.CONFIRMED }.sumOf(::counted)
+    val confirmedMinor = payments.filter { it.status == TransactionStatus.CONFIRMED }
+        .sortedBy { paymentOrder[it.id] ?: 0L }
+        .sumOf { if (sharedPurchase && it.type == TransactionType.EXPENSE) -counted(it) else counted(it) }
     val pendingMinor = payments.filter { it.status == TransactionStatus.NEEDS_REVIEW }.sumOf(::counted)
     /** For a card plan: what has reached the card's bill. Zero otherwise. */
     val billedMinor = if (debt.billedToCard && today != null) debt.billedBy(today) else 0L
-    val paidMinor = debt.paidBeforeMinor + confirmedMinor + billedMinor
-    val remainingMinor = debt.totalPayableMinor - paidMinor
+    // Shared payments and refunds can each approach Long.MAX_VALUE, even though their signed balance fits.
+    val remainingMinor = if (sharedPurchase) (debt.totalPayableMinor - confirmedMinor) - refundedMinor
+        else debt.totalPayableMinor - (debt.paidBeforeMinor + confirmedMinor + billedMinor)
+    val paidMinor = if (sharedPurchase) {
+        if (refundedMinor > Long.MAX_VALUE - confirmedMinor) Long.MAX_VALUE else confirmedMinor + refundedMinor
+    } else debt.paidBeforeMinor + confirmedMinor + billedMinor
     val overpaidMinor = (-remainingMinor).coerceAtLeast(0)
     val paidOff = debt.paidOffAt != null || remainingMinor <= 0
     /** Still to reach the card's bill. Already inside the card's debt, but not owed on a statement yet. */
     val unbilledMinor get() = if (!debt.billedToCard || paidOff) 0L else remainingMinor
-    val percentPaid = if (debt.totalPayableMinor <= 0) 100 else (paidMinor.coerceIn(0, debt.totalPayableMinor) * 100 / debt.totalPayableMinor).toInt()
+    val percentPaid = if (debt.totalPayableMinor <= 0) 100 else {
+        val paid = paidMinor.coerceIn(0, debt.totalPayableMinor)
+        if (paid <= Long.MAX_VALUE / 100) (paid * 100 / debt.totalPayableMinor).toInt()
+        else {
+            var remainder = 0L
+            var percent = 0
+            repeat(100) {
+                if (remainder >= debt.totalPayableMinor - paid) {
+                    remainder -= debt.totalPayableMinor - paid
+                    percent++
+                } else remainder += paid
+            }
+            percent
+        }
+    }
 
     /** Progress counts money, not payment count, so partial and catch-up payments both land correctly. */
     fun installmentCovered(n: Int): Boolean {
@@ -168,13 +189,14 @@ data class DebtStatus(val debt: Debt, val payments: List<Transaction>, val credi
 }
 
 /** Joins debts to their linked transactions; links whose transaction is missing are ignored. [today] bills card plans. */
-fun debtStatuses(debts: List<Debt>, links: List<DebtPayment>, transactions: List<Transaction>, today: LocalDate): List<DebtStatus> {
+fun debtStatuses(debts: List<Debt>, links: List<DebtPayment>, transactions: List<Transaction>, today: LocalDate, shares: List<PurchaseShare> = emptyList(), refunds: List<PurchaseRefund> = emptyList()): List<DebtStatus> {
     val byId = transactions.associateBy { it.id }
     val byDebt = links.groupBy { it.debtId }
     return debts.map { debt ->
         val links = byDebt[debt.id].orEmpty()
         DebtStatus(debt, links.mapNotNull { byId[it.transactionId] }.sortedByDescending { it.occurredAt },
-            links.mapNotNull { link -> link.creditedMinor?.let { link.transactionId to it } }.toMap(), today)
+            links.mapNotNull { link -> link.creditedMinor?.let { link.transactionId to it } }.toMap(), today,
+            shares.firstOrNull { it.debtId == debt.id }?.let { share -> refunds.filter { it.purchaseId == share.purchaseId }.sumOf { it.friendMinor } } ?: 0L, shares.any { it.debtId == debt.id }, links.associate { it.transactionId to it.id })
     }
 }
 

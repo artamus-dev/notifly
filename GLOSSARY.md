@@ -181,3 +181,12 @@ _Avoid_: Task, tip
 **Demo mode**:
 A sample ledger shown in place of the person's own, used to look around before setting up. Ledger changes made in it are discarded when it ends.
 _Avoid_: Tour, sandbox, test data
+
+**Linked refund**:
+Money a merchant returns for an identified purchase. It can cover part or all of the purchase and can arrive in a different account.
+
+**Shared-expense IOU**:
+The amount someone owes you for their share of a purchase you paid for. Confirming the IOU identifies their share of the existing payment.
+
+**Net personal spending**:
+The portion of a purchase you bear after confirmed refunds and other people's confirmed shares. It belongs to the period of the purchase.

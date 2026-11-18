@@ -8,10 +8,10 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 
-const val DATABASE_VERSION = 37
+const val DATABASE_VERSION = 38
 
 @Database(
-    entities = [ReconciliationEvidenceEntity::class, ReconciliationEntity::class, TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class, BudgetGroupEntity::class, BudgetGroupCategoryEntity::class, FinancialConfigEntity::class, RecordIdentityAliasEntity::class, DebtEntity::class, DebtPaymentEntity::class, GoalEntity::class, GoalEntryEntity::class, GoalImageEntity::class, TodoEntity::class, NoteEntity::class, MerchantRuleEntity::class, CardStatementEntity::class],
+    entities = [PurchaseRefundEntity::class, PurchaseShareEntity::class, MissionTransactionExclusionEntity::class, ReconciliationEvidenceEntity::class, ReconciliationEntity::class, TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class, BudgetGroupEntity::class, BudgetGroupCategoryEntity::class, FinancialConfigEntity::class, RecordIdentityAliasEntity::class, DebtEntity::class, DebtPaymentEntity::class, GoalEntity::class, GoalEntryEntity::class, GoalImageEntity::class, TodoEntity::class, NoteEntity::class, MerchantRuleEntity::class, CardStatementEntity::class],
     version = DATABASE_VERSION,
     // Reconciliation evidence is local and travels only in encrypted database backups.
 )
@@ -36,9 +36,19 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
 }
 
 val databaseMigrations = arrayOf(
-    object : androidx.room.migration.Migration(36, 37) {
+    object : androidx.room.migration.Migration(37, 38) {
         override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
             connection.prepare("ALTER TABLE transactions ADD COLUMN revision INTEGER NOT NULL DEFAULT 0").use { it.step() }
+        }
+    },
+    object : androidx.room.migration.Migration(36, 37) {
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            connection.prepare("CREATE TABLE IF NOT EXISTS purchase_refunds (purchaseId INTEGER NOT NULL, refundTransactionId INTEGER NOT NULL, personalMinor INTEGER NOT NULL, friendMinor INTEGER NOT NULL, PRIMARY KEY(refundTransactionId), FOREIGN KEY(purchaseId) REFERENCES transactions(id) ON UPDATE NO ACTION ON DELETE RESTRICT, FOREIGN KEY(refundTransactionId) REFERENCES transactions(id) ON UPDATE NO ACTION ON DELETE RESTRICT)").use { it.step() }
+            connection.prepare("CREATE INDEX IF NOT EXISTS index_purchase_refunds_purchaseId ON purchase_refunds(purchaseId)").use { it.step() }
+            connection.prepare("CREATE TABLE IF NOT EXISTS purchase_shares (purchaseId INTEGER NOT NULL, debtId INTEGER NOT NULL, shareMinor INTEGER NOT NULL, PRIMARY KEY(purchaseId), FOREIGN KEY(purchaseId) REFERENCES transactions(id) ON UPDATE NO ACTION ON DELETE RESTRICT, FOREIGN KEY(debtId) REFERENCES debts(id) ON UPDATE NO ACTION ON DELETE RESTRICT)").use { it.step() }
+            connection.prepare("CREATE UNIQUE INDEX IF NOT EXISTS index_purchase_shares_debtId ON purchase_shares(debtId)").use { it.step() }
+            connection.prepare("CREATE TABLE IF NOT EXISTS mission_transaction_exclusions (todoId INTEGER NOT NULL, transactionId INTEGER NOT NULL, PRIMARY KEY(todoId, transactionId), FOREIGN KEY(todoId) REFERENCES todos(id) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(transactionId) REFERENCES transactions(id) ON UPDATE NO ACTION ON DELETE CASCADE)").use { it.step() }
+            connection.prepare("CREATE INDEX IF NOT EXISTS index_mission_transaction_exclusions_transactionId ON mission_transaction_exclusions(transactionId)").use { it.step() }
         }
     },
     object : androidx.room.migration.Migration(35, 36) {

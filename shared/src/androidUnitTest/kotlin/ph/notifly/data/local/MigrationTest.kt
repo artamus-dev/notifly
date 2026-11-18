@@ -18,10 +18,10 @@ import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 class MigrationTest {
-    @Test fun upgradeFrom36PreservesTransactionAndInitializesRevision() = runTest {
+    @Test fun upgradeFrom37PreservesTransactionAndInitializesRevision() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val name = "migration-36-${System.nanoTime()}.db"
-        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/36.json").readText()).getJSONObject("database")
+        val name = "migration-37-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/37.json").readText()).getJSONObject("database")
         context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
             val entities = schema.getJSONArray("entities")
             for (i in 0 until entities.length()) {
@@ -32,7 +32,7 @@ class MigrationTest {
             }
             sqlite.execSQL("INSERT INTO accounts(id,name,nameKey,type,freeTransfer,balanceMinor,balanceAsOfMillis,archived,preferencesImported,excludedFromBalance) VALUES (1,'[TEST] Wallet','[test] wallet','CASH',0,0,0,0,1,0)")
             sqlite.execSQL("INSERT INTO transactions(id,title,amountMinor,currency,type,status,category,occurredAtMillis,createdAtMillis,note,accountId) VALUES (7,'[TEST] Purchase',500,'PHP','EXPENSE','NEEDS_REVIEW','Other',1000,1000,'',1)")
-            sqlite.version = 36
+            sqlite.version = 37
         }
         val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
             .addMigrations(*databaseMigrations).build()

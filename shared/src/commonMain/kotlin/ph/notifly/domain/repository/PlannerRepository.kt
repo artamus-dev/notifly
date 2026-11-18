@@ -21,6 +21,10 @@ interface PlannerRepository {
     suspend fun saveTodo(todo: Todo): Long
     /** Deletes the to-do; missing IDs are ignored. */
     suspend fun deleteTodo(id: Long)
+    suspend fun deleteTodoRecoverably(todo: Todo): suspend () -> Unit {
+        deleteTodo(todo.id)
+        return { saveTodo(todo) }
+    }
     /** Ticks a hand-checked to-do for the period starting [periodStart], or unticks it when null; missing IDs are ignored. */
     suspend fun setDone(id: Long, periodStart: LocalDate?)
     /**

@@ -21,6 +21,11 @@ class PlannerRepositoryImpl(private val dao: PlannerDao) : PlannerRepository {
         return if (todo.id == 0L) rowId else todo.id
     }
     override suspend fun deleteTodo(id: Long) = dao.deleteTodo(id)
+    override suspend fun deleteTodoRecoverably(todo: Todo): suspend () -> Unit {
+        val row = todo.toEntity()
+        val exclusions = dao.deleteWithExclusions(row)
+        return { dao.restoreWithExclusions(row, exclusions) }
+    }
     override suspend fun setDone(id: Long, periodStart: LocalDate?) = dao.setDone(id, periodStart?.toEpochDays())
     override suspend fun saveNote(note: Note): Long {
         note.validate()

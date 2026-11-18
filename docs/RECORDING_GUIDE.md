@@ -12,7 +12,8 @@ does today; code references are given so the guide can be checked against the co
 | What happened | Record as | Why |
 |---|---|---|
 | Money went to a shop, biller, insurer, lender or person | **Expense** | Your net worth went down. Stats counts it as spending. |
-| Money came from an employer, customer, refund or person | **Income** | Your net worth went up. |
+| Money came from an employer or customer | **Income** | Record what you earned. |
+| A merchant returned money for a purchase | **Refund** on the original purchase | Record the account that received the money and adjust the purchase’s net cost. |
 | Money moved between two accounts you've added to Notifly (bank → wallet, bank → **credit card**, wallet → cash) | **Transfer** | Your net worth didn't change. One account went down and the other went up (or a card's debt went down). Stats ignores the amount and counts only the fee. |
 
 A credit card added as an account is one of **your** accounts. It holds debt instead
@@ -434,6 +435,16 @@ Money **owed to you** works the same way in reverse. The money you lent is an
 expense (picked as **Money sent**), and each repayment you receive is income linked
 to the debt.
 
+## Shared expenses and merchant refunds
+
+Open a confirmed expense to record a refund or link an existing confirmed receipt. Choose the receiving account and receipt date when recording a new refund. A refund can arrive in a different account, and several partial refunds can cover one purchase. Linking an existing receipt preserves its account, date and amount. Older income entries keep their original treatment until you link them.
+
+Each purchase supports one shared-expense IOU. Open the expense and enter the person's name and share. A ₱1,000 dinner with a ₱400 IOU leaves the original account debit at ₱1,000. Your spending becomes ₱600 immediately. Link the friend's repayment to the debt when the money arrives. Only the amount credited to the IOU is excluded from earned income.
+
+Assign a merchant refund to your share, the friend's share, or both. Your portion reduces spending. Their portion reduces their IOU. If they already paid, the debt shows what you owe back. Record the money you return as an expense and link it as a return to the friend.
+
+Account histories use the actual amounts and dates of money movements. Budgets, spending statistics and spending missions use your net cost on the purchase date. A ₱300 February refund of your share of a ₱1,000 January purchase leaves January spending at ₱700 and creates a ₱300 February credit in the receiving account.
+
 ## Payment missions, spending and card promos
 
 A mission on the daily, weekly or monthly list can track spending instead of being
@@ -450,8 +461,8 @@ which is how a card promo is tracked.
 - Transfers count only when explicitly linked to the mission. A card bill payment
   can complete a Tick off task, add one to a count, or contribute its transferred
   amount to an amount target; its separate fee is excluded. This does not turn
-  the transferred amount into spending or affect budgets. Income never counts,
-  and a refund does not subtract from a total (KI-034).
+  the transferred amount into spending or affect budgets. Income contributes zero
+  to spending progress. Linked refunds reduce the original purchase's qualifying amount. A purchase that falls below the mission minimum, or reaches zero, drops out.
 - An installment purchase recorded in full counts in full on its purchase
   date; a monthly installment expense counts on its own date.
 - A mission that does not repeat belongs to the period it was made in and moves
@@ -466,10 +477,7 @@ which is how a card promo is tracked.
   changing the payment date recalculates progress; a separate manual check remains
   effective for its period. Switching between expense and transfer keeps the tag;
   switching to income clears it.
-- Removing a tag does not exclude an expense that still matches the mission's
-  automatic account, category, period and minimum rules (KI-036). Use Tick off
-  with explicit links for a payment checklist. Transfers require an explicit
-  link, so unlinking a transfer removes its contribution.
+- Removing a tag leaves automatic matching in effect. Exclude an automatic match in mission details to omit that purchase from this mission. Restore it there to evaluate it against the current rules again. Transfers require an explicit link.
 
 ## Home review batches
 
@@ -523,8 +531,7 @@ review status. Transactions already tagged to a mission, or already listed for t
 one, are excluded.
 
 Remove a link with **Remove from mission** in mission details, or change it in the
-transaction editor. Rows that match automatically have no remove action; edit the
-mission's category or account to change what it counts. In Transactions selection
+transaction editor. Automatically matched rows can be excluded individually in mission details. In Transactions selection
 mode, **Add to mission** adds only the eligible rows and reports the rest as
 unchanged, and **Remove from mission** clears the selected links. Both offer Undo.
 
@@ -535,7 +542,8 @@ unchanged, and **Remove from mission** clears the selected links. Both offer Und
 | Swipe a card at a shop | Expense | Card | (none) |
 | Pay the card bill | **Transfer** | Bank → Card | Mission (optional) |
 | Card annual fee, interest, late fee | Expense | Card | (none) |
-| Card refund or cashback | Income | Card | (none) |
+| Merchant refund to a card | Income receipt | Card | Original purchase |
+| Card cashback | Income | Card | (none) |
 | Recurring subscription charged to the card | Expense | Card | Bill (optional) |
 | Card installment purchase | Expense, in full | Card | Debt billed to the card |
 | Utility bill paid from a bank | Expense | Bank | Bill |

@@ -235,6 +235,7 @@ fun TodoDetailScreen(model: PlannerModel, id: Long, appLabels: Map<String, Strin
     val s by model.state.collectAsState()
     var attaching by rememberSaveable(id) { mutableStateOf(false) }
     var candidateId by rememberSaveable(id) { mutableStateOf<Long?>(null) }
+    var excludeId by rememberSaveable(id) { mutableStateOf<Long?>(null) }
     ReadContent(model, Modifier.fillMaxSize()) {
         val p = s.progress(id)
         if (!s.loaded) return@ReadContent
@@ -254,6 +255,12 @@ fun TodoDetailScreen(model: PlannerModel, id: Long, appLabels: Map<String, Strin
                 if (candidate.status == TransactionStatus.NEEDS_REVIEW) " It won't count until you confirm it." else "") },
             confirmButton = { TextButton(onClick = { model.attach(id, candidate.id); candidateId = null; attaching = false }) { Text("Attach") } },
             dismissButton = { TextButton(onClick = { candidateId = null }) { Text("Cancel") } })
+        s.transactions.firstOrNull { it.id == excludeId }?.let { transaction ->
+            AlertDialog(onDismissRequest = { excludeId = null }, title = { Text("Exclude from mission?") },
+                text = { Text("${transaction.title} will no longer count toward this mission. You can restore it here.") },
+                confirmButton = { TextButton(onClick = { model.exclude(id, transaction.id); excludeId = null }) { Text("Exclude") } },
+                dismissButton = { TextButton(onClick = { excludeId = null }) { Text("Cancel") } })
+        }
         BoxWithConstraints(Modifier.fillMaxSize()) {
         val stackAmount = maxWidth < TransactionRowStackWidth
         // Only linked rows can be removed; rows matched by category or account would keep counting.
@@ -263,7 +270,9 @@ fun TodoDetailScreen(model: PlannerModel, id: Long, appLabels: Map<String, Strin
                 stackAmount = stackAmount,
                 modifier = if (linked) Modifier.semantics {
                     customActions = listOf(CustomAccessibilityAction("Remove from mission") { model.detach(id, transaction.id); true })
-                } else Modifier,
+                } else Modifier.semantics {
+                    customActions = listOf(CustomAccessibilityAction("Exclude from mission") { excludeId = transaction.id; true })
+                },
                 trailingAction = if (linked) ({
                     IconTooltip("Remove from mission") {
                         IconButton(onClick = { model.detach(id, transaction.id) }, Modifier.size(48.dp)) {
@@ -271,7 +280,9 @@ fun TodoDetailScreen(model: PlannerModel, id: Long, appLabels: Map<String, Strin
                                 tint = MaterialTheme.colorScheme.error)
                         }
                     }
-                }) else null)
+                }) else ({
+                    TextButton(onClick = { excludeId = transaction.id }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Exclude") }
+                }))
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             item {
@@ -287,8 +298,10 @@ fun TodoDetailScreen(model: PlannerModel, id: Long, appLabels: Map<String, Strin
                 }
             }
             item { Text("Counted (${p.countDone})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() }) }
+            item { Text("Purchase amounts show your share after refunds and shared expenses, on the purchase date. In-review amounts are not adjusted.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if ((p.counted + p.pending).any { it.todoId != id }) item {
-                Text("Some rows count because they match this mission's category or account. Edit the mission to change that.",
+                Text("Some transactions count because they match this mission's category or account. Exclude any that do not belong.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (p.counted.isEmpty()) item { Text("No counted transactions in this period.", style = MaterialTheme.typography.bodyMedium,
@@ -300,6 +313,15 @@ fun TodoDetailScreen(model: PlannerModel, id: Long, appLabels: Map<String, Strin
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             items(p.pending, key = { "pending:${it.id}" }) { row(it) }
+            val excluded = s.transactions.filter { transaction -> s.exclusions.any { it.todoId == id && it.transactionId == transaction.id } }
+            if (excluded.isNotEmpty()) {
+                item { Text("Excluded (${excluded.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() }) }
+                items(excluded, key = { "excluded:${it.id}" }) { transaction ->
+                    TransactionRow(transaction, appLabels, open = { model.navigate("edit/${transaction.id}") }, accountNames = s.accounts, hideAmount = s.hideAmounts,
+                        stackAmount = stackAmount, trailingAction = { TextButton(onClick = { model.restore(id, transaction.id) },
+                            modifier = Modifier.heightIn(min = 48.dp)) { Text("Restore") } })
+                }
+            }
             item {
                 OutlinedButton(onClick = { attaching = !attaching }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(if (attaching) "Close attachment list" else "Attach existing transaction")

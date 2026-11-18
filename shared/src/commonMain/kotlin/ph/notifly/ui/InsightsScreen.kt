@@ -141,6 +141,10 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
             )
         }
         item(span = full) { CashFlowCard(w, span, compared, hidden, s.loaded) }
+        item(span = full) {
+            Text("Spending reflects your share after refunds on the purchase date. Shared repayments and refunds are excluded from income.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (pay != null) item(span = full) { PayPeriodCard(pay, w, today, hidden) { model.navigate("pay-schedule") } }
         s.month?.let { month ->
             item(span = full) { SectionHeader("This month's budgets", topPadding = Space.md) }
@@ -527,7 +531,7 @@ private fun CashFlowCard(w: WindowInsights, span: String, compared: String, hidd
     val net = w.current.net
     Card(Modifier.fillMaxWidth(), colors = brandCardColors()) {
         Column(Modifier.padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-            Text("Net cash flow · $span", style = MaterialTheme.typography.titleMedium)
+            Text("Income less spending · $span", style = MaterialTheme.typography.titleMedium)
             val color = when {
                 net > 0 -> MaterialTheme.accents.income
                 net < 0 -> MaterialTheme.accents.expense
@@ -725,7 +729,7 @@ private fun BudgetCard(m: MonthInsights, budget: Long?, hidden: Boolean, grow: (
                     style = MaterialTheme.typography.bodySmall.tabular(), modifier = amount,
                     color = if (trendingOver) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text("Money in this month: ${money(m.flow.income)}", style = MaterialTheme.typography.bodySmall.tabular(),
+            Text("Income this month: ${money(m.flow.income)}", style = MaterialTheme.typography.bodySmall.tabular(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = amount)
         }
     }

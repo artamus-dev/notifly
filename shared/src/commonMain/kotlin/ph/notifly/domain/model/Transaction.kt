@@ -51,3 +51,8 @@ data class Transaction(
     /** Local mutation generation used to invalidate stale actions; never sent to the sync server. */
     val revision: Long = 0,
 )
+
+/** A confirmed merchant credit allocated to a purchase. */
+data class PurchaseRefund(val purchaseId: Long, val refundTransactionId: Long, val personalMinor: Long, val friendMinor: Long)
+data class PurchaseShare(val purchaseId: Long, val debtId: Long, val shareMinor: Long)
+data class MissionTransactionExclusion(val todoId: Long, val transactionId: Long)

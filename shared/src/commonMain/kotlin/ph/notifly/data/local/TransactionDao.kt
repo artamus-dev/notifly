@@ -32,6 +32,57 @@ private object MathSafeRevision {
 
 @Dao
 interface TransactionDao : ReconciliationQueries {
+    @Query("SELECT * FROM purchase_refunds") fun observePurchaseRefunds(): Flow<List<PurchaseRefundEntity>>
+    @Query("SELECT * FROM purchase_shares") fun observePurchaseShares(): Flow<List<PurchaseShareEntity>>
+    @Query("SELECT * FROM mission_transaction_exclusions WHERE transactionId = :id") suspend fun exclusionsForTransaction(id: Long): List<MissionTransactionExclusionEntity>
+    @Query("SELECT * FROM mission_transaction_exclusions") fun observeMissionExclusions(): Flow<List<MissionTransactionExclusionEntity>>
+    @Query("SELECT * FROM purchase_refunds WHERE purchaseId = :id") suspend fun refundsForPurchase(id: Long): List<PurchaseRefundEntity>
+    @Query("SELECT * FROM purchase_refunds WHERE refundTransactionId = :id") suspend fun refundForCredit(id: Long): PurchaseRefundEntity?
+    @Query("SELECT * FROM purchase_shares WHERE purchaseId = :id") suspend fun shareForPurchase(id: Long): PurchaseShareEntity?
+    @Query("SELECT COUNT(*) FROM debt_payments p JOIN purchase_shares s ON s.debtId = p.debtId WHERE p.transactionId = :id") suspend fun sharedPaymentLinks(id: Long): Int
+    @Query("SELECT COUNT(*) FROM debt_payments p JOIN purchase_shares s ON s.debtId = p.debtId JOIN transactions t ON t.id = p.transactionId WHERE s.purchaseId = :id AND t.type = 'EXPENSE'") suspend fun sharedReturns(id: Long): Int
+    @Query("SELECT COUNT(*) FROM purchase_shares WHERE debtId = :id") suspend fun sharesForDebt(id: Long): Int
+    @Query("SELECT COUNT(*) FROM todos WHERE id = :id") suspend fun missionExists(id: Long): Int
+    @Insert suspend fun insertRefund(value: PurchaseRefundEntity)
+    @Insert suspend fun insertShare(value: PurchaseShareEntity)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertExclusion(value: MissionTransactionExclusionEntity)
+    @Query("DELETE FROM purchase_refunds WHERE refundTransactionId = :id") suspend fun removeRefundRow(id: Long)
+    @androidx.room.Transaction suspend fun removeRefund(id: Long) {
+        val refund = refundForCredit(id) ?: return
+        require(refund.friendMinor == 0L || sharedReturns(refund.purchaseId) == 0) { "Unlink return payments first." }
+        removeRefundRow(id)
+    }
+    @Query("DELETE FROM mission_transaction_exclusions WHERE todoId = :todoId AND transactionId = :transactionId") suspend fun removeExclusion(todoId: Long, transactionId: Long)
+    @Query("DELETE FROM mission_transaction_exclusions WHERE transactionId = :id") suspend fun removeExclusionsForTransaction(id: Long)
+
+    @androidx.room.Transaction
+    suspend fun linkPurchaseRefund(purchaseId: Long, creditId: Long, personalMinor: Long, friendMinor: Long) {
+        val purchase = requireNotNull(byId(purchaseId)) { "Purchase no longer exists." }
+        val credit = requireNotNull(byId(creditId)) { "Refund no longer exists." }
+        require(sharedPaymentLinks(purchaseId) == 0) { "A shared-debt return cannot be used as a purchase." }
+        require(purchase.type == "EXPENSE" && purchase.status == "CONFIRMED" && credit.type == "INCOME" && credit.status == "CONFIRMED" && purchase.currency == credit.currency) { "Choose a confirmed purchase and confirmed income." }
+        require(personalMinor >= 0 && friendMinor >= 0 && personalMinor <= credit.amountMinor && friendMinor == credit.amountMinor - personalMinor) { "Allocate the full refund." }
+        require(refundForCredit(creditId) == null && debtPaymentDirections(creditId).isEmpty() && debtDisbursementDirections(creditId).isEmpty()) { "That income is already linked." }
+        val share = shareForPurchase(purchaseId)?.shareMinor ?: 0L
+        val refunds = refundsForPurchase(purchaseId)
+        val remainingPersonal = refunds.fold(purchase.amountMinor - share) { remaining, refund -> remaining - refund.personalMinor }
+        val remainingFriend = refunds.fold(share) { remaining, refund -> remaining - refund.friendMinor }
+        require(personalMinor <= remainingPersonal && friendMinor <= remainingFriend) { "Refund exceeds the remaining share of this purchase." }
+        insertRefund(PurchaseRefundEntity(purchaseId, creditId, personalMinor, friendMinor))
+    }
+
+    @androidx.room.Transaction
+    suspend fun setMissionExcluded(todoId: Long, transactionId: Long, excluded: Boolean) {
+        if (excluded) {
+            require(missionExists(todoId) > 0 && byId(transactionId) != null) { "Mission or transaction no longer exists." }
+            insertExclusion(MissionTransactionExclusionEntity(todoId, transactionId))
+        } else removeExclusion(todoId, transactionId)
+    }
+
+    suspend fun requireUnlinked(id: Long) {
+        require(refundsForPurchase(id).isEmpty() && refundForCredit(id) == null && shareForPurchase(id) == null) { "Remove purchase refund and share links first." }
+    }
+
     @Query("SELECT * FROM transactions ORDER BY occurredAtMillis DESC, createdAtMillis DESC")
     fun observeAll(): Flow<List<TransactionEntity>>
 
@@ -187,6 +238,7 @@ interface TransactionDao : ReconciliationQueries {
     @androidx.room.Transaction
     suspend fun splitLocally(expected: ph.notifly.domain.model.Transaction, minor: Long): Long {
         require(byId(expected.id)?.toDomain() == expected) { "Transaction changed. Reopen it before splitting." }
+        requireUnlinked(expected.id)
         val part = expected.splitPart(minor)
         require(billLinks(expected.id) == 0 && debtPaymentDirections(expected.id).isEmpty() &&
             debtDisbursementDirections(expected.id).isEmpty()) { "Linked bill or debt transactions cannot be split." }
@@ -221,6 +273,10 @@ interface TransactionDao : ReconciliationQueries {
         require(entity.type == "TRANSFER" || entity.feeMinor == 0L)
         require(entity.status in listOf("CONFIRMED", "NEEDS_REVIEW", "DUPLICATE"))
         val previous = (if (entity.id != 0L) byId(entity.id) else null) ?: entity.takeIf { restoring }
+        if (previous != null && (previous.type != entity.type || previous.status != entity.status || previous.amountMinor != entity.amountMinor || previous.currency != entity.currency)) {
+            requireUnlinked(entity.id)
+            require(sharedPaymentLinks(entity.id) == 0) { "Unlink this shared payment before changing its amount, type or status." }
+        }
         if (previous != null && previous.type != entity.type) {
             val linked = debtPaymentDirections(entity.id).any { ph.notifly.domain.model.DebtDirection.valueOf(it).paymentType.name != entity.type } ||
                 debtDisbursementDirections(entity.id).any { ph.notifly.domain.model.DebtDirection.valueOf(it).disbursementType.name != entity.type }
@@ -341,6 +397,9 @@ interface TransactionDao : ReconciliationQueries {
     @androidx.room.Transaction
     suspend fun deleteLocally(id: Long) {
         val previous = byId(id) ?: return
+        requireUnlinked(id)
+        require(sharedPaymentLinks(id) == 0) { "Unlink this shared payment before deleting it." }
+        removeExclusionsForTransaction(id)
         delete(id)
         if (previous.status == "CONFIRMED") enqueue(PendingChangeEntity(transactionId = id, operation = "DELETE"))
     }

@@ -48,6 +48,24 @@ interface PlannerDao {
     @Query("SELECT * FROM notes WHERE id = :id") suspend fun note(id: Long): NoteEntity?
     @Upsert suspend fun upsertTodo(todo: TodoEntity): Long
     @Query("DELETE FROM todos WHERE id = :id") suspend fun deleteTodo(id: Long)
+    @Query("SELECT * FROM mission_transaction_exclusions WHERE todoId = :id")
+    suspend fun exclusions(id: Long): List<MissionTransactionExclusionEntity>
+    @androidx.room.Insert suspend fun insertExclusions(rows: List<MissionTransactionExclusionEntity>)
+
+    @androidx.room.Transaction
+    suspend fun deleteWithExclusions(expected: TodoEntity): List<MissionTransactionExclusionEntity> {
+        require(todo(expected.id) == expected) { "This mission has changed. Reopen it before deleting." }
+        val saved = exclusions(expected.id)
+        deleteTodo(expected.id)
+        return saved
+    }
+
+    @androidx.room.Transaction
+    suspend fun restoreWithExclusions(saved: TodoEntity, exclusions: List<MissionTransactionExclusionEntity>) {
+        require(todo(saved.id) == null) { "This mission has already been restored." }
+        upsertTodo(saved)
+        if (exclusions.isNotEmpty()) insertExclusions(exclusions)
+    }
     @Query("UPDATE todos SET doneForDay = :day WHERE id = :id") suspend fun setDone(id: Long, day: Long?)
     @Upsert suspend fun upsertNote(note: NoteEntity): Long
     @Query("DELETE FROM notes WHERE id = :id") suspend fun deleteNote(id: Long)

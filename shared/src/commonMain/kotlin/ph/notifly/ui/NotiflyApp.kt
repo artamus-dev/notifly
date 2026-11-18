@@ -136,6 +136,7 @@ class DemoDataModel : ViewModel() {
         val ledger = DemoLedger(transactions, bills, statements = cardStatements)
         val goals = DemoGoals()
         val planner = DemoPlanner()
+        init { transactions.planner = planner }
         val apps = DemoAllowList()
     }
     private var data: Data? = null
@@ -397,7 +398,7 @@ fun NotiflyApp(
                 }
                 composable("home") { val m = viewModel { HomeModel(transactions, apps, preferences, ledger, bills, debts = debts, statements = cardStatements) }; Events(m, handle)
                     val goalActions = viewModel { GoalsModel(goals, ledger, preferences) }; Events(goalActions, handle)
-                    val plannerActions = viewModel { PlannerModel(planner, transactions, ledger, preferences) }; Events(plannerActions, handle)
+                    val plannerActions = viewModel { PlannerModel(planner, transactions, ledger, preferences, debts) }; Events(plannerActions, handle)
                     HomeScreen(m, appLabels, snackbar, demo,
                     allowed.filter { it.listening }.map { it.label }, permissionAvailable, requestPermission,
                     settled = transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible, goals = goalStatuses, animated = animationsEnabled,
@@ -505,13 +506,13 @@ fun NotiflyApp(
                         onBack = { if (!nav.popBackStack()) navigation.navigate("goals") }) { GoalEditorScreen(m) } }
                 composable("planner?tab={tab}", arguments = listOf(navArgument("tab") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                     val tab = if (it.arguments?.read { getStringOrNull("tab") } == "notes") PlannerTab.NOTES else PlannerTab.TODOS
-                    val m = viewModel { PlannerModel(planner, transactions, ledger, preferences) }; Events(m, handle)
+                    val m = viewModel { PlannerModel(planner, transactions, ledger, preferences, debts) }; Events(m, handle)
                     AppDestination("Missions & notes", snackbar, onBack = { if (!nav.popBackStack()) navigation.navigate("home") }, maxWidth = FormWidth) {
                         PlannerScreen(m, tab, animationsEnabled)
                     } }
                 composable("todo/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
-                    val m = viewModel { PlannerModel(planner, transactions, ledger, preferences) }; Events(m, handle)
+                    val m = viewModel { PlannerModel(planner, transactions, ledger, preferences, debts) }; Events(m, handle)
                     AppDestination("Mission", snackbar, maxWidth = FormWidth,
                         onBack = { if (!nav.popBackStack()) navigation.navigate("planner") }) { TodoDetailScreen(m, id, appLabels) } }
                 composable("todo-edit/{id}?period={period}", arguments = listOf(navArgument("id") { type = NavType.LongType },

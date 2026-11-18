@@ -1,11 +1,24 @@
 package ph.notifly.domain.repository
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import ph.notifly.domain.model.Debt
+import ph.notifly.domain.model.PurchaseRefund
+import ph.notifly.domain.model.PurchaseShare
+import ph.notifly.domain.model.MissionTransactionExclusion
 import kotlin.time.Instant
 import ph.notifly.domain.model.Transaction
 import ph.notifly.domain.model.TransactionStatus
 
 interface TransactionRepository {
+    fun observePurchaseRefunds(): Flow<List<PurchaseRefund>> = flowOf(emptyList())
+    fun observePurchaseShares(): Flow<List<PurchaseShare>> = flowOf(emptyList())
+    fun observeMissionExclusions(): Flow<List<MissionTransactionExclusion>> = flowOf(emptyList())
+    suspend fun linkPurchaseRefund(purchaseId: Long, refundTransactionId: Long, personalMinor: Long, friendMinor: Long) { throw IllegalArgumentException("Refunds are unavailable.") }
+    suspend fun unlinkPurchaseRefund(refundTransactionId: Long) { throw IllegalArgumentException("Refunds are unavailable.") }
+    suspend fun sharePurchase(purchaseId: Long, debt: Debt): Long = throw IllegalArgumentException("Sharing is unavailable.")
+    suspend fun setMissionExcluded(todoId: Long, transactionId: Long, excluded: Boolean) { throw IllegalArgumentException("Mission exclusions are unavailable.") }
+
     fun observeAll(): Flow<List<Transaction>>
     fun observeByStatus(status: TransactionStatus): Flow<List<Transaction>>
     /**

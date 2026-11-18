@@ -56,11 +56,11 @@ data class DebtsState(
     val hideAmounts: Boolean = true,
     val loaded: Boolean = false,
 ) {
-    val active = statuses.filter { !it.paidOff }
-    val owe = active.filter { it.debt.direction == DebtDirection.I_OWE }
-    val owed = active.filter { it.debt.direction == DebtDirection.OWED_TO_ME }
-    val paidOff = statuses.filter { it.paidOff }
-    val oweMinor = owe.sumOf { it.remainingMinor }
+    val active = statuses.filter { !it.paidOff || (it.sharedPurchase && it.overpaidMinor > 0) }
+    val owe = active.filter { it.debt.direction == DebtDirection.I_OWE || (it.sharedPurchase && it.overpaidMinor > 0) }
+    val owed = active.filter { it.debt.direction == DebtDirection.OWED_TO_ME && !(it.sharedPurchase && it.overpaidMinor > 0) }
+    val paidOff = statuses.filter { it.paidOff && !(it.sharedPurchase && it.overpaidMinor > 0) }
+    val oweMinor = owe.sumOf { if (it.sharedPurchase && it.overpaidMinor > 0) it.overpaidMinor else it.remainingMinor }
     val owePendingMinor = owe.sumOf { it.pendingMinor }
     val owedMinor = owed.sumOf { it.remainingMinor }
     val owedPendingMinor = owed.sumOf { it.pendingMinor }
@@ -72,8 +72,11 @@ data class DebtsState(
 class DebtsModel(private val debts: DebtRepository, private val transactions: TransactionRepository,
                  ledger: LedgerRepository, preferences: AppPreferences,
                  computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
+    val adjustments = combine(transactions.observePurchaseShares(), transactions.observePurchaseRefunds()) { shares, refunds -> shares to refunds }
     val state = combine(debts.observeDebts(), debts.observePayments(), transactions.observeAll(), ledger.observeAccounts(), localToday()) { d, p, t, a, day ->
         DebtsState(today = day, statuses = debtStatuses(d, p, t, day), links = p, transactions = t, accountNames = a.associate { it.id to it.name }, loaded = true)
+    }.combine(adjustments) { state, (shares, refunds) ->
+        state.copy(statuses = debtStatuses(state.statuses.map { it.debt }, state.links, state.transactions, state.today, shares, refunds))
     }.combine(preferences.hideAmounts) { s, hide -> s.copy(hideAmounts = hide) }
         .flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DebtsState())
 
@@ -87,6 +90,10 @@ class DebtsModel(private val debts: DebtRepository, private val transactions: Tr
         mutableEvents.emit(UiEvent.Message(text, onUndo = { debts.unlink(transaction.id) }))
     }
     /** Changes how much of a linked [transaction] counts toward [debt]; Undo puts the previous amount back. */
+    fun linkReturn(debt: Debt, transaction: Transaction, creditedMinor: Long) = work {
+        debts.linkSharedReturn(debt.id, transaction.id, creditedMinor.takeIf { it < transaction.amountMinor })
+        mutableEvents.emit(UiEvent.Message("Return linked", onUndo = { debts.unlink(transaction.id) }))
+    }
     fun setCredit(debt: Debt, transaction: Transaction, creditedMinor: Long) = work {
         val previous = debts.observePayments().first().find { it.transactionId == transaction.id }?.creditedMinor
         debts.setCredit(transaction.id, creditedMinor.takeIf { it < transaction.amountMinor })
@@ -107,9 +114,11 @@ class DebtsModel(private val debts: DebtRepository, private val transactions: Tr
     /** Deletes the debt; Undo restores it with its links. Linked transactions are never touched. */
     fun delete(debt: Debt) = work {
         val links = debts.observePayments().first().filter { it.debtId == debt.id }
+        val shared = transactions.observePurchaseShares().first().any { it.debtId == debt.id }
         debts.delete(debt.id)
         mutableEvents.emit(UiEvent.Navigate("debts"))
-        mutableEvents.emit(UiEvent.Message("${debt.name} deleted", onUndo = {
+        if (shared) mutableEvents.emit(UiEvent.Message("${debt.name} deleted"))
+        else mutableEvents.emit(UiEvent.Message("${debt.name} deleted", onUndo = {
             val id = debts.save(debt)
             links.forEach { runCatching { debts.link(id, it.transactionId, it.creditedMinor) } }
         }))
