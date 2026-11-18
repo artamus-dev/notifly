@@ -17,6 +17,6 @@ When the limit, the rollover policy, a budget group's categories or the budget p
 - Editing or removing the pay schedule while budgets follow pay periods is a budget period change: carry-over freezes and limits stay as set. Removal falls back to a month from the 1st.
 - Carry-over belongs to a limit. Clearing the limit, archiving the category or moving it into a budget group drops its carry-over; a new limit starts fresh.
 - Deleting a grouped category, or moving it under a parent, removes it from its group without a freeze, so that group's carry-over is recalculated from its remaining categories.
-- A pay schedule edit writes budgets before the schedule. If the app stops between the two writes, saving the schedule again during the same period repeats the same freeze; retrying after a period boundary can skip one old period.
+- A pay schedule edit writes budgets before the schedule. If the app stops between the two writes, saving the schedule again leaves budgets already frozen at the new period as they are; retrying after a period boundary can skip one old period.
 - Under both directions there is no floor: overspending can make the effective limit negative.
 - Carry-over rides with the database in backups and, like the rest of budgets, is not synced.

@@ -733,15 +733,16 @@ private fun BudgetCard(m: MonthInsights, budget: Long?, carry: Long, cadence: Bu
                     Text("${money(spent)} spent", style = MaterialTheme.typography.titleSmall.tabular(), modifier = amount)
                     Text("of ${money(budget)}", style = LocalTextStyle.current.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = amount)
                 }
-                if (carry != 0L) Text(carryText(carry), style = MaterialTheme.typography.bodySmall.tabular(),
+                // Hidden amounts keep one layout, so carry-over can't show through which rows appear.
+                if (carry != 0L && !hidden) Text(carryText(carry), style = MaterialTheme.typography.bodySmall.tabular(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = amount)
                 Text(if (over) "Over budget by ${money(satSub(spent, budget))}."
                     else "${money(satSub(budget, spent))} left · about ${money(m.perDayLeft(budget))}/day for ${m.daysLeft} day${if (m.daysLeft == 1) "" else "s"}",
                     style = LocalTextStyle.current.tabular(), modifier = amount)
-                Text(if (trendingOver) "At this pace: ${money(m.projected)} by $end, ${money(m.projected - budget)} over."
+                Text(if (trendingOver) "At this pace: ${money(m.projected)} by $end, ${money(satSub(m.projected, budget))} over."
                     else "At this pace: ${money(m.projected)} by $end, within budget.",
                     style = MaterialTheme.typography.bodySmall.tabular(), modifier = amount,
-                    color = if (trendingOver) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    color = if (trendingOver && !hidden) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text("Income $soFar: ${money(m.flow.income)}", style = MaterialTheme.typography.bodySmall.tabular(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = amount)
@@ -920,7 +921,7 @@ private fun CategoryBudgetCard(m: MonthInsights, budgets: Map<String, Long>, car
                     Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                         Text(category, style = MaterialTheme.typography.bodyLarge)
                         Text("${money(spent)} of ${money(budget)}", style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden))
-                        if (carry != 0L) Text(carryText(carry), style = MaterialTheme.typography.bodySmall.tabular(),
+                        if (carry != 0L && !hidden) Text(carryText(carry), style = MaterialTheme.typography.bodySmall.tabular(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = hiddenMoneyModifier(hidden))
                     }
                     if (!hidden) Meter(if (budget <= 0L && over) 1f else ratio(spent, budget), if (over) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary, grow = grow)

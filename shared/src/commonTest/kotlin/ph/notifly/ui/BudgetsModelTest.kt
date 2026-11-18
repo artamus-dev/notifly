@@ -30,6 +30,7 @@ import ph.notifly.domain.model.periodOn
 import ph.notifly.domain.model.periodsInFourYears
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -287,6 +288,14 @@ class BudgetsModelTest {
             { cut -> budgetProgress(rows, emptyList(), emptyList(), config, null, today, TimeZone.UTC, cut) },
             weekly.schedule(null), BudgetPeriod(), null, today, convert = false, startFresh = false)
         assertEquals(Rollover(RolloverPolicy.SURPLUS, LocalDate(2026, 9, 1), 4_000), plan.config.capRollover)
+    }
+
+    @Test fun budgetsAlreadyFrozenAtTheNewStartAreLeftAlone() {
+        val nov15 = LocalDate(2026, 11, 15)
+        val frozen = FinancialConfiguration(monthlyCapMinor = 1_000, capRollover = Rollover(RolloverPolicy.SURPLUS, nov15, 700))
+        assertTrue(budgetsFrozenAt(nov15, frozen, listOf(cat(1, "Food", 500)), emptyList()))
+        assertFalse(budgetsFrozenAt(LocalDate(2026, 11, 1), frozen, emptyList(), emptyList()))
+        assertFalse(budgetsFrozenAt(nov15, frozen, listOf(cat(2, "Fuel", 500, Rollover(RolloverPolicy.BOTH, aug1, 0))), emptyList()))
     }
 
     @Test fun periodChangeRaisesCapSoRoundedAllocationsStillFit() {

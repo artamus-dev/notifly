@@ -507,9 +507,13 @@ class PayScheduleModel(private val preferences: AppPreferences, private val ledg
         val rows = transactions?.observePersonalSpending(debts)?.first().orEmpty().filter { it.id !in excluded }
         val categories = ledger.observeCategories().first()
         val groups = ledger.observeBudgetGroups().first()
+        val target = if (fallBackToMonthly) BudgetPeriod() else config.period
+        val newStart = target.schedule(newSchedule).periodOn(today).start
+        // A save that stopped before the schedule write already froze here; freezing again from the old cutoff would zero it.
+        if (target == config.period && budgetsFrozenAt(newStart, config, categories, groups)) return true
         val plan = planPeriodChange(config, categories, groups,
             { cut -> budgetProgress(rows, categories, groups, config, oldSchedule, today, TimeZone.currentSystemDefault(), cut) }, config.period.schedule(oldSchedule),
-            if (fallBackToMonthly) BudgetPeriod() else config.period, newSchedule, today, convert = false, startFresh = false)
+            target, newSchedule, today, convert = false, startFresh = false)
         ledger.saveBudgetPlan(plan.config, plan.budgets, plan.groups, plan.rollovers)
         return true
     }
@@ -638,14 +642,14 @@ class BudgetsModel(private val ledger: LedgerRepository, savedState: SavedStateH
         }
     }
     /** Rewrites every budget for the new period in one transaction; unsaved edits must be saved or discarded first. */
-    fun changePeriod(request: PeriodRequest): Job {
+    /** Saves [shown], the plan the sheet rendered, so what was reviewed is what is stored. */
+    fun changePeriod(request: PeriodRequest, shown: PeriodPlan? = null): Job {
         if (mutableBusy.value) return work {}
         mutableBusy.value = true
         return work {
         try {
         require(!hasDrafts) { "Save or discard budget changes first." }
-        // Save what the person reviewed; recompute only if no matching preview is showing.
-        val plan = periodPreview.value?.takeIf { it.request == request } ?: loadPlanInputs().periodPlan(request)
+        val plan = shown?.takeIf { it.request == request } ?: loadPlanInputs().periodPlan(request)
         ledger.saveBudgetPlan(plan.config, plan.budgets, plan.groups, plan.rollovers)
         val savedGroups = ledger.observeBudgetGroups().first()
         discardDrafts()
@@ -660,6 +664,11 @@ class BudgetsModel(private val ledger: LedgerRepository, savedState: SavedStateH
 private fun BudgetGroup.toDraft() = BudgetGroupDraft(id, name,
     fixedLimitMinor?.let(::amountText) ?: incomeBasisPoints?.let { b -> "${b / 100}.${(b % 100).toString().padStart(2, '0')}" }.orEmpty(),
     incomeBasisPoints != null, categoryIds, rollover.policy)
+
+/** True when no budget would change by freezing at [start]: each one resets or is already frozen there. */
+internal fun budgetsFrozenAt(start: LocalDate, config: FinancialConfiguration, categories: List<Category>, groups: List<BudgetGroup>) =
+    (listOf(config.capRollover) + categories.map { it.rollover } + groups.map { it.rollover })
+        .all { it.policy == RolloverPolicy.RESET || it.start == start }
 
 internal data class BudgetSavePlan(val config: FinancialConfiguration, val groups: List<BudgetGroup>, val rollovers: Map<Long, Rollover>)
 

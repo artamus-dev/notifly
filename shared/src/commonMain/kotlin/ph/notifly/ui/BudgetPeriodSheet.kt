@@ -112,7 +112,7 @@ internal fun BudgetPeriodSheet(model: BudgetsModel, current: BudgetPeriod, paySc
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onDismiss) { Text("Cancel") }
-                Button(onClick = { request?.let { model.changePeriod(it); onDismiss() } }, enabled = plan != null && !busy) {
+                Button(onClick = { request?.let { model.changePeriod(it, plan); onDismiss() } }, enabled = plan != null && !busy) {
                     Text("Change budget period")
                 }
             }

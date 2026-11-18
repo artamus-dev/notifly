@@ -85,12 +85,12 @@ fun convertLimit(limitMinor: Long, fromPeriods: Int, toPeriods: Int): Long {
     return if (limitMinor > 0) maxOf(1L, converted) else converted
 }
 
-internal fun satAdd(a: Long, b: Long): Long {
+fun satAdd(a: Long, b: Long): Long {
     val sum = a + b
     return if (((a xor sum) and (b xor sum)) < 0) (if (a < 0) Long.MIN_VALUE else Long.MAX_VALUE) else sum
 }
 
-internal fun satSub(a: Long, b: Long): Long {
+fun satSub(a: Long, b: Long): Long {
     val diff = a - b
     return if (((a xor b) and (a xor diff)) < 0) (if (a < 0) Long.MIN_VALUE else Long.MAX_VALUE) else diff
 }

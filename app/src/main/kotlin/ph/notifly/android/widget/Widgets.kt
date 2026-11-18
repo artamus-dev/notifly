@@ -95,6 +95,7 @@ import ph.notifly.android.MainActivity
 import ph.notifly.android.R
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.data.local.Appearance
+import ph.notifly.domain.model.satSub
 import ph.notifly.domain.model.Account
 import ph.notifly.domain.model.Bill
 import ph.notifly.domain.model.CapturedDraft
@@ -613,7 +614,7 @@ internal fun Budget(config: BudgetWidgetConfig?, data: BudgetData, today: LocalD
         }
     }
     @Composable fun Summary(modifier: GlanceModifier) = Column(modifier) {
-        Pesos(if (over) -left.leftMinor else left.leftMinor,
+        Pesos(if (over) satSub(left.spentMinor, left.limitMinor) else left.leftMinor,
             if (size.height < 170.dp && largeText) 20.sp else if (wide) 28.sp else 20.sp, text, size.width.value - 32f)
         Text(if (over) "over · $days" else "left · $days", style = style(12.sp, dim), maxLines = 1)
         Spacer(GlanceModifier.height(6.dp))
