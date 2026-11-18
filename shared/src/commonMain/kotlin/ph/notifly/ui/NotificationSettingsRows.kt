@@ -81,7 +81,7 @@ internal fun NotificationSettingsRows(
         checked = settings.goalReminders, onCheckedChange = enable(goal))
     SettingsRow("Capture alerts", "Alert once when notification access is off for allowed apps; checked periodically",
         checked = settings.captureAlerts, onCheckedChange = enable(capture))
-    SettingsRow("Budget alerts", "Monthly, category and group budgets · confirmed spending only",
+    SettingsRow("Budget alerts", "Overall, category and group budgets · confirmed spending only",
         checked = settings.budgetAlerts, onCheckedChange = enable(budget))
     if (settings.budgetAlerts) NotificationChoiceRow("Budget threshold", settings.budgetPercent,
         listOf(80, 90, 100).let { if (settings.budgetPercent in it) it else it + settings.budgetPercent }, { "$it%" }, threshold)

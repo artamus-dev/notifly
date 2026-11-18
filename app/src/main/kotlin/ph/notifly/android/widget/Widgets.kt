@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.ColorFilter
@@ -110,14 +111,17 @@ import ph.notifly.domain.repository.DebtRepository
 import ph.notifly.domain.repository.LedgerRepository
 import ph.notifly.domain.repository.TransactionRepository
 import ph.notifly.ui.AccountBalance
-import ph.notifly.ui.BudgetCadence
+import ph.notifly.domain.model.BudgetCadence
+import ph.notifly.ui.BudgetLeft
+import ph.notifly.ui.BudgetProgress
 import ph.notifly.ui.BudgetWidgetConfig
+import ph.notifly.ui.budgetProgress
 import ph.notifly.ui.WidgetCapture
 import ph.notifly.ui.WidgetDue
 import ph.notifly.ui.accountBalances
 import ph.notifly.ui.observePersonalSpending
 import ph.notifly.ui.budgetLeft
-import ph.notifly.ui.budgetSchedule
+import ph.notifly.domain.model.budgetSchedule
 import ph.notifly.ui.capturesOn
 import ph.notifly.ui.dueLabel
 import ph.notifly.ui.duesWithin
@@ -500,14 +504,18 @@ internal val BudgetCadenceKey = stringPreferencesKey("budget_cadence")
 internal val BudgetAnchorKey = longPreferencesKey("budget_anchor")
 internal val BudgetLimitKey = longPreferencesKey("budget_limit")
 
+internal val BudgetFollowKey = booleanPreferencesKey("budget_follow")
+
 internal fun Preferences.budgetConfig(): BudgetWidgetConfig? {
+    if (this[BudgetFollowKey] == true) return BudgetWidgetConfig(BudgetCadence.MONTHLY, LocalDate(2024, 1, 1), 0, followBudgets = true)
     val cadence = BudgetCadence.entries.firstOrNull { it.name == this[BudgetCadenceKey] } ?: return null
     val anchor = this[BudgetAnchorKey] ?: return null
     val limit = this[BudgetLimitKey]?.takeIf { it > 0 } ?: return null
     return BudgetWidgetConfig(cadence, LocalDate.fromEpochDays(anchor), limit)
 }
 
-internal data class BudgetData(val rows: List<Transaction>, val drafts: List<CapturedDraft>, val paySchedule: PaySchedule?, val look: Look)
+internal data class BudgetData(val rows: List<Transaction>, val drafts: List<CapturedDraft>, val paySchedule: PaySchedule?, val look: Look,
+    val progress: BudgetProgress? = null)
 
 class BudgetWidget : GlanceAppWidget(), KoinComponent {
     override val stateDefinition: androidx.glance.state.GlanceStateDefinition<Preferences> = EncryptedWidgetState
@@ -530,7 +538,16 @@ class BudgetWidget : GlanceAppWidget(), KoinComponent {
     }
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val data = combine(transactions.observePersonalSpending(debts), ledger.observeDrafts(), preferences.paySchedule, looks(preferences), ::BudgetData)
+        val base = combine(transactions.observePersonalSpending(debts), ledger.observeDrafts(), preferences.paySchedule, looks(preferences), ::BudgetData)
+        val inputs = combine(transactions.observePersonalSpending(debts), ledger.observeCategories(), ledger.observeBudgetGroups(),
+            ledger.observeFinancialConfiguration(), debts.observeDebts()) { rows, categories, groups, config, owed ->
+            val disbursements = owed.mapNotNull { it.disbursementTransactionId }.toSet()
+            val spendable = rows.filter { it.status == TransactionStatus.NEEDS_REVIEW || it.id !in disbursements }
+            val compute: (PaySchedule?, LocalDate) -> BudgetProgress = { pay, today -> budgetProgress(spendable, categories, groups, config, pay, today, zone()) }
+            compute
+        }
+        val progress = combine(inputs, preferences.paySchedule, todayFlow()) { compute, pay, today -> compute(pay, today) }
+        val data = combine(base, progress) { b, p -> b.copy(progress = p) }
         val seed = data.first()
         val setup = Intent(context, BudgetWidgetSetupActivity::class.java)
             .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, GlanceAppWidgetManager(context).getAppWidgetId(id))
@@ -556,20 +573,35 @@ internal fun Budget(config: BudgetWidgetConfig?, data: BudgetData, today: LocalD
     val largeText = context.resources.configuration.fontScale > 1.15f
     val oneLine = size.height < 64.dp || (compact && largeText)
     val pad = GlanceModifier.padding(horizontal = 16.dp, vertical = if (oneLine) 4.dp else if (compact) 8.dp else if (size.height < 170.dp) 12.dp else 16.dp)
-    val lostSchedule = config?.cadence == BudgetCadence.PAY_SCHEDULE && data.paySchedule == null
-    if (config == null || lostSchedule) {
-        Frame(GlanceTheme.colors.primaryContainer, pad.clickable(setup)) {
+    val follow = config?.followBudgets == true
+    val lostSchedule = !follow && config?.cadence == BudgetCadence.PAY_SCHEDULE && data.paySchedule == null
+    val left = when {
+        config == null || lostSchedule -> null
+        follow -> data.progress?.let { p ->
+            p.cap?.let { cap ->
+                val zone = zone()
+                fun LocalDate.inPeriod() = this >= p.period.start && this < p.period.next
+                val pending = data.rows.filter { it.status == TransactionStatus.NEEDS_REVIEW && it.type == TransactionType.EXPENSE &&
+                    it.occurredAt.toLocalDateTime(zone).date.inPeriod() }.sumOf { it.amountMinor } +
+                    data.drafts.filter { it.type == TransactionType.EXPENSE && it.occurredAt.toLocalDateTime(zone).date.inPeriod() }.sumOf { it.amountMinor }
+                BudgetLeft(p.period, cap.effectiveMinor, cap.spentMinor, pending, today)
+            }
+        }
+        else -> budgetLeft(data.rows, data.drafts, budgetSchedule(config.cadence, config.anchor, data.paySchedule), config.limitMinor, today, zone())
+    }
+    if (config == null || left == null) {
+        Frame(GlanceTheme.colors.primaryContainer, pad.clickable(if (follow) open(context, "budgets") else setup)) {
             Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 if (!oneLine) Text("Remaining budget", style = style(16.sp, text, FontWeight.Medium), maxLines = 1)
-                Text(if (lostSchedule) "Pay schedule removed · tap to fix" else "Tap to set it up", style = style(12.sp, dim), maxLines = 1)
+                Text(if (follow) "Set an overall budget in Budgets" else if (lostSchedule) "Pay schedule removed · tap to fix" else "Tap to set it up",
+                    style = style(12.sp, dim), maxLines = 1)
             }
         }
         return
     }
-    val left = budgetLeft(data.rows, data.drafts, budgetSchedule(config.cadence, config.anchor, data.paySchedule), config.limitMinor, today, zone())
     val over = left.leftMinor < 0
     val days = if (left.daysLeft == 1) "last day" else "${left.daysLeft} days to go"
-    val progress = (left.spentMinor.toFloat() / left.limitMinor).coerceIn(0f, 1f)
+    val progress = if (left.limitMinor <= 0) 1f else (left.spentMinor.toFloat() / left.limitMinor).coerceIn(0f, 1f)
     @Composable fun Bar() = LinearProgressIndicator(progress, GlanceModifier.fillMaxWidth().height(4.dp),
         color = if (over) GlanceTheme.colors.tertiary else GlanceTheme.colors.primary, backgroundColor = schemes.of(0.16f) { onPrimaryContainer })
     /** Pending never changes the remaining figure and stays on its own line. */
@@ -612,7 +644,7 @@ internal fun Budget(config: BudgetWidgetConfig?, data: BudgetData, today: LocalD
             }
             if (size.height >= 170.dp || (!largeText && left.pendingMinor == 0L)) {
                 // Narrow widgets drop "Biweekly ·" so the dates survive.
-                val label = periodLabel(config.cadence, left.period)
+                val label = periodLabel(data.progress?.cadence?.takeIf { follow } ?: config.cadence, left.period)
                 Text(if (wide) label else label.substringAfter(" · "), style = style(12.sp, dim), maxLines = 1)
                 Spacer(GlanceModifier.height(2.dp))
             }

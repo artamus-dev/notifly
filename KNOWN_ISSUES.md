@@ -158,7 +158,7 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 - **Found:** 2026-10-22
 - **Tracking:** none
 
-**Symptoms:** In demo mode, sample accounts, bills, debts, goals and transactions are discarded when the demo ends, but a palette, theme, PIN, pay schedule or reminder chosen during the demo stays set afterwards.
+**Symptoms:** In demo mode, sample accounts, bills, debts, goals and transactions are discarded when the demo ends, but a palette, theme, PIN, pay schedule or reminder chosen during the demo stays set afterwards. When budgets follow pay periods, a pay schedule edited during the demo keeps your own budgets on the new schedule without freezing their carry-over; only the discarded demo budgets are frozen.
 
 **Cause:** Demo mode swaps only the ledger repositories; `AppPreferences` is shared (`shared/src/commonMain/kotlin/ph/notifly/ui/NotiflyApp.kt`, `NotiflyApp` KDoc). The setup guide's tour avoids linking to preference screens for this reason (`SetupGuide.kt`, `demoRoute`).
 
@@ -689,7 +689,7 @@ treat each SMS-sourced row as unverified until it matches the bank's own app or 
 - **Found:** 2026-10-10
 - **Tracking:** none
 
-**Symptoms:** Budget wins use the current monthly limit for both years and only completed months with confirmed records. Missing months are excluded; an incomplete recorded month can still appear within the limit. Debt cards compare confirmed linked payments, not historical balances.
+**Symptoms:** Budget wins use the current monthly limit for both years and only completed months with confirmed records. When budgets run weekly, biweekly or by pay period, the overall cap is converted to its monthly equivalent (the same yearly amount), and carry-over is ignored. Missing months are excluded; an incomplete recorded month can still appear within the limit. Debt cards compare confirmed linked payments, not historical balances.
 
 **Cause:** Budget settings and debt balances have no historical snapshots. Edited or deleted records and payment links change the recap (`YearProgress.kt`).
 

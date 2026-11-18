@@ -91,8 +91,23 @@ A reminder that transactions are waiting for the person's review, including capt
 An alert that Notifly has detected a loss of notification access needed to capture transactions from allowed apps.
 _Avoid_: Missed transaction alert
 
+**Budget period**:
+The stretch of days every budget measures spending over: a month from a chosen day, a week, two weeks, or a pay period from one payday to the next. One budget period applies to the overall cap, every category budget and every budget group, and each limit is an amount per budget period.
+_Avoid_: Budget cycle, cadence
+
+**Rollover policy**:
+What a budget does with the gap between its limit and its confirmed spending when a budget period ends: reset (nothing carries), surplus (only unspent money carries), or both directions (overspending also carries, lowering the next period).
+_Avoid_: Envelope, sinking fund
+
+**Carry-over**:
+The amount a budget's rollover policy brings into the current budget period from earlier ones. It is positive for unspent money and, under both directions, negative for overspending.
+_Avoid_: Rollover (for the amount), balance
+
+**Effective limit**:
+A budget's limit for the current budget period plus its carry-over. Budget progress and budget alerts measure confirmed spending against it.
+
 **Budget alert**:
-An alert that confirmed spending has reached the person's chosen share of a recorded monthly budget.
+An alert that confirmed spending has reached the person's chosen share of a budget's effective limit in the current budget period.
 
 **Weekly summary**:
 A digest of the previous completed week's confirmed spending and the transactions currently waiting for review.

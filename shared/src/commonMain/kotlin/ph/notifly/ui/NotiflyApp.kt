@@ -349,7 +349,7 @@ fun NotiflyApp(
                 AppDestination("Budgets", snackbar, onBack = { m.discardDrafts(); onBack() }, sticky = true, maxWidth = FormWidth) { BudgetsScreen(m) }
             },
             "pay-schedule" to { onBack ->
-                val m = viewModel(key = "settings-pane-pay-schedule") { PayScheduleModel(preferences) }; Events(m, handle)
+                val m = viewModel(key = "settings-pane-pay-schedule") { PayScheduleModel(preferences, ledger, transactions, debts) }; Events(m, handle)
                 AppDestination("Pay schedule", snackbar, onBack = onBack, sticky = true, maxWidth = FormWidth) { PayScheduleScreen(m) }
             },
             "account-review" to { onBack ->

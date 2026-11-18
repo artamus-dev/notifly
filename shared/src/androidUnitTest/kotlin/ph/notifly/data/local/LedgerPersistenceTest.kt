@@ -5,6 +5,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -271,6 +272,87 @@ class LedgerPersistenceTest {
             assertEquals(50000L, db.ledgerDao().accounts().single().balanceMinor)
             assertEquals(3000L, db.ledgerDao().categories().single { it.name == "Food" }.budgetMinor)
             assertEquals(2, db.ledgerDao().categories().count { it.name == "Other" })
+        } finally { db.close() }
+    }
+
+    private val surplus = Rollover(RolloverPolicy.SURPLUS, LocalDate(2026, 11, 1), 500)
+
+    private suspend fun LedgerDao.rolloverOf(id: Long) = observeCategories().first().single { it.id == id }.toDomain().rollover
+
+    @Test fun budgetPlanPersistsCategoryRollover() = runTest {
+        val db = database()
+        try {
+            val dao = db.ledgerDao()
+            val id = dao.saveCategory(Category(name = "[TEST] Coffee", type = TransactionType.EXPENSE, budgetMinor = 1000))
+            dao.saveBudgetPlan(FinancialConfiguration(), mapOf(id to 1000L), emptyList(), mapOf(id to surplus))
+            assertEquals(surplus, dao.rolloverOf(id))
+        } finally { db.close() }
+    }
+
+    @Test fun categoryEditorKeepsStoredRollover() = runTest {
+        val db = database()
+        try {
+            val dao = db.ledgerDao()
+            val id = dao.saveCategory(Category(name = "[TEST] Coffee", type = TransactionType.EXPENSE, budgetMinor = 1000))
+            dao.saveBudgetPlan(FinancialConfiguration(), mapOf(id to 1000L), emptyList(), mapOf(id to surplus))
+            dao.saveCategory(Category(id, "[TEST] Cafes", TransactionType.EXPENSE, budgetMinor = 1000))
+            assertEquals("[TEST] Cafes", dao.categoryById(id)!!.name)
+            assertEquals(surplus, dao.rolloverOf(id))
+        } finally { db.close() }
+    }
+
+    @Test fun clearingTheLimitResetsRollover() = runTest {
+        val db = database()
+        try {
+            val dao = db.ledgerDao()
+            val id = dao.saveCategory(Category(name = "[TEST] Coffee", type = TransactionType.EXPENSE, budgetMinor = 1000))
+            dao.saveBudgetPlan(FinancialConfiguration(), mapOf(id to 1000L), emptyList(), mapOf(id to surplus))
+            dao.saveBudgetPlan(FinancialConfiguration(), mapOf(id to null), emptyList())
+            assertNull(dao.categoryById(id)!!.budgetMinor)
+            assertEquals(Rollover(), dao.rolloverOf(id))
+        } finally { db.close() }
+    }
+
+    @Test fun archivingACategoryResetsRollover() = runTest {
+        val db = database()
+        try {
+            val dao = db.ledgerDao()
+            val id = dao.saveCategory(Category(name = "[TEST] Coffee", type = TransactionType.EXPENSE, budgetMinor = 1000))
+            dao.saveBudgetPlan(FinancialConfiguration(), mapOf(id to 1000L), emptyList(), mapOf(id to surplus))
+            dao.saveCategory(dao.categoryById(id)!!.toDomain().copy(archived = true))
+            assertEquals(Rollover(), dao.rolloverOf(id))
+        } finally { db.close() }
+    }
+
+    @Test fun groupingACategoryClearsItsBudgetAndRolloverAndStoresTheGroupRollover() = runTest {
+        val db = database()
+        try {
+            val dao = db.ledgerDao()
+            val id = dao.saveCategory(Category(name = "[TEST] Coffee", type = TransactionType.EXPENSE, budgetMinor = 1000))
+            dao.saveBudgetPlan(FinancialConfiguration(), mapOf(id to 1000L), emptyList(), mapOf(id to surplus))
+            val groupRollover = Rollover(RolloverPolicy.BOTH, LocalDate(2026, 11, 1), -300)
+            dao.saveBudgetPlan(FinancialConfiguration(), emptyMap(),
+                listOf(BudgetGroup(name = "[TEST] Group", fixedLimitMinor = 2000, categoryIds = setOf(id), rollover = groupRollover)))
+            assertNull(dao.categoryById(id)!!.budgetMinor)
+            assertEquals(Rollover(), dao.rolloverOf(id))
+            assertEquals(groupRollover, dao.observeBudgetGroups().first().single().toDomain(emptyList()).rollover)
+        } finally { db.close() }
+    }
+
+    @Test fun financialConfigurationRoundTripsPeriodAndCapRollover() = runTest {
+        val db = database()
+        try {
+            val dao = db.ledgerDao()
+            val period = BudgetPeriod(BudgetCadence.WEEKLY, LocalDate(2026, 11, 16))
+            val config = FinancialConfiguration(monthlyCapMinor = 100_000, period = period,
+                capRollover = Rollover(RolloverPolicy.BOTH, LocalDate(2026, 11, 16), -200))
+            dao.saveBudgetPlan(config, emptyMap(), emptyList())
+            assertEquals(config, dao.financialConfig().toDomain())
+            dao.saveBudgetPlan(config.copy(monthlyCapMinor = null), emptyMap(), emptyList())
+            val cleared = dao.financialConfig().toDomain()
+            assertNull(cleared.monthlyCapMinor)
+            assertEquals(period, cleared.period)
+            assertEquals(Rollover(), cleared.capRollover)
         } finally { db.close() }
     }
 

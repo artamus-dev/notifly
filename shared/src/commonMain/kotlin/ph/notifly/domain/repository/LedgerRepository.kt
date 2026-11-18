@@ -18,7 +18,9 @@ interface LedgerRepository {
     suspend fun deleteCategory(id: Long, destinationId: Long? = null)
     suspend fun saveBudgetGroup(group: BudgetGroup): Long
     suspend fun saveFinancialConfiguration(config: FinancialConfiguration)
-    suspend fun saveBudgetPlan(config: FinancialConfiguration, budgets: Map<Long, Long?>, groups: List<BudgetGroup>)
+    /** [rollovers] replaces the stored rollover of those categories; others keep theirs. */
+    suspend fun saveBudgetPlan(config: FinancialConfiguration, budgets: Map<Long, Long?>, groups: List<BudgetGroup>,
+        rollovers: Map<Long, Rollover> = emptyMap())
     suspend fun deleteDraft(id: Long)
     suspend fun confirmDraft(id: Long, transaction: Transaction): Long
 }

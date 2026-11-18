@@ -65,6 +65,7 @@ import kotlinx.datetime.daysUntil
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
+import ph.notifly.domain.model.BudgetCadence
 import ph.notifly.domain.model.PayPeriod
 import ph.notifly.ui.theme.accents
 import ph.notifly.ui.theme.sankeyPalettes
@@ -147,10 +148,12 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
         }
         if (pay != null) item(span = full) { PayPeriodCard(pay, w, today, hidden) { model.navigate("pay-schedule") } }
         s.month?.let { month ->
-            item(span = full) { SectionHeader("This month's budgets", topPadding = Space.md) }
-            item { BudgetCard(month, s.budget, hidden, grow) { model.navigate("budgets") } }
+            item(span = full) {
+                SectionHeader(if (s.budgetCadence == BudgetCadence.MONTHLY) "This month's budgets" else "${budgetPeriodAdjective(s.budgetCadence)} budgets", topPadding = Space.md)
+            }
+            item { BudgetCard(month, s.budget, s.capCarry, s.budgetCadence, s.budgetPeriod, hidden, grow) { model.navigate("budgets") } }
             if (s.categoryBudgets.isNotEmpty() || s.groupBudgets.isNotEmpty()) item {
-                CategoryBudgetCard(month, s.categoryBudgets, s.groupBudgets, hidden, grow) { model.navigate("budgets") }
+                CategoryBudgetCard(month, s.categoryBudgets, s.categoryCarry, s.groupBudgets, s.budgetCadence, hidden, grow) { model.navigate("budgets") }
             }
         }
         item(span = full) {
@@ -700,36 +703,45 @@ private fun PaceCard(windows: List<WindowInsights>, selected: Int, select: (Int)
  * @throws ArithmeticException if [m] has a zero day, or zero days left when computing the allowance.
  */
 @Composable
-private fun BudgetCard(m: MonthInsights, budget: Long?, hidden: Boolean, grow: () -> Float, edit: () -> Unit) {
+private fun BudgetCard(m: MonthInsights, budget: Long?, carry: Long, cadence: BudgetCadence, period: PayPeriod?, hidden: Boolean, grow: () -> Float, edit: () -> Unit) {
     val amount = hiddenMoneyModifier(hidden)
     val spent = m.flow.spent
+    val monthly = cadence == BudgetCadence.MONTHLY
+    val soFar = if (monthly) "this month" else thisBudgetPeriod(cadence)
+    val end = if (monthly) "month end" else "period end"
     Card(Modifier.fillMaxWidth(), colors = brandCardColors()) {
         Column(Modifier.padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Monthly budget", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Column(Modifier.weight(1f)) {
+                    Text("${budgetPeriodAdjective(cadence)} budget", style = MaterialTheme.typography.titleMedium)
+                    if (!monthly && period != null) Text("${shortDate(period.start)} – ${shortDate(period.next.minus(1, DateTimeUnit.DAY))}",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 TextButton(onClick = edit) { Text(if (budget == null) "Set budget" else "Edit") }
             }
             if (budget == null) {
-                Text("You've spent ${money(spent)} so far this month.", style = LocalTextStyle.current.tabular(), modifier = amount)
-                Text("At this pace: ${money(m.projected)} by month end. Set a budget to see what's left per day.",
+                Text("You've spent ${money(spent)} so far $soFar.", style = LocalTextStyle.current.tabular(), modifier = amount)
+                Text("At this pace: ${money(m.projected)} by $end. Set a budget to see what's left per day.",
                     style = MaterialTheme.typography.bodySmall.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = amount)
             } else {
-                val over = spent > budget
+                val over = spent > budget || budget < 0L
                 val trendingOver = m.projected > budget
-                Meter(ratio(spent, budget), if (over || trendingOver) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary, grow = grow)
+                Meter(if (budget <= 0L && over) 1f else ratio(spent, budget), if (over || trendingOver) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary, grow = grow)
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
                     Text("${money(spent)} spent", style = MaterialTheme.typography.titleSmall.tabular(), modifier = amount)
                     Text("of ${money(budget)}", style = LocalTextStyle.current.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = amount)
                 }
+                if (carry != 0L) Text(carryText(carry), style = MaterialTheme.typography.bodySmall.tabular(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = amount)
                 Text(if (over) "Over budget by ${money(spent - budget)}."
                     else "${money(budget - spent)} left · about ${money(m.perDayLeft(budget))}/day for ${m.daysLeft} day${if (m.daysLeft == 1) "" else "s"}",
                     style = LocalTextStyle.current.tabular(), modifier = amount)
-                Text(if (trendingOver) "At this pace: ${money(m.projected)} by month end, ${money(m.projected - budget)} over."
-                    else "At this pace: ${money(m.projected)} by month end, within budget.",
+                Text(if (trendingOver) "At this pace: ${money(m.projected)} by $end, ${money(m.projected - budget)} over."
+                    else "At this pace: ${money(m.projected)} by $end, within budget.",
                     style = MaterialTheme.typography.bodySmall.tabular(), modifier = amount,
                     color = if (trendingOver) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text("Income this month: ${money(m.flow.income)}", style = MaterialTheme.typography.bodySmall.tabular(),
+            Text("Income $soFar: ${money(m.flow.income)}", style = MaterialTheme.typography.bodySmall.tabular(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = amount)
         }
     }
@@ -890,24 +902,26 @@ private fun ShareDonut(shares: List<Pair<String, Long>>, caption: String, chart:
  *
  */
 @Composable
-private fun CategoryBudgetCard(m: MonthInsights, budgets: Map<String, Long>, groups: List<GroupBudgetInsight>, hidden: Boolean, grow: () -> Float, manage: () -> Unit) {
-    val rows = budgets.map { (category, budget) -> Triple(category, m.categories[category] ?: 0L, budget) } +
-        groups.map { group -> Triple("Group · ${group.name}", group.categories.sumOf { m.categories[it] ?: 0L }, group.limit) }
+private fun CategoryBudgetCard(m: MonthInsights, budgets: Map<String, Long>, carries: Map<String, Long>, groups: List<GroupBudgetInsight>, cadence: BudgetCadence, hidden: Boolean, grow: () -> Float, manage: () -> Unit) {
+    val rows = budgets.map { (category, budget) -> BudgetRow(category, m.categories[category] ?: 0L, budget, carries[category] ?: 0L) } +
+        groups.map { group -> BudgetRow("Group · ${group.name}", group.categories.sumOf { m.categories[it] ?: 0L }, group.limit, group.carry) }
     val sorted = rows.sortedByDescending { (_, spent, budget) -> budgetUtilizationOrder(spent, budget) }
     Card(Modifier.fillMaxWidth(), colors = brandCardColors()) {
         Column(Modifier.padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Category budgets · this month", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text("Category budgets · ${if (cadence == BudgetCadence.MONTHLY) "this month" else thisBudgetPeriod(cadence)}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 TextButton(onClick = manage) { Text("Manage") }
             }
-            sorted.forEach { (category, spent, budget) ->
-                val over = spent > budget
+            sorted.forEach { (category, spent, budget, carry) ->
+                val over = spent > budget || budget < 0L
                 Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                         Text(category, style = MaterialTheme.typography.bodyLarge)
                         Text("${money(spent)} of ${money(budget)}", style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden))
+                        if (carry != 0L) Text(carryText(carry), style = MaterialTheme.typography.bodySmall.tabular(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = hiddenMoneyModifier(hidden))
                     }
-                    Meter(if (budget == 0L && over) 1f else ratio(spent, budget), if (over) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary, grow = grow)
+                    Meter(if (budget <= 0L && over) 1f else ratio(spent, budget), if (over) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary, grow = grow)
                     Text(if (over) "Over by ${money(spent - budget)}" else "${money(budget - spent)} left",
                         style = MaterialTheme.typography.bodySmall.tabular(), modifier = hiddenMoneyModifier(hidden),
                         color = if (over) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -916,6 +930,11 @@ private fun CategoryBudgetCard(m: MonthInsights, budgets: Map<String, Long>, gro
         }
     }
 }
+
+private data class BudgetRow(val name: String, val spent: Long, val budget: Long, val carry: Long)
+
+private fun carryText(carry: Long) =
+    if (carry > 0L) "Includes ${money(carry)} carried over" else "Includes ${money(-carry)} overspending carried"
 
 /** Zero allocation with spending is most urgent; zero with no spending is unused. */
 internal fun budgetUtilizationOrder(spent: Long, budget: Long): Long = when {
