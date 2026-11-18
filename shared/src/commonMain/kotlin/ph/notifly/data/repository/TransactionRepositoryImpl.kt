@@ -36,6 +36,26 @@ class TransactionRepositoryImpl(
 
     override suspend fun byId(id: Long): Transaction? { ledger?.initialize(); return dao.byId(id)?.toDomain() }
 
+    override suspend fun captureActionCandidate(captureId: Long): Transaction? {
+        ledger?.initialize()
+        return dao.captureCandidate(captureId)?.toDomain()
+    }
+
+    override suspend fun captureActionCurrent(captureId: Long): Transaction? {
+        ledger?.initialize()
+        return dao.byCaptureId(captureId).singleOrNull()?.toDomain()
+    }
+
+    override suspend fun confirmCapture(expected: Transaction): Transaction? {
+        ledger?.initialize()
+        return dao.confirmCapture(expected.toEntity())?.toDomain()
+    }
+
+    override suspend fun undoCapture(expectedConfirmed: Transaction): Boolean {
+        ledger?.initialize()
+        return dao.undoCapture(expectedConfirmed.toEntity())
+    }
+
     /**
      * Saves a PHP transaction and applies the corresponding local sync-queue update.
      *

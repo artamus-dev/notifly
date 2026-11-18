@@ -153,7 +153,11 @@ object AppBackup {
         } finally { portableKey.fill(0); EncryptedDatabase.delete(portable) }
     }
 
+    const val CAPTURE_ACTION_GENERATIONS = "capture_notification_nonces"
+
     fun replace(context: Context, staged: Staged, live: AppDatabase): Boolean {
+        // A restored ledger may reuse a capture ID and revision from the current ledger.
+        if (!context.getSharedPreferences(CAPTURE_ACTION_GENERATIONS, Context.MODE_PRIVATE).edit().clear().commit()) return false
         live.close()
         val target = context.getDatabasePath(DATABASE_NAME)
         // The old WAL must be checkpointed by Room close before replacing its database.

@@ -22,6 +22,14 @@ import java.net.URL
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
+/** Only the packaged bank and wallet catalog can qualify a source for notification confirmation. */
+suspend fun trustedFinancePackage(packageName: String): Boolean {
+    val bundled = Res.readBytes("files/app_catalog.json").decodeToString()
+    return AndroidAppCatalog.parse(bundled).any { app ->
+        app.packageName == packageName && app.accounts.any { it.type == AccountType.BANK || it.type == AccountType.WALLET }
+    }
+}
+
 /**
  * Known finance apps: the cached remote copy if it parses, else the bundled file. The remote copy is untrusted,
  * so it is size- and schema-capped and only suggests; creating accounts always needs the user's confirmation.

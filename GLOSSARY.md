@@ -87,6 +87,9 @@ An explicit association between a recorded transaction and a mission it helps fu
 **Review reminder**:
 A reminder that transactions are waiting for the person's review, including captures still needing a financial account.
 
+**Capture notification**:
+An optional notification for a newly captured transaction draft. It opens Review and can offer confirmation or editing when the draft is unambiguous and amounts are visible.
+
 **Capture alert**:
 An alert that Notifly has detected a loss of notification access needed to capture transactions from allowed apps.
 _Avoid_: Missed transaction alert

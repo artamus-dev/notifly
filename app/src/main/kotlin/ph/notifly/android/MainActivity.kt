@@ -33,6 +33,8 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import org.koin.android.ext.android.inject
 import ph.notifly.android.service.BillReminderService
 import ph.notifly.android.service.NotificationCaptureService
+import ph.notifly.android.service.CaptureNotifications
+import ph.notifly.android.service.PendingCaptureAction
 import ph.notifly.domain.source.TransactionSource
 import ph.notifly.ui.NotiflyApp
 import ph.notifly.ui.LaunchAnimationState
@@ -232,6 +234,23 @@ class MainActivity : FragmentActivity() {
         }
 
         setContent {
+            val captureAction = PendingCaptureAction.value.value
+            androidx.compose.runtime.LaunchedEffect(contentUnlocked, demoActive, captureAction) {
+                if (contentUnlocked && !demoActive && captureAction != null) {
+                    val (route, message) = try {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            CaptureNotifications.handle(this@MainActivity, captureAction)
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        "transactions?filter=review" to "Open Review to check this transaction."
+                    }
+                    if (route != null) { launchRoute.value = route; launchRouteKey.intValue++ }
+                    if (message != null) messages.trySend(message)
+                    if (PendingCaptureAction.value.value == captureAction) PendingCaptureAction.value.value = null
+                }
+            }
             NotiflyApp(
                 permissionAvailable = available.value,
                 requestPermission = ::openNotificationAccess,

@@ -22,18 +22,18 @@ import androidx.compose.ui.unit.dp
 import ph.notifly.domain.model.NotificationSettings
 import ph.notifly.ui.theme.Space
 
-/** Settings-list subtitle: blocked state, how many of the seven reminder types are on, and the daily time when it applies. */
+/** Settings-list subtitle: blocked state, how many of the eight notification types are on, and the daily time when it applies. */
 internal fun notificationSummary(billReminderDays: Int?, settings: NotificationSettings, allowed: Boolean, is24Hour: Boolean = true): String {
-    val on = listOf(billReminderDays != null, settings.reviewReminders, settings.goalReminders, settings.captureAlerts,
+    val on = listOf(billReminderDays != null, settings.reviewReminders, settings.goalReminders, settings.captureActions, settings.captureAlerts,
         settings.budgetAlerts, settings.weeklySummary, settings.backupReminders).count { it }
     val time = formatTime("${settings.minuteOfDay / 60}:${settings.minuteOfDay % 60}", is24Hour)
     // Only routine review, budget and summary notifications use the chosen time; bills and goals keep a fixed hour.
     val timed = settings.reviewReminders || settings.budgetAlerts || settings.weeklySummary
     return when {
-        !allowed -> "Blocked in Android settings · $on of 7 on"
+        !allowed -> "Blocked in Android settings · $on of 8 on"
         on == 0 -> "All off"
-        timed -> "$on of 7 on · Daily at $time"
-        else -> "$on of 7 on"
+        timed -> "$on of 8 on · Daily at $time"
+        else -> "$on of 8 on"
     }
 }
 
@@ -51,7 +51,7 @@ internal fun NotificationSettingsScreen(model: SettingsModel, allowed: Boolean, 
                 if (!allowed) SettingsRow("Notifications blocked", "Allow notifications in Android settings", onClick = requestPermission)
                 BillReminderRow(s.billReminderDays, allowed, requestPermission, model::billReminders)
                 NotificationSettingsRows(s.notifications, allowed, requestPermission,
-                    model::reviewReminders, model::goalReminders, model::captureAlerts, model::budgetAlerts, model::weeklySummary, model::backupReminders,
+                    model::reviewReminders, model::goalReminders, model::captureAlerts, model::captureActions, model::budgetAlerts, model::weeklySummary, model::backupReminders,
                     model::notificationTime, model::budgetAlertPercent, model::summaryDay)
             }
         }
@@ -68,7 +68,7 @@ internal fun NotificationSettingsScreen(model: SettingsModel, allowed: Boolean, 
 @Composable
 internal fun NotificationSettingsRows(
     settings: NotificationSettings, allowed: Boolean, requestPermission: () -> Unit,
-    review: (Boolean) -> Unit, goal: (Boolean) -> Unit, capture: (Boolean) -> Unit, budget: (Boolean) -> Unit, summary: (Boolean) -> Unit, backup: (Boolean) -> Unit,
+    review: (Boolean) -> Unit, goal: (Boolean) -> Unit, capture: (Boolean) -> Unit, captureActions: (Boolean) -> Unit, budget: (Boolean) -> Unit, summary: (Boolean) -> Unit, backup: (Boolean) -> Unit,
     time: (Int) -> Unit, threshold: (Int) -> Unit, day: (Int) -> Unit,
 ) {
     fun enable(action: (Boolean) -> Unit): (Boolean) -> Unit = { on ->
@@ -79,6 +79,8 @@ internal fun NotificationSettingsRows(
         checked = settings.reviewReminders, onCheckedChange = enable(review))
     SettingsRow("Goal reminders", "On paydays, a reminder to set aside money for each savings goal",
         checked = settings.goalReminders, onCheckedChange = enable(goal))
+    SettingsRow("Capture notifications", "Review new drafts as they arrive. Confirm eligible drafts when amounts are visible.",
+        checked = settings.captureActions, onCheckedChange = enable(captureActions))
     SettingsRow("Capture alerts", "Alert once when notification access is off for allowed apps; checked periodically",
         checked = settings.captureAlerts, onCheckedChange = enable(capture))
     SettingsRow("Budget alerts", "Monthly, category and group budgets · confirmed spending only",

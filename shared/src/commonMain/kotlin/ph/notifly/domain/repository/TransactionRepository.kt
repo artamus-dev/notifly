@@ -14,6 +14,14 @@ interface TransactionRepository {
      */
     fun observeConfirmedSince(since: Instant, limit: Int): Flow<List<Transaction>>
     suspend fun byId(id: Long): Transaction?
+    /** A conservative notification-action candidate, or null when the capture needs review in the app. */
+    suspend fun captureActionCandidate(captureId: Long): Transaction? = null
+    /** Current uniquely linked transaction, for validating an opaque notification action token. */
+    suspend fun captureActionCurrent(captureId: Long): Transaction? = null
+    /** Confirms only the unchanged eligible snapshot; returns the confirmed snapshot or null if stale. */
+    suspend fun confirmCapture(expected: Transaction): Transaction? = null
+    /** Reverts only the unchanged confirmed snapshot. A stale or repeated undo returns false. */
+    suspend fun undoCapture(expectedConfirmed: Transaction): Boolean = false
     suspend fun upsert(transaction: Transaction): Long
     /** Atomically splits the unchanged source; stale/retried requests fail without writing. */
     suspend fun split(expected: Transaction, minor: Long): Long =

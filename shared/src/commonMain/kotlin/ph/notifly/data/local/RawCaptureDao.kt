@@ -61,7 +61,7 @@ interface RawCaptureDao : LedgerDao {
     @Query("SELECT sourceApp FROM raw_captures WHERE id = :id")
     suspend fun sourceAppFor(id: Long): String?
 
-    @Query("UPDATE transactions SET type = :type, category = :category, title = :title, fromApp = :fromApp, toApp = :toApp WHERE id = :id")
+    @Query("UPDATE transactions SET type = :type, category = :category, title = :title, fromApp = :fromApp, toApp = :toApp, revision = revision + 1 WHERE id = :id")
     suspend fun mergeIntoTransferRow(id: Long, type: String, category: String, title: String, fromApp: String, toApp: String)
 
     @androidx.room.Transaction

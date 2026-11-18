@@ -25,6 +25,9 @@
         android:label="@string/app_name"
         android:theme="@style/Theme.Notifly">
 
+        <receiver android:name=".service.CaptureDismissReceiver" android:exported="false" />
+        <activity android:name=".CaptureActionActivity" android:exported="false" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

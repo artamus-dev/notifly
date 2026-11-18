@@ -18,6 +18,33 @@ import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 class MigrationTest {
+    @Test fun upgradeFrom36PreservesTransactionAndInitializesRevision() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-36-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/36.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO accounts(id,name,nameKey,type,freeTransfer,balanceMinor,balanceAsOfMillis,archived,preferencesImported,excludedFromBalance) VALUES (1,'[TEST] Wallet','[test] wallet','CASH',0,0,0,0,1,0)")
+            sqlite.execSQL("INSERT INTO transactions(id,title,amountMinor,currency,type,status,category,occurredAtMillis,createdAtMillis,note,accountId) VALUES (7,'[TEST] Purchase',500,'PHP','EXPENSE','NEEDS_REVIEW','Other',1000,1000,'',1)")
+            sqlite.version = 36
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val row = db.transactionDao().byId(7)!!
+            assertEquals(500L, row.amountMinor)
+            assertEquals(0L, row.revision)
+            db.transactionDao().upsert(row.copy(note = "changed"))
+            assertEquals(1L, db.transactionDao().byId(7)!!.revision)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
     @Test fun upgradeFrom29AddsEmptyPlannerTablesAndKeepsGoals() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-29-${System.nanoTime()}.db"

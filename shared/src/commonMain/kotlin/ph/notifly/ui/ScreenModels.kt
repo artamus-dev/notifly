@@ -1366,6 +1366,7 @@ class SettingsModel(private val preferences: AppPreferences, private val accurat
     fun billReminders(days: Int?) = work { preferences.setBillReminderDays(days) }
     fun reviewReminders(value: Boolean) = work { preferences.setReviewReminders(value) }
     fun goalReminders(value: Boolean) = work { preferences.setGoalReminders(value) }
+    fun captureActions(value: Boolean) = work { preferences.setCaptureActions(value) }
     fun captureAlerts(value: Boolean) = work { preferences.setCaptureAlerts(value) }
     fun budgetAlerts(value: Boolean) = work { preferences.setBudgetAlerts(value) }
     fun weeklySummary(value: Boolean) = work { preferences.setWeeklySummary(value) }

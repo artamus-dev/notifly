@@ -129,6 +129,11 @@ that enforces it. Each line gives the control, where it lives, and why it exists
 - Capture trusts the sending package, not the message author. An allowed SMS or chat app lets
   anyone who can message the user create review rows (KI-030); the allow-list copy steers users
   to bank and e-wallet apps.
+- Capture notifications require a separate opt-in. Confirm and Edit require a source in the
+  bundled finance catalog, an eligible pending transaction, and visible amounts. Hide amounts
+  limits the notification to Open review. Protected actions pass through app unlock and
+  recheck the transaction before changing the ledger. Undo is scoped to the confirmation
+  that produced the notification.
 
 ## Export and telemetry
 

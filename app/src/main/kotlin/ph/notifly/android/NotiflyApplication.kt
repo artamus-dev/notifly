@@ -61,14 +61,18 @@ class NotiflyApplication : Application(), KoinComponent {
                 val enabled = setOfNotNull(
                     ph.notifly.android.service.NotificationChannelType.DUE.takeIf { lead != null },
                     ph.notifly.android.service.NotificationChannelType.REVIEW.takeIf { settings.reviewReminders },
+                    ph.notifly.android.service.NotificationChannelType.CAPTURED.takeIf { settings.captureActions },
                     ph.notifly.android.service.NotificationChannelType.GOAL.takeIf { settings.goalReminders },
                     ph.notifly.android.service.NotificationChannelType.CAPTURE.takeIf { settings.captureAlerts },
                     ph.notifly.android.service.NotificationChannelType.BUDGET.takeIf { settings.budgetAlerts },
                     ph.notifly.android.service.NotificationChannelType.SUMMARY.takeIf { settings.weeklySummary },
                     ph.notifly.android.service.NotificationChannelType.BACKUP.takeIf { settings.backupReminders },
                 ).map { it.id }.toSet()
-                val manager = getSystemService(android.app.NotificationManager::class.java)
-                manager.activeNotifications.filter { it.notification.channelId !in enabled }.forEach { manager.cancel(it.tag, it.id) }
+                ph.notifly.android.service.CaptureNotifications.reconcilePrivacy {
+                    if (!settings.captureActions) ph.notifly.android.service.CaptureNotifications.invalidateAll(this@NotiflyApplication)
+                    val manager = getSystemService(android.app.NotificationManager::class.java)
+                    manager.activeNotifications.filter { it.notification.channelId !in enabled }.forEach { manager.cancel(it.tag, it.id) }
+                }
                 ph.notifly.android.service.checkAndRescheduleBillReminders(this@NotiflyApplication, settings.minuteOfDay)
             }
         }
@@ -80,16 +84,25 @@ class NotiflyApplication : Application(), KoinComponent {
                 }
         }
         scope.launch {
-            preferences.hideAmounts.combine(preferences.pinSet) { hidden, pin -> hidden || pin }
+            var initial = true
+            preferences.hideAmounts.combine(preferences.pinSet) { hidden, pin -> hidden to pin }
                 .distinctUntilChanged()
-                .collect { quiet ->
-                    if (quiet) {
+                .collect { (hidden, pin) ->
+                    if (hidden || pin) {
+                        if (!initial) ph.notifly.android.service.CaptureNotifications.redactActive(this@NotiflyApplication)
                         val manager = getSystemService(android.app.NotificationManager::class.java)
                         manager.activeNotifications
-                            .filter { active -> ph.notifly.android.service.NotificationChannelType.entries.any { it.id == active.notification.channelId } }
+                            .filter { active -> ph.notifly.android.service.NotificationChannelType.entries.any { it.id == active.notification.channelId } &&
+                                active.notification.channelId != ph.notifly.android.service.NotificationChannelType.CAPTURED.id }
                             .forEach { manager.cancel(it.tag, it.id) }
                     }
+                    initial = false
                 }
+        }
+        scope.launch {
+            transactions.observeAll().collect {
+                ph.notifly.android.service.CaptureNotifications.retireChangedUndo(this@NotiflyApplication)
+            }
         }
         scope.launch {
             // Live widget sessions collect these themselves; this covers the ones that have gone idle.

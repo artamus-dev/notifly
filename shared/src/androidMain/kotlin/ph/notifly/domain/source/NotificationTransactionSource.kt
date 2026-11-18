@@ -51,7 +51,9 @@ class NotificationTransactionSource(
      * matching reminder captures do not become transaction drafts.
      * App-label lookup failures fall back to the package name; content, parser, and storage failures propagate.
      */
-    override suspend fun capture(event: NotificationEvent) {
+    override suspend fun capture(event: NotificationEvent) = capture(event) {}
+
+    suspend fun capture(event: NotificationEvent, onParsed: suspend (Long) -> Unit) {
         ledger.initialize()
         captures.purgeExpired()
         if (!allowList.isAllowed(event.sourceApp)) {
@@ -86,10 +88,12 @@ class NotificationTransactionSource(
             return
         }
         val otherFinanceApps = allowList.observeAll().first().filter { it.finance && it.packageName != event.sourceApp }.map { it.label }
+        var parsed = false
         val id = when (val result = parser.parse(sourceAppLabel, body, otherFinanceApps)) {
             is ParseOutcome.Unrecognized -> captures.record(RawCapture(sourceApp = sourceAppLabel, capturedAt = now, body = body, extras = content.extras, identifiers = identifiers,
                 result = CaptureResult.UNRECOGNIZED, reason = result.reason, fingerprint = fingerprint))
             is ParseOutcome.Parsed -> {
+                parsed = true
                 val draft = result.draft
                 val accounts = ledger.observeAccounts().first()
                 val (from, to) = ph.notifly.domain.model.resolveTransactionAccounts(accounts, event.sourceApp, body, draft.type, draft.inbound)
@@ -112,7 +116,10 @@ class NotificationTransactionSource(
                 captured
             }
         }
-        if (id != -1L) allowList.incrementCapturedCount(event.sourceApp)
+        if (id != -1L) {
+            allowList.incrementCapturedCount(event.sourceApp)
+            if (parsed) onParsed(id)
+        }
     }
     fun connected(value: Boolean) { mutableConnection.value = if (value) "Connected" else "Disconnected" }
     fun storageError() { mutableConnection.value = "Capture failed — check device storage, then reconnect" }

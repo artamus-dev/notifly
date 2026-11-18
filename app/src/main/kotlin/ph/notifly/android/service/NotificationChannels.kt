@@ -7,6 +7,7 @@ import android.content.Context
 internal enum class NotificationChannelType(val id: String, val title: String, val detail: String, val importance: Int) {
     // Preserve the existing ID and the user's sound/blocking choices.
     DUE("reminders_v2", "Bill and debt reminders", "Bill and debt due dates", NotificationManager.IMPORTANCE_HIGH),
+    CAPTURED("captured_transactions", "Captured transactions", "New transactions awaiting review", NotificationManager.IMPORTANCE_DEFAULT),
     REVIEW("review_reminders", "Review reminders", "Transactions waiting for review", NotificationManager.IMPORTANCE_LOW),
     GOAL("goal_reminders", "Goal reminders", "Payday reminders to set aside money for savings goals", NotificationManager.IMPORTANCE_DEFAULT),
     CAPTURE("capture_alerts", "Capture alerts", "Detected loss of notification access", NotificationManager.IMPORTANCE_DEFAULT),
