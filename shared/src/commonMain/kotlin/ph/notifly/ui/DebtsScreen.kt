@@ -165,6 +165,7 @@ private fun DebtStatus.summaryLine(today: kotlinx.datetime.LocalDate, hidden: Bo
     val base = when {
         debt.billedToCard -> if (paidOff) "Fully billed to card" else
             "${coveredCount()} of ${debt.installmentCount} billed" + (nextDue?.let { " · " + billWords(it.dueOn, today) }.orEmpty())
+        sharedPurchase && overpaidMinor > 0 -> if (hidden) "Owed to them" else "Owed to them · ${money(overpaidMinor)}"
         paidOff -> if (overpaidMinor > 0 && !hidden) "Paid off · overpaid ${money(overpaidMinor)}" else "Paid off"
         debt.kind == DebtKind.INSTALLMENT -> "${coveredCount()} of ${debt.installmentCount} paid" + (nextDue?.let { " · " + dueWords(it.dueOn, today) }.orEmpty())
         else -> "Open balance"
@@ -176,18 +177,20 @@ private fun DebtStatus.summaryLine(today: kotlinx.datetime.LocalDate, hidden: Bo
 @Composable
 private fun DebtRow(status: DebtStatus, today: kotlinx.datetime.LocalDate, hidden: Boolean, animated: Boolean, modifier: Modifier, open: () -> Unit) {
     val debt = status.debt
+    val payable = status.sharedPurchase && status.overpaidMinor > 0
+    val settled = status.paidOff && !payable
     val line = status.summaryLine(today, hidden)
     val overdue = status.overdueDays(today) > 0
     val fraction by animateFloatAsState(status.percentPaid / 100f, if (animated) spring(stiffness = Spring.StiffnessLow) else snap())
     BoxWithConstraints(modifier) {
         val stackAmount = maxWidth < TransactionRowStackWidth
         val amount: @Composable () -> Unit = {
-            Text(money(status.remainingMinor), style = MaterialTheme.typography.titleMedium.tabular(), modifier = hiddenMoneyModifier(hidden))
+            Text(money(if (payable) status.overpaidMinor else status.remainingMinor), style = MaterialTheme.typography.titleMedium.tabular(), modifier = hiddenMoneyModifier(hidden))
         }
         ListItem(
             onClick = open,
             modifier = Modifier.semantics {
-                contentDescription = listOfNotNull(debt.name, if (hidden || status.paidOff) null else "${money(status.remainingMinor)} left", line).joinToString(", ")
+                contentDescription = listOfNotNull(debt.name, if (hidden || settled) null else "${money(if (payable) status.overpaidMinor else status.remainingMinor)} left", line).joinToString(", ")
             },
             leadingContent = { AppIcon(null, debt.counterparty.ifBlank { debt.name }) },
             content = { Text(debt.name, style = MaterialTheme.typography.titleMedium) },
@@ -195,13 +198,13 @@ private fun DebtRow(status: DebtStatus, today: kotlinx.datetime.LocalDate, hidde
                 Column {
                     Text(line, style = MaterialTheme.typography.bodySmall,
                         color = if (overdue) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (stackAmount && !status.paidOff) amount()
+                    if (stackAmount && !settled) amount()
                     LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                         color = MaterialTheme.accents.confirmed, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest, drawStopIndicator = {})
                 }
             },
-            trailingContent = if (status.paidOff || !stackAmount) { {
-                if (status.paidOff) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { StatusMark(confirmed = true) }
+            trailingContent = if (settled || !stackAmount) { {
+                if (settled) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { StatusMark(confirmed = true) }
                 else amount()
             } } else null,
         )
@@ -239,6 +242,7 @@ fun DebtDetailScreen(model: DebtsModel, s: DebtsState, id: Long, animated: Boole
 private fun DebtDetailContent(model: DebtsModel, s: DebtsState, id: Long, animated: Boolean) {
     val status = s.statuses.find { it.debt.id == id }
     var linking by rememberSaveable { mutableStateOf(false) }
+    var returning by rememberSaveable { mutableStateOf(false) }
     var changingCredit by rememberSaveable { mutableStateOf<Long?>(null) }
     if (status == null) {
         if (s.loaded) EmptyState("This debt is gone.", "It may have been deleted.", Modifier.fillMaxSize())
@@ -264,6 +268,9 @@ private fun DebtDetailContent(model: DebtsModel, s: DebtsState, id: Long, animat
                     }
                 }
             }
+            if (status.sharedPurchase && status.overpaidMinor > 0) item {
+                OutlinedButton(onClick = { returning = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Link return to friend") }
+            }
             item { SectionHeader("Payments") }
             if (status.payments.isEmpty()) item {
                 Text("No payments linked yet. Record one, or link a transaction you already have.",
@@ -281,6 +288,7 @@ private fun DebtDetailContent(model: DebtsModel, s: DebtsState, id: Long, animat
         }
     }
     if (linking) LinkSheet(model, s, status, onDismiss = { linking = false })
+    if (returning) LinkSheet(model, s, status, onDismiss = { returning = false }, returning = true)
     // Looked up live, so a payment unlinked or deleted elsewhere closes the dialog instead of editing a stale row.
     status.payments.find { it.id == changingCredit }?.let { t ->
         CreditDialog("Change amount counted", "Save", t, status.counted(t), hidden, onDismiss = { changingCredit = null }) { minor ->
@@ -296,8 +304,8 @@ private fun DebtHero(status: DebtStatus, hidden: Boolean, animated: Boolean) {
     Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
         Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(if (debt.billedToCard) "Left to bill" else if (debt.direction == DebtDirection.I_OWE) "Left to pay" else "Left to collect", style = MaterialTheme.typography.labelLarge)
-            AnimatedMoney(status.remainingMinor.coerceAtLeast(0), hidden, "debt-remaining:${debt.id}", true,
+            Text(if (status.sharedPurchase && status.overpaidMinor > 0) "Owed to them" else if (debt.billedToCard) "Left to bill" else if (debt.direction == DebtDirection.I_OWE) "Left to pay" else "Left to collect", style = MaterialTheme.typography.labelLarge)
+            AnimatedMoney(if (status.sharedPurchase && status.overpaidMinor > 0) status.overpaidMinor else status.remainingMinor.coerceAtLeast(0), hidden, "debt-remaining:${debt.id}", true,
                 style = MaterialTheme.typography.balance,
                 autoSize = TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = MaterialTheme.typography.balance.fontSize),
                 modifier = Modifier.fillMaxWidth())
@@ -306,7 +314,7 @@ private fun DebtHero(status: DebtStatus, hidden: Boolean, animated: Boolean) {
                 color = MaterialTheme.accents.confirmed, trackColor = LocalContentColor.current.copy(alpha = 0.16f), drawStopIndicator = {})
             Text("${if (debt.billedToCard) "Billed" else "Paid"} ${money(status.paidMinor)} of ${money(debt.totalPayableMinor)} · ${status.percentPaid}%",
                 style = MaterialTheme.typography.bodySmall.tabular(), modifier = hiddenMoneyModifier(hidden))
-            if (status.paidOff) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (status.paidOff && !(status.sharedPurchase && status.overpaidMinor > 0)) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatusMark(confirmed = true, size = 16.dp)
                 Text(if (debt.billedToCard) "Fully billed to card" else if (status.overpaidMinor > 0 && !hidden) "Paid off · overpaid ${money(status.overpaidMinor)}" else "Paid off",
                     style = MaterialTheme.typography.bodyMedium)
@@ -435,19 +443,19 @@ private fun ScheduleRow(status: DebtStatus, n: Int, today: kotlinx.datetime.Loca
 
 /** Shows recent suggestions first, with search across all unlinked payment history. */
 @Composable
-private fun LinkSheet(model: DebtsModel, s: DebtsState, status: DebtStatus, onDismiss: () -> Unit) {
+private fun LinkSheet(model: DebtsModel, s: DebtsState, status: DebtStatus, onDismiss: () -> Unit, returning: Boolean = false) {
     val debt = status.debt
-    val type = debt.direction.paymentType
-    val target = status.nextDue?.amountMinor ?: debt.installmentMinor
+    val type = if (returning) TransactionType.EXPENSE else debt.direction.paymentType
+    val target = if (returning) status.overpaidMinor else status.nextDue?.amountMinor ?: debt.installmentMinor
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
     LaunchedEffect(searching) { if (searching) listState.scrollToItem(0) }
     var crediting by rememberSaveable { mutableStateOf<Long?>(null) }
     s.transactions.find { it.id == crediting }?.let { t ->
-        val start = if (status.remainingMinor > 0) minOf(t.amountMinor, status.remainingMinor) else t.amountMinor
+        val start = if (returning) minOf(t.amountMinor, status.overpaidMinor) else if (status.remainingMinor > 0) minOf(t.amountMinor, status.remainingMinor) else t.amountMinor
         CreditDialog("Count toward ${debt.name}", "Link", t, start, s.hideAmounts, onDismiss = { crediting = null }) { minor ->
-            model.link(debt, t, minor.takeIf { it < t.amountMinor }); crediting = null; onDismiss()
+            if (returning) model.linkReturn(debt, t, minor) else model.link(debt, t, minor.takeIf { it < t.amountMinor }); crediting = null; onDismiss()
         }
     }
     val candidates = remember(s.transactions, s.linked, debt, target, s.today) {

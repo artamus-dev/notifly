@@ -35,6 +35,7 @@ interface DebtRepository {
      * @throws IllegalArgumentException if the payment is no longer linked, or [creditedMinor] is not
      * between one centavo and the transaction amount.
      */
+    suspend fun linkSharedReturn(debtId: Long, transactionId: Long, creditedMinor: Long? = null): Long = throw IllegalArgumentException("Returns are unavailable.")
     suspend fun setCredit(transactionId: Long, creditedMinor: Long?)
     /** Removes a payment link; the transaction is untouched. Missing IDs are ignored. */
     suspend fun unlink(transactionId: Long)

@@ -149,21 +149,6 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 
 **Workaround:** Type the server's `https://host:port` address as the server shows it.
 
-### KI-036: Automatic mission matches cannot be excluded individually
-
-- **Status:** Open
-- **Severity:** Low
-- **Area:** ledger
-- **Affects:** missions (unreleased), count and amount targets with automatic expense matching
-- **Found:** 2026-11-06
-- **Tracking:** none yet (follow-up outside transfer-linking scope)
-
-**Symptoms:** Removing an expense's explicit Mission tag does not remove it from a count or amount target when it still matches that mission's account, category, date and minimum. An expense linked to another mission can also match automatically.
-
-**Cause:** `todoProgress` (`shared/src/commonMain/kotlin/ph/notifly/domain/model/Planner.kt`) evaluates automatic expense matching independently of explicit links. There is no stored per-mission exclusion.
-
-**Workaround:** For a payment checklist, use Tick off with explicit transaction links. Count and amount targets can narrow their automatic filters, but cannot exclude one otherwise matching expense. Transfers only count through explicit links, so unlinking a transfer removes its contribution.
-
 ### KI-031: Preference changes made in demo mode apply to your own app
 
 - **Status:** Open
@@ -198,6 +183,40 @@ transaction stays editable so the user can correct the account before confirming
 **Workaround:** Review the account on the transaction. The account editor can change the primary account per linked app; catalog setup also offers an explicit Link existing choice. These controls reduce repeated corrections, but an alert with no account evidence still needs review.
 
 ## Resolved
+
+### KI-036: Automatic mission matches cannot be excluded individually
+
+- **Status:** Resolved in development (0.15.0, issue #198)
+- **Severity:** Low
+- **Area:** ledger
+- **Affects:** missions (unreleased), count and amount targets with automatic expense matching
+- **Found:** 2026-11-06
+- **Tracking:** #198
+
+**Symptoms:** Removing an expense's explicit Mission tag does not remove it from a count or amount target when it still matches that mission's account, category, date and minimum. An expense linked to another mission can also match automatically.
+
+**Cause:** `todoProgress` (`shared/src/commonMain/kotlin/ph/notifly/domain/model/Planner.kt`) evaluates automatic expense matching independently of explicit links. There is no stored per-mission exclusion.
+
+**Workaround:** For a payment checklist, use Tick off with explicit transaction links. Count and amount targets can narrow their automatic filters, but cannot exclude one otherwise matching expense. Transfers only count through explicit links, so unlinking a transfer removes its contribution.
+
+**Resolution:** Mission details can exclude an automatic match and restore it. The saved choice affects only that transaction and mission.
+
+### KI-034: Spending missions count gross purchases, not refunds
+
+- **Status:** Resolved in development (0.15.0, issue #198)
+- **Severity:** Low
+- **Area:** ledger
+- **Affects:** missions (unreleased), tracking missions of type Count transactions or Amount total
+- **Found:** 2026-11-03
+- **Tracking:** #198
+
+**Symptoms:** A `[TEST] ₱15,000 on groceries` mission reaches its total after ₱15,000 of confirmed grocery expenses even if a ₱2,000 grocery refund was recorded as income later in the month.
+
+**Cause:** `todoProgress` (`shared/src/commonMain/kotlin/ph/notifly/domain/model/Planner.kt`) counts confirmed expenses and explicitly linked transfers. Income never counts, so refunds do not subtract from progress. Card payments count only when explicitly linked; their separate fees are excluded.
+
+**Workaround:** Edit the mission's total, or delete the refunded expense instead of recording the refund separately.
+
+**Resolution:** Confirmed linked refunds and shared-expense IOUs revise the net personal cost of the original purchase. Spending missions recalculate their total and minimum from that amount.
 
 ### KI-015: Debt payments on the Bills tab skip the calendar, summary and Paid history
 
@@ -641,21 +660,6 @@ already may, and the category stays archived. Import failures now show inside
 the dialog and name the failing row and reason.
 
 ## Accepted
-
-### KI-034: Spending missions count gross purchases, not refunds
-
-- **Status:** Accepted
-- **Severity:** Low
-- **Area:** ledger
-- **Affects:** missions (unreleased), tracking missions of type Count transactions or Amount total
-- **Found:** 2026-11-03
-- **Tracking:** none
-
-**Symptoms:** A `[TEST] ₱15,000 on groceries` mission reaches its total after ₱15,000 of confirmed grocery expenses even if a ₱2,000 grocery refund was recorded as income later in the month.
-
-**Cause:** `todoProgress` (`shared/src/commonMain/kotlin/ph/notifly/domain/model/Planner.kt`) counts confirmed expenses and explicitly linked transfers. Income never counts, so refunds do not subtract from progress. Card payments count only when explicitly linked; their separate fees are excluded.
-
-**Workaround:** Edit the mission's total, or delete the refunded expense instead of recording the refund separately.
 
 ### KI-030: An allowed SMS or chat app lets other people add fake review items
 

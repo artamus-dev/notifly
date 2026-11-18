@@ -338,10 +338,11 @@ class InsightsModel(repository: TransactionRepository, private val preferences: 
     }
     val categoriesWithBudgets = ledger.observeCategories().map { categories -> categories.filter { it.type == TransactionType.EXPENSE && it.budgetMinor != null }.associate { it.name to it.budgetMinor!! } }
     private val tree = ledger.observeCategories().map(::categoryTree)
-    val state = combine(combine(repository.observeAll(), ledger.observeAccounts(), disbursements, ::Triple), requested,
+    val state = combine(combine(combine(repository.observePersonalSpending(debts), repository.observeAll(), ::Pair), ledger.observeAccounts(), disbursements, ::Triple), requested,
         ledger.observeFinancialConfiguration().combine(preferences.hideAmounts, ::Pair),
         combine(categoriesWithBudgets, budgetData, tree, ::Triple),
-        localToday().combine(preferences.paySchedule, ::Pair)) { (rows, accounts, excluded), request, (config, hide), (categoryBudgets, groupBudgets, tree), (today, schedule) ->
+        localToday().combine(preferences.paySchedule, ::Pair)) { (rowPair, accounts, excluded), request, (config, hide), (categoryBudgets, groupBudgets, tree), (today, schedule) ->
+        val (rows, grossRows) = rowPair
         val parentOf = tree.parentOf
         val zone = TimeZone.currentSystemDefault()
         val counted = rows.filter { it.id !in excluded }
@@ -363,7 +364,7 @@ class InsightsModel(repository: TransactionRepository, private val preferences: 
             yearConfirmed = years.firstOrNull()?.let { yearInsights(counted, it, today, zone, parentOf).confirmed } ?: 0,
             month = monthInsights(counted, today, zone, parentOf), budget = config.monthlyCapMinor,
             pending = rows.count { it.status == TransactionStatus.NEEDS_REVIEW }, categoryBudgets = categoryBudgets, groupBudgets = groupBudgets, parentIds = tree.parentIds, incomeParentIds = tree.incomeParentIds,
-            accounts = accountBalances(accounts, rows), hideAmounts = hide, loaded = true,
+            accounts = accountBalances(accounts, grossRows), hideAmounts = hide, loaded = true,
         )
     }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), InsightsState())
     fun select(range: InsightRange) { requested.value = range }
@@ -385,8 +386,9 @@ class YearModel(repository: TransactionRepository, preferences: AppPreferences, 
         else combine(debts.observeDebts(), debts.observePayments()) { records, links -> records to links }
     private val goalData = if (goals == null) flowOf(emptyList<Goal>() to emptyList<GoalEntry>())
         else combine(goals.observeGoals(), goals.observeEntries(), ::Pair)
-    val state = combine(repository.observeAll(), debtData, preferences.hideAmounts, localToday(),
-        ledger.observeFinancialConfiguration().combine(ledger.observeCategories(), ::Pair).combine(goalData, ::Pair)) { rows, debt, hide, today, (ledgerPair, goalPair) ->
+    val state = combine(combine(repository.observePersonalSpending(debts), repository.observeAll(), ::Pair),
+        combine(debtData, repository.observePurchaseShares(), repository.observePurchaseRefunds(), ::Triple), preferences.hideAmounts, localToday(),
+        ledger.observeFinancialConfiguration().combine(ledger.observeCategories(), ::Pair).combine(goalData, ::Pair)) { (rows, grossRows), (debt, shares, refunds), hide, today, (ledgerPair, goalPair) ->
         val (config, categories) = ledgerPair
         val (goalList, goalEntries) = goalPair
         val zone = TimeZone.currentSystemDefault()
@@ -394,7 +396,8 @@ class YearModel(repository: TransactionRepository, preferences: AppPreferences, 
         val cashRows = rows.filter { it.id !in excluded }
         val insights = yearInsights(cashRows, year, today, zone, categoryTree(categories).parentOf)
         YearState(insights, hide, loaded = true, progress = yearProgress(cashRows, insights, today, zone,
-            config.monthlyCapMinor, debtStatuses(debt.first, debt.second, rows, today), goalList, goalEntries))
+            config.monthlyCapMinor, debtStatuses(debt.first, debt.second, grossRows, today, shares, refunds), goalList, goalEntries,
+            shares, refunds, grossRows))
     }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), YearState())
 }
 
@@ -419,7 +422,7 @@ class CategoryBreakdownModel(repository: TransactionRepository, preferences: App
                              computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
     private val disbursements = disbursementIds(debts)
     private val window = MutableStateFlow(if (start != null && end != null) Triple(start, end, previousStart) else null)
-    val state = combine(combine(repository.observeAll(), disbursements, ::Pair), ledger.observeCategories(), window,
+    val state = combine(combine(repository.observePersonalSpending(debts), disbursements, ::Pair), ledger.observeCategories(), window,
         preferences.hideAmounts, localToday()) { (rows, excluded), categories, requested, hide, today ->
         val parent = categories.find { it.id == categoryId } ?: return@combine CategoryBreakdownState(hideAmounts = hide, loaded = true)
         val (from, to, prev) = requested ?: Triple(today.minus(INSIGHT_WINDOWS.first() - 1, DateTimeUnit.DAY), today, null)
@@ -492,7 +495,7 @@ class BudgetsModel(private val ledger: LedgerRepository, savedState: SavedStateH
                    computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
     /** A reference while setting limits, counted like Stats; null without transactions or while amounts are hidden. */
     val lastMonth: StateFlow<LastMonthSpend?> = if (transactions == null) MutableStateFlow(null) else
-        combine(combine(transactions.observeAll(), disbursementIds(debts), ::Pair), ledger.observeCategories(),
+        combine(combine(transactions.observePersonalSpending(debts), disbursementIds(debts), ::Pair), ledger.observeCategories(),
             preferences?.hideAmounts ?: flowOf(false), localToday()) { (rows, excluded), categories, hidden, today ->
             if (hidden) null else {
                 val lastDay = LocalDate(today.year, today.month, 1).minus(1, DateTimeUnit.DAY)
@@ -626,9 +629,12 @@ class TransactionsModel(private val repository: TransactionRepository, private v
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val bulkBills = (bills?.observeBills() ?: flowOf(emptyList())).guarded()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val storedRows = repository.observeAll()
+    val missionRows = repository.observePersonalSpending(debts, storedRows).flowOn(computeDispatcher).guarded()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val bulkMissions: StateFlow<List<TodoProgress>> = (planner?.let { repo ->
-        combine(repo.observeTodos(), repository.observeAll(), ledger.observeCategories(), localToday { zone }.distinctUntilChanged()) { todos, rows, categories, today ->
-            todos.filterNot { it.endedBy(today) }.map { todoProgress(it, rows, categories, today, zone) }
+        combine(repo.observeTodos(), missionRows, ledger.observeCategories(), localToday { zone }.distinctUntilChanged(), repository.observeMissionExclusions()) { todos, rows, categories, today, exclusions ->
+            todos.filterNot { it.endedBy(today) }.map { todoProgress(it, rows, categories, today, zone, exclusions) }
                 .sortedWith(compareBy<TodoProgress> { it.todo.period }.thenBy { it.todo.title.lowercase() })
         }
     } ?: flowOf(emptyList())).flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -654,7 +660,7 @@ class TransactionsModel(private val repository: TransactionRepository, private v
     private val query = MutableStateFlow("")
     private val appLabels = MutableStateFlow(emptyMap<String, String>())
     // These choices depend on the ledger and app names, not the query or active filters.
-    private val catalog = combine(repository.observeAll(), ledger.observeAccounts(), appLabels, ledger.observeDrafts()) { stored, accounts, labels, drafts ->
+    private val catalog = combine(storedRows, ledger.observeAccounts(), appLabels, ledger.observeDrafts()) { stored, accounts, labels, drafts ->
         val rows = (stored + drafts.map { it.reviewRow() }).sortedWith(compareByDescending<Transaction> { it.occurredAt }.thenByDescending { it.id })
         val names = accounts.associate { it.id to it.name }
         TransactionsState(rows = rows, accountNames = names, accountIcons = accountIcons(accounts),
@@ -813,8 +819,10 @@ class TransactionsModel(private val repository: TransactionRepository, private v
                 val today = Clock.System.now().toLocalDateTime(zone).date
                 require(!todo.endedBy(today)) { "This mission has ended. Choose another mission." }
                 val current = rows.distinctBy { it.id }.map { requireNotNull(repository.byId(it.id)) { "A selected transaction no longer exists. Select again." } }
-                val progress = todoProgress(todo, repository.observeAll().first(), ledger.observeCategories().first(), today, zone)
-                val eligible = current.filter { progress.canAttach(it, zone) }
+                val adjusted = repository.observePersonalSpending(debts).first()
+                val progress = todoProgress(todo, adjusted, ledger.observeCategories().first(), today, zone,
+                    repository.observeMissionExclusions().first())
+                val eligible = current.filter { row -> adjusted.find { it.id == row.id }?.let { progress.canAttach(it, zone) } == true }
                 require(eligible.isNotEmpty()) { "None of the selected transactions can be added to this mission." }
                 eligible.forEach { repository.upsert(it.copy(todoId = todo.id)) }
                 Triple(todo, eligible, current.size - eligible.size)
@@ -931,6 +939,10 @@ data class EditorState(
     val duplicateCandidates: List<Transaction> = emptyList(),
     /** A confirmed member's group review, opened from its details; Back returns to those details. */
     val reviewingDuplicates: Boolean = false,
+    val purchaseTransactions: List<Transaction> = emptyList(),
+    val purchaseRefunds: List<PurchaseRefund> = emptyList(),
+    val purchaseShares: List<PurchaseShare> = emptyList(),
+    val refundForPurchase: Transaction? = null,
 ) {
     private fun fields() = listOf(title, amount, category, type, date, time, accountId, toAccountId, sourceApp, fee, debtId, todoId)
     private val confirmedMember get() = original?.status == TransactionStatus.CONFIRMED
@@ -1007,6 +1019,25 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
     }
     private var initialized = false
     init {
+        if (id > 0 && duplicateId == null) viewModelScope.launch {
+            state.first { it.loaded }
+            combine(repository.observeAll(), repository.observePurchaseRefunds(), repository.observePurchaseShares(),
+                debts?.observePayments() ?: flowOf(emptyList()), debts?.observeDebts() ?: flowOf(emptyList())
+            ) { rows, refunds, shares, payments, debtRows ->
+                val purchase = rows.firstOrNull { it.id == id && it.type == TransactionType.EXPENSE && it.status == TransactionStatus.CONFIRMED }
+                val unavailable = refunds.filter { it.purchaseId != id }.mapTo(mutableSetOf()) { it.refundTransactionId }
+                payments.mapTo(unavailable) { it.transactionId }
+                debtRows.mapNotNullTo(unavailable) { it.disbursementTransactionId }
+                val receipts = if (purchase == null) emptyList() else rows.filter {
+                    it.type == TransactionType.INCOME && it.status == TransactionStatus.CONFIRMED &&
+                        it.currency == purchase.currency && it.id !in unavailable
+                }
+                val sourceId = refunds.firstOrNull { it.refundTransactionId == id }?.purchaseId
+                mutableState.value = state.value.copy(purchaseTransactions = receipts,
+                    purchaseRefunds = refunds.filter { it.purchaseId == id }, purchaseShares = shares.filter { it.purchaseId == id },
+                    refundForPurchase = sourceId?.let { source -> rows.firstOrNull { it.id == source } })
+            }.guarded().collect()
+        }
         var known: Set<Long>? = null
         var found = false
         viewModelScope.launch {
@@ -1180,6 +1211,54 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
             feeError = null, debtId = keptDebt, todoId = todoId.takeIf { type != TransactionType.INCOME },
             accountError = null, toAccountError = null, error = null, titleError = null, amountError = null, dateError = null, timeError = null)
     }
+    fun linkPurchaseRefund(refundId: Long, personalMinor: Long, friendMinor: Long) = updatePurchase { purchase ->
+        repository.linkPurchaseRefund(purchase.id, refundId, personalMinor, friendMinor)
+    }
+
+    fun recordPurchaseRefund(accountId: Long, occurredAt: Instant, personalMinor: Long, friendMinor: Long) = updatePurchase { purchase ->
+        require(personalMinor >= 0 && friendMinor >= 0 && personalMinor <= Long.MAX_VALUE - friendMinor &&
+            personalMinor + friendMinor > 0) { "Enter a valid refund amount." }
+        require(state.value.accounts.any { it.id == accountId && !it.archived }) { "Choose an active receiving account." }
+        repository.atomically {
+            val refund = Transaction(title = "Refund · ${purchase.title}", amountMinor = personalMinor + friendMinor,
+                currency = purchase.currency, type = TransactionType.INCOME, status = TransactionStatus.CONFIRMED,
+                category = "Other", occurredAt = occurredAt, createdAt = Clock.System.now(), sourceApp = null,
+                captureId = null, accountId = accountId)
+            val id = repository.upsert(refund)
+            repository.linkPurchaseRefund(purchase.id, id, personalMinor, friendMinor)
+        }
+    }
+
+    fun unlinkPurchaseRefund(refundId: Long) = updatePurchase {
+        require(state.value.purchaseRefunds.any { it.refundTransactionId == refundId }) { "This refund link has changed." }
+        repository.unlinkPurchaseRefund(refundId)
+    }
+
+    fun sharePurchase(name: String, amountMinor: Long) = updatePurchase { purchase ->
+        require(name.isNotBlank()) { "Enter the name of the person who owes you." }
+        repository.sharePurchase(purchase.id, Debt(name = purchase.title, counterparty = name.trim(),
+            direction = DebtDirection.OWED_TO_ME, kind = DebtKind.OPEN, principalMinor = amountMinor,
+            totalPayableMinor = amountMinor, createdAt = Clock.System.now()))
+    }
+
+    private fun updatePurchase(action: suspend (Transaction) -> Unit) {
+        val s = state.value
+        val purchase = s.original ?: return
+        if (!s.ready || !s.viewing || s.saving || purchase.status != TransactionStatus.CONFIRMED || purchase.type != TransactionType.EXPENSE) return
+        mutableState.value = s.copy(saving = true, error = null)
+        work {
+            try {
+                action(purchase)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IllegalArgumentException) {
+                mutableState.value = state.value.copy(error = e.message ?: "Couldn’t update this purchase.")
+            } finally {
+                mutableState.value = state.value.copy(saving = false)
+            }
+        }
+    }
+
     fun splitTransaction(minor: Long) {
         val s = state.value
         val original = s.original ?: return

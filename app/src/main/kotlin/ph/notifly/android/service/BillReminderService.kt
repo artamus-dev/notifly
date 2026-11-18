@@ -38,6 +38,7 @@ import ph.notifly.domain.source.TransactionSource
 import ph.notifly.ui.RoutineNotificationKind
 import ph.notifly.ui.BACKUP_STALE_DAYS
 import ph.notifly.ui.backupStatus
+import ph.notifly.ui.observePersonalSpending
 import ph.notifly.ui.routineNotification
 import ph.notifly.ui.accountBalances
 import ph.notifly.ui.money
@@ -95,7 +96,7 @@ class BillReminderService : JobService() {
         if ((settings.reviewReminders || settings.budgetAlerts || settings.weeklySummary) &&
             reminderSlotPassed(now, zone, settings.minuteOfDay / 60, settings.minuteOfDay % 60) &&
             preferences.routineNotificationSent.first() != today.toString()) {
-            val rows = transactions.observeAll().first()
+            val rows = transactions.observePersonalSpending(debts).first()
             val disbursements = debts.observeDebts().first().mapNotNull { it.disbursementTransactionId }.toSet()
             val notice = routineNotification(settings, today, zone, rows.filter { it.status == TransactionStatus.NEEDS_REVIEW || it.id !in disbursements },
                 ledger.observeDrafts().first(), ledger.observeCategories().first(), ledger.observeBudgetGroups().first(),

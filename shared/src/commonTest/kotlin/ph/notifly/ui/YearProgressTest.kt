@@ -84,6 +84,32 @@ class YearProgressTest {
             .wins.any { it.title == "Little by little, paid." })
     }
 
+    @Test fun sharedDebtPayoffDatesIncludeRefundsAndSubtractReturns() {
+        val purchase = row("2026-01-01", 1000, id = 1)
+        val payment = row("2026-01-02", 300, TransactionType.INCOME, id = 2)
+        val returned = row("2026-01-03", 100, id = 3)
+        val refund = row("2026-02-01", 200, TransactionType.INCOME, id = 4)
+        val debt = Debt(id = 7, name = "[TEST] shared", direction = DebtDirection.OWED_TO_ME, kind = DebtKind.OPEN,
+            principalMinor = 400, totalPayableMinor = 400, createdAt = purchase.occurredAt)
+        val shares = listOf(PurchaseShare(1, 7, 400))
+        val refunds = listOf(PurchaseRefund(1, 4, 0, 200))
+        val rows = listOf(purchase, payment, returned, refund)
+        val links = listOf(DebtPayment(debtId = 7, transactionId = 2, linkedAt = payment.occurredAt),
+            DebtPayment(debtId = 7, transactionId = 3, linkedAt = returned.occurredAt))
+        val status = debtStatuses(listOf(debt), links, rows, today, shares, refunds).single()
+        assertEquals(LocalDate(2026, 2, 1), debtPaidOffOn(status, zone, shares, refunds, rows))
+    }
+
+    @Test fun largeSharedRefundCanCrossThePayoffThresholdWithoutOverflow() {
+        val payment = row("2026-01-01", Long.MAX_VALUE - 1, TransactionType.INCOME, id = 2)
+        val refund = row("2026-02-01", 2, TransactionType.INCOME, id = 3)
+        val debt = Debt(id = 7, name = "[TEST] shared", direction = DebtDirection.OWED_TO_ME, kind = DebtKind.OPEN,
+            principalMinor = Long.MAX_VALUE, totalPayableMinor = Long.MAX_VALUE, createdAt = payment.occurredAt)
+        val status = DebtStatus(debt, listOf(payment), sharedPurchase = true, refundedMinor = 2)
+        assertEquals(LocalDate(2026, 2, 1), debtPaidOffOn(status, zone, listOf(PurchaseShare(1, 7, Long.MAX_VALUE)),
+            listOf(PurchaseRefund(1, 3, 0, 2)), listOf(payment, refund)))
+    }
+
     @Test fun leapDayComparisonClampsToPreviousFebruaryEnd() {
         val leapDay = LocalDate(2028, 2, 29)
         val rows = listOf(row("2028-02-29", 10), row("2027-02-28", 20, id = 2), row("2027-03-01", 90, id = 3))

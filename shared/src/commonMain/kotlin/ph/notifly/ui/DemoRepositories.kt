@@ -132,7 +132,72 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         category = "Shopping", occurredAt = Clock.System.now(), sourceApp = "GCash", captureId = null, accountId = 1),
 ), private val bills: BillRepository? = null, private val debts: DebtRepository? = null) : TransactionRepository {
     private val rows = MutableStateFlow(initial)
-    private var nextId = rows.value.size + 1L
+    private var nextId = (rows.value.maxOfOrNull { it.id } ?: 0L) + 1L
+    private val refunds = MutableStateFlow(emptyList<PurchaseRefund>())
+    private val shares = MutableStateFlow(emptyList<PurchaseShare>())
+    private val exclusions = MutableStateFlow(emptyList<MissionTransactionExclusion>())
+    internal var planner: PlannerRepository? = null
+    init { (debts as? DemoDebts)?.transactions = this }
+    override fun observePurchaseRefunds() = refunds
+    override fun observePurchaseShares() = shares
+    override fun observeMissionExclusions() = exclusions
+    override suspend fun <T> atomically(block: suspend () -> T): T {
+        val beforeRows = rows.value
+        val beforeRefunds = refunds.value
+        val beforeShares = shares.value
+        val beforeExclusions = exclusions.value
+        val beforeNextId = nextId
+        val beforeDebts = (debts as? DemoDebts)?.snapshot()
+        try { return block() } catch (failure: Throwable) {
+            rows.value = beforeRows
+            refunds.value = beforeRefunds
+            shares.value = beforeShares
+            exclusions.value = beforeExclusions
+            nextId = beforeNextId
+            if (beforeDebts != null) (debts as DemoDebts).restore(beforeDebts)
+            throw failure
+        }
+    }
+    override suspend fun linkPurchaseRefund(purchaseId: Long, refundTransactionId: Long, personalMinor: Long, friendMinor: Long) {
+        val purchase = requireNotNull(byId(purchaseId)) { "Purchase no longer exists." }
+        val receipt = requireNotNull(byId(refundTransactionId)) { "Refund no longer exists." }
+        requireNoSharedPayment(purchaseId)
+        require(purchase.type == TransactionType.EXPENSE && purchase.status == TransactionStatus.CONFIRMED && receipt.type == TransactionType.INCOME && receipt.status == TransactionStatus.CONFIRMED && purchase.currency == receipt.currency) { "Choose a confirmed purchase and confirmed income." }
+        require(personalMinor >= 0 && friendMinor >= 0 && personalMinor <= receipt.amountMinor && friendMinor == receipt.amountMinor - personalMinor) { "Allocate the full refund." }
+        require(refunds.value.none { it.refundTransactionId == refundTransactionId } && debts?.observePayments()?.first().orEmpty().none { it.transactionId == refundTransactionId } && debts?.observeDebts()?.first().orEmpty().none { it.disbursementTransactionId == refundTransactionId }) { "That income is already linked." }
+        val share = shares.value.firstOrNull { it.purchaseId == purchaseId }?.shareMinor ?: 0L
+        val prior = refunds.value.filter { it.purchaseId == purchaseId }
+        require(personalMinor <= prior.fold(purchase.amountMinor - share) { n, r -> n - r.personalMinor } && friendMinor <= prior.fold(share) { n, r -> n - r.friendMinor }) { "Refund exceeds the remaining share of this purchase." }
+        refunds.value += PurchaseRefund(purchaseId, refundTransactionId, personalMinor, friendMinor)
+    }
+    override suspend fun unlinkPurchaseRefund(refundTransactionId: Long) {
+        val refund = refunds.value.firstOrNull { it.refundTransactionId == refundTransactionId } ?: return
+        val share = shares.value.firstOrNull { it.purchaseId == refund.purchaseId }
+        require(refund.friendMinor == 0L || share == null || debts?.observePayments()?.first().orEmpty().none { it.debtId == share.debtId && byId(it.transactionId)?.type == TransactionType.EXPENSE }) { "Unlink return payments first." }
+        refunds.value = refunds.value.filterNot { it.refundTransactionId == refundTransactionId }
+    }
+    override suspend fun sharePurchase(purchaseId: Long, debt: Debt): Long {
+        debt.validate()
+        val purchase = requireNotNull(byId(purchaseId)) { "Purchase no longer exists." }
+        requireNoSharedPayment(purchaseId)
+        require(purchase.type == TransactionType.EXPENSE && purchase.status == TransactionStatus.CONFIRMED) { "Choose a confirmed purchase." }
+        require(debt.id == 0L && debt.direction == DebtDirection.OWED_TO_ME && debt.kind == DebtKind.OPEN && debt.disbursementTransactionId == null && debt.paidBeforeMinor == 0L && debt.principalMinor == debt.totalPayableMinor && debt.feeMinor == 0L) { "Enter a new shared expense debt." }
+        require(shares.value.none { it.purchaseId == purchaseId }) { "This purchase is already shared." }
+        require(debt.principalMinor <= refunds.value.filter { it.purchaseId == purchaseId }.fold(purchase.amountMinor) { n, r -> n - r.personalMinor }) { "Share exceeds the remaining purchase." }
+        val id = requireNotNull(debts) { "Sharing is unavailable." }.save(debt)
+        shares.value += PurchaseShare(purchaseId, id, debt.principalMinor)
+        return id
+    }
+    override suspend fun setMissionExcluded(todoId: Long, transactionId: Long, excluded: Boolean) {
+        if (excluded) {
+            require(byId(transactionId) != null && (planner == null || planner!!.observeTodos().first().any { it.id == todoId })) { "Mission or transaction no longer exists." }
+            if (exclusions.value.none { it.todoId == todoId && it.transactionId == transactionId }) exclusions.value += MissionTransactionExclusion(todoId, transactionId)
+        } else exclusions.value = exclusions.value.filterNot { it.todoId == todoId && it.transactionId == transactionId }
+    }
+    internal fun removeShare(debtId: Long) { shares.value = shares.value.filterNot { it.debtId == debtId } }
+    internal fun isPurchaseAdjustment(id: Long) = shares.value.any { it.purchaseId == id } || refunds.value.any { it.purchaseId == id }
+    private fun requireUnlinked(id: Long) { require(refunds.value.none { it.purchaseId == id || it.refundTransactionId == id } && shares.value.none { it.purchaseId == id }) { "Remove purchase refund and share links first." } }
+    private suspend fun requireNoSharedPayment(id: Long) { require(debts?.observePayments()?.first().orEmpty().none { it.transactionId == id && shares.value.any { share -> share.debtId == it.debtId } }) { "Unlink this shared payment first." } }
     override fun observeAll() = rows
     override fun observeByStatus(status: TransactionStatus) = rows.map { it.filter { t -> t.status == status } }
     override fun observeConfirmedSince(since: Instant, limit: Int) = rows.map { values ->
@@ -142,6 +207,7 @@ class DemoTransactions(initial: List<Transaction> = listOf(
     }
     override suspend fun byId(id: Long) = rows.value.find { it.id == id }
     override suspend fun split(expected: Transaction, minor: Long): Long {
+        requireUnlinked(expected.id)
         require(rows.value.firstOrNull { it.id == expected.id } == expected) { "Transaction changed. Reopen it before splitting." }
         require(bills?.observePayments()?.first().orEmpty().none { it.transactionId == expected.id } &&
             debts?.observePayments()?.first().orEmpty().none { it.transactionId == expected.id } &&
@@ -183,6 +249,10 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         require(transaction.feeMinor >= 0 && transaction.amountMinor <= Long.MAX_VALUE - transaction.feeMinor)
         require(transaction.type == TransactionType.TRANSFER || transaction.feeMinor == 0L)
         val previous = byId(transaction.id)
+        if (previous != null && (previous.type != transaction.type || previous.status != transaction.status || previous.amountMinor != transaction.amountMinor || previous.currency != transaction.currency)) {
+            requireUnlinked(transaction.id)
+            requireNoSharedPayment(transaction.id)
+        }
         require(previous?.status != TransactionStatus.DUPLICATE || transaction.status == TransactionStatus.DUPLICATE) {
             "Choose which duplicate transaction to keep before confirming."
         }
@@ -196,13 +266,16 @@ class DemoTransactions(initial: List<Transaction> = listOf(
             .sortedWith(compareByDescending<Transaction> { it.occurredAt }.thenByDescending { it.createdAt })
         return id
     }
-    override suspend fun delete(id: Long) { rows.value = rows.value.filterNot { it.id == id } }
+    override suspend fun delete(id: Long) { requireUnlinked(id); requireNoSharedPayment(id); rows.value = rows.value.filterNot { it.id == id }; exclusions.value = exclusions.value.filterNot { it.transactionId == id } }
     override suspend fun deleteRecoverably(expected: List<Transaction>): suspend () -> Unit {
         val selected = expected.distinctBy { it.id }
         require(selected.all { it.id > 0 && rows.value.find { row -> row.id == it.id } == it }) {
             "The selection changed. Select the transactions again."
         }
         val ids = selected.map { it.id }.toSet()
+        ids.forEach { requireUnlinked(it); requireNoSharedPayment(it) }
+        val removedExclusions = exclusions.value.filter { it.transactionId in ids }
+        exclusions.value = exclusions.value.filterNot { it.transactionId in ids }
         val groups = selected.associate { it.id to duplicateGroup(it, rows.value) }
         rows.value = rows.value.filterNot { it.id in ids }
         var restored = false
@@ -213,6 +286,7 @@ class DemoTransactions(initial: List<Transaction> = listOf(
                 duplicateGroup(it, current + selected) == groups[it.id]
             }) { "Couldn't restore transactions because related data changed. Review the transactions and try again." }
             rows.value = (current + selected).sortedWith(compareByDescending<Transaction> { it.occurredAt }.thenByDescending { it.createdAt })
+            exclusions.value += removedExclusions
             restored = true
         }
     }
@@ -504,6 +578,23 @@ class DemoBills(rows: List<Transaction> = emptyList()) : BillRepository {
  * an overdue salary loan, a family IOU, money lent out, and one paid off. [rows] supplies linked transactions.
  */
 class DemoDebts(private val rows: List<Transaction> = emptyList()) : DebtRepository {
+    internal data class Snapshot(val debts: List<Debt>, val payments: List<DebtPayment>, val nextDebtId: Long, val nextPaymentId: Long)
+    internal fun snapshot() = Snapshot(debts.value, payments.value, nextDebtId, nextPaymentId)
+    internal fun restore(snapshot: Snapshot) { debts.value = snapshot.debts; payments.value = snapshot.payments; nextDebtId = snapshot.nextDebtId; nextPaymentId = snapshot.nextPaymentId }
+    internal var transactions: DemoTransactions? = null
+    private suspend fun transaction(id: Long) = transactions?.byId(id) ?: rows.find { it.id == id }
+    private suspend fun share(id: Long) = transactions?.observePurchaseShares()?.first().orEmpty().firstOrNull { it.debtId == id }
+    private suspend fun balance(share: PurchaseShare): Long {
+        var remaining = share.shareMinor - transactions?.observePurchaseRefunds()?.first().orEmpty().filter { it.purchaseId == share.purchaseId }.sumOf { it.friendMinor }
+        payments.value.filter { it.debtId == share.debtId }.forEach { payment ->
+            val row = transaction(payment.transactionId)
+            if (row?.status == TransactionStatus.CONFIRMED) {
+                val amount = minOf(payment.creditedMinor ?: row.amountMinor, row.amountMinor)
+                remaining += if (row.type == TransactionType.EXPENSE) amount else -amount
+            }
+        }
+        return remaining
+    }
     private val now = Clock.System.now()
     private val today = now.toLocalDateTime(TimeZone.currentSystemDefault()).date
     private fun row(title: String, status: TransactionStatus = TransactionStatus.CONFIRMED) = rows.find { it.title == title && it.status == status }?.id
@@ -533,6 +624,8 @@ class DemoDebts(private val rows: List<Transaction> = emptyList()) : DebtReposit
     override suspend fun byId(id: Long) = debts.value.find { it.id == id }
     override suspend fun save(debt: Debt): Long {
         debt.validate()
+        val previous = byId(debt.id)
+        if (previous != null && share(debt.id) != null) require(previous.copy(name = debt.name, counterparty = debt.counterparty, note = debt.note, remindedFor = debt.remindedFor) == debt) { "Shared purchase amounts cannot be edited here." }
         val id = debt.id.takeIf { it > 0 } ?: nextDebtId++
         debt.disbursementTransactionId?.let { require(!tied(it, id)) { "That transaction is already tied to a debt." } }
         require(debt.cardAccountId == null || payments.value.none { it.debtId == id }) { "Unlink this debt's payments before billing it to a card." }
@@ -540,30 +633,57 @@ class DemoDebts(private val rows: List<Transaction> = emptyList()) : DebtReposit
         return id
     }
     override suspend fun delete(id: Long) {
+        val share = share(id)
+        if (share != null) {
+            require(payments.value.none { it.debtId == id } && transactions?.observePurchaseRefunds()?.first().orEmpty().filter { it.purchaseId == share.purchaseId }.all { it.friendMinor == 0L }) { "Unlink the shared payments and friend refunds first." }
+            transactions?.removeShare(id)
+        }
         debts.value = debts.value.filterNot { it.id == id }
         payments.value = payments.value.filterNot { it.debtId == id }
     }
     override suspend fun link(debtId: Long, transactionId: Long, creditedMinor: Long?): Long {
         val debt = requireNotNull(byId(debtId)) { "That debt no longer exists." }
+        val row = transaction(transactionId)
         require(debt.cardAccountId == null) { "This plan is billed to a card. Pay the card instead of linking payments." }
-        require(!tied(transactionId)) { "That transaction is already tied to a debt." }
-        val amount = rows.find { it.id == transactionId }?.amountMinor
+        require(!tied(transactionId) && (transactions == null || row?.type == debt.direction.paymentType) && transactions?.observePurchaseRefunds()?.first().orEmpty().none { it.refundTransactionId == transactionId }) { "That transaction is already tied to a debt or has the wrong type." }
+        val amount = row?.amountMinor
         require(creditedMinor == null || (creditedMinor > 0 && (amount == null || creditedMinor <= amount))) {
             "Enter an amount above zero, up to the transaction amount." }
+        share(debtId)?.let { shared ->
+            val purchase = requireNotNull(transaction(shared.purchaseId))
+            val payment = requireNotNull(row) { "That transaction no longer exists." }
+            require(payment.status == TransactionStatus.CONFIRMED && payment.currency == purchase.currency && (creditedMinor ?: payment.amountMinor) <= balance(shared)) { "Payment exceeds the remaining shared amount or is not confirmed." }
+        }
         val id = nextPaymentId++
         payments.value = payments.value + DebtPayment(id, debtId, transactionId, Clock.System.now(), creditedMinor?.takeIf { it != amount })
         return id
     }
     override suspend fun setCredit(transactionId: Long, creditedMinor: Long?) {
         require(payments.value.any { it.transactionId == transactionId }) { "That payment is no longer linked." }
-        val amount = rows.find { it.id == transactionId }?.amountMinor
+        require(share(payments.value.first { it.transactionId == transactionId }.debtId) == null) { "Unlink and relink shared payments to change their amount." }
+        val amount = transaction(transactionId)?.amountMinor
         require(creditedMinor == null || (creditedMinor > 0 && (amount == null || creditedMinor <= amount))) {
             "Enter an amount above zero, up to the transaction amount." }
         payments.value = payments.value.map {
             if (it.transactionId == transactionId) it.copy(creditedMinor = creditedMinor?.takeIf { c -> c != amount }) else it
         }
     }
-    override suspend fun unlink(transactionId: Long) { payments.value = payments.value.filterNot { it.transactionId == transactionId } }
+    override suspend fun linkSharedReturn(debtId: Long, transactionId: Long, creditedMinor: Long?): Long {
+        val shared = requireNotNull(share(debtId)) { "This is not a shared purchase." }
+        val row = requireNotNull(transaction(transactionId)) { "Transaction no longer exists." }
+        val purchase = requireNotNull(transaction(shared.purchaseId)) { "Purchase no longer exists." }
+        require(transactions?.isPurchaseAdjustment(transactionId) != true) { "Remove purchase refund and share links first." }
+        val amount = creditedMinor ?: row.amountMinor
+        require(row.type == TransactionType.EXPENSE && row.status == TransactionStatus.CONFIRMED && row.currency == purchase.currency && !tied(transactionId) && amount in 1..row.amountMinor && amount <= -balance(shared)) { "Choose a confirmed expense up to the amount owed to this person." }
+        val id = nextPaymentId++
+        payments.value += DebtPayment(id, debtId, transactionId, Clock.System.now(), creditedMinor?.takeIf { it < row.amountMinor })
+        return id
+    }
+    override suspend fun unlink(transactionId: Long) {
+        val link = payments.value.firstOrNull { it.transactionId == transactionId }
+        if (link != null && share(link.debtId) != null && transaction(transactionId)?.type == TransactionType.INCOME) require(payments.value.filter { it.debtId == link.debtId }.none { transaction(it.transactionId)?.type == TransactionType.EXPENSE }) { "Unlink return payments first." }
+        payments.value = payments.value.filterNot { it.transactionId == transactionId }
+    }
     override suspend fun markReminded(id: Long, due: LocalDate) { byId(id)?.let { save(it.copy(remindedFor = due)) } }
 }
 

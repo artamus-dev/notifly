@@ -808,7 +808,6 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
     val bulkAccounts by model.bulkAccounts.collectAsState()
     val bulkBills by model.bulkBills.collectAsState()
     val bulkPayments by model.bulkPayments.collectAsState()
-    val missions by model.bulkMissions.collectAsState()
     val zone = TimeZone.currentSystemDefault()
     var missionDialog by rememberSaveable { mutableStateOf(false) }
     var assignmentMenu by remember { mutableStateOf(false) }
@@ -1109,9 +1108,12 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
             }) { Text("Assign bill and confirm") } }, dismissButton = { TextButton(enabled = !batchBusy, onClick = { billDialog = false }) { Text("Cancel") } })
     }
     if (missionDialog) {
+        val missions by model.bulkMissions.collectAsState()
+        val missionRows by model.missionRows.collectAsState()
         var chosenId by rememberSaveable { mutableStateOf<Long?>(null) }
         val chosen = missions.find { it.todo.id == chosenId }
-        val eligible = selectedRows.filter { chosen?.canAttach(it, zone) == true }
+        val adjustedById = missionRows.associateBy { it.id }
+        val eligible = selectedRows.filter { adjustedById[it.id]?.let { adjusted -> chosen?.canAttach(adjusted, zone) } == true }
         AlertDialog(onDismissRequest = { if (!batchBusy) missionDialog = false }, title = { Text("Add to mission") },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.md)) {
                 if (missions.isEmpty()) Text("No current missions. Add one from Missions & notes.")
@@ -1348,11 +1350,17 @@ internal fun DateTimeFields(date: String, time: String, onDate: (String) -> Unit
 
 /** Read-only facts of a confirmed transaction; nothing renders until it loads. */
 @Composable
-private fun TransactionDetails(s: EditorState, appLabels: Map<String, String>, modifier: Modifier, duplicate: () -> Unit,
+private fun TransactionDetails(s: EditorState, model: EditorModel, appLabels: Map<String, String>, modifier: Modifier, duplicate: () -> Unit,
                                split: () -> Unit, reviewDuplicates: () -> Unit, delete: () -> Unit) {
     val t = s.original ?: return
     val local = t.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault())
     fun accountName(id: Long?) = s.accounts.find { it.id == id }?.name.orEmpty()
+    var unlinkRefund by rememberSaveable(t.id) { mutableStateOf<Long?>(null) }
+    unlinkRefund?.let { refundId -> AlertDialog(onDismissRequest = { unlinkRefund = null },
+        title = { Text("Unlink refund?") },
+        text = { Text("The receipt stays in your transactions and will count as income again.") },
+        confirmButton = { TextButton(onClick = { model.unlinkPurchaseRefund(refundId); unlinkRefund = null }) { Text("Unlink") } },
+        dismissButton = { TextButton(onClick = { unlinkRefund = null }) { Text("Cancel") } }) }
     LazyColumn(modifier.padding(horizontal = Space.lg), contentPadding = PaddingValues(vertical = Space.lg)) {
         item {
             Fact("Type", t.type.name.lowercase().replaceFirstChar { it.uppercase() }, false, false)
@@ -1371,6 +1379,27 @@ private fun TransactionDetails(s: EditorState, appLabels: Map<String, String>, m
             Fact("Date", "${shortDate(local.date)}, ${local.date.year}", false, false)
             Fact("Time", formatTime(s.time, is24HourClock()), false, false)
             Fact("Source", t.sourceApp?.let { appLabels[it] ?: it } ?: "Manual", false, false)
+            if (t.type == TransactionType.EXPENSE) {
+                val shared = s.purchaseShares.firstOrNull()
+                val friendRemaining = s.purchaseRefunds.fold(shared?.shareMinor ?: 0L) { n, r -> n - r.friendMinor }
+                val personalRemaining = s.purchaseRefunds.fold(t.amountMinor - (shared?.shareMinor ?: 0L)) { n, r -> n - r.personalMinor }
+                if (shared != null || s.purchaseRefunds.isNotEmpty()) Fact("Net personal spending", money(personalRemaining), true, false)
+                shared?.let { share ->
+                    val person = s.debts.find { it.id == share.debtId }?.counterparty.orEmpty()
+                    Fact("Shared expense", listOf(person, money(share.shareMinor)).filter { it.isNotBlank() }.joinToString(" · "), true, false)
+                }
+                s.purchaseRefunds.filter { it.purchaseId == t.id }.forEach { refund ->
+                    val receipt = s.purchaseTransactions.firstOrNull { it.id == refund.refundTransactionId }
+                    Fact("Refund", "${money(refund.personalMinor + refund.friendMinor)} · Your share ${money(refund.personalMinor)} · Friend's share ${money(refund.friendMinor)}", true, false)
+                    receipt?.let { Fact("Received", "${accountName(it.accountId)} · ${it.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault()).date}", false, false) }
+                    TextButton(onClick = { unlinkRefund = refund.refundTransactionId }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Unlink refund") }
+                }
+                s.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                PurchaseActions(t, s.purchaseTransactions, s.accounts,
+                    s.purchaseRefunds.map { it.refundTransactionId }.toSet(), shared != null, personalRemaining, friendRemaining,
+                    model::linkPurchaseRefund, model::sharePurchase, model::recordPurchaseRefund)
+            }
+            s.refundForPurchase?.let { Fact("Refund for", it.title, false, false) }
             t.identifiers.orEmpty().forEach { Fact("${it.type.label} ID", it.value, false, false) }
             s.sourceText?.let {
                 Text("Source notification (device only): $it", style = MaterialTheme.typography.bodySmall,
@@ -1505,7 +1534,7 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
             Button(onClick = model::startEditing, enabled = s.original != null, modifier = WideButton) {
                 Text(if (s.type == TransactionType.TRANSFER) "Edit transfer" else "Edit transaction")
             }
-        }) { contentModifier -> TransactionDetails(s, appLabels, contentModifier, { s.original?.let { model.navigate("duplicate/${it.id}") } },
+        }) { contentModifier -> TransactionDetails(s, model, appLabels, contentModifier, { s.original?.let { model.navigate("duplicate/${it.id}") } },
             split = { split = true }, reviewDuplicates = { model.reviewDuplicates(true) }) { delete = true } }
     } else StickyActionScaffold(actions = {
             // Confirming is the one moment money starts to count, so it takes the confirmed tick's color.
