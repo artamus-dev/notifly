@@ -58,11 +58,12 @@ internal fun BudgetPeriodSheet(model: BudgetsModel, current: BudgetPeriod, paySc
     val request = PeriodRequest(period, convert, startFresh).takeUnless { unchanged }
     LaunchedEffect(request) { model.requestPeriod(request) }
     DisposableEffect(Unit) { onDispose { model.requestPeriod(null) } }
-    val plan by model.periodPreview.collectAsState()
+    val plan = model.periodPreview.collectAsState().value?.takeIf { it.request == request }
     val busy by model.busy.collectAsState()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
-    FoldAwareBottomSheet(onDismissRequest = onDismiss) {
+    // The preview and confirm button sit below the fold, so the sheet opens fully like the filter sheet.
+    FoldAwareBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(start = Space.lg, end = Space.lg, bottom = Space.xl),
             verticalArrangement = Arrangement.spacedBy(Space.lg)) {
             Text("Budget period", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
@@ -92,7 +93,7 @@ internal fun BudgetPeriodSheet(model: BudgetsModel, current: BudgetPeriod, paySc
                 SettingsRow("Convert limits", "Keep the same yearly amount at the new length", checked = convert, onCheckedChange = { convert = it })
                 SettingsRow("Start fresh", "Drop all carry-over", checked = startFresh, onCheckedChange = { startFresh = it })
             }
-            plan?.takeIf { request != null }?.let { p ->
+            plan?.let { p ->
                 Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                     Text("New period · ${periodRange(p.current)}", style = MaterialTheme.typography.titleSmall.tabular())
                     p.rows.forEach { row ->
@@ -111,7 +112,7 @@ internal fun BudgetPeriodSheet(model: BudgetsModel, current: BudgetPeriod, paySc
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onDismiss) { Text("Cancel") }
-                Button(onClick = { request?.let { model.changePeriod(it); onDismiss() } }, enabled = plan != null && request != null && !busy) {
+                Button(onClick = { request?.let { model.changePeriod(it); onDismiss() } }, enabled = plan != null && !busy) {
                     Text("Change budget period")
                 }
             }

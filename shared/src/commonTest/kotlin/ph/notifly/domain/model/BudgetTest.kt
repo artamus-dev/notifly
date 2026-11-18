@@ -3,6 +3,7 @@ package ph.notifly.domain.model
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 private fun d(text: String) = LocalDate.parse(text)
@@ -90,9 +91,9 @@ class BudgetTest {
     @Test
     fun periodsInFourYears() {
         val from = d("2026-01-01")
-        assertEquals(48, monthly.periodsInFourYears(from))
-        assertTrue(budgetSchedule(BudgetCadence.FORTNIGHTLY, from, null).periodsInFourYears(from) in 104..105)
-        assertTrue(budgetSchedule(BudgetCadence.WEEKLY, from, null).periodsInFourYears(from) in 208..209)
+        assertEquals(48, monthly.periodsInFourYears())
+        assertTrue(budgetSchedule(BudgetCadence.FORTNIGHTLY, from, null).periodsInFourYears() == 104)
+        assertTrue(budgetSchedule(BudgetCadence.WEEKLY, from, null).periodsInFourYears() == 208)
     }
 
     @Test
@@ -102,5 +103,12 @@ class BudgetTest {
         assertEquals(1L, convertLimit(1, 48, 209))
         assertEquals(12_345L, convertLimit(12_345, 48, 48))
         assertEquals(0L, convertLimit(0, 48, 209))
+    }
+
+    @Test
+    fun convertLimitRefusesOverflowAndCountsIgnorePhase() {
+        assertFailsWith<IllegalArgumentException> { convertLimit(Long.MAX_VALUE, 209, 48) }
+        assertEquals(budgetSchedule(BudgetCadence.WEEKLY, d("2026-01-05"), null).periodsInFourYears(),
+            budgetSchedule(BudgetCadence.WEEKLY, d("2026-01-08"), null).periodsInFourYears())
     }
 }

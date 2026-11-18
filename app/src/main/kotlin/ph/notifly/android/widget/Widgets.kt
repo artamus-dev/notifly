@@ -82,6 +82,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -539,15 +540,13 @@ class BudgetWidget : GlanceAppWidget(), KoinComponent {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val base = combine(transactions.observePersonalSpending(debts), ledger.observeDrafts(), preferences.paySchedule, looks(preferences), ::BudgetData)
-        val inputs = combine(transactions.observePersonalSpending(debts), ledger.observeCategories(), ledger.observeBudgetGroups(),
-            ledger.observeFinancialConfiguration(), debts.observeDebts()) { rows, categories, groups, config, owed ->
+        // Reuses base's rows so the widget subscribes to spending once.
+        val data = combine(base, ledger.observeCategories(), ledger.observeBudgetGroups(), ledger.observeFinancialConfiguration(),
+            combine(debts.observeDebts(), todayFlow(), ::Pair)) { b, categories, groups, config, (owed, today) ->
             val disbursements = owed.mapNotNull { it.disbursementTransactionId }.toSet()
-            val spendable = rows.filter { it.status == TransactionStatus.NEEDS_REVIEW || it.id !in disbursements }
-            val compute: (PaySchedule?, LocalDate) -> BudgetProgress = { pay, today -> budgetProgress(spendable, categories, groups, config, pay, today, zone()) }
-            compute
-        }
-        val progress = combine(inputs, preferences.paySchedule, todayFlow()) { compute, pay, today -> compute(pay, today) }
-        val data = combine(base, progress) { b, p -> b.copy(progress = p) }
+            val spendable = b.rows.filter { it.status == TransactionStatus.NEEDS_REVIEW || it.id !in disbursements }
+            b.copy(progress = budgetProgress(spendable, categories, groups, config, b.paySchedule, today, zone()))
+        }.flowOn(Dispatchers.Default)
         val seed = data.first()
         val setup = Intent(context, BudgetWidgetSetupActivity::class.java)
             .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, GlanceAppWidgetManager(context).getAppWidgetId(id))

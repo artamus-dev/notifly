@@ -409,7 +409,7 @@ class YearModel(repository: TransactionRepository, preferences: AppPreferences, 
         val cashRows = rows.filter { it.id !in excluded }
         val monthlyCap = config.monthlyCapMinor?.let { cap ->
             if (config.period.cadence == BudgetCadence.MONTHLY) cap
-            else convertLimit(cap, config.period.schedule(paySchedule).periodsInFourYears(today), 48)
+            else convertLimit(cap, config.period.schedule(paySchedule).periodsInFourYears(), 48)
         }
         val insights = yearInsights(cashRows, year, today, zone, categoryTree(categories).parentOf)
         YearState(insights, hide, loaded = true, progress = yearProgress(cashRows, insights, today, zone,
@@ -497,14 +497,16 @@ class PayScheduleModel(private val preferences: AppPreferences, private val ledg
         val ledger = ledger ?: return false
         val config = ledger.observeFinancialConfiguration().first()
         if (config.period.cadence != BudgetCadence.PAY_SCHEDULE) return false
+        val oldSchedule = preferences.paySchedule.first()
+        // Re-saving the same schedule must not move rollover starts, or corrections to past periods stop counting.
+        if (!fallBackToMonthly && newSchedule == oldSchedule) return true
         val excluded = disbursementIds(debts).first()
         val rows = transactions?.observePersonalSpending(debts)?.first().orEmpty().filter { it.id !in excluded }
         val categories = ledger.observeCategories().first()
         val groups = ledger.observeBudgetGroups().first()
         val today = localToday().first()
-        val oldSchedule = preferences.paySchedule.first()
-        val oldProgress = budgetProgress(rows, categories, groups, config, oldSchedule, today, TimeZone.currentSystemDefault())
-        val plan = planPeriodChange(config, categories, groups, oldProgress, config.period.schedule(oldSchedule),
+        val plan = planPeriodChange(config, categories, groups,
+            { cut -> budgetProgress(rows, categories, groups, config, oldSchedule, today, TimeZone.currentSystemDefault(), cut) }, config.period.schedule(oldSchedule),
             if (fallBackToMonthly) BudgetPeriod() else config.period, newSchedule, today, convert = false, startFresh = false)
         ledger.saveBudgetPlan(plan.config, plan.budgets, plan.groups, plan.rollovers)
         return true
@@ -532,8 +534,8 @@ data class LastMonthSpend(val total: Long, val categories: Map<String, Long>, va
 data class PeriodRequest(val period: BudgetPeriod, val convert: Boolean = true, val startFresh: Boolean = false)
 private class PlanInputs(val rows: List<Transaction>, val categories: List<Category>, val groups: List<BudgetGroup>,
                          val config: FinancialConfiguration, val paySchedule: PaySchedule?, val today: LocalDate)
-private fun PlanInputs.progress() = budgetProgress(rows, categories, groups, config, paySchedule, today, TimeZone.currentSystemDefault())
-private fun PlanInputs.periodPlan(r: PeriodRequest) = planPeriodChange(config, categories, groups, progress(), config.period.schedule(paySchedule),
+private fun PlanInputs.progress(cut: LocalDate? = null) = budgetProgress(rows, categories, groups, config, paySchedule, today, TimeZone.currentSystemDefault(), cut)
+private fun PlanInputs.periodPlan(r: PeriodRequest) = planPeriodChange(config, categories, groups, { progress(it) }, config.period.schedule(paySchedule),
     r.period, paySchedule, today, r.convert, r.startFresh)
 class BudgetsModel(private val ledger: LedgerRepository, savedState: SavedStateHandle? = null,
                    private val transactions: TransactionRepository? = null, private val debts: DebtRepository? = null,
@@ -565,7 +567,7 @@ class BudgetsModel(private val ledger: LedgerRepository, savedState: SavedStateH
     fun requestPeriod(request: PeriodRequest?) { periodRequest.value = request }
     /** What changing the period would store, for review before [changePeriod]; null without a request or transactions. */
     val periodPreview: StateFlow<PeriodPlan?> = if (inputs == null) MutableStateFlow(null) else
-        combine(inputs, periodRequest) { i, r -> r?.let { i.periodPlan(it) } }
+        combine(inputs, periodRequest) { i, r -> r?.let { i.periodPlan(it).copy(request = it) } }
             .flowOn(computeDispatcher).catch { emit(null) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     private val mutableBusy = MutableStateFlow(false)
     val busy = mutableBusy.asStateFlow()
@@ -683,20 +685,23 @@ internal fun planBudgetSave(
 }
 
 data class PeriodPlanRow(val name: String, val oldLimitMinor: Long, val newLimitMinor: Long, val carryMinor: Long)
+/** [request] is the sheet selection this plan answers, so a stale preview can't be confirmed. */
 data class PeriodPlan(val config: FinancialConfiguration, val budgets: Map<Long, Long?>, val groups: List<BudgetGroup>,
-                      val rollovers: Map<Long, Rollover>, val current: PayPeriod, val rows: List<PeriodPlanRow>)
+                      val rollovers: Map<Long, Rollover>, val current: PayPeriod, val rows: List<PeriodPlanRow>,
+                      val request: PeriodRequest? = null)
 
 /** Moves every budget to [newPeriod], optionally converting limits so the yearly amount stays the same; carry-over restarts from the new period. */
 internal fun planPeriodChange(
-    config: FinancialConfiguration, categories: List<Category>, groups: List<BudgetGroup>, oldProgress: BudgetProgress,
+    config: FinancialConfiguration, categories: List<Category>, groups: List<BudgetGroup>, progressAt: (carryCutoff: LocalDate) -> BudgetProgress,
     oldSchedule: PaySchedule, newPeriod: BudgetPeriod, newPaySchedule: PaySchedule?, today: LocalDate,
     convert: Boolean, startFresh: Boolean,
 ): PeriodPlan {
     val newSchedule = newPeriod.schedule(newPaySchedule)
     val current = newSchedule.periodOn(today)
     val start = current.start
-    val from = oldSchedule.periodsInFourYears(today)
-    val to = newSchedule.periodsInFourYears(today)
+    val oldProgress = progressAt(start)
+    val from = oldSchedule.periodsInFourYears()
+    val to = newSchedule.periodsInFourYears()
     fun conv(x: Long) = if (convert) convertLimit(x, from, to) else x
 
     val budgeted = categories.filter { it.type == TransactionType.EXPENSE && it.parentId == null && it.budgetMinor != null }

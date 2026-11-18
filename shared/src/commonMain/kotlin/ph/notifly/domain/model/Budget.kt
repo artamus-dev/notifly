@@ -1,8 +1,6 @@
 package ph.notifly.domain.model
 
-import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.plus
 
 enum class BudgetCadence { WEEKLY, FORTNIGHTLY, MONTHLY, PAY_SCHEDULE }
 
@@ -65,9 +63,11 @@ fun Rollover.carryInto(
 fun Rollover.frozen(carryMinor: Long, policy: RolloverPolicy, currentStart: LocalDate): Rollover =
     if (policy == RolloverPolicy.RESET) Rollover() else Rollover(policy, currentStart, policy.normalize(carryMinor))
 
-/** Four years smooth out 52/53-week years and leap days. */
-fun PaySchedule.periodsInFourYears(from: LocalDate): Int =
-    paydays(from, from.plus(1460, DateTimeUnit.DAY)).size.coerceAtLeast(1)
+/** Periods in four years (1,461 days), independent of phase so moving only the start day never rescales a limit. */
+fun PaySchedule.periodsInFourYears(): Int = when (this) {
+    is PaySchedule.EveryWeeks -> 1461 / (7 * weeks)
+    is PaySchedule.MonthDays -> 48 * days.distinct().size
+}
 
 /** The same yearly amount spread over a different period count, rounded half up, at least 1 for a positive limit. */
 fun convertLimit(limitMinor: Long, fromPeriods: Int, toPeriods: Int): Long {
@@ -76,16 +76,17 @@ fun convertLimit(limitMinor: Long, fromPeriods: Int, toPeriods: Int): Long {
     val from = fromPeriods.toLong()
     val q = limitMinor / to
     val r = limitMinor % to
+    require(q <= (Long.MAX_VALUE - to) / from) { "Budget limits are too large to convert." }
     val converted = q * from + (r * from + to / 2) / to
     return if (limitMinor > 0) maxOf(1L, converted) else converted
 }
 
-private fun satAdd(a: Long, b: Long): Long {
+internal fun satAdd(a: Long, b: Long): Long {
     val sum = a + b
     return if (((a xor sum) and (b xor sum)) < 0) (if (a < 0) Long.MIN_VALUE else Long.MAX_VALUE) else sum
 }
 
-private fun satSub(a: Long, b: Long): Long {
+internal fun satSub(a: Long, b: Long): Long {
     val diff = a - b
     return if (((a xor b) and (a xor diff)) < 0) (if (a < 0) Long.MIN_VALUE else Long.MAX_VALUE) else diff
 }

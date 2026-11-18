@@ -238,15 +238,15 @@ class BudgetsModelTest {
 
     private fun periodPlan(
         config: FinancialConfiguration, cats: List<Category>, groups: List<BudgetGroup> = emptyList(), convert: Boolean, startFresh: Boolean = false,
-    ) = planPeriodChange(config, cats, groups, progress(config, cats, groups), config.period.schedule(null), weekly, null, today, convert, startFresh)
+    ) = planPeriodChange(config, cats, groups, { cut -> budgetProgress(emptyList(), cats, groups, config, null, today, TimeZone.UTC, cut) }, config.period.schedule(null), weekly, null, today, convert, startFresh)
 
     @Test fun periodChangeConvertsCapIncomeAndFixedLimitsButKeepsPercentages() {
         val config = FinancialConfiguration(monthlyCapMinor = 100_000, plannedIncomeMinor = 200_000)
         val cats = listOf(cat(1, "Food", 10_000), cat(3, "Transport", 2_000))
         val fixed = BudgetGroup(id = 10, name = "Fixed", fixedLimitMinor = 30_000, categoryIds = setOf(3))
         val percent = BudgetGroup(id = 11, name = "Percent", incomeBasisPoints = 2_000)
-        val from = config.period.schedule(null).periodsInFourYears(today)
-        val to = weekly.schedule(null).periodsInFourYears(today)
+        val from = config.period.schedule(null).periodsInFourYears()
+        val to = weekly.schedule(null).periodsInFourYears()
         val plan = periodPlan(config, cats, listOf(fixed, percent), convert = true)
         assertEquals(weekly, plan.config.period)
         assertEquals(weekly.schedule(null).periodOn(today), plan.current)
@@ -278,9 +278,20 @@ class BudgetsModelTest {
         assertEquals(Rollover(RolloverPolicy.BOTH, newStart, 0), fresh.config.capRollover)
     }
 
+    @Test fun periodChangeFreezesOnlyOldPeriodsEndedByTheNewStart() {
+        // Weekly to monthly on Sep 26: spending in the Sep weeks belongs to the new September period, not to carry-over.
+        val config = FinancialConfiguration(monthlyCapMinor = 1_000, period = weekly,
+            capRollover = Rollover(RolloverPolicy.SURPLUS, LocalDate(2026, 8, 3), 0))
+        val rows = listOf(spend("2026-09-08", 500))
+        val plan = planPeriodChange(config, emptyList(), emptyList(),
+            { cut -> budgetProgress(rows, emptyList(), emptyList(), config, null, today, TimeZone.UTC, cut) },
+            weekly.schedule(null), BudgetPeriod(), null, today, convert = false, startFresh = false)
+        assertEquals(Rollover(RolloverPolicy.SURPLUS, LocalDate(2026, 9, 1), 4_000), plan.config.capRollover)
+    }
+
     @Test fun periodChangeRaisesCapSoRoundedAllocationsStillFit() {
-        val from = FinancialConfiguration().period.schedule(null).periodsInFourYears(today)
-        val to = weekly.schedule(null).periodsInFourYears(today)
+        val from = FinancialConfiguration().period.schedule(null).periodsInFourYears()
+        val to = weekly.schedule(null).periodsInFourYears()
         val limit = assertNotNull((1L..1_000L).firstOrNull { 10 * convertLimit(it, from, to) > convertLimit(10 * it, from, to) })
         val cats = (1L..10L).map { cat(it, "C$it", limit) }
         val plan = periodPlan(FinancialConfiguration(monthlyCapMinor = 10 * limit), cats, convert = true)
@@ -293,8 +304,8 @@ class BudgetsModelTest {
         val config = FinancialConfiguration(monthlyCapMinor = 100_000)
         val cats = listOf(cat(1, "Food", 10_000))
         val group = BudgetGroup(id = 10, name = "Essentials", fixedLimitMinor = 30_000, categoryIds = emptySet())
-        val from = config.period.schedule(null).periodsInFourYears(today)
-        val to = weekly.schedule(null).periodsInFourYears(today)
+        val from = config.period.schedule(null).periodsInFourYears()
+        val to = weekly.schedule(null).periodsInFourYears()
         val rows = periodPlan(config, cats, listOf(group), convert = true).rows
         assertEquals(listOf("Overall cap", "Food", "Essentials"), rows.map { it.name })
         assertEquals(listOf(100_000L, 10_000L, 30_000L), rows.map { it.oldLimitMinor })

@@ -15,10 +15,11 @@ import ph.notifly.domain.model.carryInto
 import ph.notifly.domain.model.frozen
 import ph.notifly.domain.model.Transaction
 import ph.notifly.domain.model.periodOn
+import ph.notifly.domain.model.satAdd
 
 /** One budget this period: [effectiveMinor] is the effective limit (see GLOSSARY.md), the limit plus carry-over. */
 data class BudgetStanding(val limitMinor: Long, val carryMinor: Long, val spentMinor: Long) {
-    val effectiveMinor: Long get() = limitMinor + carryMinor
+    val effectiveMinor: Long get() = satAdd(limitMinor, carryMinor)
 }
 
 data class BudgetProgress(
@@ -60,11 +61,14 @@ fun budgetProgress(
     paySchedule: PaySchedule?,
     today: LocalDate,
     zone: TimeZone,
+    carryCutoff: LocalDate? = null,
 ): BudgetProgress {
     val schedule = config.period.schedule(paySchedule)
     val period = schedule.periodOn(today)
     val parentOf = categoryTree(categories).parentOf
     val spend = periodInsights(rows, period.start, period.next, today, zone, parentOf)
+    // A period change freezes only old periods ended by the new period's start; later ones are counted in the new period.
+    val cut = minOf(period.start, carryCutoff ?: period.start)
 
     val budgeted = categories.filter { it.type == TransactionType.EXPENSE && it.parentId == null && it.budgetMinor != null }
     val namesById = categories.associate { it.id to it.name }
@@ -75,7 +79,7 @@ fun budgetProgress(
     var total = NO_SPEND
     var byName = emptyMap<String, DailySpend>()
     if (earliest != null) {
-        val dated = rows.confirmedByDate(zone).filter { (date, t) -> t.type == TransactionType.EXPENSE && date >= earliest && date < period.start }
+        val dated = rows.confirmedByDate(zone).filter { (date, t) -> t.type == TransactionType.EXPENSE && date >= earliest && date < cut }
         fun series(entries: List<Pair<LocalDate, Transaction>>) =
             DailySpend(entries.groupBy({ it.first.toEpochDays() }, { it.second.amountMinor }).mapValues { it.value.sum() })
         total = series(dated)
@@ -83,7 +87,7 @@ fun budgetProgress(
     }
 
     fun standing(limit: Long, rollover: Rollover, spent: Long, between: (LocalDate, LocalDate) -> Long) =
-        BudgetStanding(limit, rollover.carryInto(period.start, limit, schedule, between), spent)
+        BudgetStanding(limit, rollover.carryInto(cut, limit, schedule, between), spent)
 
     return BudgetProgress(
         period = period,
