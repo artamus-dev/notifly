@@ -113,9 +113,10 @@ data class TodoProgress(
     val window: ClosedRange<LocalDate>,
     val counted: List<Transaction> = emptyList(),
     val pending: List<Transaction> = emptyList(),
+    val excludedIds: Set<Long> = emptySet(),
 ) {
     val countDone: Int get() = counted.size
-    internal val listedIds: Set<Long> by lazy { (counted.asSequence() + pending.asSequence()).map { it.id }.toSet() }
+    internal val listedIds: Set<Long> by lazy { (counted.asSequence() + pending.asSequence()).map { it.id }.toSet() + excludedIds }
     val countPending: Int get() = pending.size
     val doneMinor: Long get() = counted.sumOf { it.amountMinor }
     val pendingMinor: Long get() = pending.sumOf { it.amountMinor }
@@ -163,13 +164,15 @@ fun scaledShare(part: Long, whole: Long, scale: Int): Int {
  * and above the minimum; a tick-off to-do counts only tagged rows. Transfers never match automatically; income never counts.
  */
 fun todoProgress(todo: Todo, transactions: List<Transaction>, categories: List<Category>, today: LocalDate,
-                 zone: TimeZone): TodoProgress {
+                 zone: TimeZone, exclusions: List<MissionTransactionExclusion> = emptyList()): TodoProgress {
     val window = todo.windowOn(today)
     val scope = todo.categoryScope(categories)
     val names = scope?.let { ids -> categories.filter { it.id in ids && it.type == TransactionType.EXPENSE }.map { it.name.lowercase() }.toSet() }.orEmpty()
+    val excluded = exclusions.filter { it.todoId == todo.id }.map { it.transactionId }.toSet()
     val matches = transactions.filter { t ->
         val tagged = todo.id != 0L && t.todoId == todo.id
-        (t.type == TransactionType.EXPENSE || tagged && t.type == TransactionType.TRANSFER) &&
+        t.id !in excluded && t.amountMinor > 0 &&
+            (t.type == TransactionType.EXPENSE || tagged && t.type == TransactionType.TRANSFER) &&
             t.occurredAt.toLocalDateTime(zone).date in window &&
             (tagged || todo.kind != TodoKind.CHECK && (todo.accountId == null || t.accountId == todo.accountId) &&
                 (scope == null || t.inCategories(scope, names))) &&
@@ -177,7 +180,7 @@ fun todoProgress(todo: Todo, transactions: List<Transaction>, categories: List<C
     }.sortedByDescending { it.occurredAt }
     return TodoProgress(todo, window,
         counted = matches.filter { it.status == TransactionStatus.CONFIRMED },
-        pending = matches.filter { it.status == TransactionStatus.NEEDS_REVIEW })
+        pending = matches.filter { it.status == TransactionStatus.NEEDS_REVIEW }, excludedIds = excluded)
 }
 
 const val NOTE_TITLE_MAX = 80

@@ -9,11 +9,16 @@ import androidx.room.useWriterConnection
 import androidx.room.Transactor.SQLiteTransactionType
 import ph.notifly.data.local.AppDatabase
 import ph.notifly.domain.repository.LedgerRepository
+import ph.notifly.data.local.PurchaseShareEntity
+import ph.notifly.data.local.PendingChangeEntity
 import ph.notifly.data.local.TransactionDao
 import ph.notifly.data.local.BillDao
 import ph.notifly.data.local.toDomain
 import ph.notifly.data.local.toEntity
 import ph.notifly.data.local.encodeIdentifiers
+import ph.notifly.domain.model.Debt
+import ph.notifly.domain.model.DebtDirection
+import ph.notifly.domain.model.DebtKind
 import ph.notifly.domain.model.Transaction
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.repository.TransactionRepository
@@ -24,6 +29,28 @@ class TransactionRepositoryImpl(
     private val bills: BillDao? = null,
     private val database: AppDatabase? = null,
 ) : TransactionRepository {
+
+    override fun observePurchaseRefunds() = dao.observePurchaseRefunds().map { rows -> rows.map { it.toDomain() } }
+    override fun observePurchaseShares() = dao.observePurchaseShares().map { rows -> rows.map { it.toDomain() } }
+    override fun observeMissionExclusions() = dao.observeMissionExclusions().map { rows -> rows.map { it.toDomain() } }
+    override suspend fun linkPurchaseRefund(purchaseId: Long, refundTransactionId: Long, personalMinor: Long, friendMinor: Long) =
+        dao.linkPurchaseRefund(purchaseId, refundTransactionId, personalMinor, friendMinor)
+    override suspend fun unlinkPurchaseRefund(refundTransactionId: Long) = dao.removeRefund(refundTransactionId)
+    override suspend fun setMissionExcluded(todoId: Long, transactionId: Long, excluded: Boolean) = dao.setMissionExcluded(todoId, transactionId, excluded)
+    override suspend fun sharePurchase(purchaseId: Long, debt: Debt): Long = atomically {
+        debt.validate()
+        val purchase = requireNotNull(dao.byId(purchaseId)) { "Purchase no longer exists." }
+        require(dao.sharedPaymentLinks(purchaseId) == 0) { "A shared-debt return cannot be used as a purchase." }
+        require(purchase.type == "EXPENSE" && purchase.status == "CONFIRMED") { "Choose a confirmed purchase." }
+        require(debt.id == 0L && debt.direction == DebtDirection.OWED_TO_ME && debt.kind == DebtKind.OPEN && debt.disbursementTransactionId == null && debt.paidBeforeMinor == 0L && debt.principalMinor == debt.totalPayableMinor && debt.feeMinor == 0L) { "Enter a new shared expense debt." }
+        require(dao.shareForPurchase(purchaseId) == null) { "This purchase is already shared." }
+        val personalRefunds = dao.refundsForPurchase(purchaseId).fold(purchase.amountMinor) { remaining, refund -> remaining - refund.personalMinor }
+        require(debt.principalMinor <= personalRefunds) { "Share exceeds the remaining purchase." }
+        val db = requireNotNull(database) { "Sharing requires the shared database." }
+        val id = db.debtDao().save(debt.toEntity())
+        dao.insertShare(PurchaseShareEntity(purchaseId, id, debt.principalMinor))
+        id
+    }
 
     override fun observeAll(): Flow<List<Transaction>> =
         dao.observeAll().onStart { ledger?.initialize() }.map { entities -> entities.map { it.toDomain() } }
@@ -88,6 +115,7 @@ class TransactionRepositoryImpl(
                 require(row.toDomain() == item) { "The selection changed. Select the transactions again." }
                 row
             }
+            val exclusions = rows.flatMap { dao.exclusionsForTransaction(it.id) }
             val billPayments = rows.flatMap { billDao.paymentsForTransaction(it.id) }
             val debtPayments = rows.flatMap { debtDao.paymentsForTransaction(it.id) }
             val disbursements = rows.flatMap { debtDao.disbursementsFor(it.id) }
@@ -99,7 +127,7 @@ class TransactionRepositoryImpl(
                 .associateWith { requireNotNull(dao.accountById(it)) }
             val categories = rows.mapNotNull { it.categoryId }.distinct()
                 .associateWith { requireNotNull(dao.categoryById(it)) }
-            val missions = rows.mapNotNull { it.todoId }.distinct().associateWith {
+            val missions = (rows.mapNotNull { it.todoId } + exclusions.map { it.todoId }).distinct().associateWith {
                 requireNotNull(planner.todo(it)) { "A linked mission no longer exists." }
             }
             rows.forEach { delete(it.id) }
@@ -134,8 +162,9 @@ class TransactionRepositoryImpl(
                     }
                     rows.forEach { row ->
                         dao.insertExact(row)
-                        if (row.status == "CONFIRMED") dao.enqueue(ph.notifly.data.local.PendingChangeEntity(transactionId = row.id, operation = "UPSERT"))
+                        if (row.status == "CONFIRMED") dao.enqueue(PendingChangeEntity(transactionId = row.id, operation = "UPSERT"))
                     }
+                    exclusions.forEach { dao.insertExclusion(it) }
                     billPayments.forEach { billDao.insertPayment(it) }
                     billsBefore.values.forEach { billDao.upsert(it) }
                     debtPayments.forEach { debtDao.insertPayment(it) }

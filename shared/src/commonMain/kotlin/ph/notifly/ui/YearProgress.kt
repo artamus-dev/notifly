@@ -10,6 +10,8 @@ import ph.notifly.domain.model.DebtStatus
 import ph.notifly.domain.model.Goal
 import ph.notifly.domain.model.GoalEntry
 import ph.notifly.domain.model.GoalEntryKind
+import ph.notifly.domain.model.PurchaseRefund
+import ph.notifly.domain.model.PurchaseShare
 import ph.notifly.domain.model.Transaction
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.TransactionType
@@ -53,22 +55,32 @@ fun yearGoals(year: Int, goals: List<Goal>, entries: List<GoalEntry>): YearGoals
 }
 
 /** The day [status] became paid off: its manual close date, else the confirmed payment that cleared it; null when only the opening "already paid" amount covers it. */
-fun debtPaidOffOn(status: DebtStatus, zone: TimeZone): LocalDate? {
+fun debtPaidOffOn(status: DebtStatus, zone: TimeZone, shares: List<PurchaseShare> = emptyList(),
+                  refunds: List<PurchaseRefund> = emptyList(), rows: List<Transaction> = emptyList()): LocalDate? {
     if (!status.paidOff) return null
     val debt = status.debt
     debt.paidOffAt?.let { return it.toLocalDateTime(zone).date }
     var paid = debt.paidBeforeMinor
     if (paid >= debt.totalPayableMinor) return null
-    for (payment in status.payments.filter { it.status == TransactionStatus.CONFIRMED }.sortedBy { it.occurredAt }) {
-        paid += status.counted(payment)
-        if (paid >= debt.totalPayableMinor) return payment.occurredAt.toLocalDateTime(zone).date
+    val purchaseId = shares.firstOrNull { it.debtId == debt.id }?.purchaseId
+    val byId = rows.associateBy { it.id }
+    val credits = refunds.filter { it.purchaseId == purchaseId }.mapNotNull { refund ->
+        byId[refund.refundTransactionId]?.takeIf { it.status == TransactionStatus.CONFIRMED }?.let { it.occurredAt to refund.friendMinor }
+    }
+    val payments = status.payments.filter { it.status == TransactionStatus.CONFIRMED }.map { payment ->
+        payment.occurredAt to if (status.sharedPurchase && payment.type == TransactionType.EXPENSE) -status.counted(payment) else status.counted(payment)
+    }
+    for ((at, amount) in (payments + credits).sortedBy { it.first }) {
+        if (amount > 0 && paid >= debt.totalPayableMinor - amount) return at.toLocalDateTime(zone).date
+        paid += amount
     }
     return null
 }
 
-fun yearPaidOff(year: Int, statuses: List<DebtStatus>, zone: TimeZone): List<YearPaidOff> =
+fun yearPaidOff(year: Int, statuses: List<DebtStatus>, zone: TimeZone, shares: List<PurchaseShare> = emptyList(),
+                refunds: List<PurchaseRefund> = emptyList(), rows: List<Transaction> = emptyList()): List<YearPaidOff> =
     statuses.mapNotNull { status ->
-        debtPaidOffOn(status, zone)?.takeIf { it.year == year }?.let { on ->
+        debtPaidOffOn(status, zone, shares, refunds, rows)?.takeIf { it.year == year }?.let { on ->
             YearPaidOff(status.debt.id, status.debt.name, if (status.remainingMinor <= 0) status.paidMinor else 0, status.debt.direction, on)
         }
     }.sortedBy { it.on }
@@ -77,6 +89,7 @@ fun yearPaidOff(year: Int, statuses: List<DebtStatus>, zone: TimeZone): List<Yea
 fun yearProgress(
     rows: List<Transaction>, insights: YearInsights, today: LocalDate, zone: TimeZone,
     monthlyCap: Long?, debts: List<DebtStatus>, goals: List<Goal> = emptyList(), goalEntries: List<GoalEntry> = emptyList(),
+    shares: List<PurchaseShare> = emptyList(), refunds: List<PurchaseRefund> = emptyList(), grossRows: List<Transaction> = rows,
 ): YearProgress {
     val year = insights.year
     val end = if (insights.toDate) today else LocalDate(year, 12, 31)
@@ -103,7 +116,7 @@ fun yearProgress(
     val debtPaid = paid(year, end)
     val previousPaid = paid(year - 1, previousEnd)
     val goalSummary = yearGoals(year, goals, goalEntries)
-    val paidOff = yearPaidOff(year, debts, zone)
+    val paidOff = yearPaidOff(year, debts, zone, shares, refunds, grossRows)
     val wins = buildList {
         if (debtPaid > 0) add(YearWin("Little by little, paid.",
             "Confirmed payments linked to debts you owe." + if (previousPaid > 0)

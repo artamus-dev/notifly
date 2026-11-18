@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -20,6 +21,7 @@ import kotlinx.datetime.toLocalDateTime
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.model.*
 import ph.notifly.domain.repository.LedgerRepository
+import ph.notifly.domain.repository.DebtRepository
 import ph.notifly.domain.repository.PlannerRepository
 import ph.notifly.domain.repository.TransactionRepository
 import kotlin.time.Clock
@@ -38,6 +40,7 @@ data class PlannerState(
     val today: LocalDate = today(),
     val loaded: Boolean = false,
     val transactions: List<Transaction> = emptyList(),
+    val exclusions: List<MissionTransactionExclusion> = emptyList(),
 ) {
     fun of(period: TodoPeriod) = todos.filter { it.todo.period == period }
     fun progress(id: Long) = todos.firstOrNull { it.todo.id == id } ?: ended.firstOrNull { it.todo.id == id }
@@ -46,23 +49,23 @@ data class PlannerState(
 /** Builds [PlannerState] from stored rows; split out so the widget and tests measure progress the same way. */
 fun plannerState(todos: List<Todo>, notes: List<Note>, transactions: List<Transaction>, categories: List<Category>,
                  accounts: List<Account>, hideAmounts: Boolean, today: LocalDate,
-                 zone: TimeZone = TimeZone.currentSystemDefault()): PlannerState {
-    val (ended, current) = todos.map { todoProgress(it, transactions, categories, today, zone) }.partition { it.todo.endedBy(today) }
+                 zone: TimeZone = TimeZone.currentSystemDefault(), exclusions: List<MissionTransactionExclusion> = emptyList()): PlannerState {
+    val (ended, current) = todos.map { todoProgress(it, transactions, categories, today, zone, exclusions) }.partition { it.todo.endedBy(today) }
     // Open items first, then done; each keeps the order it was added in.
     return PlannerState(current.sortedBy { it.done }, ended.sortedByDescending { it.window.start }, notes,
         categories.associate { it.id to it.name }, accounts.associate { it.id to it.name }, hideAmounts, today, loaded = true,
-        transactions = transactions)
+        transactions = transactions, exclusions = exclusions)
 }
 
 private data class PlannerRows(val todos: List<Todo>, val notes: List<Note>, val transactions: List<Transaction>,
                                val categories: List<Category>, val accounts: List<Account>)
 
 class PlannerModel(private val planner: PlannerRepository, private val transactions: TransactionRepository, ledger: LedgerRepository,
-                   preferences: AppPreferences) : ScreenModel() {
-    val state = combine(planner.observeTodos(), planner.observeNotes(), transactions.observeAll(), ledger.observeCategories(),
+                   preferences: AppPreferences, private val debts: DebtRepository? = null) : ScreenModel() {
+    val state = combine(planner.observeTodos(), planner.observeNotes(), transactions.observePersonalSpending(debts, keepZeroPayments = true), ledger.observeCategories(),
         ledger.observeAccounts(), ::PlannerRows)
-        .combine(combine(preferences.hideAmounts, localToday(), ::Pair)) { rows, (hide, day) ->
-            plannerState(rows.todos, rows.notes, rows.transactions, rows.categories, rows.accounts, hide, day)
+        .combine(combine(preferences.hideAmounts, localToday(), transactions.observeMissionExclusions(), ::Triple)) { rows, (hide, day, exclusions) ->
+            plannerState(rows.todos, rows.notes, rows.transactions, rows.categories, rows.accounts, hide, day, exclusions = exclusions)
         }.flowOn(Dispatchers.Default).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PlannerState())
 
     /** Ticks or unticks a hand-checked to-do for its current period; spending to-dos tick themselves. */
@@ -76,14 +79,20 @@ class PlannerModel(private val planner: PlannerRepository, private val transacti
         transactions.atomically {
             val todo = requireNotNull(planner.todo(todoId)) { "This mission no longer exists." }
             val transaction = requireNotNull(transactions.byId(transactionId)) { "This transaction no longer exists." }
-            val progress = todoProgress(todo, emptyList(), emptyList(), today(), TimeZone.currentSystemDefault())
-            require(progress.canAttach(transaction, TimeZone.currentSystemDefault())) {
+            val adjusted = transactions.observePersonalSpending(debts).first().find { it.id == transactionId }
+            val exclusions = transactions.observeMissionExclusions().first()
+            val progress = todoProgress(todo, emptyList(), emptyList(), today(), TimeZone.currentSystemDefault(), exclusions)
+            require(adjusted != null && progress.canAttach(adjusted, TimeZone.currentSystemDefault())) {
                 "This transaction is no longer eligible. If it's in another mission, remove it there first."
             }
             transactions.upsert(transaction.copy(todoId = todoId))
         }
         mutableEvents.emit(UiEvent.Message("Transaction attached"))
     }
+
+    fun exclude(todoId: Long, transactionId: Long) = work { transactions.setMissionExcluded(todoId, transactionId, true) }
+
+    fun restore(todoId: Long, transactionId: Long) = work { transactions.setMissionExcluded(todoId, transactionId, false) }
 
     fun detach(todoId: Long, transactionId: Long) = work {
         transactions.atomically {
@@ -101,8 +110,8 @@ class PlannerModel(private val planner: PlannerRepository, private val transacti
 
     /** Deletes the to-do; Undo restores it as it was. */
     fun delete(todo: Todo) = work {
-        planner.deleteTodo(todo.id)
-        mutableEvents.emit(UiEvent.Message("${todo.title} deleted", onUndo = { planner.saveTodo(todo) }))
+        val undo = planner.deleteTodoRecoverably(todo)
+        mutableEvents.emit(UiEvent.Message("${todo.title} deleted", onUndo = undo))
     }
 
     fun setPinned(note: Note, pinned: Boolean) = work { planner.saveNote(note.copy(pinned = pinned)) }
@@ -295,11 +304,11 @@ class TodoEditorModel(private val planner: PlannerRepository, ledger: LedgerRepo
     fun delete() {
         val todo = state.value.existing ?: return
         work {
-            planner.deleteTodo(todo.id)
+            val undo = planner.deleteTodoRecoverably(todo)
             keepDraft = false
             savedState?.remove<SavedState>(savedKey)
             mutableEvents.emit(UiEvent.Navigate("todo-deleted"))
-            mutableEvents.emit(UiEvent.Message("${todo.title} deleted", onUndo = { planner.saveTodo(todo) }))
+            mutableEvents.emit(UiEvent.Message("${todo.title} deleted", onUndo = undo))
         }
     }
 }

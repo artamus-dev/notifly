@@ -57,8 +57,10 @@ import ph.notifly.domain.model.windowOn
 import ph.notifly.domain.repository.LedgerRepository
 import ph.notifly.domain.repository.PlannerRepository
 import ph.notifly.domain.repository.TransactionRepository
+import ph.notifly.domain.repository.DebtRepository
 import ph.notifly.ui.PlannerState
 import ph.notifly.ui.figure
+import ph.notifly.ui.observePersonalSpending
 import ph.notifly.ui.plannerState
 import ph.notifly.ui.title
 import ph.notifly.ui.todoLine
@@ -83,6 +85,7 @@ internal fun plannerWidgetRows(state: PlannerState): List<PlannerWidgetRow> = To
 class PlannerWidget : GlanceAppWidget(), KoinComponent {
     private val planner: PlannerRepository by inject()
     private val transactions: TransactionRepository by inject()
+    private val debts: DebtRepository by inject()
     private val ledger: LedgerRepository by inject()
     private val preferences: AppPreferences by inject()
 
@@ -109,15 +112,15 @@ class PlannerWidget : GlanceAppWidget(), KoinComponent {
     }
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val data = combine(planner.observeTodos(), transactions.observeAll(), ledger.observeCategories(), ledger.observeAccounts(),
-            looks(preferences), ::PlannerData)
+        val data = combine(planner.observeTodos(), transactions.observePersonalSpending(debts), ledger.observeCategories(), ledger.observeAccounts(),
+            looks(preferences), ::PlannerData).combine(transactions.observeMissionExclusions(), ::Pair)
         val seed = data.first()
         provideContent {
             val state by data.collectAsState(seed)
             val today by todayFlow().collectAsState(today())
-            val schemes = schemes(LocalContext.current, state.look.appearance)
-            val planner = plannerState(state.todos, emptyList(), state.rows, state.categories, state.accounts, state.look.quiet, today)
-            WidgetTheme(schemes) { PlannerBody(planner, state.look.quiet, schemes) }
+            val schemes = schemes(LocalContext.current, state.first.look.appearance)
+            val planner = plannerState(state.first.todos, emptyList(), state.first.rows, state.first.categories, state.first.accounts, state.first.look.quiet, today, exclusions = state.second)
+            WidgetTheme(schemes) { PlannerBody(planner, state.first.look.quiet, schemes) }
         }
     }
 }

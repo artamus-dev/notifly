@@ -31,6 +31,38 @@ private fun cardPlan(total: Long = 3_600_000) = Debt(id = 9, name = "Phone", dir
     repeat = BillRepeat.MONTHLY, firstDueOn = day("2026-11-05"), createdAt = Instant.fromEpochMilliseconds(0), cardAccountId = 7)
 
 class DebtsTest {
+    @Test fun `shared refund balance stays exact when paid and refunded exceed long max`() {
+        val debt = loan().copy(id = 7, direction = DebtDirection.OWED_TO_ME, kind = DebtKind.OPEN,
+            principalMinor = Long.MAX_VALUE, totalPayableMinor = Long.MAX_VALUE)
+        val payment = tx(10, Long.MAX_VALUE, type = TransactionType.INCOME)
+        val status = debtStatuses(listOf(debt), listOf(DebtPayment(id = 1, debtId = 7, transactionId = 10,
+            linkedAt = Instant.fromEpochMilliseconds(0))), listOf(payment), day("2026-07-12"),
+            listOf(PurchaseShare(2, 7, Long.MAX_VALUE)), listOf(PurchaseRefund(2, 11, 0, Long.MAX_VALUE))).single()
+        assertEquals(-Long.MAX_VALUE, status.remainingMinor)
+        assertEquals(Long.MAX_VALUE, status.overpaidMinor)
+        assertEquals(Long.MAX_VALUE, status.paidMinor)
+        assertEquals(100, status.percentPaid)
+    }
+
+    @Test fun `friend refund reduces shared receivable and reveals overpayment`() {
+        val debt = loan().copy(id = 7, direction = DebtDirection.OWED_TO_ME, kind = DebtKind.OPEN,
+            principalMinor = 40_000, totalPayableMinor = 40_000)
+        val payment = tx(10, 30_000, type = TransactionType.INCOME)
+        val status = debtStatuses(listOf(debt), listOf(DebtPayment(debtId = 7, transactionId = 10,
+            linkedAt = Instant.fromEpochMilliseconds(0))), listOf(payment), day("2026-07-12"),
+            listOf(PurchaseShare(2, 7, 40_000)), listOf(PurchaseRefund(2, 11, 10_000, 20_000))).single()
+        assertEquals(20_000, status.refundedMinor)
+        assertEquals(10_000, status.overpaidMinor)
+        val returned = tx(12, 10_000, type = TransactionType.EXPENSE)
+        val after = debtStatuses(listOf(debt), listOf(
+            DebtPayment(debtId = 7, transactionId = 10, linkedAt = Instant.fromEpochMilliseconds(0)),
+            DebtPayment(debtId = 7, transactionId = 12, linkedAt = Instant.fromEpochMilliseconds(0))),
+            listOf(payment, returned), day("2026-07-12"), listOf(PurchaseShare(2, 7, 40_000)),
+            listOf(PurchaseRefund(2, 11, 10_000, 20_000))).single()
+        assertEquals(0, after.overpaidMinor)
+        assertEquals(0, after.remainingMinor)
+    }
+
     @Test fun `a card plan counts installments billed by date, not payments`() {
         val before = DebtStatus(cardPlan(), emptyList(), today = day("2026-11-04"))
         assertEquals(0, before.billedMinor)

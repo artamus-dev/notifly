@@ -115,6 +115,7 @@ import ph.notifly.ui.BudgetWidgetConfig
 import ph.notifly.ui.WidgetCapture
 import ph.notifly.ui.WidgetDue
 import ph.notifly.ui.accountBalances
+import ph.notifly.ui.observePersonalSpending
 import ph.notifly.ui.budgetLeft
 import ph.notifly.ui.budgetSchedule
 import ph.notifly.ui.capturesOn
@@ -511,6 +512,7 @@ internal data class BudgetData(val rows: List<Transaction>, val drafts: List<Cap
 class BudgetWidget : GlanceAppWidget(), KoinComponent {
     override val stateDefinition: androidx.glance.state.GlanceStateDefinition<Preferences> = EncryptedWidgetState
     private val transactions: TransactionRepository by inject()
+    private val debts: DebtRepository by inject()
     private val ledger: LedgerRepository by inject()
     private val preferences: AppPreferences by inject()
 
@@ -528,7 +530,7 @@ class BudgetWidget : GlanceAppWidget(), KoinComponent {
     }
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val data = combine(transactions.observeAll(), ledger.observeDrafts(), preferences.paySchedule, looks(preferences), ::BudgetData)
+        val data = combine(transactions.observePersonalSpending(debts), ledger.observeDrafts(), preferences.paySchedule, looks(preferences), ::BudgetData)
         val seed = data.first()
         val setup = Intent(context, BudgetWidgetSetupActivity::class.java)
             .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, GlanceAppWidgetManager(context).getAppWidgetId(id))
