@@ -13,8 +13,9 @@ class CaptureActionActivity : Activity() {
         val id = intent.getLongExtra("captureId", 0)
         val kind = intent.getStringExtra("kind")
         if (id > 0 && kind in setOf("review", "edit", "confirm", "undo")) {
-            PendingCaptureAction.value.value = CaptureAction(kind!!, id, intent.getStringExtra("token"), intent.getStringExtra("nonce"))
-            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            PendingCaptureAction.staged = CaptureAction(kind!!, id, intent.getStringExtra("token"), intent.getStringExtra("nonce"))
+            startActivity(Intent(this, MainActivity::class.java).addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         }
         finish()
     }

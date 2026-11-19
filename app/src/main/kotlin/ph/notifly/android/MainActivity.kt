@@ -47,6 +47,7 @@ import androidx.savedstate.write
 data class PendingImageShare(val uri: android.net.Uri, val sender: String?, val restored: Boolean = false)
 
 class LaunchViewModel(private val savedState: androidx.lifecycle.SavedStateHandle) : ViewModel() {
+    internal val captureAction = mutableStateOf<ph.notifly.android.service.CaptureAction?>(null)
     val loanDraft = savedState.getStateFlow<androidx.savedstate.SavedState?>("shared-loan", null)
     fun stageLoanDraft(draft: androidx.savedstate.SavedState): String {
         val token = java.util.UUID.randomUUID().toString()
@@ -100,7 +101,7 @@ class MainActivity : FragmentActivity() {
     private val animationsEnabled = mutableStateOf(true)
     private val nativeSplashReleased = mutableStateOf(false)
     private var ready = false
-    private var demoActive = false
+    private var demoActive by mutableStateOf(false)
     private var contentUnlocked by mutableStateOf(false)
     private val launchModel by lazy { ViewModelProvider(this)[LaunchViewModel::class.java] }
     private var preDraw: ViewTreeObserver.OnPreDrawListener? = null
@@ -168,6 +169,7 @@ class MainActivity : FragmentActivity() {
         if (resources.configuration.smallestScreenWidthDp < 600) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        PendingCaptureAction.take()?.let { launchModel.captureAction.value = it }
         window.protectFinancialData()
         // Keep the task rooted in the enabled activity. Disabling the alias used to launch a
         // task otherwise makes Android finish that task even with DONT_KILL_APP.
@@ -234,8 +236,13 @@ class MainActivity : FragmentActivity() {
         }
 
         setContent {
-            val captureAction = PendingCaptureAction.value.value
+            val captureAction = launchModel.captureAction.value
             androidx.compose.runtime.LaunchedEffect(contentUnlocked, demoActive, captureAction) {
+                if (demoActive && captureAction != null) {
+                    launchModel.captureAction.value = null
+                    messages.trySend("Switch off demo mode to review this capture.")
+                    return@LaunchedEffect
+                }
                 if (contentUnlocked && !demoActive && captureAction != null) {
                     val (route, message) = try {
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -248,7 +255,7 @@ class MainActivity : FragmentActivity() {
                     }
                     if (route != null) { launchRoute.value = route; launchRouteKey.intValue++ }
                     if (message != null) messages.trySend(message)
-                    if (PendingCaptureAction.value.value == captureAction) PendingCaptureAction.value.value = null
+                    if (launchModel.captureAction.value == captureAction) launchModel.captureAction.value = null
                 }
             }
             NotiflyApp(
@@ -297,11 +304,13 @@ class MainActivity : FragmentActivity() {
         }
     }
     override fun onStop() {
+        if (!isChangingConfigurations) launchModel.captureAction.value = null
         contentUnlocked = false
         super.onStop()
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        launchModel.captureAction.value = PendingCaptureAction.take()
         setIntent(intent) // getReferrer() reads the current intent.
         launchRoute.value = safeLaunchRoute(intent.getStringExtra(EXTRA_ROUTE))
         launchRouteKey.intValue++

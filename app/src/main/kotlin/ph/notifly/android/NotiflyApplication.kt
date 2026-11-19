@@ -11,6 +11,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.first
 import org.koin.android.ext.android.inject
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.component.KoinComponent
@@ -84,29 +86,27 @@ class NotiflyApplication : Application(), KoinComponent {
                 }
         }
         scope.launch {
-            var initial = true
             preferences.hideAmounts.combine(preferences.pinSet) { hidden, pin -> hidden to pin }
                 .distinctUntilChanged()
                 .collect { (hidden, pin) ->
                     if (hidden || pin) {
-                        if (!initial) ph.notifly.android.service.CaptureNotifications.redactActive(this@NotiflyApplication)
+                        ph.notifly.android.service.CaptureNotifications.redactActive(this@NotiflyApplication, hidden, pin)
                         val manager = getSystemService(android.app.NotificationManager::class.java)
                         manager.activeNotifications
                             .filter { active -> ph.notifly.android.service.NotificationChannelType.entries.any { it.id == active.notification.channelId } &&
                                 active.notification.channelId != ph.notifly.android.service.NotificationChannelType.CAPTURED.id }
                             .forEach { manager.cancel(it.tag, it.id) }
                     }
-                    initial = false
                 }
         }
         scope.launch {
-            transactions.observeAll().collect {
-                ph.notifly.android.service.CaptureNotifications.retireChangedUndo(this@NotiflyApplication)
-            }
-        }
-        scope.launch {
             // Live widget sessions collect these themselves; this covers the ones that have gone idle.
-            merge(transactions.observeAll(), ledger.observeDrafts(), ledger.observeAccounts(), bills.observeBills(),
+            val transactionChanges = transactions.observeAll().onEach {
+                if (preferences.notificationSettings.first().captureActions) {
+                    ph.notifly.android.service.CaptureNotifications.retireChangedUndo(this@NotiflyApplication)
+                }
+            }
+            merge(transactionChanges, ledger.observeDrafts(), ledger.observeAccounts(), bills.observeBills(),
                 bills.observePayments(), debts.observeDebts(), debts.observePayments(), goals.observeGoals(), goals.observeEntries(), planner.observeTodos(), preferences.appearance,
                 preferences.hideAmounts, preferences.pinSet, preferences.paySchedule)
                 .collectLatest { delay(500); refreshWidgets(this@NotiflyApplication) }

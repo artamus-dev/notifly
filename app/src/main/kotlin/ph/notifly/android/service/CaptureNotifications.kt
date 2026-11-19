@@ -6,8 +6,9 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.koin.core.context.GlobalContext
@@ -20,10 +21,24 @@ import ph.notifly.domain.repository.TransactionRepository
 import java.security.MessageDigest
 
 internal data class CaptureAction(val kind: String, val captureId: Long, val token: String?, val nonce: String?)
-internal object PendingCaptureAction { val value = mutableStateOf<CaptureAction?>(null) }
+/** Main-thread handoff from the private gateway to the activity that will request unlock. */
+internal object PendingCaptureAction {
+    var staged: CaptureAction? = null
+    fun take(): CaptureAction? = staged.also { staged = null }
+}
 
 internal object CaptureNotifications {
     private const val TAG = "captured_transaction"
+    private const val PRIVACY_LEVEL = "ph.notifly.capture.privacy"
+    private fun privacyLevel(hidden: Boolean, pin: Boolean) = when {
+        hidden -> 2
+        pin -> 1
+        else -> 0
+    }
+
+    internal fun needsRedaction(notification: Notification, hidden: Boolean, pin: Boolean): Boolean =
+        notification.extras.getInt(PRIVACY_LEVEL, 0) < privacyLevel(hidden, pin)
+
     private val nonceLock = Any()
     private val privacyLock = Mutex()
     suspend fun reconcilePrivacy(block: () -> Unit) = privacyLock.withLock { block() }
@@ -66,12 +81,13 @@ internal object CaptureNotifications {
     }
 
     /** Replace pending private content in place when a person enables Hide amounts or the app lock. */
-    suspend fun redactActive(context: Context) = privacyLock.withLock {
+    suspend fun redactActive(context: Context, hidden: Boolean, pin: Boolean) = privacyLock.withLock {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.activeNotifications.filter { it.notification.channelId == NotificationChannelType.CAPTURED.id }.forEach { active ->
+            if (!needsRedaction(active.notification, hidden, pin)) return@forEach
             val id = active.tag?.removePrefix(TAG)?.toLongOrNull() ?: return@forEach
             val expected = nonceStore(context).getString("$id:digest", null)
-            if (expected != null && !preferences.hideAmounts.first()) {
+            if (expected != null && !hidden) {
                 val confirmed = transactions.captureActionCurrent(id)
                 if (confirmed != null && token(confirmed) == expected) {
                     val generation = nextNonce(context, id)
@@ -94,7 +110,9 @@ internal object CaptureNotifications {
             apps.observeAll().first().any { it.packageName == source && it.listening && it.finance }
     } == true
 
-    suspend fun post(context: Context, captureId: Long) {
+    suspend fun post(context: Context, captureId: Long) = privacyLock.withLock { postLocked(context, captureId) }
+
+    private suspend fun postLocked(context: Context, captureId: Long) {
         val settings = preferences.notificationSettings.first()
         if (!settings.captureActions) return
         val candidate = transactions.captureActionCandidate(captureId)?.takeIf { trusted(it) }
@@ -102,7 +120,7 @@ internal object CaptureNotifications {
         val current = transactions.captureActionCurrent(captureId)
         if (draft == null && current?.status !in setOf(ph.notifly.domain.model.TransactionStatus.NEEDS_REVIEW, ph.notifly.domain.model.TransactionStatus.DUPLICATE)) return
         val actionable = candidate != null && !preferences.hideAmounts.first()
-        show(context, captureId, if (actionable) candidate else null, false)
+        showLocked(context, captureId, if (actionable) candidate else null, false)
     }
 
     private fun intent(context: Context, captureId: Long, kind: String, nonce: String, token: String? = null): PendingIntent {
@@ -112,11 +130,11 @@ internal object CaptureNotifications {
         return PendingIntent.getActivity(context, 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
-    private suspend fun show(context: Context, captureId: Long, candidate: Transaction?, undo: Boolean) = privacyLock.withLock {
-        if (!preferences.notificationSettings.first().captureActions) return@withLock
+    private suspend fun showLocked(context: Context, captureId: Long, candidate: Transaction?, undo: Boolean) {
+        if (!preferences.notificationSettings.first().captureActions) return
         val hidden = preferences.hideAmounts.first()
         createNotificationChannels(context)
-        if (!notificationChannelEnabled(context, NotificationChannelType.CAPTURED)) return@withLock
+        if (!notificationChannelEnabled(context, NotificationChannelType.CAPTURED)) return
         val generation = nextNonce(context, captureId)
         val sourceLabel = candidate?.sourceApp?.let { source -> apps.observeAll().first().find { it.packageName == source }?.label }
         val notification = render(context, captureId, candidate, hidden, preferences.pinSet.first(), sourceLabel, undo, generation)
@@ -136,6 +154,7 @@ internal object CaptureNotifications {
         val builder = Notification.Builder(context, NotificationChannelType.CAPTURED.id)
             .setSmallIcon(android.R.drawable.ic_popup_reminder).setContentTitle(if (row != null && !pin) row.title else if (undo && row != null) "Transaction confirmed" else "Transaction needs review")
             .setContentText(if (row == null) "Open Notifly to review it." else if (pin) "${sourceLabel ?: "Finance app"} · $captureTime" else "${ph.notifly.ui.money(row.amountMinor)} · ${if (undo) "Confirmed" else "Needs review"}")
+            .addExtras(android.os.Bundle().apply { putInt(PRIVACY_LEVEL, privacyLevel(hidden, pin)) })
             .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public).setContentIntent(open)
             .setAutoCancel(false).setOnlyAlertOnce(undo).setDeleteIntent(dismissed)
         if (row != null) {
@@ -151,37 +170,38 @@ internal object CaptureNotifications {
     }
 
     suspend fun handle(context: Context, action: CaptureAction): Pair<String?, String?> {
-        var confirmed: Transaction? = null
-        var undone = false
-        val result = privacyLock.withLock {
+        return privacyLock.withLock {
             if (action.nonce == null || nonce(context, action.captureId) != action.nonce) return@withLock null to null
             if (!preferences.notificationSettings.first().captureActions) return@withLock null to null
             if (action.kind == "review") return@withLock "transactions?filter=review" to null
             if (preferences.hideAmounts.first()) return@withLock "transactions?filter=review" to null
             val current = if (action.kind == "undo") transactions.captureActionCurrent(action.captureId)
                 else transactions.captureActionCandidate(action.captureId)
-            if (current == null || !trusted(current) || token(current) != action.token)
+            if (current == null || token(current) != action.token || (action.kind != "undo" && !trusted(current)))
                 return@withLock "transactions?filter=review" to "This transaction changed. Review it in the app."
             when (action.kind) {
                 "edit" -> "edit/${current.id}" to null
                 "confirm" -> {
                     if (!invalidate(context, action.captureId, action.nonce)) return@withLock null to null
-                    confirmed = transactions.confirmCapture(current)
-                    if (confirmed == null) "transactions?filter=review" to "This transaction changed. Review it in the app."
-                    else null to "Transaction confirmed."
+                    withContext(NonCancellable) {
+                        val confirmed = transactions.confirmCapture(current)
+                            ?: return@withContext "transactions?filter=review" to "This transaction changed. Review it in the app."
+                        showLocked(context, action.captureId, confirmed, true)
+                        null to "Transaction confirmed."
+                    }
                 }
                 "undo" -> {
                     if (!invalidate(context, action.captureId, action.nonce)) return@withLock null to null
-                    undone = transactions.undoCapture(current)
-                    if (undone) null to "Confirmation undone."
-                    else "transactions?filter=review" to "This transaction changed. Review it in the app."
+                    withContext(NonCancellable) {
+                        if (!transactions.undoCapture(current))
+                            return@withContext "transactions?filter=review" to "This transaction changed. Review it in the app."
+                        postLocked(context, action.captureId)
+                        null to "Confirmation undone."
+                    }
                 }
                 else -> null to null
             }
         }
-        confirmed?.let { show(context, action.captureId, it, true) }
-        if (undone) post(context, action.captureId)
-        return result
     }
 
 }

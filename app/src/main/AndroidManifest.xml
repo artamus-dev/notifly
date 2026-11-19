@@ -26,7 +26,8 @@
         android:theme="@style/Theme.Notifly">
 
         <receiver android:name=".service.CaptureDismissReceiver" android:exported="false" />
-        <activity android:name=".CaptureActionActivity" android:exported="false" />
+        <activity android:name=".CaptureActionActivity" android:exported="false"
+            android:taskAffinity="" android:excludeFromRecents="true" />
 
         <activity
             android:name=".MainActivity"
