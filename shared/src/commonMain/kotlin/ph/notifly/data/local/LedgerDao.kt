@@ -203,7 +203,8 @@ interface LedgerDao : TransactionDao {
     @Query("DELETE FROM card_statements WHERE cardAccountId = :id") suspend fun clearStatements(id: Long)
     @Query("DELETE FROM captured_drafts WHERE id = :id") suspend fun deleteDraft(id: Long)
     @Insert suspend fun insertDraft(draft: CapturedDraftEntity): Long
-    @Query("UPDATE transactions SET category = :name, revision = revision + 1 WHERE categoryId = :id") suspend fun renameTransactions(id: Long, name: String)
+    @Query("UPDATE transactions SET category = :name, revision = revision + 1 WHERE categoryId = :id AND category != :name")
+    suspend fun renameTransactions(id: Long, name: String)
     @Query("INSERT OR REPLACE INTO pending_changes(transactionId, operation) SELECT id, 'UPSERT' FROM transactions WHERE categoryId = :id AND status = 'CONFIRMED' AND currency = 'PHP'")
     suspend fun enqueueCategoryRename(id: Long)
 

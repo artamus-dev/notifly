@@ -33,6 +33,7 @@ class CaptureActionTest {
             assertNull(repo.confirmCapture(candidate))
             assertEquals(-500L, repo.observeConfirmedNetMinor().first())
             assertEquals("UPSERT", dao.pendingChanges().single().operation)
+            db.ledgerDao().renameTransactions(assertNotNull(confirmed.categoryId), confirmed.category)
             assertTrue(repo.undoCapture(confirmed))
             assertFalse(repo.undoCapture(confirmed))
             assertEquals(0L, repo.observeConfirmedNetMinor().first())
