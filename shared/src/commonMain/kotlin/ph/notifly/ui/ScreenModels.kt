@@ -160,10 +160,16 @@ data class InsightsState(
     /** Confirmed rows in the newest of [years]. */
     val yearConfirmed: Int = 0,
     val month: MonthInsights? = null,
+    /** Effective cap (limit plus carry-over) for [budgetPeriod]; the budget fields ignore [range]. */
     val budget: Long? = null,
     val pending: Int = 0,
     val categoryBudgets: Map<String, Long> = emptyMap(),
     val groupBudgets: List<GroupBudgetInsight> = emptyList(),
+    val budgetCadence: BudgetCadence = BudgetCadence.MONTHLY,
+    val budgetPeriod: PayPeriod? = null,
+    val capCarry: Long = 0,
+    /** Non-zero carry-over by category name. */
+    val categoryCarry: Map<String, Long> = emptyMap(),
     /** Parent category name to id, for the parents that have sub-categories; their rows open a breakdown. */
     val parentIds: Map<String, Long> = emptyMap(),
     val incomeParentIds: Map<String, Long> = emptyMap(),
@@ -319,7 +325,7 @@ internal fun localToday(zoneOf: () -> TimeZone = TimeZone::currentSystemDefault)
     }
 }.distinctUntilChanged()
 
-data class GroupBudgetInsight(val id: Long, val name: String, val limit: Long, val categories: Set<String>)
+data class GroupBudgetInsight(val id: Long, val name: String, val limit: Long, val categories: Set<String>, val carry: Long = 0)
 
 internal fun groupBudgetInsights(groups: List<BudgetGroup>, categories: List<Category>, income: Long?): List<GroupBudgetInsight> {
     val names = categories.associateBy { it.id }
@@ -333,19 +339,21 @@ class InsightsModel(repository: TransactionRepository, private val preferences: 
                     computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
     private val disbursements = disbursementIds(debts)
     private val requested = MutableStateFlow<InsightRange>(InsightRange.CalendarMonth)
-    private val budgetData = combine(ledger.observeBudgetGroups(), ledger.observeCategories(), ledger.observeFinancialConfiguration()) { groups, categories, config ->
-        groupBudgetInsights(groups, categories, config.plannedIncomeMinor)
-    }
-    val categoriesWithBudgets = ledger.observeCategories().map { categories -> categories.filter { it.type == TransactionType.EXPENSE && it.budgetMinor != null }.associate { it.name to it.budgetMinor!! } }
-    private val tree = ledger.observeCategories().map(::categoryTree)
     val state = combine(combine(combine(repository.observePersonalSpending(debts), repository.observeAll(), ::Pair), ledger.observeAccounts(), disbursements, ::Triple), requested,
         ledger.observeFinancialConfiguration().combine(preferences.hideAmounts, ::Pair),
-        combine(categoriesWithBudgets, budgetData, tree, ::Triple),
-        localToday().combine(preferences.paySchedule, ::Pair)) { (rowPair, accounts, excluded), request, (config, hide), (categoryBudgets, groupBudgets, tree), (today, schedule) ->
+        ledger.observeCategories().combine(ledger.observeBudgetGroups(), ::Pair),
+        localToday().combine(preferences.paySchedule, ::Pair)) { (rowPair, accounts, excluded), request, (config, hide), (categories, groups), (today, schedule) ->
         val (rows, grossRows) = rowPair
+        val tree = categoryTree(categories)
         val parentOf = tree.parentOf
         val zone = TimeZone.currentSystemDefault()
         val counted = rows.filter { it.id !in excluded }
+        val progress = budgetProgress(counted, categories, groups, config, schedule, today, zone)
+        val namesById = categories.associate { it.id to it.name }
+        val categoryStandings = progress.categories.mapNotNull { (id, standing) -> namesById[id]?.let { it to standing } }
+        val groupBudgets = groups.mapNotNull { g ->
+            progress.groups[g.id]?.let { GroupBudgetInsight(g.id, g.name, it.effectiveMinor, g.categoryIds.mapNotNull(namesById::get).toSet(), it.carryMinor) }
+        }
         val payPeriod = schedule?.periodOn(today)
         val range = when {
             request == InsightRange.PayCycle && payPeriod == null -> InsightRange.CalendarMonth
@@ -362,8 +370,12 @@ class InsightsModel(repository: TransactionRepository, private val preferences: 
             range = range, selected = selected, windows = INSIGHT_WINDOWS.map { windowInsights(counted, today, it, zone, parentOf, tree.incomeParentOf) },
             payPeriod = payPeriod, hasPaySchedule = schedule != null, years = years,
             yearConfirmed = years.firstOrNull()?.let { yearInsights(counted, it, today, zone, parentOf).confirmed } ?: 0,
-            month = monthInsights(counted, today, zone, parentOf), budget = config.monthlyCapMinor,
-            pending = rows.count { it.status == TransactionStatus.NEEDS_REVIEW }, categoryBudgets = categoryBudgets, groupBudgets = groupBudgets, parentIds = tree.parentIds, incomeParentIds = tree.incomeParentIds,
+            month = progress.spend, budget = progress.cap?.effectiveMinor,
+            pending = rows.count { it.status == TransactionStatus.NEEDS_REVIEW },
+            categoryBudgets = categoryStandings.associate { (name, s) -> name to s.effectiveMinor }, groupBudgets = groupBudgets,
+            budgetCadence = progress.cadence, budgetPeriod = progress.period, capCarry = progress.cap?.carryMinor ?: 0L,
+            categoryCarry = categoryStandings.filter { (_, s) -> s.carryMinor != 0L }.associate { (name, s) -> name to s.carryMinor },
+            parentIds = tree.parentIds, incomeParentIds = tree.incomeParentIds,
             accounts = accountBalances(accounts, grossRows), hideAmounts = hide, loaded = true,
         )
     }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), InsightsState())
@@ -387,16 +399,21 @@ class YearModel(repository: TransactionRepository, preferences: AppPreferences, 
     private val goalData = if (goals == null) flowOf(emptyList<Goal>() to emptyList<GoalEntry>())
         else combine(goals.observeGoals(), goals.observeEntries(), ::Pair)
     val state = combine(combine(repository.observePersonalSpending(debts), repository.observeAll(), ::Pair),
-        combine(debtData, repository.observePurchaseShares(), repository.observePurchaseRefunds(), ::Triple), preferences.hideAmounts, localToday(),
-        ledger.observeFinancialConfiguration().combine(ledger.observeCategories(), ::Pair).combine(goalData, ::Pair)) { (rows, grossRows), (debt, shares, refunds), hide, today, (ledgerPair, goalPair) ->
+        combine(debtData, repository.observePurchaseShares(), repository.observePurchaseRefunds(), ::Triple), preferences.hideAmounts,
+        localToday().combine(preferences.paySchedule, ::Pair),
+        ledger.observeFinancialConfiguration().combine(ledger.observeCategories(), ::Pair).combine(goalData, ::Pair)) { (rows, grossRows), (debt, shares, refunds), hide, (today, paySchedule), (ledgerPair, goalPair) ->
         val (config, categories) = ledgerPair
         val (goalList, goalEntries) = goalPair
         val zone = TimeZone.currentSystemDefault()
         val excluded = debt.first.mapNotNull { it.disbursementTransactionId }.toSet()
         val cashRows = rows.filter { it.id !in excluded }
+        val monthlyCap = config.monthlyCapMinor?.let { cap ->
+            if (config.period.cadence == BudgetCadence.MONTHLY) cap
+            else runCatching { convertLimit(cap, config.period.schedule(paySchedule).periodsInFourYears(), 48) }.getOrNull()
+        }
         val insights = yearInsights(cashRows, year, today, zone, categoryTree(categories).parentOf)
         YearState(insights, hide, loaded = true, progress = yearProgress(cashRows, insights, today, zone,
-            config.monthlyCapMinor, debtStatuses(debt.first, debt.second, grossRows, today, shares, refunds), goalList, goalEntries,
+            monthlyCap, debtStatuses(debt.first, debt.second, grossRows, today, shares, refunds), goalList, goalEntries,
             shares, refunds, grossRows))
     }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), YearState())
 }
@@ -463,7 +480,8 @@ private fun PaySchedule.toDraft() = when (this) {
     is PaySchedule.MonthDays -> PayScheduleDraft(PayCadence.MONTHLY, firstDay = days.first(), secondDay = days.getOrNull(1), weekend = weekend)
 }
 
-class PayScheduleModel(private val preferences: AppPreferences) : ScreenModel() {
+class PayScheduleModel(private val preferences: AppPreferences, private val ledger: LedgerRepository? = null,
+                       private val transactions: TransactionRepository? = null, private val debts: DebtRepository? = null) : ScreenModel() {
     val saved = preferences.paySchedule.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     var draft by mutableStateOf(PayScheduleDraft())
         private set
@@ -474,35 +492,92 @@ class PayScheduleModel(private val preferences: AppPreferences) : ScreenModel() 
     }
 
     fun update(change: PayScheduleDraft.() -> PayScheduleDraft) { seeded = true; draft = draft.change() }
+    /** Budgets that follow the pay schedule treat an edit as a period change: carry-over freezes, limits stay as set. */
+    private suspend fun followSchedule(newSchedule: PaySchedule?, fallBackToMonthly: Boolean): Boolean {
+        val ledger = ledger ?: return false
+        val config = ledger.observeFinancialConfiguration().first()
+        if (config.period.cadence != BudgetCadence.PAY_SCHEDULE) return false
+        val oldSchedule = preferences.paySchedule.first()
+        val today = localToday().first()
+        // Re-saving the same calendar must not move rollover starts, or corrections to past periods stop counting.
+        val window = today.minus(93, DateTimeUnit.DAY) to today.plus(93, DateTimeUnit.DAY)
+        if (!fallBackToMonthly && newSchedule != null &&
+            oldSchedule?.paydays(window.first, window.second) == newSchedule.paydays(window.first, window.second)) return true
+        val excluded = disbursementIds(debts).first()
+        val rows = transactions?.observePersonalSpending(debts)?.first().orEmpty().filter { it.id !in excluded }
+        val categories = ledger.observeCategories().first()
+        val groups = ledger.observeBudgetGroups().first()
+        val target = if (fallBackToMonthly) BudgetPeriod() else config.period
+        val newStart = target.schedule(newSchedule).periodOn(today).start
+        // A save that stopped before the schedule write already froze here; freezing again from the old cutoff would zero it.
+        if (target == config.period && budgetsFrozenAt(newStart, config, categories, groups)) return true
+        val plan = planPeriodChange(config, categories, groups,
+            { cut -> budgetProgress(rows, categories, groups, config, oldSchedule, today, TimeZone.currentSystemDefault(), cut) }, config.period.schedule(oldSchedule),
+            target, newSchedule, today, convert = false, startFresh = false)
+        ledger.saveBudgetPlan(plan.config, plan.budgets, plan.groups, plan.rollovers)
+        return true
+    }
     fun save() = work {
         val schedule = requireNotNull(draft.toSchedule()) { "Choose a payday first." }
+        val followed = followSchedule(schedule, fallBackToMonthly = false)
         preferences.setPaySchedule(schedule)
-        mutableEvents.emit(UiEvent.Message("Pay schedule saved"))
+        mutableEvents.emit(UiEvent.Message(if (followed) "Pay schedule saved. Budgets follow it; limits stay as set." else "Pay schedule saved"))
     }
     fun remove() = work {
+        val followed = followSchedule(null, fallBackToMonthly = true)
         preferences.setPaySchedule(null)
         draft = PayScheduleDraft()
-        mutableEvents.emit(UiEvent.Message("Pay schedule removed"))
+        mutableEvents.emit(UiEvent.Message(if (followed) "Pay schedule removed. Budgets now run monthly from the 1st." else "Pay schedule removed"))
     }
 }
 /** The monthly cap and expense categories; null until both have loaded. */
-data class BudgetGroupDraft(val id: Long, val name: String, val amount: String, val percent: Boolean, val categoryIds: Set<Long>)
-data class BudgetsState(val monthly: Long?, val plannedIncome: Long?, val categories: List<Category>, val groups: List<BudgetGroup>)
-/** Confirmed spending in the previous calendar month: [total] and per top-level expense category name, in centavos. */
-data class LastMonthSpend(val total: Long, val categories: Map<String, Long>)
+data class BudgetGroupDraft(val id: Long, val name: String, val amount: String, val percent: Boolean, val categoryIds: Set<Long>,
+                            val rollover: RolloverPolicy = RolloverPolicy.RESET)
+data class BudgetsState(val monthly: Long?, val plannedIncome: Long?, val categories: List<Category>, val groups: List<BudgetGroup>,
+                        val period: BudgetPeriod = BudgetPeriod(), val capRollover: Rollover = Rollover(), val paySchedule: PaySchedule? = null)
+/** Confirmed spending in the previous budget period ([start]..[end], inclusive): [total] and per top-level expense category name, in centavos. */
+data class LastMonthSpend(val total: Long, val categories: Map<String, Long>, val start: LocalDate? = null, val end: LocalDate? = null)
+data class PeriodRequest(val period: BudgetPeriod, val convert: Boolean = true, val startFresh: Boolean = false)
+private class PlanInputs(val rows: List<Transaction>, val categories: List<Category>, val groups: List<BudgetGroup>,
+                         val config: FinancialConfiguration, val paySchedule: PaySchedule?, val today: LocalDate)
+private fun PlanInputs.progress(cut: LocalDate? = null) = budgetProgress(rows, categories, groups, config, paySchedule, today, TimeZone.currentSystemDefault(), cut)
+private fun PlanInputs.periodPlan(r: PeriodRequest) = planPeriodChange(config, categories, groups, { progress(it) }, config.period.schedule(paySchedule),
+    r.period, paySchedule, today, r.convert, r.startFresh)
 class BudgetsModel(private val ledger: LedgerRepository, savedState: SavedStateHandle? = null,
-                   transactions: TransactionRepository? = null, debts: DebtRepository? = null, preferences: AppPreferences? = null,
+                   private val transactions: TransactionRepository? = null, private val debts: DebtRepository? = null,
+                   private val preferences: AppPreferences? = null,
                    computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
+    private val inputs: Flow<PlanInputs>? = transactions?.let { tx ->
+        combine(combine(tx.observePersonalSpending(debts), disbursementIds(debts), ::Pair), ledger.observeCategories(), ledger.observeBudgetGroups(),
+            ledger.observeFinancialConfiguration(), combine(preferences?.paySchedule ?: flowOf(null), localToday(), ::Pair)) {
+            (rows, excluded), categories, groups, config, (schedule, today) ->
+            PlanInputs(rows.filter { it.id !in excluded }, categories, groups, config, schedule, today)
+        }
+    }
     /** A reference while setting limits, counted like Stats; null without transactions or while amounts are hidden. */
-    val lastMonth: StateFlow<LastMonthSpend?> = if (transactions == null) MutableStateFlow(null) else
-        combine(combine(transactions.observePersonalSpending(debts), disbursementIds(debts), ::Pair), ledger.observeCategories(),
-            preferences?.hideAmounts ?: flowOf(false), localToday()) { (rows, excluded), categories, hidden, today ->
+    val lastMonth: StateFlow<LastMonthSpend?> = if (inputs == null) MutableStateFlow(null) else
+        combine(inputs, preferences?.hideAmounts ?: flowOf(false)) { i, hidden ->
             if (hidden) null else {
-                val lastDay = LocalDate(today.year, today.month, 1).minus(1, DateTimeUnit.DAY)
-                val month = monthInsights(rows.filter { it.id !in excluded }, lastDay, TimeZone.currentSystemDefault(), categoryTree(categories).parentOf)
-                LastMonthSpend(month.flow.spent, month.categories)
+                val p = i.config.period.schedule(i.paySchedule).periodOn(i.today)
+                val zone = TimeZone.currentSystemDefault()
+                val spend = periodInsights(i.rows, p.previousStart, p.start, p.start.minus(1, DateTimeUnit.DAY), zone, categoryTree(i.categories).parentOf)
+                LastMonthSpend(spend.flow.spent, spend.categories, p.previousStart, p.start.minus(1, DateTimeUnit.DAY))
             }
         }.flowOn(computeDispatcher).catch { emit(null) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    /** The current period's standing for the cap, categories and groups; null without transactions. */
+    val progress: StateFlow<BudgetProgress?> = if (inputs == null) MutableStateFlow(null) else
+        inputs.map<PlanInputs, BudgetProgress?> { it.progress() }.flowOn(computeDispatcher).catch { emit(null) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    /** Carry-over comes from spending, so it hides with other spending figures. */
+    val hideAmounts: StateFlow<Boolean> = (preferences?.hideAmounts ?: flowOf(false)).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    private val periodRequest = MutableStateFlow<PeriodRequest?>(null)
+    fun requestPeriod(request: PeriodRequest?) { periodRequest.value = request }
+    /** What changing the period would store, for review before [changePeriod]; null without a request or transactions. */
+    val periodPreview: StateFlow<PeriodPlan?> = if (inputs == null) MutableStateFlow(null) else
+        combine(inputs, periodRequest) { i, r ->
+            // Caught per request so an unconvertible selection doesn't end the preview for later ones.
+            r?.let { try { i.periodPlan(it).copy(request = it) } catch (_: IllegalArgumentException) { null } }
+        }
+            .flowOn(computeDispatcher).catch { emit(null) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     private val mutableBusy = MutableStateFlow(false)
     val busy = mutableBusy.asStateFlow()
     /** Edits live here rather than in the screen so folding between one and two panes keeps them; saved values stay until the pane closes. */
@@ -510,38 +585,55 @@ class BudgetsModel(private val ledger: LedgerRepository, savedState: SavedStateH
     var plannedIncomeDraft by mutableStateOf<String?>(null)
     var groupDrafts by mutableStateOf<List<BudgetGroupDraft>?>(null)
     val categoryDrafts = mutableStateMapOf<Long, String>()
-    fun discardDrafts() { monthlyDraft = null; plannedIncomeDraft = null; groupDrafts = null; categoryDrafts.clear() }
+    var capPolicyDraft by mutableStateOf<RolloverPolicy?>(null)
+    val categoryPolicyDrafts = mutableStateMapOf<Long, RolloverPolicy>()
+    val hasDrafts: Boolean get() = monthlyDraft != null || plannedIncomeDraft != null || categoryDrafts.isNotEmpty() ||
+        capPolicyDraft != null || categoryPolicyDrafts.isNotEmpty() ||
+        groupDrafts.let { drafts -> drafts != null && drafts != state.value?.groups?.map { it.toDraft() } }
+    fun discardDrafts() {
+        monthlyDraft = null; plannedIncomeDraft = null; groupDrafts = null; categoryDrafts.clear()
+        capPolicyDraft = null; categoryPolicyDrafts.clear()
+    }
     private var nextDraftId = -1L
     init {
         // Unsaved allocations survive process death; saved budgets are never touched to make that work.
         savedState?.loadBudgetsDraft("budgets-draft")?.let { d ->
             monthlyDraft = d.monthly; plannedIncomeDraft = d.plannedIncome; groupDrafts = d.groups; categoryDrafts.putAll(d.categories)
+            capPolicyDraft = RolloverPolicy.entries.firstOrNull { it.name == d.capPolicy }
+            d.categoryPolicies.forEach { (id, name) -> RolloverPolicy.entries.firstOrNull { it.name == name }?.let { categoryPolicyDrafts[id] = it } }
             nextDraftId = (d.groups?.minOfOrNull { it.id } ?: 0L).coerceAtMost(0L) - 1
         }
         if (savedState != null) viewModelScope.launch {
-            snapshotFlow { BudgetsDraft(monthlyDraft, plannedIncomeDraft, groupDrafts, categoryDrafts.toMap()) }
+            snapshotFlow { BudgetsDraft(monthlyDraft, plannedIncomeDraft, groupDrafts, categoryDrafts.toMap(), capPolicyDraft?.name,
+                categoryPolicyDrafts.mapValues { it.value.name }) }
                 .collect { savedState.storeBudgetsDraft("budgets-draft", it) }
         }
     }
     fun updateGroup(draft: BudgetGroupDraft) { groupDrafts = groupDrafts.orEmpty().map { if (it.id == draft.id) draft else it } }
     fun addGroup() { groupDrafts = groupDrafts.orEmpty() + BudgetGroupDraft(nextDraftId--, "", "", false, emptySet()) }
     fun removeGroup(id: Long) { groupDrafts = groupDrafts.orEmpty().filterNot { it.id == id } }
-    fun loadGroups(groups: List<BudgetGroup>) { if (groupDrafts == null) groupDrafts = groups.map {
-        BudgetGroupDraft(it.id, it.name, it.fixedLimitMinor?.let(::amountText) ?: it.incomeBasisPoints?.let { b -> "${b / 100}.${(b % 100).toString().padStart(2, '0')}" }.orEmpty(),
-            it.incomeBasisPoints != null, it.categoryIds)
-    } }
-    val state = combine(ledger.observeFinancialConfiguration(), ledger.observeCategories(), ledger.observeBudgetGroups()) { config, categories, groups ->
-        BudgetsState(config.monthlyCapMinor, config.plannedIncomeMinor, categories.filter { it.type == TransactionType.EXPENSE }, groups)
+    fun loadGroups(groups: List<BudgetGroup>) { if (groupDrafts == null) groupDrafts = groups.map { it.toDraft() } }
+    val state = combine(ledger.observeFinancialConfiguration(), ledger.observeCategories(), ledger.observeBudgetGroups(),
+        preferences?.paySchedule ?: flowOf(null)) { config, categories, groups, schedule ->
+        BudgetsState(config.monthlyCapMinor, config.plannedIncomeMinor, categories.filter { it.type == TransactionType.EXPENSE }, groups,
+            config.period, config.capRollover, schedule)
     }.guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    private suspend fun loadPlanInputs(): PlanInputs = PlanInputs(
+        transactions?.observePersonalSpending(debts)?.first().orEmpty().let { rows -> disbursementIds(debts).first().let { ex -> rows.filter { it.id !in ex } } },
+        ledger.observeCategories().first(), ledger.observeBudgetGroups().first(), ledger.observeFinancialConfiguration().first(),
+        preferences?.paySchedule?.first(), localToday().first())
     /** Writes the cap and every category whose budget changed; the caller has already checked the cap. */
     fun save(monthly: Long?, plannedIncome: Long?, budgets: Map<Long, Long?>, groups: List<BudgetGroup>): kotlinx.coroutines.Job {
         if (mutableBusy.value) return work {}
         mutableBusy.value = true
         return work {
         try {
-        val categories = ledger.observeCategories().first().filter { it.type == TransactionType.EXPENSE }.associateBy { it.id }
+        val i = loadPlanInputs()
+        val categories = i.categories.filter { it.type == TransactionType.EXPENSE }.associateBy { it.id }
         require(budgets.keys.all { it in categories }) { "A category no longer exists. Reload budgets and try again." }
-        ledger.saveBudgetPlan(FinancialConfiguration(monthly, plannedIncome), budgets, groups)
+        val plan = planBudgetSave(i.config, i.categories, i.groups, i.progress(), monthly, plannedIncome, budgets, groups,
+            capPolicyDraft, categoryPolicyDrafts.toMap())
+        ledger.saveBudgetPlan(plan.config, budgets, plan.groups, plan.rollovers)
         val savedGroups = ledger.observeBudgetGroups().first()
         discardDrafts()
         loadGroups(savedGroups)
@@ -549,6 +641,111 @@ class BudgetsModel(private val ledger: LedgerRepository, savedState: SavedStateH
         } finally { mutableBusy.value = false }
         }
     }
+    /** Rewrites every budget for the new period in one transaction; unsaved edits must be saved or discarded first. */
+    /** Saves [shown], the plan the sheet rendered, so what was reviewed is what is stored. */
+    fun changePeriod(request: PeriodRequest, shown: PeriodPlan? = null): Job {
+        if (mutableBusy.value) return work {}
+        mutableBusy.value = true
+        return work {
+        try {
+        require(!hasDrafts) { "Save or discard budget changes first." }
+        val plan = shown?.takeIf { it.request == request } ?: loadPlanInputs().periodPlan(request)
+        ledger.saveBudgetPlan(plan.config, plan.budgets, plan.groups, plan.rollovers)
+        val savedGroups = ledger.observeBudgetGroups().first()
+        discardDrafts()
+        loadGroups(savedGroups)
+        periodRequest.value = null
+        mutableEvents.emit(UiEvent.Message("Budget period changed"))
+        } finally { mutableBusy.value = false }
+        }
+    }
+}
+
+private fun BudgetGroup.toDraft() = BudgetGroupDraft(id, name,
+    fixedLimitMinor?.let(::amountText) ?: incomeBasisPoints?.let { b -> "${b / 100}.${(b % 100).toString().padStart(2, '0')}" }.orEmpty(),
+    incomeBasisPoints != null, categoryIds, rollover.policy)
+
+/** True when no budget would change by freezing at [start]: each one resets or is already frozen there. */
+internal fun budgetsFrozenAt(start: LocalDate, config: FinancialConfiguration, categories: List<Category>, groups: List<BudgetGroup>) =
+    (listOf(config.capRollover) + categories.map { it.rollover } + groups.map { it.rollover })
+        .all { it.policy == RolloverPolicy.RESET || it.start == start }
+
+internal data class BudgetSavePlan(val config: FinancialConfiguration, val groups: List<BudgetGroup>, val rollovers: Map<Long, Rollover>)
+
+/** Decides what carry-over to freeze for each budget whose limit or policy changed (docs/adr/0012-budget-carry-over-is-derived-and-frozen-on-change.md). */
+internal fun planBudgetSave(
+    oldConfig: FinancialConfiguration, oldCategories: List<Category>, oldGroups: List<BudgetGroup>, oldProgress: BudgetProgress,
+    monthly: Long?, plannedIncome: Long?, budgets: Map<Long, Long?>, groups: List<BudgetGroup>,
+    capPolicy: RolloverPolicy?, categoryPolicies: Map<Long, RolloverPolicy>,
+): BudgetSavePlan {
+    val currentStart = oldProgress.period.start
+    val config = FinancialConfiguration(monthly, plannedIncome, oldConfig.period,
+        oldConfig.capRollover.afterSave(capPolicy ?: oldConfig.capRollover.policy, monthly != oldConfig.monthlyCapMinor,
+            oldProgress.cap?.carryMinor ?: 0L, currentStart))
+    val rollovers = buildMap {
+        oldCategories.filter { it.type == TransactionType.EXPENSE && it.parentId == null }.forEach { c ->
+            val newLimit = if (c.id in budgets) budgets[c.id] else c.budgetMinor
+            if (newLimit == null) return@forEach
+            val r = c.rollover.afterSave(categoryPolicies[c.id] ?: c.rollover.policy, newLimit != c.budgetMinor,
+                oldProgress.categories[c.id]?.carryMinor ?: 0L, currentStart)
+            if (r != c.rollover) put(c.id, r)
+        }
+    }
+    val newGroups = groups.map { g ->
+        val old = oldGroups.firstOrNull { it.id == g.id && g.id > 0 }
+        val changed = old == null || old.categoryIds != g.categoryIds || old.limit(oldConfig.plannedIncomeMinor) != g.limit(plannedIncome)
+        g.copy(rollover = (old?.rollover ?: Rollover()).afterSave(g.rollover.policy, changed, oldProgress.groups[g.id]?.carryMinor ?: 0L, currentStart))
+    }
+    return BudgetSavePlan(config, newGroups, rollovers)
+}
+
+data class PeriodPlanRow(val name: String, val oldLimitMinor: Long, val newLimitMinor: Long, val carryMinor: Long)
+/** [request] is the sheet selection this plan answers, so a stale preview can't be confirmed. */
+data class PeriodPlan(val config: FinancialConfiguration, val budgets: Map<Long, Long?>, val groups: List<BudgetGroup>,
+                      val rollovers: Map<Long, Rollover>, val current: PayPeriod, val rows: List<PeriodPlanRow>,
+                      val request: PeriodRequest? = null)
+
+/** Moves every budget to [newPeriod], optionally converting limits so the yearly amount stays the same; carry-over restarts from the new period. */
+internal fun planPeriodChange(
+    config: FinancialConfiguration, categories: List<Category>, groups: List<BudgetGroup>, progressAt: (carryCutoff: LocalDate) -> BudgetProgress,
+    oldSchedule: PaySchedule, newPeriod: BudgetPeriod, newPaySchedule: PaySchedule?, today: LocalDate,
+    convert: Boolean, startFresh: Boolean,
+): PeriodPlan {
+    val newSchedule = newPeriod.schedule(newPaySchedule)
+    val current = newSchedule.periodOn(today)
+    val start = current.start
+    val oldProgress = progressAt(start)
+    val from = oldSchedule.periodsInFourYears()
+    val to = newSchedule.periodsInFourYears()
+    fun conv(x: Long) = if (convert) convertLimit(x, from, to) else x
+
+    val budgeted = categories.filter { it.type == TransactionType.EXPENSE && it.parentId == null && it.budgetMinor != null }
+    val budgets = budgeted.associate { it.id to conv(it.budgetMinor!!) }
+    val rollovers = budgeted.associate { c ->
+        c.id to c.rollover.afterSave(c.rollover.policy, true, oldProgress.categories[c.id]?.carryMinor ?: 0L, start, startFresh)
+    }
+    val plannedIncome = config.plannedIncomeMinor?.let(::conv)
+    val newGroups = groups.map { g ->
+        g.copy(fixedLimitMinor = g.fixedLimitMinor?.let(::conv),
+            rollover = g.rollover.afterSave(g.rollover.policy, true, oldProgress.groups[g.id]?.carryMinor ?: 0L, start, startFresh))
+    }
+    val groupLimits = newGroups.map { it.limit(plannedIncome) ?: 0L }
+    val grouped = newGroups.flatMap { it.categoryIds }.toSet()
+    val allocated = budgets.filterKeys { it !in grouped }.values.sum() + groupLimits.sum()
+    // Rounding each limit separately can push the sum a few centavos past the converted cap.
+    val cap = config.monthlyCapMinor?.let { maxOf(conv(it), allocated) }
+    val newConfig = FinancialConfiguration(cap, plannedIncome, newPeriod,
+        config.capRollover.afterSave(config.capRollover.policy, true, oldProgress.cap?.carryMinor ?: 0L, start, startFresh))
+
+    val rows = buildList {
+        if (cap != null) add(PeriodPlanRow("Overall cap", config.monthlyCapMinor ?: 0L, cap, newConfig.capRollover.startCarryMinor))
+        if (plannedIncome != null) add(PeriodPlanRow("Planned income", config.plannedIncomeMinor ?: 0L, plannedIncome, 0L))
+        budgeted.forEach { c -> add(PeriodPlanRow(c.name, c.budgetMinor!!, budgets.getValue(c.id), rollovers.getValue(c.id).startCarryMinor)) }
+        groups.zip(newGroups).forEachIndexed { n, (old, g) ->
+            add(PeriodPlanRow(g.name, old.limit(config.plannedIncomeMinor) ?: 0L, groupLimits[n], g.rollover.startCarryMinor))
+        }
+    }
+    return PeriodPlan(newConfig, budgets, newGroups, rollovers, current, rows)
 }
 
 internal fun String.toBasisPoints(): Int {

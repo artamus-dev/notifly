@@ -15,13 +15,20 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.datetime.TimeZone
 import org.koin.android.ext.android.inject
 import ph.notifly.android.protectFinancialDataFollowingLock
 import ph.notifly.data.local.AppPreferences
+import ph.notifly.domain.model.BudgetPeriod
 import ph.notifly.domain.model.PaySchedule
+import ph.notifly.domain.model.TransactionStatus
+import ph.notifly.domain.repository.DebtRepository
 import ph.notifly.domain.repository.LedgerRepository
+import ph.notifly.domain.repository.TransactionRepository
 import ph.notifly.ui.BudgetWidgetConfig
 import ph.notifly.ui.BudgetWidgetSetup
+import ph.notifly.ui.observePersonalSpending
+import ph.notifly.ui.budgetProgress
 import ph.notifly.ui.rememberSensitiveAction
 import ph.notifly.ui.theme.NotiflyTheme
 
@@ -30,7 +37,10 @@ class BudgetWidgetSetupActivity : ComponentActivity() {
     private val preferences: AppPreferences by inject()
     private val ledger: LedgerRepository by inject()
     private var authorized by mutableStateOf(false)
-    private data class Setup(val config: BudgetWidgetConfig?, val pay: PaySchedule?, val cap: Long?, val quiet: Boolean)
+    private val debts: DebtRepository by inject()
+    private val transactions: TransactionRepository by inject()
+    private data class Setup(val config: BudgetWidgetConfig?, val pay: PaySchedule?, val cap: Long?, val quiet: Boolean,
+        val budgetPeriod: BudgetPeriod, val effectiveCap: Long?)
 
     override fun onStop() {
         if (!isChangingConfigurations) authorized = false
@@ -55,9 +65,14 @@ class BudgetWidgetSetupActivity : ComponentActivity() {
                     if (authorized) {
                         val setup by produceState<Setup?>(null) {
                             try {
+                                val financial = ledger.observeFinancialConfiguration().first()
+                                val pay = preferences.paySchedule.first()
+                                val disbursements = debts.observeDebts().first().mapNotNull { it.disbursementTransactionId }.toSet()
+                                val rows = transactions.observePersonalSpending(debts).first().filter { it.status == TransactionStatus.NEEDS_REVIEW || it.id !in disbursements }
+                                val effectiveCap = budgetProgress(rows, ledger.observeCategories().first(), ledger.observeBudgetGroups().first(),
+                                    financial, pay, today(), TimeZone.currentSystemDefault()).cap?.effectiveMinor
                                 value = Setup(getAppWidgetState(this@BudgetWidgetSetupActivity, EncryptedWidgetState, glanceId).budgetConfig(),
-                                    preferences.paySchedule.first(), ledger.observeFinancialConfiguration().first().monthlyCapMinor,
-                                    preferences.hideAmounts.first())
+                                    pay, financial.monthlyCapMinor, preferences.hideAmounts.first(), financial.period, effectiveCap)
                             } catch (e: CancellationException) { throw e }
                             catch (_: Exception) {
                                 Toast.makeText(this@BudgetWidgetSetupActivity, "Couldn't load widget settings. Try setting up the widget again.", Toast.LENGTH_LONG).show()
@@ -65,13 +80,15 @@ class BudgetWidgetSetupActivity : ComponentActivity() {
                             }
                         }
                         setup?.let { data ->
-                            BudgetWidgetSetup(data.config, data.pay, data.cap, data.quiet, onClose = ::finish, onSave = { config ->
+                            BudgetWidgetSetup(data.config, data.pay, data.cap, data.quiet, budgetPeriod = data.budgetPeriod,
+                                effectiveCapMinor = data.effectiveCap, onClose = ::finish, onSave = { config ->
                                 if (authorized) lifecycleScope.launch {
                                     updateAppWidgetState(this@BudgetWidgetSetupActivity, EncryptedWidgetState, glanceId) { current ->
                                         current.toMutablePreferences().apply {
                                             this[BudgetCadenceKey] = config.cadence.name
                                             this[BudgetAnchorKey] = config.anchor.toEpochDays()
                                             this[BudgetLimitKey] = config.limitMinor
+                                            this[BudgetFollowKey] = config.followBudgets
                                         }
                                     }
                                     BudgetWidget().update(this@BudgetWidgetSetupActivity, glanceId)

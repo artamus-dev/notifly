@@ -19,6 +19,8 @@ import ph.notifly.domain.model.Debt
 import ph.notifly.domain.model.DebtDirection
 import ph.notifly.domain.model.DebtKind
 import ph.notifly.domain.model.DebtStatus
+import ph.notifly.domain.model.BudgetCadence
+import ph.notifly.domain.model.budgetSchedule
 import ph.notifly.domain.model.PaySchedule
 import ph.notifly.domain.model.Transaction
 import ph.notifly.domain.model.TransactionStatus
@@ -205,13 +207,5 @@ class WidgetsTest {
         val left = budgetLeft(listOf(row(1, "2026-10-13", 12_000)), emptyList(), schedule, 10_000, today, zone)
         assertEquals(-2_000, left.leftMinor)
         assertEquals(0, left.perDayMinor)
-    }
-
-    @Test
-    fun proratesTheMonthlyCapByPeriodLength() {
-        val schedule = budgetSchedule(BudgetCadence.FORTNIGHTLY, LocalDate(2026, 10, 5), null)
-        val period = budgetLeft(emptyList(), emptyList(), schedule, 1, today, zone).period
-        assertEquals(1_380_821, proratedLimit(3_000_000, period, BudgetCadence.FORTNIGHTLY))
-        assertEquals(3_000_000, proratedLimit(3_000_000, period, BudgetCadence.MONTHLY))
     }
 }

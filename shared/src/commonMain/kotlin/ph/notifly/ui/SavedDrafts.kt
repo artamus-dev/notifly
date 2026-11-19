@@ -9,6 +9,7 @@ import ph.notifly.domain.model.BillRepeat
 import ph.notifly.domain.model.DebtDirection
 import ph.notifly.domain.model.DebtKind
 import ph.notifly.domain.model.GoalPlan
+import ph.notifly.domain.model.RolloverPolicy
 import ph.notifly.domain.model.GoalCadence
 import kotlinx.datetime.LocalDate
 
@@ -77,18 +78,23 @@ internal fun SavedStateHandle.storeEditorDraft(key: String, draft: EditorDraft?)
 }
 
 /** Budgets screen edits that have not been saved: the cap, planned income, group rows and per-category amounts. */
-internal data class BudgetsDraft(val monthly: String?, val plannedIncome: String?, val groups: List<BudgetGroupDraft>?, val categories: Map<Long, String>) {
-    val isEmpty get() = monthly == null && plannedIncome == null && groups == null && categories.isEmpty()
+internal data class BudgetsDraft(val monthly: String?, val plannedIncome: String?, val groups: List<BudgetGroupDraft>?, val categories: Map<Long, String>,
+                                 /** [RolloverPolicy] names; older drafts lack them. */
+                                 val capPolicy: String? = null, val categoryPolicies: Map<Long, String> = emptyMap()) {
+    val isEmpty get() = monthly == null && plannedIncome == null && groups == null && categories.isEmpty() && capPolicy == null && categoryPolicies.isEmpty()
 }
 
 internal fun BudgetsDraft.toSavedState(): SavedState = savedState {
     monthly?.let { putString("monthly", it) }
     plannedIncome?.let { putString("plannedIncome", it) }
     groups?.let { rows -> putSavedStateList("groups", rows.map { g ->
-        savedState { putLong("id", g.id); putString("name", g.name); putString("amount", g.amount); putBoolean("percent", g.percent); putLongArray("categories", g.categoryIds.toLongArray()) }
+        savedState { putLong("id", g.id); putString("name", g.name); putString("amount", g.amount); putBoolean("percent", g.percent); putLongArray("categories", g.categoryIds.toLongArray()); putString("rollover", g.rollover.name) }
     }) }
     putLongArray("categoryIds", categories.keys.toLongArray())
     putStringList("categoryAmounts", categories.values.toList())
+    capPolicy?.let { putString("capPolicy", it) }
+    putLongArray("policyIds", categoryPolicies.keys.toLongArray())
+    putStringList("policyNames", categoryPolicies.values.toList())
 }
 
 internal fun SavedState.toBudgetsDraft(): BudgetsDraft = read {
@@ -96,9 +102,12 @@ internal fun SavedState.toBudgetsDraft(): BudgetsDraft = read {
     val amounts = if (contains("categoryAmounts")) getStringList("categoryAmounts") else emptyList()
     BudgetsDraft(getStringOrNull("monthly"), getStringOrNull("plannedIncome"),
         if (contains("groups")) getSavedStateList("groups").map { g -> g.read {
-            BudgetGroupDraft(getLong("id"), getString("name"), getString("amount"), getBoolean("percent"), getLongArray("categories").toSet())
+            BudgetGroupDraft(getLong("id"), getString("name"), getString("amount"), getBoolean("percent"), getLongArray("categories").toSet(),
+                getStringOrNull("rollover")?.let { n -> RolloverPolicy.entries.firstOrNull { it.name == n } } ?: RolloverPolicy.RESET)
         } } else null,
-        ids.zip(amounts).toMap())
+        ids.zip(amounts).toMap(), getStringOrNull("capPolicy"),
+        (if (contains("policyIds")) getLongArray("policyIds").toList() else emptyList())
+            .zip(if (contains("policyNames")) getStringList("policyNames") else emptyList()).toMap())
 }
 
 internal fun SavedStateHandle.loadBudgetsDraft(key: String): BudgetsDraft? = get<SavedState>(key)?.toBudgetsDraft()

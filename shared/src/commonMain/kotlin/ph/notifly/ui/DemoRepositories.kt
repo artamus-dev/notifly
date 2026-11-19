@@ -405,7 +405,8 @@ class DemoLedger(private val transactions: TransactionRepository, private val bi
             require(categories.value.none { it.parentId == id }) { "A category with sub-categories can't become a sub-category." }
         }
         categories.value = categories.value.filterNot { it.id == id } +
-            category.copy(id = id, name = name, budgetMinor = category.budgetMinor.takeIf { category.parentId == null })
+            category.copy(id = id, name = name, budgetMinor = category.budgetMinor.takeIf { category.parentId == null },
+                rollover = old?.rollover ?: Rollover()).carryOnlyWithLimit()
         if (category.parentId != null) budgetGroups.value = budgetGroups.value.map { it.copy(categoryIds = it.categoryIds - id) }
         transactions.observeAll().first().filter { it.categoryId == id || (it.categoryId == null && it.category.equals(old?.name, true) && it.type == category.type) }
             .forEach { transactions.upsert(it.copy(categoryId = id, category = name)) }
@@ -445,30 +446,32 @@ class DemoLedger(private val transactions: TransactionRepository, private val bi
         return budgetGroups.value.last().id
     }
     override suspend fun saveFinancialConfiguration(config: FinancialConfiguration) { config.validate(); financialConfiguration.value = config }
-    override suspend fun saveBudgetPlan(config: FinancialConfiguration, budgets: Map<Long, Long?>, groups: List<BudgetGroup>) {
+    override suspend fun saveBudgetPlan(config: FinancialConfiguration, budgets: Map<Long, Long?>, groups: List<BudgetGroup>,
+                                        rollovers: Map<Long, Rollover>) {
         val memberships = groups.flatMap { it.categoryIds }
         require(memberships.distinct().size == memberships.size) { "A category can belong to one budget group." }
         groups.forEach(BudgetGroup::validate)
         val nextCategories = categories.value.map { category ->
-            if (groups.any { category.id in it.categoryIds }) category.copy(budgetMinor = null)
-            else if (category.id in budgets) category.copy(budgetMinor = budgets[category.id]) else category
+            if (groups.any { category.id in it.categoryIds }) category.copy(budgetMinor = null).carryOnlyWithLimit()
+            else category.copy(budgetMinor = if (category.id in budgets) budgets[category.id] else category.budgetMinor,
+                rollover = rollovers[category.id] ?: category.rollover).carryOnlyWithLimit()
         }
         config.validate()
         var allocation = nextCategories.filter { it.type == TransactionType.EXPENSE && it.id !in memberships }
             .sumOf { it.budgetMinor ?: 0L }
         groups.forEach { group ->
-            val limit = group.limit(config.plannedIncomeMinor) ?: error("Set planned monthly income before using percentage budget groups.")
+            val limit = group.limit(config.plannedIncomeMinor) ?: error("Set planned income before using percentage budget groups.")
             require(allocation <= Long.MAX_VALUE - limit) { "Budget allocations are too large." }
             allocation += limit
         }
         require(config.monthlyCapMinor == null || allocation <= config.monthlyCapMinor) {
-            "Groups and category budgets add up to more than the monthly allocation cap. Raise it or lower an allocation."
+            "Groups and category budgets add up to more than the allocation cap. Raise it or lower an allocation."
         }
         var nextId = maxOf(budgetGroups.value.maxOfOrNull { it.id } ?: 0L, groups.maxOfOrNull { it.id } ?: 0L)
         val nextGroups = groups.map { group -> group.copy(id = group.id.takeIf { it > 0 } ?: ++nextId) }
         categories.value = nextCategories
         budgetGroups.value = nextGroups
-        financialConfiguration.value = config
+        financialConfiguration.value = if (config.monthlyCapMinor == null) config.copy(capRollover = Rollover()) else config
     }
     override suspend fun deleteDraft(id: Long) { drafts.value = drafts.value.filterNot { it.id == id } }
     override suspend fun confirmDraft(id: Long, transaction: Transaction): Long {
@@ -841,3 +844,6 @@ class DemoMerchantRules : ph.notifly.domain.repository.MerchantRuleRepository {
     override suspend fun preview(rule: ph.notifly.domain.model.MerchantRule) = ph.notifly.domain.repository.RulePreview(0, 0)
     override suspend fun applyToWaiting(rule: ph.notifly.domain.model.MerchantRule) = 0
 }
+
+// Mirrors LedgerDao: carry-over belongs to a limit.
+private fun Category.carryOnlyWithLimit() = if (budgetMinor == null || archived || parentId != null) copy(rollover = Rollover()) else this

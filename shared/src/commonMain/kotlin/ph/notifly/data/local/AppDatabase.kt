@@ -8,7 +8,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 
-const val DATABASE_VERSION = 37
+const val DATABASE_VERSION = 38
 
 @Database(
     entities = [PurchaseRefundEntity::class, PurchaseShareEntity::class, MissionTransactionExclusionEntity::class, ReconciliationEvidenceEntity::class, ReconciliationEntity::class, TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class, BudgetGroupEntity::class, BudgetGroupCategoryEntity::class, FinancialConfigEntity::class, RecordIdentityAliasEntity::class, DebtEntity::class, DebtPaymentEntity::class, GoalEntity::class, GoalEntryEntity::class, GoalImageEntity::class, TodoEntity::class, NoteEntity::class, MerchantRuleEntity::class, CardStatementEntity::class],
@@ -36,6 +36,21 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
 }
 
 val databaseMigrations = arrayOf(
+    object : androidx.room.migration.Migration(37, 38) {
+        /** Adds the budget period and per-budget rollover; existing budgets stay calendar-month and reset. Database errors propagate. */
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            for (table in listOf("categories", "budget_groups")) {
+                connection.prepare("ALTER TABLE $table ADD COLUMN rollover TEXT NOT NULL DEFAULT 'RESET'").use { it.step() }
+                connection.prepare("ALTER TABLE $table ADD COLUMN rolloverStartDay INTEGER DEFAULT NULL").use { it.step() }
+                connection.prepare("ALTER TABLE $table ADD COLUMN carryMinor INTEGER NOT NULL DEFAULT 0").use { it.step() }
+            }
+            connection.prepare("ALTER TABLE financial_config ADD COLUMN budgetCadence TEXT NOT NULL DEFAULT 'MONTHLY'").use { it.step() }
+            connection.prepare("ALTER TABLE financial_config ADD COLUMN budgetAnchorDay INTEGER NOT NULL DEFAULT 19723").use { it.step() }
+            connection.prepare("ALTER TABLE financial_config ADD COLUMN capRollover TEXT NOT NULL DEFAULT 'RESET'").use { it.step() }
+            connection.prepare("ALTER TABLE financial_config ADD COLUMN capRolloverStartDay INTEGER DEFAULT NULL").use { it.step() }
+            connection.prepare("ALTER TABLE financial_config ADD COLUMN capCarryMinor INTEGER NOT NULL DEFAULT 0").use { it.step() }
+        }
+    },
     object : androidx.room.migration.Migration(36, 37) {
         override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
             connection.prepare("CREATE TABLE IF NOT EXISTS purchase_refunds (purchaseId INTEGER NOT NULL, refundTransactionId INTEGER NOT NULL, personalMinor INTEGER NOT NULL, friendMinor INTEGER NOT NULL, PRIMARY KEY(refundTransactionId), FOREIGN KEY(purchaseId) REFERENCES transactions(id) ON UPDATE NO ACTION ON DELETE RESTRICT, FOREIGN KEY(refundTransactionId) REFERENCES transactions(id) ON UPDATE NO ACTION ON DELETE RESTRICT)").use { it.step() }

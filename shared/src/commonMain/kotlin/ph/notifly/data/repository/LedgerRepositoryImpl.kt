@@ -26,9 +26,7 @@ class LedgerRepositoryImpl(private val dao: LedgerDao, private val preferences: 
     override fun observeBudgetGroups() = combine(dao.observeBudgetGroups(), dao.observeBudgetGroupCategories()) { groups, members ->
         groups.map { group -> group.toDomain(members.filter { it.groupId == group.id }) }
     }.onStart { initialize() }
-    override fun observeFinancialConfiguration() = dao.observeFinancialConfig().map {
-        FinancialConfiguration(it?.monthlyCapMinor, it?.plannedIncomeMinor)
-    }.onStart { initialize() }
+    override fun observeFinancialConfiguration() = dao.observeFinancialConfig().map { it.toDomain() }.onStart { initialize() }
     override fun observeDrafts() = dao.observeDrafts().map { it.map(CapturedDraftEntity::toDomain) }.onStart { initialize() }
     override suspend fun saveAccount(account: Account): Long { initialize(); return dao.saveAccount(account) }
     override suspend fun deleteAccount(id: Long) { initialize(); dao.deleteAccount(id) }
@@ -37,8 +35,9 @@ class LedgerRepositoryImpl(private val dao: LedgerDao, private val preferences: 
     override suspend fun deleteCategory(id: Long, destinationId: Long?) { initialize(); dao.deleteCategory(id, destinationId) }
     override suspend fun saveBudgetGroup(group: BudgetGroup): Long { initialize(); return dao.saveGroup(group) }
     override suspend fun saveFinancialConfiguration(config: FinancialConfiguration) { initialize(); dao.saveFinancialConfiguration(config) }
-    override suspend fun saveBudgetPlan(config: FinancialConfiguration, budgets: Map<Long, Long?>, groups: List<BudgetGroup>) {
-        initialize(); dao.saveBudgetPlan(config, budgets, groups)
+    override suspend fun saveBudgetPlan(config: FinancialConfiguration, budgets: Map<Long, Long?>, groups: List<BudgetGroup>,
+                                        rollovers: Map<Long, Rollover>) {
+        initialize(); dao.saveBudgetPlan(config, budgets, groups, rollovers)
     }
     override suspend fun deleteDraft(id: Long) { initialize(); dao.deleteDraft(id) }
     override suspend fun confirmDraft(id: Long, transaction: Transaction): Long {

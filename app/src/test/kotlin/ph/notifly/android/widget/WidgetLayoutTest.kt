@@ -24,7 +24,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import ph.notifly.data.local.Appearance
-import ph.notifly.ui.BudgetCadence
+import ph.notifly.domain.model.BudgetCadence
 import ph.notifly.ui.BudgetWidgetConfig
 import ph.notifly.ui.PlannerState
 import ph.notifly.ui.theme.NotiflyPalette

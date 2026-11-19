@@ -399,7 +399,8 @@ class ScreenModelsTest {
             val model = BudgetsModel(DemoLedger(transactions), transactions = transactions, computeDispatcher = StandardTestDispatcher(testScheduler))
             val collect = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.lastMonth.collect {} }
             runCurrent()
-            assertEquals(LastMonthSpend(100_000, mapOf("Food" to 100_000L)), model.lastMonth.value)
+            assertEquals(LastMonthSpend(100_000, mapOf("Food" to 100_000L), first.minus(1, kotlinx.datetime.DateTimeUnit.MONTH),
+                first.minus(1, kotlinx.datetime.DateTimeUnit.DAY)), model.lastMonth.value)
             collect.cancelAndJoin()
             model.viewModelScope.cancel()
             runCurrent()

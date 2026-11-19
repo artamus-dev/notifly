@@ -3,6 +3,7 @@ package ph.notifly.data.local
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.datetime.LocalDate
 import ph.notifly.domain.model.*
 import ph.notifly.domain.repository.LedgerRepository
 import kotlin.time.Instant
@@ -24,11 +25,15 @@ data class AccountAppEntity(val accountId: Long, val packageName: String, @Colum
 @Entity(tableName = "categories", indices = [Index(value = ["type", "nameKey"], unique = true)])
 data class CategoryEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String, val nameKey: String, val type: String, val archived: Boolean = false,
-    val budgetMinor: Long? = null, val preferencesImported: Boolean = false, val parentId: Long? = null)
+    val budgetMinor: Long? = null, val preferencesImported: Boolean = false, val parentId: Long? = null,
+    @ColumnInfo(defaultValue = "'RESET'") val rollover: String = "RESET", val rolloverStartDay: Long? = null,
+    @ColumnInfo(defaultValue = "0") val carryMinor: Long = 0)
 
 @Entity(tableName = "budget_groups")
 data class BudgetGroupEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val name: String,
-    val fixedLimitMinor: Long?, val incomeBasisPoints: Int?)
+    val fixedLimitMinor: Long?, val incomeBasisPoints: Int?,
+    @ColumnInfo(defaultValue = "'RESET'") val rollover: String = "RESET", val rolloverStartDay: Long? = null,
+    @ColumnInfo(defaultValue = "0") val carryMinor: Long = 0)
 
 @Entity(tableName = "budget_group_categories", primaryKeys = ["categoryId"], foreignKeys = [
     ForeignKey(entity = BudgetGroupEntity::class, parentColumns = ["id"], childColumns = ["groupId"], onDelete = ForeignKey.CASCADE),
@@ -38,7 +43,11 @@ data class BudgetGroupCategoryEntity(val categoryId: Long, val groupId: Long)
 
 @Entity(tableName = "financial_config")
 data class FinancialConfigEntity(@PrimaryKey val id: Int = 1, val monthlyCapMinor: Long? = null, val plannedIncomeMinor: Long? = null,
-    @ColumnInfo(defaultValue = "0") val legacyMonthlyBudgetImported: Boolean = false)
+    @ColumnInfo(defaultValue = "0") val legacyMonthlyBudgetImported: Boolean = false,
+    @ColumnInfo(defaultValue = "'MONTHLY'") val budgetCadence: String = "MONTHLY",
+    @ColumnInfo(defaultValue = "19723") val budgetAnchorDay: Long = 19723,
+    @ColumnInfo(defaultValue = "'RESET'") val capRollover: String = "RESET", val capRolloverStartDay: Long? = null,
+    @ColumnInfo(defaultValue = "0") val capCarryMinor: Long = 0)
 
 @Entity(tableName = "record_identity_aliases", primaryKeys = ["entityType", "recordId", "originId"])
 data class RecordIdentityAliasEntity(val entityType: String, val recordId: Long, val originId: String)
@@ -60,9 +69,22 @@ fun AccountEntity.toDomain(links: List<AccountAppEntity>) = Account(id, name, Ac
     dueDate, statementDate, archived, links.filter { it.accountId == id }.map { it.packageName }.toSet(),
     primaryApps = links.filter { it.accountId == id && it.isPrimary }.map { it.packageName }.toSet(),
     creditLimitMinor = creditLimitMinor, excludedFromBalance = excludedFromBalance, pinned = pinned)
-fun CategoryEntity.toDomain() = Category(id, name, TransactionType.valueOf(type), archived, budgetMinor, parentId)
+private fun rolloverOf(policy: String, startDay: Long?, carry: Long) = Rollover(
+    RolloverPolicy.entries.firstOrNull { it.name == policy } ?: RolloverPolicy.RESET,
+    startDay?.let { LocalDate.fromEpochDays(it) }, carry)
+private fun CategoryEntity.withRollover(r: Rollover) = copy(rollover = r.policy.name, rolloverStartDay = r.start?.toEpochDays(), carryMinor = r.startCarryMinor)
+private fun BudgetGroupEntity.withRollover(r: Rollover) = copy(rollover = r.policy.name, rolloverStartDay = r.start?.toEpochDays(), carryMinor = r.startCarryMinor)
+// Carry-over belongs to a limit: no limit, archived or a sub-category means it resets.
+private fun CategoryEntity.carryOnlyWithLimit() =
+    if (budgetMinor == null || archived || parentId != null) withRollover(Rollover()) else this
+fun CategoryEntity.toDomain() = Category(id, name, TransactionType.valueOf(type), archived, budgetMinor, parentId,
+    rolloverOf(rollover, rolloverStartDay, carryMinor))
 fun BudgetGroupEntity.toDomain(members: List<BudgetGroupCategoryEntity>) = BudgetGroup(id, name, fixedLimitMinor,
-    incomeBasisPoints, members.map { it.categoryId }.toSet())
+    incomeBasisPoints, members.map { it.categoryId }.toSet(), rolloverOf(rollover, rolloverStartDay, carryMinor))
+fun FinancialConfigEntity?.toDomain(): FinancialConfiguration = if (this == null) FinancialConfiguration() else FinancialConfiguration(
+    monthlyCapMinor, plannedIncomeMinor,
+    BudgetPeriod(BudgetCadence.entries.firstOrNull { it.name == budgetCadence } ?: BudgetCadence.MONTHLY, LocalDate.fromEpochDays(budgetAnchorDay)),
+    rolloverOf(capRollover, capRolloverStartDay, capCarryMinor))
 fun CapturedDraftEntity.toDomain() = CapturedDraft(id, captureId, title, amountMinor,
     TransactionType.valueOf(type), inbound, Instant.fromEpochMilliseconds(occurredAtMillis), sourceApp,
     accountId, toAccountId, accountHint, feeMinor, decodeIdentifiers(identifiers))
@@ -122,30 +144,35 @@ interface LedgerDao : TransactionDao {
             require(existing == null || existing.groupId == group.id) { "A category can belong to one budget group." }
         }
         val id = if (group.id == 0L) saveBudgetGroup(BudgetGroupEntity(name = group.name.trim(), fixedLimitMinor = group.fixedLimitMinor,
-            incomeBasisPoints = group.incomeBasisPoints)) else {
-            saveBudgetGroup(BudgetGroupEntity(group.id, group.name.trim(), group.fixedLimitMinor, group.incomeBasisPoints)); group.id
+            incomeBasisPoints = group.incomeBasisPoints).withRollover(group.rollover)) else {
+            saveBudgetGroup(BudgetGroupEntity(group.id, group.name.trim(), group.fixedLimitMinor, group.incomeBasisPoints)
+                .withRollover(group.rollover)); group.id
         }
         clearGroupCategories(id)
         insertGroupCategories(group.categoryIds.map { BudgetGroupCategoryEntity(it, id) })
         group.categoryIds.forEach { categoryId ->
             val category = categories.getValue(categoryId)
-            if (category.budgetMinor != null) upsertCategory(category.copy(budgetMinor = null, preferencesImported = true))
+            if (category.budgetMinor != null) upsertCategory(category.copy(budgetMinor = null, preferencesImported = true).carryOnlyWithLimit())
         }
         return id
     }
     @androidx.room.Transaction
-    suspend fun saveBudgetPlan(config: FinancialConfiguration, budgets: Map<Long, Long?>, groups: List<BudgetGroup>) {
+    suspend fun saveBudgetPlan(config: FinancialConfiguration, budgets: Map<Long, Long?>, groups: List<BudgetGroup>,
+        rollovers: Map<Long, Rollover> = emptyMap()) {
         config.validate()
         require(groups.flatMap { it.categoryIds }.distinct().size == groups.sumOf { it.categoryIds.size }) {
             "A category can belong to one budget group."
         }
         val currentCategories = categories().associateBy { it.id }
-        require(budgets.keys.all { it in currentCategories }) { "A category no longer exists. Reload budgets and try again." }
-        budgets.forEach { (id, amount) ->
+        val planned = budgets.keys + rollovers.keys
+        require(planned.all { it in currentCategories }) { "A category no longer exists. Reload budgets and try again." }
+        planned.forEach { id ->
             val category = currentCategories.getValue(id)
+            val amount = if (id in budgets) budgets[id] else category.budgetMinor
             require(category.type == "EXPENSE" && (amount == null || amount > 0))
             require(amount == null || category.parentId == null) { "Sub-categories spend against their parent's budget." }
-            upsertCategory(category.copy(budgetMinor = amount, preferencesImported = true))
+            val updated = category.copy(budgetMinor = amount, preferencesImported = true)
+            upsertCategory((rollovers[id]?.let { updated.withRollover(it) } ?: updated).carryOnlyWithLimit())
         }
         val groupIds = groups.mapNotNull { it.id.takeIf { id -> id > 0 } }.toSet()
         val existingGroups = budgetGroups()
@@ -168,15 +195,19 @@ interface LedgerDao : TransactionDao {
         }
         groups.forEach { entity ->
             val amount = entity.toDomain(memberships[entity.id].orEmpty()).limit(config.plannedIncomeMinor)
-                ?: error("Set planned monthly income before using percentage budget groups.")
+                ?: error("Set planned income before using percentage budget groups.")
             require(allocated <= Long.MAX_VALUE - amount) { "Budget allocations are too large." }
             allocated += amount
         }
         require(config.monthlyCapMinor == null || allocated <= config.monthlyCapMinor) {
-            "Groups and category budgets add up to more than the monthly allocation cap. Raise it or lower an allocation."
+            "Groups and category budgets add up to more than the allocation cap. Raise it or lower an allocation."
         }
+        val capRollover = if (config.monthlyCapMinor == null) Rollover() else config.capRollover
         saveFinancialConfig(FinancialConfigEntity(monthlyCapMinor = config.monthlyCapMinor,
-            plannedIncomeMinor = config.plannedIncomeMinor, legacyMonthlyBudgetImported = true))
+            plannedIncomeMinor = config.plannedIncomeMinor, legacyMonthlyBudgetImported = true,
+            budgetCadence = config.period.cadence.name, budgetAnchorDay = config.period.anchor.toEpochDays(),
+            capRollover = capRollover.policy.name, capRolloverStartDay = capRollover.start?.toEpochDays(),
+            capCarryMinor = capRollover.startCarryMinor))
     }
     @Query("SELECT * FROM captured_drafts ORDER BY occurredAtMillis DESC") fun observeDrafts(): Flow<List<CapturedDraftEntity>>
     @Query("SELECT * FROM captured_drafts") suspend fun drafts(): List<CapturedDraftEntity>
@@ -270,7 +301,8 @@ interface LedgerDao : TransactionDao {
             require(categories().none { it.parentId == category.id }) { "A category with sub-categories can't become a sub-category." }
         }
         val inserted = upsertCategory(CategoryEntity(category.id, name, name.lowercase(), category.type.name,
-            category.archived, category.budgetMinor.takeIf { parentId == null }, previous?.preferencesImported ?: true, parentId))
+            category.archived, category.budgetMinor.takeIf { parentId == null }, previous?.preferencesImported ?: true, parentId,
+            previous?.rollover ?: "RESET", previous?.rolloverStartDay, previous?.carryMinor ?: 0).carryOnlyWithLimit())
         val id = category.id.takeIf { it != 0L } ?: inserted
         // A sub spends against its parent's budget, so it leaves any budget group.
         if (parentId != null) removeFromGroups(id)

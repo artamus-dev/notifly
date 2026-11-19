@@ -213,11 +213,16 @@ fun subcategoryBreakdown(
  */
 fun monthInsights(rows: List<Transaction>, today: LocalDate, zone: TimeZone, parentOf: Map<String, String> = emptyMap()): MonthInsights {
     val first = LocalDate(today.year, today.month, 1)
-    val length = first.plus(1, DateTimeUnit.MONTH).minus(1, DateTimeUnit.DAY).day
-    val month = rows.confirmedByDate(zone).filter { (date, _) -> date in first..today }.map { it.second }
-    val categories = month.filter { it.type == TransactionType.EXPENSE }
+    return periodInsights(rows, first, first.plus(1, DateTimeUnit.MONTH), today, zone, parentOf)
+}
+
+/** [monthInsights] for any period from [start] up to [next] (exclusive), counted through [today]. */
+fun periodInsights(rows: List<Transaction>, start: LocalDate, next: LocalDate, today: LocalDate, zone: TimeZone,
+                   parentOf: Map<String, String> = emptyMap()): MonthInsights {
+    val period = rows.confirmedByDate(zone).filter { (date, _) -> date >= start && date <= today && date < next }.map { it.second }
+    val categories = period.filter { it.type == TransactionType.EXPENSE }
         .groupBy { parentOf.top(it.category) }.mapValues { (_, rows) -> rows.sumOf { it.amountMinor } }
-    return MonthInsights(cashFlow(month), today.day, length, categories)
+    return MonthInsights(cashFlow(period), start.daysUntil(today) + 1, start.daysUntil(next), categories)
 }
 
 /** Bars over [values] starting at [start]: single days up to 62, 7-day chunks up to 186, calendar months beyond. */

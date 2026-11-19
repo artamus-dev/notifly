@@ -50,10 +50,10 @@ data class Account(
 
 /** [parentId] makes this a sub-category, one level deep; it spends against its parent's budget and has none of its own. */
 data class Category(val id: Long = 0, val name: String, val type: TransactionType,
-    val archived: Boolean = false, val budgetMinor: Long? = null, val parentId: Long? = null)
+    val archived: Boolean = false, val budgetMinor: Long? = null, val parentId: Long? = null, val rollover: Rollover = Rollover())
 
 data class BudgetGroup(val id: Long = 0, val name: String, val fixedLimitMinor: Long? = null,
-    val incomeBasisPoints: Int? = null, val categoryIds: Set<Long> = emptySet()) {
+    val incomeBasisPoints: Int? = null, val categoryIds: Set<Long> = emptySet(), val rollover: Rollover = Rollover()) {
     fun limit(plannedIncomeMinor: Long?): Long? = when {
         fixedLimitMinor != null -> fixedLimitMinor
         incomeBasisPoints != null && plannedIncomeMinor != null -> plannedIncomeMinor / 10_000 * incomeBasisPoints + (plannedIncomeMinor % 10_000) * incomeBasisPoints / 10_000
@@ -67,10 +67,12 @@ data class BudgetGroup(val id: Long = 0, val name: String, val fixedLimitMinor: 
     }
 }
 
-data class FinancialConfiguration(val monthlyCapMinor: Long? = null, val plannedIncomeMinor: Long? = null) {
+/** [monthlyCapMinor] and [plannedIncomeMinor] are amounts per [period], whatever its length. */
+data class FinancialConfiguration(val monthlyCapMinor: Long? = null, val plannedIncomeMinor: Long? = null,
+    val period: BudgetPeriod = BudgetPeriod(), val capRollover: Rollover = Rollover()) {
     fun validate() {
-        require(monthlyCapMinor == null || monthlyCapMinor > 0) { "Enter a monthly allocation cap above zero." }
-        require(plannedIncomeMinor == null || plannedIncomeMinor > 0) { "Enter planned monthly income above zero." }
+        require(monthlyCapMinor == null || monthlyCapMinor > 0) { "Enter an allocation cap above zero." }
+        require(plannedIncomeMinor == null || plannedIncomeMinor > 0) { "Enter planned income above zero." }
     }
 }
 

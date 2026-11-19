@@ -535,6 +535,38 @@ transaction editor. Automatically matched rows can be excluded individually in m
 mode, **Add to mission** adds only the eligible rows and reports the rest as
 unchanged, and **Remove from mission** clears the selected links. Both offer Undo.
 
+## Budget periods and carry-over
+
+Every budget (the overall cap, each category budget and each budget group)
+measures confirmed spending over one **budget period**: a month from a chosen
+day (the 1st by default), a week, two weeks, or a pay period from one payday to
+the next. A pay period follows the pay schedule, including its weekend rule.
+Each limit, and planned income, is an amount per budget period.
+
+- Spending counts the same way as Insights: net personal spending from confirmed
+  expenses, plus transfer fees, never transfer principal, income or transactions
+  still in review. Sub-category spending counts toward its parent's budget, and a group
+  counts its categories.
+- Changing the budget period shows a preview first. It can convert each limit
+  to the new length (the same yearly amount) or keep the numbers, and it
+  can start fresh, dropping all carry-over. Nothing changes until you confirm.
+- Each budget has a **rollover policy**: **Reset** (the default) starts every
+  period at its limit; **Surplus** carries unspent money forward; **Both
+  directions** also carries overspending, lowering the next period. Under both
+  directions the effective limit can go below zero.
+- The **effective limit** is the limit plus carry-over. Budget progress in
+  Insights, the widget's overall budget and budget alerts all use it.
+- Carry-over is worked out from confirmed spending since the policy was turned
+  on; nothing is retroactive. Changing a limit, a policy, a group's categories
+  or the budget period keeps the carry-over earned so far and continues from
+  there, so editing older transactions no longer changes it (ADR 0012).
+- Carry-over belongs to a limit: clearing the limit, archiving the category or
+  moving it into a group drops it.
+- Editing the pay schedule while budgets follow pay periods keeps limits as set.
+  Removing the pay schedule switches budgets to a month from the 1st.
+- The allocation check (categories and groups must fit inside the cap) uses
+  limits only, never carry-over.
+
 ## Quick reference
 
 | Situation | Type | Account(s) | Link to |

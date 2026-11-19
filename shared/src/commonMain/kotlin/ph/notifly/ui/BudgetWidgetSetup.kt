@@ -25,23 +25,36 @@ import kotlinx.datetime.toLocalDateTime
 import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.symbol_close
 import org.jetbrains.compose.resources.painterResource
+import ph.notifly.domain.model.BudgetCadence
+import ph.notifly.domain.model.BudgetPeriod
+import ph.notifly.domain.model.periodsInFourYears
+import ph.notifly.domain.model.convertLimit
+import ph.notifly.domain.model.budgetSchedule
 import ph.notifly.domain.model.PaySchedule
 import ph.notifly.domain.model.periodOn
 import ph.notifly.ui.theme.Space
 import ph.notifly.ui.theme.tabular
 
-/** One budget widget's settings. [anchor] is the first day of any period; Monthly uses its day of month. */
-data class BudgetWidgetConfig(val cadence: BudgetCadence, val anchor: LocalDate, val limitMinor: Long)
+/**
+ * One budget widget's settings. [anchor] is the first day of any period; Monthly uses its day of month.
+ * When [followBudgets], cadence/anchor/limit are ignored and the widget uses the budget period and the
+ * overall cap's effective limit.
+ */
+data class BudgetWidgetConfig(val cadence: BudgetCadence, val anchor: LocalDate, val limitMinor: Long, val followBudgets: Boolean = false)
 
 /**
  * Sets up a Remaining budget widget. [quiet] (App Lock or hidden amounts) keeps saved and suggested
  * amounts off this screen, since the launcher opens it without unlocking; a blank amount keeps [initial]'s.
+ * [effectiveCapMinor] is the overall budget's effective limit; null disables the Overall budget option.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BudgetWidgetSetup(initial: BudgetWidgetConfig?, paySchedule: PaySchedule?, monthlyCapMinor: Long?, quiet: Boolean,
+    budgetPeriod: BudgetPeriod? = null, effectiveCapMinor: Long? = null,
     onSave: (BudgetWidgetConfig) -> Unit, onClose: () -> Unit) {
     val today = remember { Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date }
+    val budgetsPeriod = budgetPeriod ?: BudgetPeriod()
+    var follow by rememberSaveable { mutableStateOf(initial?.followBudgets ?: (initial == null && effectiveCapMinor != null)) }
     var cadence by rememberSaveable { mutableStateOf(initial?.cadence ?: if (paySchedule != null) BudgetCadence.PAY_SCHEDULE else BudgetCadence.MONTHLY) }
     // Until a day is picked, weeks start on Monday and months on the 1st.
     var pickedDays by rememberSaveable { mutableStateOf(initial?.anchor?.toEpochDays()) }
@@ -50,8 +63,12 @@ fun BudgetWidgetSetup(initial: BudgetWidgetConfig?, paySchedule: PaySchedule?, m
     val anchor = anchorFor(cadence)
     var amount by rememberSaveable { mutableStateOf(initial?.limitMinor?.takeIf { !quiet }?.let(::amountText).orEmpty()) }
     var edited by rememberSaveable { mutableStateOf(initial != null) }
-    val period = budgetSchedule(cadence, anchor, paySchedule).periodOn(today)
-    val suggested = monthlyCapMinor?.takeIf { !quiet }?.let { proratedLimit(it, period, cadence) }?.takeIf { it > 0 }
+    val widgetSchedule = budgetSchedule(cadence, anchor, paySchedule)
+    val period = widgetSchedule.periodOn(today)
+    // The cap is stored per budget period; spread the same yearly amount over the widget's period.
+    val suggested = monthlyCapMinor?.takeIf { !quiet }?.let {
+        runCatching { convertLimit(it, budgetsPeriod.schedule(paySchedule).periodsInFourYears(), widgetSchedule.periodsInFourYears()) }.getOrNull()
+    }?.takeIf { it > 0 }
     LaunchedEffect(suggested) { if (!edited && suggested != null) amount = amountText(suggested) }
     val parsed = parseAmountMinor(amount)?.takeIf { it > 0 }
     val limit = parsed ?: initial?.limitMinor?.takeIf { quiet && amount.isBlank() }
@@ -69,6 +86,9 @@ fun BudgetWidgetSetup(initial: BudgetWidgetConfig?, paySchedule: PaySchedule?, m
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Column(Modifier.selectableGroup()) {
                     Text("Resets", style = MaterialTheme.typography.titleSmall)
+                    WidgetOptionRow(follow, effectiveCapMinor != null, "Overall budget",
+                        if (effectiveCapMinor != null) "Follows your ${budgetPeriodAdjective(budgetsPeriod.cadence).lowercase()} budget and carry-over"
+                        else "Set an overall budget in Budgets first") { follow = true }
                     listOf(
                         BudgetCadence.WEEKLY to ("Weekly" to "Every ${weekdayName(anchorFor(BudgetCadence.WEEKLY))}"),
                         BudgetCadence.FORTNIGHTLY to ("Biweekly" to "Every other ${weekdayName(anchorFor(BudgetCadence.FORTNIGHTLY))}"),
@@ -76,47 +96,59 @@ fun BudgetWidgetSetup(initial: BudgetWidgetConfig?, paySchedule: PaySchedule?, m
                         BudgetCadence.PAY_SCHEDULE to ("On payday" to (paySchedule?.let(::paySummary) ?: "Set a pay schedule in Settings first")),
                     ).forEach { (option, text) ->
                         val enabled = option != BudgetCadence.PAY_SCHEDULE || paySchedule != null
-                        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                            .selectable(cadence == option, enabled = enabled, role = Role.RadioButton) { cadence = option },
-                            verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected = cadence == option, onClick = null, enabled = enabled)
-                            Column(Modifier.padding(start = Space.sm)) {
-                                Text(text.first, style = MaterialTheme.typography.bodyLarge,
-                                    color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(text.second, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
+                        WidgetOptionRow(!follow && cadence == option, enabled, text.first, text.second) { follow = false; cadence = option }
                     }
                 }
-                if (cadence != BudgetCadence.PAY_SCHEDULE) StartDay(anchor) { pickedDays = it.toEpochDays() }
-                MoneyField(amount, { amount = it; edited = true }, label = { Text("Budget per period") }, modifier = Modifier.fillMaxWidth(),
+                val followPeriod = budgetsPeriod.schedule(paySchedule).periodOn(today)
+                if (!follow && cadence != BudgetCadence.PAY_SCHEDULE) StartDay(anchor) { pickedDays = it.toEpochDays() }
+                if (!follow) MoneyField(amount, { amount = it; edited = true }, label = { Text("Budget per period") }, modifier = Modifier.fillMaxWidth(),
                     isError = invalid, placeholder = { Text(if (quiet && initial != null) "Keep current amount" else "0.00") },
                     supportingText = {
                         Text(when {
                             invalid -> "Enter an amount above zero."
                             quiet && initial != null -> "Hidden while amounts are hidden. Leave blank to keep it."
-                            suggested != null && amount == amountText(suggested) -> "Suggested from your ${money(monthlyCapMinor!!)} monthly cap"
+                            suggested != null && amount == amountText(suggested) -> "Suggested from your ${money(monthlyCapMinor!!)} ${budgetPeriodAdjective(budgetsPeriod.cadence).lowercase()} cap"
                             else -> "What you plan to spend each period"
                         })
                     })
                 Card(Modifier.fillMaxWidth(), colors = brandCardColors()) {
                     Column(Modifier.padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                        Text(periodLabel(cadence, period), style = MaterialTheme.typography.titleMedium.tabular())
-                        Text("Starts over on ${weekdayName(period.next)} ${shortDate(period.next)}", style = MaterialTheme.typography.bodyMedium.tabular(),
+                        val shown = if (follow) followPeriod else period
+                        Text(if (follow) "${budgetPeriodAdjective(budgetsPeriod.cadence)} · ${shortDate(shown.start)} – ${shortDate(shown.next.minus(1, DateTimeUnit.DAY))}"
+                            else periodLabel(cadence, period), style = MaterialTheme.typography.titleMedium.tabular())
+                        Text("Starts over on ${weekdayName(shown.next)} ${shortDate(shown.next)}", style = MaterialTheme.typography.bodyMedium.tabular(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (follow && !quiet && effectiveCapMinor != null) Text("${money(effectiveCapMinor)} this period",
+                            style = MaterialTheme.typography.bodyMedium.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    Button(onClick = { limit?.let { onSave(BudgetWidgetConfig(cadence, anchor, it)) } }, enabled = limit != null) { Text("Save") }
+                    Button(onClick = {
+                        if (follow) onSave(BudgetWidgetConfig(budgetsPeriod.cadence, budgetsPeriod.anchor, effectiveCapMinor ?: 0, followBudgets = true))
+                        else limit?.let { onSave(BudgetWidgetConfig(cadence, anchor, it)) }
+                    }, enabled = if (follow) effectiveCapMinor != null else limit != null) { Text("Save") }
                 }
             }
         }
     }
 }
 
+@Composable
+private fun WidgetOptionRow(selected: Boolean, enabled: Boolean, title: String, subtitle: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).selectable(selected, enabled = enabled, role = Role.RadioButton) { onClick() },
+        verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(selected = selected, onClick = null, enabled = enabled)
+        Column(Modifier.padding(start = Space.sm)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StartDay(anchor: LocalDate, onPick: (LocalDate) -> Unit) {
+internal fun StartDay(anchor: LocalDate, onPick: (LocalDate) -> Unit) {
     var picking by rememberSaveable { mutableStateOf(false) }
     ListItem(
         onClick = { picking = true },

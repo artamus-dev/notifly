@@ -102,7 +102,8 @@ class BillReminderService : JobService() {
                 ledger.observeDrafts().first(), ledger.observeCategories().first(), ledger.observeBudgetGroups().first(),
                 ledger.observeFinancialConfiguration().first(), preferences.routineNotificationSent.first(),
                 preferences.weeklySummarySent.first(), preferences.budgetAlertsSent.first(), quiet,
-                RoutineNotificationKind.entries.filter { notificationChannelEnabled(this, channelFor(it)) }.toSet())
+                RoutineNotificationKind.entries.filter { notificationChannelEnabled(this, channelFor(it)) }.toSet(),
+                preferences.paySchedule.first())
             if (notice != null && postReminder(this, ROUTINE_NOTIFICATION_ID, notice.title, notice.text,
                     "Notifly has an update", notice.route, channelFor(notice.kind))) {
                 preferences.markRoutineNotificationSent(today.toString(), notice.summaryWeek, notice.budgetKeys)
