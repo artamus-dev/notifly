@@ -329,7 +329,7 @@ While backup or restore is busy, disable both actions and show the Material 3 Ex
 
 **The Backup Age Rule.** The Back up all data row leads its supporting text with the age of the last verified backup ("Last backup 12 days ago.") or "No backup yet." once any transaction exists. After 30 days the text turns to the error role, says what to do, and gains a trailing info icon; the state is never color-only. Unverified saves are failures, never "unverified backups".
 
-**The Restore Preview Rule.** Restore asks for the file and password first, then shows one "Replace all data?" dialog: Backup file and This device, each with transaction and account counts and a last-added date, never amounts. Warnings appear only when true (backup older than the device, server sync will disconnect) as error-role text with an icon. "Replace all data" uses the error role; Cancel changes nothing. Keep the content scrollable at large text sizes.
+**The Restore Preview Rule.** Restore asks for the file and password first, then shows one "Replace all data?" dialog: Backup file and This device, each with transaction and account counts and a last-added date, never amounts. Warnings appear only when true (backup older than the device, server uploads will pause) as error-role text with an icon. "Replace all data" uses the error role; Cancel changes nothing. Keep the content scrollable at large text sizes.
 
 ### Year in review
 

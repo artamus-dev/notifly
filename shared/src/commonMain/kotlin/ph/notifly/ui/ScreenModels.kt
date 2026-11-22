@@ -1184,7 +1184,8 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                   private val savedState: SavedStateHandle? = null, private val savedKey: String = "editor-draft",
                   private val duplicateId: Long? = null, private val categoryPreferences: AppPreferences? = null,
                   private val rules: MerchantRuleRepository? = null,
-                  private val payingCardId: Long? = null, private val payingCardAmountMinor: Long? = null) : ScreenModel() {
+                  private val payingCardId: Long? = null, private val payingCardAmountMinor: Long? = null,
+                  startInEditMode: Boolean = false) : ScreenModel() {
     private suspend fun ruleFor(title: String, type: TransactionType, categories: List<Category>): MerchantRule? {
         val active = categories.filter { !it.archived && it.type == type }.map { it.id }.toSet()
         return (rules?.observe()?.first().orEmpty().matchFor(title, type, active) as? RuleMatch.Found)?.rule
@@ -1253,7 +1254,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                             todoId = t?.todoId,
                             fee = t?.takeIf { it.type == TransactionType.TRANSFER }?.let { amountText(it.feeMinor) }.orEmpty(),
                             date = local.date.toString(),
-                            opened = now.takeIf { t == null }, viewing = t?.status == TransactionStatus.CONFIRMED,
+                            opened = now.takeIf { t == null }, viewing = t?.status == TransactionStatus.CONFIRMED && !startInEditMode,
                             frequentAccountIds = frequentAccountIds(transactions, now),
                             time = local.hour.toString().padStart(2, '0') + ":" + local.minute.toString().padStart(2, '0'))
                     }

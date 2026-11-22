@@ -44,21 +44,6 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 
 ## Open
 
-### KI-043: Restoring a backup disconnects the self-hosted server
-
-- **Status:** Open
-- **Severity:** Medium
-- **Area:** sync
-- **Affects:** Self-hosted server sync (unreleased) after Settings backup restore
-- **Found:** 2026-11-07
-- **Tracking:** none
-
-**Symptoms:** After a restore the server shows "Not paired"; pairing again registers a new device. On a managed server the old primary device cannot be revoked, so the new device stays secondary and cannot upload.
-
-**Cause:** A restored database rolls back the change-id sequence the server relies on, so `AppBackup.replace` deletes the sync credential (`AndroidServerSync.forgetCredential`). The old device's rows stay on the server.
-
-**Workaround:** Pair again; the restore preview warns before anything is replaced. On a managed server, the shared ledger keeps the old primary's data until the server supports reassigning the primary.
-
 ### KI-042: Self-hosted sync does not download server-side entries
 
 - **Status:** Open
@@ -88,51 +73,6 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 **Cause:** First pair queues only confirmed `PHP` rows, and a row that is no longer a confirmed PHP transaction is sent as a delete (`AndroidServerSync.kt`).
 
 **Workaround:** None.
-
-### KI-040: Long titles or categories stay queued and never reach the server
-
-- **Status:** Open
-- **Severity:** Low
-- **Area:** sync
-- **Affects:** Self-hosted server sync (unreleased), titles over 1000 characters or categories over 200
-- **Found:** 2026-11-07
-- **Tracking:** none
-
-**Symptoms:** Sync reports that some transactions exceed server limits and stay queued. Other changes still upload.
-
-**Cause:** The server rejects these lengths (and amounts above 2^53 − 1), so `AndroidServerSync.sync` skips those entries without acknowledging them.
-
-**Workaround:** Shorten the title or category, then sync again.
-
-### KI-039: A changed server certificate needs disconnect and pair again
-
-- **Status:** Open
-- **Severity:** Medium
-- **Area:** sync
-- **Affects:** Self-hosted server sync (unreleased), after the server's certificate or key is replaced
-- **Found:** 2026-11-07
-- **Tracking:** none
-
-**Symptoms:** Sync fails with a certificate mismatch and stays failed.
-
-**Cause:** The app pins the server certificate's SPKI fingerprint confirmed at pairing (`PinnedTrustManager` in `ServerHttp.kt`); there is no re-trust flow.
-
-**Workaround:** In Settings, disconnect from the server, then pair again and confirm the new fingerprint. Check it against the server's own display first.
-
-### KI-038: Self-hosted sync runs only while the app process is alive
-
-- **Status:** Open
-- **Severity:** Medium
-- **Area:** sync
-- **Affects:** Self-hosted server sync (unreleased)
-- **Found:** 2026-11-07
-- **Tracking:** none
-
-**Symptoms:** Changes made while the app is closed or killed do not reach the server until the app is opened again.
-
-**Cause:** `AndroidServerSync` uploads on queue changes and every 30 s in-process. No `JobScheduler` or WorkManager job exists yet.
-
-**Workaround:** Open the app to flush the queue.
 
 ### KI-037: The server URL must be typed; there is no mDNS discovery
 
@@ -183,6 +123,74 @@ transaction stays editable so the user can correct the account before confirming
 **Workaround:** Review the account on the transaction. The account editor can change the primary account per linked app; catalog setup also offers an explicit Link existing choice. These controls reduce repeated corrections, but an alert with no account evidence still needs review.
 
 ## Resolved
+
+### KI-043: Restoring a backup disconnects the self-hosted server
+
+- **Status:** Resolved in development (0.15.0, issue #203)
+- **Severity:** Medium
+- **Area:** sync
+- **Affects:** Self-hosted server sync (unreleased) after Settings backup restore
+- **Found:** 2026-11-07
+- **Tracking:** #203
+
+**Symptoms:** After a restore the server shows "Not paired"; pairing again registers a new device. On a managed server the old primary device cannot be revoked, so the new device stays secondary and cannot upload.
+
+**Cause:** A restored database rolls back the change-id sequence the server relies on, so `AppBackup.replace` deletes the sync credential (`AndroidServerSync.forgetCredential`). The old device's rows stay on the server.
+
+**Workaround:** Pair again; the restore preview warns before anything is replaced. On a managed server, the shared ledger keeps the old primary's data until the server supports reassigning the primary.
+
+**Resolution:** Backups verified for the current pairing restore with fresh upload change IDs above the live sequence. Other backups restore locally with uploads paused.
+
+### KI-040: Long titles or categories stay queued and never reach the server
+
+- **Status:** Resolved in development (0.15.0, issue #203)
+- **Severity:** Low
+- **Area:** sync
+- **Affects:** Self-hosted server sync (unreleased), titles over 1000 characters or categories over 200
+- **Found:** 2026-11-07
+- **Tracking:** #203
+
+**Symptoms:** Sync reports that some transactions exceed server limits and stay queued. Other changes still upload.
+
+**Cause:** The server rejects these lengths (and amounts above 2^53 − 1), so `AndroidServerSync.sync` skips those entries without acknowledging them.
+
+**Workaround:** Shorten the title or category, then sync again.
+
+**Resolution:** Self-hosted server settings show the rejected row and the server limit, with a link to the transaction editor. Other rows can upload.
+
+### KI-039: A changed server certificate needs disconnect and pair again
+
+- **Status:** Resolved in development (0.15.0, issue #203)
+- **Severity:** Medium
+- **Area:** sync
+- **Affects:** Self-hosted server sync (unreleased), after the server's certificate or key is replaced
+- **Found:** 2026-11-07
+- **Tracking:** #203
+
+**Symptoms:** Sync fails with a certificate mismatch and stays failed.
+
+**Cause:** The app pins the server certificate's SPKI fingerprint confirmed at pairing (`PinnedTrustManager` in `ServerHttp.kt`); there is no re-trust flow.
+
+**Workaround:** In Settings, disconnect from the server, then pair again and confirm the new fingerprint. Check it against the server's own display first.
+
+**Resolution:** The user can confirm a new fingerprint and update the URL for the same server without replacing the device identity.
+
+### KI-038: Self-hosted sync runs only while the app process is alive
+
+- **Status:** Resolved in development (0.15.0, issue #203)
+- **Severity:** Medium
+- **Area:** sync
+- **Affects:** Self-hosted server sync (unreleased)
+- **Found:** 2026-11-07
+- **Tracking:** #203
+
+**Symptoms:** Changes made while the app is closed or killed do not reach the server until the app is opened again.
+
+**Cause:** `AndroidServerSync` uploads on queue changes and every 30 s in-process. No `JobScheduler` or WorkManager job exists yet.
+
+**Workaround:** Open the app to flush the queue.
+
+**Resolution:** Android schedules persisted network-constrained uploads with retry backoff. Sync now still sends through the same queue.
 
 ### KI-036: Automatic mission matches cannot be excluded individually
 

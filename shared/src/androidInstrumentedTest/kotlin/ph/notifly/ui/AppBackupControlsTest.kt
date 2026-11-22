@@ -95,13 +95,13 @@ class AppBackupControlsTest {
 
         val backup = LedgerSummary(1, 1, now - 60.days, now - 50.days)
         val device = LedgerSummary(12, 2, now - 60.days, now - 1.days)
-        compose.runOnIdle { files = AppBackupFiles(true, preview = RestorePreview(backup, device, syncPaired = true,
+        compose.runOnIdle { files = AppBackupFiles(true, preview = RestorePreview(backup, device, syncWillPause = true,
             confirm = { confirmed++ }, cancel = { cancelled++ })) }
         compose.onNodeWithText("Replace all data?").assertIsDisplayed()
         compose.onNodeWithText("1 transaction · 1 account").assertIsDisplayed()
         compose.onNodeWithText("12 transactions · 2 accounts").assertIsDisplayed()
         compose.onNodeWithText("This backup is older than the data on this device. Anything added since is lost.").assertIsDisplayed()
-        compose.onNodeWithText("Server sync will disconnect. Pair this device again after restoring.").assertIsDisplayed()
+        compose.onNodeWithText("Server uploads will pause because this backup could not be verified for the current pairing.").assertIsDisplayed()
         capture(compose.onNode(isDialog()), "restore-preview.png")
         compose.runOnIdle { theme = ThemeMode.DARK }
         capture(compose.onNode(isDialog()), "restore-preview-dark.png")
@@ -109,8 +109,8 @@ class AppBackupControlsTest {
         compose.onNodeWithText("Replace all data").performClick()
         compose.runOnIdle { assertEquals(1, cancelled); assertEquals(1, confirmed) }
 
-        compose.runOnIdle { files = AppBackupFiles(true, preview = RestorePreview(device, backup, syncPaired = false, {}, {})) }
+        compose.runOnIdle { files = AppBackupFiles(true, preview = RestorePreview(device, backup, syncWillPause = false, {}, {})) }
         compose.onNodeWithText("This backup is older", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("Server sync will disconnect", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Server uploads will pause", substring = true).assertDoesNotExist()
     }
 }

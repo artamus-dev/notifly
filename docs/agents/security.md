@@ -155,11 +155,15 @@ that enforces it. Each line gives the control, where it lives, and why it exists
   SHA-256 fingerprint (first 96 bits). The person compares it with `notifly pair` or the server
   dashboard before confirming. Pairing and every later request use `PinnedTrustManager`, which
   accepts only that SPKI, and pairing also checks the server id. The pin replaces hostname
-  verification because LAN addresses change. A mismatch keeps the queue and shows an error;
-  after a server certificate change the person must pair again.
+  verification because LAN addresses change. A mismatch keeps the queue and prompts the person
+  to check the new fingerprint. Re-trust probes without a token, requires explicit fingerprint
+  confirmation, and checks the saved server ID again over the newly pinned connection before
+  saving the updated pin and URL.
 - The device token, pin, URL and server identity are AES-256-GCM encrypted with the Android
   Keystore key (`StorageEncryption`) in `noBackupFilesDir/server-connection.v2`, outside backups,
-  and never logged. `ServerHttp` disables redirects and caps responses at 1 MiB.
+  and never logged. `ServerHttp` disables redirects and caps responses at 1 MiB. Restore can
+  resume the same pairing only with a device-bound proof over the backup database. Otherwise
+  uploads stay paused. See [the restore decision](../adr/0013-preserve-self-hosted-pairing-on-verified-restore.md).
 - The server stores the data encrypted at rest (SQLCipher-compatible ChaCha20 cipher, key held by
   its owner), but the owner can read it. Sync is not end-to-end encrypted.
 - The Sentry DSN is in the APK by design; it only permits submitting events. Abuse is limited

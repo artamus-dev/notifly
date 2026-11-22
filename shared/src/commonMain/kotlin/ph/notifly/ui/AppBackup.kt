@@ -27,8 +27,8 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 
 /** A decrypted, validated backup waiting for the person's decision. Nothing on the device has changed yet. */
-data class RestorePreview(val backup: LedgerSummary, val device: LedgerSummary, val syncPaired: Boolean,
-    val confirm: () -> Unit, val cancel: () -> Unit)
+data class RestorePreview(val backup: LedgerSummary, val device: LedgerSummary, val syncWillPause: Boolean,
+    val confirm: () -> Unit, val cancel: () -> Unit, val syncWillResume: Boolean = false)
 
 data class AppBackupFiles(val available: Boolean, val busy: Boolean = false,
     val export: () -> Unit = {}, val restore: () -> Unit = {},
@@ -102,7 +102,8 @@ private fun RestorePreviewDialog(preview: RestorePreview) {
                 LedgerSummaryBlock("Backup file", preview.backup)
                 LedgerSummaryBlock("This device", preview.device)
                 if (older) RestoreWarning("This backup is older than the data on this device. Anything added since is lost.")
-                if (preview.syncPaired) RestoreWarning("Server sync will disconnect. Pair this device again after restoring.")
+                if (preview.syncWillPause) RestoreWarning("Server uploads will pause because this backup could not be verified for the current pairing.")
+                if (preview.syncWillResume) Text("Confirmed PHP transactions in the backup will upload again. Transactions only on the server will stay there.")
                 Text("Everything in Notifly is replaced by the backup and the app restarts. Your PIN stays as it is. This cannot be undone.")
             }
         },

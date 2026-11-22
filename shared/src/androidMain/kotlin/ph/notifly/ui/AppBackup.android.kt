@@ -17,6 +17,7 @@ import ph.notifly.data.local.AppBackup
 import ph.notifly.data.local.AppDatabase
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.model.LedgerSummary
+import ph.notifly.domain.repository.ServerSync
 import kotlin.time.Clock
 
 @Composable
@@ -24,6 +25,7 @@ actual fun rememberAppBackup(onMessage: suspend (String) -> Unit): AppBackupFile
     val activity = LocalContext.current.let { ComponentName(it, it.javaClass) }
     val context = LocalContext.current.applicationContext
     val database = koinInject<AppDatabase>()
+    val serverSync = koinInject<ServerSync>() as AndroidServerSync
     val preferences = koinInject<AppPreferences>()
     val scope = rememberCoroutineScope()
     val message by rememberUpdatedState(onMessage)
@@ -81,7 +83,7 @@ actual fun rememberAppBackup(onMessage: suspend (String) -> Unit): AppBackupFile
                 withContext(NonCancellable + Dispatchers.IO) {
                     var replaced = false
                     try {
-                        replaced = runCatching { AppBackup.replace(context, chosen, database) }.getOrDefault(false)
+                        replaced = runCatching { serverSync.restore(chosen) }.getOrDefault(false)
                         if (!replaced) {
                             AppBackup.discard(chosen)
                             runCatching { preferences.restore(previous) }
@@ -120,9 +122,11 @@ actual fun rememberAppBackup(onMessage: suspend (String) -> Unit): AppBackupFile
                 return@launch
             }
             busy = false
-            preview = RestorePreview(chosen.summary, current, AndroidServerSync.isPaired(context),
+            val willResume = serverSync.canResume(chosen)
+            preview = RestorePreview(chosen.summary, current, serverSync.state.value.paired && !willResume,
                 confirm = { preview = null; busy = true; scope.launch { replace(chosen) } },
-                cancel = { preview = null; staged = null; AppBackup.discard(chosen) })
+                cancel = { preview = null; staged = null; AppBackup.discard(chosen) },
+                syncWillResume = willResume)
         } }
     }
     if (passwordRequest != null) BackupPasswordDialog(passwordRequest == true, onDismiss = { passwordRequest = null }, onContinue = { secret, old ->
