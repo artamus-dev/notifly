@@ -190,10 +190,25 @@ object AppBackup {
                         it.step()
                     }
                 }
-                // A backup's queue belongs to its snapshot. Resume from the restored rows with fresh change IDs.
+                // Preserve deleted rows' intent only for a verified pairing, using fresh IDs.
+                val pendingDeletes = if (resume) connection.prepare(
+                    "SELECT transactionId FROM pending_changes WHERE operation = 'DELETE' ORDER BY id",
+                ).use { query ->
+                    buildList {
+                        while (query.step()) add(query.getLong(0))
+                    }
+                } else emptyList()
                 connection.execSQL("DELETE FROM pending_changes")
-                if (resume) connection.execSQL("INSERT INTO pending_changes(transactionId, operation) " +
-                    "SELECT id, 'UPSERT' FROM transactions WHERE status = 'CONFIRMED' AND currency = 'PHP'")
+                if (resume) {
+                    pendingDeletes.forEach { transactionId ->
+                        connection.prepare("INSERT INTO pending_changes(transactionId, operation) VALUES (?, 'DELETE')").use {
+                            it.bindLong(1, transactionId)
+                            it.step()
+                        }
+                    }
+                    connection.execSQL("INSERT INTO pending_changes(transactionId, operation) " +
+                        "SELECT id, 'UPSERT' FROM transactions WHERE status = 'CONFIRMED' AND currency = 'PHP'")
+                }
                 connection.execSQL("COMMIT")
             } catch (error: Throwable) {
                 connection.execSQL("ROLLBACK")
