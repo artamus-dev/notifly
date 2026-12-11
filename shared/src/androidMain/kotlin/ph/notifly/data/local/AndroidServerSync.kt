@@ -1,14 +1,17 @@
 package ph.notifly.data.local
 
 import android.content.Context
+import android.net.Network
 import android.util.AtomicFile
 import androidx.room.useWriterConnection
 import androidx.room.Transactor.SQLiteTransactionType
 import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -19,6 +22,7 @@ import javax.net.ssl.SSLException
 import org.json.JSONObject
 import ph.notifly.domain.model.toSyncTransaction
 import ph.notifly.domain.repository.ServerIdentity
+import ph.notifly.domain.repository.RejectedSyncTransaction
 import ph.notifly.domain.repository.ServerSync
 import ph.notifly.domain.repository.ServerSyncState
 
@@ -27,39 +31,52 @@ import ph.notifly.domain.repository.ServerSyncState
  * They are AES-GCM encrypted with the Keystore key ([StorageEncryption]) and stored in
  * noBackupFilesDir; transport is TLS pinned to the SPKI confirmed at pairing.
  */
-class AndroidServerSync(private val context: Context, private val database: AppDatabase) : ServerSync {
+class AndroidServerSync internal constructor(
+    private val context: Context,
+    private val database: AppDatabase,
+    private val http: ServerHttp,
+) : ServerSync {
+    constructor(context: Context, database: AppDatabase) : this(context, database, ServerHttp())
+
     private val dao = database.transactionDao()
     private val encryption = StorageEncryption(context)
     private val file = AtomicFile(File(context.noBackupFilesDir, CREDENTIAL_FILE))
-    private val http = ServerHttp()
     private val mutex = Mutex()
     private val mutableState = MutableStateFlow(ServerSyncState())
     override val state = mutableState.asStateFlow()
-    private var credential: JSONObject? = null
+    @Volatile private var credential: JSONObject? = null
+    private var restoring = false
+    private var started = false
 
-    /** Application-owned lifetime; foreground/manual checks use the same serialized operations. */
+    /** The observer schedules work promptly; the periodic job covers death before scheduling. */
     internal fun start() {
+        started = true
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope.launch {
-            combine(dao.observePendingCount(), state.map { it.paired }.distinctUntilChanged(), ::Pair)
-                .collect { (count, paired) -> if (paired && count > 0) { delay(500); sync() } }
-        }
-        scope.launch {
-            while (true) {
-                delay(30_000)
-                if (state.value.paired) sync()
+            state.map { it.paired to (!it.restorePaused && !it.certificateChanged) }.distinctUntilChanged().collectLatest { (paired, enabled) ->
+                if (!paired) return@collectLatest
+                dao.observePendingChanges().distinctUntilChanged().collect {
+                    val deliverable = mutex.withLock {
+                        if (restoring) return@withLock false
+                        refreshQueue() && enabled
+                    }
+                    if (deliverable) ServerSyncJob.enqueue(context)
+                }
             }
         }
+        if (credential != null) ServerSyncJob.keepScheduled(context)
     }
 
     init {
         try {
             if (file.baseFile.exists() || File(file.baseFile.path + ".bak").exists()) {
-                credential = JSONObject(String(encryption.decrypt(file.readFully(), "server-connection"), Charsets.UTF_8))
+                credential = readCredential(context)
                 val saved = requireNotNull(credential)
                 val identity = ServerIdentity(saved.getString("serverId"), saved.getString("serverName"), saved.getString("pin"))
-                mutableState.value = ServerSyncState(true, http.normalizeUrl(saved.getString("url")), saved.getString("name"), "Paired · ready to sync",
-                    serverName = identity.name, fingerprint = identity.displayFingerprint)
+                val paused = saved.optBoolean("restorePaused")
+                mutableState.value = ServerSyncState(true, http.normalizeUrl(saved.getString("url")), saved.getString("name"),
+                    if (paused) "Uploads are paused. Restore a backup verified for this pairing to resume." else "Paired · ready to sync",
+                    serverName = identity.name, fingerprint = identity.displayFingerprint, restorePaused = paused)
             }
         } catch (_: Exception) {
             credential = null
@@ -72,6 +89,30 @@ class AndroidServerSync(private val context: Context, private val database: AppD
         mutableState.update { it.copy(message = "Check the fingerprint, then enter the pairing code") }
         ServerIdentity(found.serverId, found.name, found.fingerprint)
     }
+
+    override suspend fun probeReplacement(serverUrl: String): ServerIdentity? = operation {
+        val saved = requireNotNull(credential) { "No saved server connection." }
+        val found = http.probe(http.normalizeUrl(serverUrl))
+        require(found.serverId == saved.getString("serverId")) { "This address belongs to a different server." }
+        ServerIdentity(found.serverId, found.name, found.fingerprint)
+    }
+
+    override suspend fun trustReplacement(serverUrl: String, server: ServerIdentity): Boolean = operation {
+        val saved = requireNotNull(credential) { "No saved server connection." }
+        val url = http.normalizeUrl(serverUrl)
+        require(server.serverId == saved.getString("serverId")) { "This address belongs to a different server." }
+        // Recheck discovery over the confirmed key before the token can leave this device.
+        require(http.request(url, "/api/discovery", server.fingerprint).getString("serverId") == server.serverId) {
+            "The server identity changed. Check the fingerprint again."
+        }
+        val updated = JSONObject(saved.toString()).put("url", url).put("pin", server.fingerprint).put("serverName", server.name)
+        saveCredential(updated)
+        val paused = updated.optBoolean("restorePaused")
+        mutableState.update { it.copy(serverUrl = url, serverName = server.name, fingerprint = server.displayFingerprint,
+            certificateChanged = false, message = if (paused) it.message else "Server fingerprint confirmed. Ready to sync.") }
+        if (started && !paused) ServerSyncJob.enqueue(context)
+        true
+    } ?: false
 
     override suspend fun pair(serverUrl: String, pairingCode: String, deviceName: String, server: ServerIdentity) {
         operation {
@@ -95,25 +136,34 @@ class AndroidServerSync(private val context: Context, private val database: AppD
                 dao.enqueue(PendingChangeEntity(transactionId = it.id, operation = "UPSERT"))
             }
         }
-        val output = file.startWrite()
-        try {
-            output.write(encryption.encrypt(saved.toString().toByteArray(Charsets.UTF_8), "server-connection"))
-            file.finishWrite(output)
-        } catch (error: Throwable) { file.failWrite(output); throw error }
-        credential = saved
+        saveCredential(saved)
         mutableState.update { it.copy(paired = true, serverUrl = url, deviceName = name, serverName = server.name,
             fingerprint = server.displayFingerprint, message = "Paired. Approve this device on a managed server, then sync.") }
+        if (started) ServerSyncJob.keepScheduled(context)
         }
     }
 
-    override suspend fun sync() {
-        operation {
+    override suspend fun sync() { upload() }
+
+    /** Returns whether the system should retry using its backoff policy. */
+    internal suspend fun upload(network: Network? = null, background: Boolean = false): Boolean {
+        var retry = false
+        operation(onFailure = { error ->
+            retry = when (error) {
+                is ServerHttpException -> error.status == 429 || error.status in 500..599
+                is SSLException -> false
+                is IOException -> true
+                else -> false
+            }
+        }) {
+        if (state.value.restorePaused || background && (credential == null || state.value.certificateChanged)) return@operation
         val saved = credential ?: throw IllegalArgumentException("Pair this app with a server first.")
         val url = saved.getString("url")
         val token = saved.getString("token")
         val pin = saved.getString("pin")
         // Also checks revocation when the queue is empty.
-        http.request(url, "/api/v1/devices/me", pin, token)
+        if (!background || dao.pendingChanges().isNotEmpty()) http.request(url, "/api/v1/devices/me", pin, token, network = network)
+        else return@operation
         var delivered = 0
         val skipped = mutableSetOf<Long>()
         while (true) {
@@ -123,32 +173,27 @@ class AndroidServerSync(private val context: Context, private val database: AppD
                 for (change in dao.pendingChanges()) {
                     if (built.size == 100) break
                     if (change.id in skipped) continue
-                    // An entry over server limits stays queued (never acked, rounded or turned into a DELETE) and must not starve the rest.
-                    try {
-                        safe(change.id, positive = true); safe(change.transactionId, positive = true)
-                        val row = if (change.operation == "UPSERT") dao.byId(change.transactionId) else null
-                        require(change.operation == "UPSERT" || change.operation == "DELETE")
-                        // A row that is gone or no longer a confirmed PHP transaction becomes a DELETE rather than wedging the queue.
-                        val transaction = row?.takeIf { it.status == "CONFIRMED" }?.let { runCatching { it.toDomain().toSyncTransaction() }.getOrNull() }
+                    val row = if (change.operation == "UPSERT") dao.byId(change.transactionId) else null
+                    if (rejection(change, row) != null) {
+                        skipped += change.id
+                    } else {
+                        val transaction = row?.takeIf { it.status == "CONFIRMED" && it.currency == "PHP" }?.toDomain()?.toSyncTransaction()
                         val json = JSONObject().put("changeId", change.id).put("transactionId", change.transactionId)
                             .put("operation", if (transaction == null) "DELETE" else "UPSERT")
                         if (transaction != null) {
-                            safe(transaction.amountMinor, positive = true); safe(transaction.feeMinor); safe(transaction.occurredAtMillis)
-                            require(transaction.amountMinor <= MAX_SAFE - transaction.feeMinor) { "Amount plus fee exceeds the server's exact integer limit." }
-                            require(transaction.title.length <= 1000 && transaction.category.isNotBlank() && transaction.category.length <= 200) { "A transaction title or category exceeds the server limit." }
                             json.put("transaction", JSONObject().put("id", transaction.id).put("title", transaction.title)
                                 .put("amountMinor", transaction.amountMinor).put("currency", transaction.currency)
                                 .put("type", transaction.type.name).put("category", transaction.category)
                                 .put("occurredAtMillis", transaction.occurredAtMillis).put("feeMinor", transaction.feeMinor))
                         }
                         built += change to json
-                    } catch (_: IllegalArgumentException) { skipped += change.id }
+                    }
                 }
                 built
             }
             if (batch.isEmpty()) break
             val response = http.request(url, "/api/v1/sync/changes", pin, token,
-                JSONObject().put("changes", JSONArray().also { array -> batch.forEach { array.put(it.second) } }))
+                JSONObject().put("changes", JSONArray().also { array -> batch.forEach { array.put(it.second) } }), network)
             val results = response.getJSONArray("results")
             require(results.length() == batch.size) { "Incomplete sync acknowledgement. Pending changes were kept." }
             val expected = batch.associate { it.first.id to it.first.transactionId }
@@ -163,28 +208,65 @@ class AndroidServerSync(private val context: Context, private val database: AppD
             delivered += batch.size
         }
         val overLimit = "${skipped.size} transaction(s) exceed server limits and stay queued"
-        mutableState.update { it.copy(message = when {
+        mutableState.update { it.copy(certificateChanged = false, message = when {
             skipped.isEmpty() -> if (delivered == 0) "Connected · no pending changes" else "Synced $delivered changes to the server"
             delivered == 0 -> overLimit
             else -> "Synced $delivered changes; $overLimit"
         }) }
         }
+        return retry
     }
 
     override suspend fun disconnect() {
         operation {
             forgetCredential(context)
             credential = null
+            if (started) ServerSyncJob.cancel(context)
             mutableState.value = ServerSyncState(message = "Disconnected. Local and server transactions were kept.")
         }
     }
 
-    private suspend fun <T> operation(block: suspend () -> T): T? = withContext(Dispatchers.IO) {
+    internal fun canResume(staged: AppBackup.Staged): Boolean =
+        staged.pairingId != null && staged.pairingId == credential?.optString("deviceId")
+
+    internal suspend fun restore(staged: AppBackup.Staged): Boolean = mutex.withLock {
+        if (!staged.database.isFile) return@withLock false
+        val saved = credential
+        val resume = canResume(staged)
+        val pause = saved != null && !resume && !saved.optBoolean("restorePaused")
+        restoring = true
+        if (pause) saveCredential(JSONObject(saved.toString()).put("restorePaused", true))
+        val replaced = try {
+            AppBackup.replace(context, staged, database, resume)
+        } catch (error: Exception) {
+            if (pause) saveCredential(requireNotNull(saved))
+            throw error
+        }
+        if (!replaced && pause) saveCredential(requireNotNull(saved))
+        // The new database is already safe. If saving fails, the pairing stays paused.
+        if (replaced && resume && saved != null && saved.optBoolean("restorePaused")) {
+            runCatching { saveCredential(JSONObject(saved.toString()).put("restorePaused", false)) }
+        }
+        replaced
+    }
+
+    private fun saveCredential(saved: JSONObject) = synchronized(credentialLock) {
+        val output = file.startWrite()
+        try {
+            output.write(encryption.encrypt(saved.toString().toByteArray(Charsets.UTF_8), "server-connection"))
+            file.finishWrite(output)
+        } catch (error: Throwable) { file.failWrite(output); throw error }
+        credential = saved
+    }
+
+    private suspend fun <T> operation(onFailure: (Exception) -> Unit = {}, block: suspend () -> T): T? = withContext(Dispatchers.IO) {
         mutex.withLock {
+            if (restoring) return@withLock null
             mutableState.update { it.copy(busy = true) }
             try { block() }
             catch (error: CancellationException) { throw error }
             catch (error: ServerHttpException) {
+                onFailure(error)
                 mutableState.update { it.copy(message = when (error.status) {
                     401 -> "Device access was revoked. Disconnect and pair again."
                     403 -> "Server refused access. Check the pairing code or device approval; only the primary device can upload."
@@ -194,18 +276,60 @@ class AndroidServerSync(private val context: Context, private val database: AppD
                 }) }
                 null
             }
-            catch (error: IllegalArgumentException) { mutableState.update { it.copy(message = error.message ?: "Invalid sync data. Pending changes were kept.") }; null }
-            catch (error: SSLException) { mutableState.update { it.copy(message = "Server certificate does not match the fingerprint confirmed at pairing. Pending changes were kept.") }; null }
-            catch (_: Exception) { mutableState.update { it.copy(message = "Could not connect securely to the server. Check the address and network; pending changes were kept.") }; null }
+            catch (error: IllegalArgumentException) { onFailure(error); mutableState.update { it.copy(message = error.message ?: "Invalid sync data. Pending changes were kept.") }; null }
+            catch (error: SSLException) {
+                onFailure(error)
+                val mismatch = generateSequence<Throwable>(error) { it.cause }.any { it is ServerPinMismatch }
+                mutableState.update {
+                    if (mismatch) it.copy(certificateChanged = it.paired, message = "The server fingerprint changed. Pending changes were kept.")
+                    else it.copy(message = "Could not establish a secure connection. Pending changes were kept.")
+                }
+                null
+            }
+            catch (error: Exception) { onFailure(error); mutableState.update { it.copy(message = "Could not connect securely to the server. Check the address and network; pending changes were kept.") }; null }
             finally {
-                val count = withContext(NonCancellable) { dao.pendingChanges().size }
-                mutableState.update { it.copy(busy = false, pendingCount = count) }
+                try { withContext(NonCancellable) { if (state.value.paired) refreshQueue() } }
+                finally { mutableState.update { it.copy(busy = false) } }
             }
         }
     }
 
     private suspend fun <T> transaction(block: suspend () -> T): T =
         database.useWriterConnection { connection -> connection.withTransaction(SQLiteTransactionType.IMMEDIATE) { block() } }
+
+    private suspend fun refreshQueue(): Boolean {
+        val (count, rejected) = transaction {
+            val changes = dao.pendingChanges()
+            changes.size to changes.mapNotNull { change -> rejection(change, dao.byId(change.transactionId)) }
+        }
+        mutableState.update { it.copy(pendingCount = count, rejected = rejected) }
+        return count > rejected.size
+    }
+
+    private fun rejection(change: PendingChangeEntity, row: TransactionEntity?): RejectedSyncTransaction? {
+        val reason = when {
+            change.id !in 1..MAX_SAFE || change.transactionId !in 1..MAX_SAFE -> "The change or transaction ID exceeds the server limit."
+            change.operation != "DELETE" && change.operation != "UPSERT" -> "The server cannot accept this change."
+            change.operation == "DELETE" || row == null || row.status != "CONFIRMED" || row.currency != "PHP" -> return null
+            serverTextLength(row.title) !in 1..1000 -> "The server requires a title of 1–1,000 characters."
+            serverTextLength(row.category) !in 1..200 -> "The server requires a category of 1–200 characters."
+            row.amountMinor !in 1..MAX_SAFE || row.feeMinor !in 0..MAX_SAFE || row.amountMinor > MAX_SAFE - row.feeMinor ->
+                "The amount, including any fee, is outside the server's exact range."
+            row.occurredAtMillis !in 0..8_640_000_000_000_000L -> "The date is outside the server's supported range."
+            runCatching { row.toDomain().toSyncTransaction() }.isFailure -> "The server cannot accept these transaction details."
+            else -> return null
+        }
+        return RejectedSyncTransaction(change.transactionId, row?.title, reason)
+    }
+
+    // The server trims with JavaScript String.trim and counts with validator.js MaxLength.
+    private fun serverTextLength(text: String): Int {
+        val trimmed = text.trim { char ->
+            char in '\u0009'..'\u000D' || char in '\u2000'..'\u200A' ||
+                char in " \u00A0\u1680\u2028\u2029\u202F\u205F\u3000\uFEFF"
+        }
+        return Character.codePointCount(trimmed, 0, trimmed.length) - presentationSequences.findAll(trimmed).count()
+    }
 
     private fun safe(value: Long, positive: Boolean = false) {
         require(value in (if (positive) 1L else 0L)..MAX_SAFE) { "A transaction exceeds the server's exact integer limit. Pending changes were kept." }
@@ -221,12 +345,40 @@ class AndroidServerSync(private val context: Context, private val database: AppD
         private const val MAX_SAFE = 9_007_199_254_740_991L
         private const val CREDENTIAL_FILE = "server-connection.v2"
         private const val LEGACY_CREDENTIAL_FILE = "server-connection.v1"
+        private val presentationSequences = Regex("[^\uFE0E\uFE0F][\uFE0E\uFE0F]")
+        private val credentialLock = Any()
 
-        internal fun isPaired(context: Context) =
-            listOf(CREDENTIAL_FILE, LEGACY_CREDENTIAL_FILE).any { File(context.noBackupFilesDir, it).exists() }
+        private fun readCredential(context: Context): JSONObject = synchronized(credentialLock) {
+            val file = AtomicFile(File(context.noBackupFilesDir, CREDENTIAL_FILE))
+            JSONObject(StorageEncryption(context).decrypt(file.readFully(), "server-connection").decodeToString())
+        }
 
-        /** A restored database rolls back change ids, so the device identity must not survive it. */
-        internal fun forgetCredential(context: Context) {
+        private fun backupDigest(snapshot: File): ByteArray {
+            val digest = MessageDigest.getInstance("SHA-256")
+            snapshot.inputStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val size = input.read(buffer)
+                    if (size < 0) break
+                    digest.update(buffer, 0, size)
+                }
+            }
+            return digest.digest()
+        }
+
+        internal fun backupProof(context: Context, snapshot: File): ByteArray? {
+            val saved = runCatching { readCredential(context) }.getOrNull() ?: return null
+            if (saved.optBoolean("restorePaused")) return null
+            return StorageEncryption(context).encrypt(backupDigest(snapshot), "backup-pairing:${saved.getString("deviceId")}")
+        }
+
+        internal fun verifyBackupProof(context: Context, snapshot: File, proof: ByteArray): String? {
+            val id = runCatching { readCredential(context).getString("deviceId") }.getOrNull() ?: return null
+            val expected = runCatching { StorageEncryption(context).decrypt(proof, "backup-pairing:$id") }.getOrNull()
+            return id.takeIf { expected != null && MessageDigest.isEqual(expected, backupDigest(snapshot)) }
+        }
+
+        internal fun forgetCredential(context: Context) = synchronized(credentialLock) {
             AtomicFile(File(context.noBackupFilesDir, CREDENTIAL_FILE)).delete()
             AtomicFile(File(context.noBackupFilesDir, LEGACY_CREDENTIAL_FILE)).delete()
         }

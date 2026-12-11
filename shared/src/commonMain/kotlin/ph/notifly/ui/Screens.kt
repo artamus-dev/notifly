@@ -1781,6 +1781,7 @@ internal fun SettingsRow(
     external: Boolean = false,
     trailingContent: (@Composable () -> Unit)? = null,
     leadingContent: (@Composable () -> Unit)? = null,
+    titleMaxLines: Int = Int.MAX_VALUE,
 ) {
     val shapes = ListItemShapes(RectangleShape, RectangleShape, RectangleShape, RectangleShape, RectangleShape, RectangleShape)
     // Default segmented container is `surface`, which vanishes against the screen; only checked rows got a fill.
@@ -1790,6 +1791,7 @@ internal fun SettingsRow(
         selectedContentColor = MaterialTheme.colorScheme.onSurface,
     )
     val supporting: (@Composable () -> Unit)? = subtitle?.let { { Text(it, color = subtitleColor) } }
+    val headline: @Composable () -> Unit = { Text(title, maxLines = titleMaxLines, overflow = TextOverflow.Ellipsis) }
     val trailing: (@Composable () -> Unit)? = trailingContent ?: when {
         checked != null -> { { Switch(checked = checked, onCheckedChange = null) } }
         onClick != null && external -> { { Icon(painterResource(Res.drawable.symbol_open_in_new), "Opens in browser") } }
@@ -1801,12 +1803,12 @@ internal fun SettingsRow(
         checked != null && onCheckedChange != null -> SegmentedListItem(
             checked = checked, onCheckedChange = onCheckedChange, shapes = shapes, colors = colors,
             modifier = Modifier.fillMaxWidth(), leadingContent = leadingContent, supportingContent = supporting, trailingContent = trailing,
-            content = { Text(title) })
+            content = headline)
         onClick != null -> SegmentedListItem(
             onClick = onClick, shapes = shapes, colors = colors, modifier = Modifier.fillMaxWidth(),
-            leadingContent = leadingContent, supportingContent = supporting, trailingContent = trailing, content = { Text(title) })
+            leadingContent = leadingContent, supportingContent = supporting, trailingContent = trailing, content = headline)
         else -> SegmentedListItem(shapes = shapes, colors = colors, modifier = Modifier.fillMaxWidth(),
-            leadingContent = leadingContent, supportingContent = supporting, trailingContent = trailing, content = { Text(title) })
+            leadingContent = leadingContent, supportingContent = supporting, trailingContent = trailing, content = headline)
     }
 }
 
@@ -1835,14 +1837,15 @@ fun SettingsScreen(
     requestNotifications: () -> Unit = {},
     /** Real setup progress in words; null hides the Setup guide row. */
     setupSummary: String? = null,
+    onEditSyncTransaction: ((Long) -> Unit)? = null,
 ) {
     val s by model.state.collectAsState()
     val source = org.koin.compose.koinInject<ph.notifly.domain.source.TransactionSource>()
     val connection by source.connection.collectAsState()
     val uriHandler = LocalUriHandler.current
     val serverSync = org.koin.compose.getKoin().getOrNull<ph.notifly.domain.repository.ServerSync>()
-    var showServerSync by remember { mutableStateOf(false) }
-    if (showServerSync && serverSync != null) ServerSyncSettings(serverSync) { showServerSync = false }
+    var showServerSync by rememberSaveable { mutableStateOf(false) }
+    if (showServerSync && serverSync != null) ServerSyncSettings(serverSync, onEdit = onEditSyncTransaction) { showServerSync = false }
 
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = Space.lg),
