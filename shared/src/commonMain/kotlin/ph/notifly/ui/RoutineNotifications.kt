@@ -25,7 +25,8 @@ fun routineNotification(
     categories: List<Category>, groups: List<BudgetGroup>, config: FinancialConfiguration,
     lastRoutineDate: String?, lastSummaryWeek: String?, sentBudgetKeys: Set<String>, quiet: Boolean,
     availableKinds: Set<RoutineNotificationKind> = RoutineNotificationKind.entries.toSet(),
-): RoutineNotification? {
+    paySchedule: PaySchedule? = null,
+):RoutineNotification? {
     if (lastRoutineDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.let { it >= today } == true) return null
     val pending = rows.count { it.status != TransactionStatus.CONFIRMED } + drafts.size
     val monday = today.minus(today.dayOfWeek.ordinal, DateTimeUnit.DAY)
@@ -43,24 +44,22 @@ fun routineNotification(
         }
     }
     if (settings.budgetAlerts && RoutineNotificationKind.BUDGET in availableKinds) {
-        val month = monthInsights(rows, today, zone, categoryTree(categories).parentOf)
-        val monthKey = LocalDate(today.year, today.month, 1).toString()
+        val progress = budgetProgress(rows, categories, groups, config, paySchedule, today, zone)
+        // The calendar-month period starts on the first, matching the pre-period key so already-sent alerts stay valid.
+        val periodKey = progress.period.start.toString()
         val limits = buildList {
-            config.monthlyCapMinor?.let { add(Triple("monthly", it, month.flow.spent)) }
-            categories.filter { it.type == TransactionType.EXPENSE && it.parentId == null }.forEach { category ->
-                category.budgetMinor?.let { add(Triple("category:${category.id}", it, month.categories[category.name] ?: 0L)) }
-            }
-            groupBudgetInsights(groups, categories, config.plannedIncomeMinor).forEach { group ->
-                add(Triple("group:${group.id}", group.limit, group.categories.sumOf { month.categories[it] ?: 0L }))
-            }
+            progress.cap?.let { add(Triple("monthly", it.effectiveMinor, it.spentMinor)) }
+            progress.categories.forEach { (id, s) -> add(Triple("category:$id", s.effectiveMinor, s.spentMinor)) }
+            progress.groups.forEach { (id, s) -> add(Triple("group:$id", s.effectiveMinor, s.spentMinor)) }
         }
-        val crossed = limits.filter { (_, limit, spent) -> limit > 0 && spent >= budgetThresholdMinor(limit, settings.budgetPercent) }
-            .map { (id, _, _) -> "$monthKey:$id:${settings.budgetPercent}" }.toSet()
+        val crossed = limits.filter { (_, limit, spent) ->
+            if (limit > 0) spent >= budgetThresholdMinor(limit, settings.budgetPercent) else spent > 0
+        }.map { (id, _, _) -> "$periodKey:$id:${settings.budgetPercent}" }.toSet()
         if ((crossed - sentBudgetKeys).isNotEmpty()) {
             val count = (crossed - sentBudgetKeys).size
             return RoutineNotification(RoutineNotificationKind.BUDGET, "Budget threshold reached",
-                "$count budget${if (count == 1) " has" else "s have"} reached ${settings.budgetPercent}% of the monthly limit in confirmed spending.",
-                "budgets", budgetKeys = sentBudgetKeys.filter { it.startsWith("$monthKey:") }.toSet() + crossed)
+                "$count budget${if (count == 1) " has" else "s have"} reached ${settings.budgetPercent}% of this period's limit in confirmed spending.",
+                "budgets", budgetKeys = sentBudgetKeys.filter { it.startsWith("$periodKey:") }.toSet() + crossed)
         }
     }
     if (settings.reviewReminders && RoutineNotificationKind.REVIEW in availableKinds && pending > 0) {

@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 38,
-    "identityHash": "5adb8c05230f224b61239bd4dd73aba6",
+    "identityHash": "f8a26a2602f1ca11321dc3d1e95db160",
     "entities": [
       {
         "tableName": "purchase_refunds",
@@ -383,7 +383,7 @@
       },
       {
         "tableName": "transactions",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `amountMinor` INTEGER NOT NULL, `currency` TEXT NOT NULL, `type` TEXT NOT NULL, `status` TEXT NOT NULL, `category` TEXT NOT NULL, `occurredAtMillis` INTEGER NOT NULL, `createdAtMillis` INTEGER NOT NULL, `sourceApp` TEXT, `captureId` INTEGER, `note` TEXT NOT NULL, `accountId` INTEGER NOT NULL DEFAULT 0, `toAccountId` INTEGER, `categoryId` INTEGER, `fromApp` TEXT, `toApp` TEXT, `feeMinor` INTEGER NOT NULL DEFAULT 0, `identifiers` TEXT, `todoId` INTEGER, `revision` INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(`accountId`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE NO ACTION , FOREIGN KEY(`toAccountId`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE NO ACTION , FOREIGN KEY(`categoryId`) REFERENCES `categories`(`id`) ON UPDATE NO ACTION ON DELETE NO ACTION )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `amountMinor` INTEGER NOT NULL, `currency` TEXT NOT NULL, `type` TEXT NOT NULL, `status` TEXT NOT NULL, `category` TEXT NOT NULL, `occurredAtMillis` INTEGER NOT NULL, `createdAtMillis` INTEGER NOT NULL, `sourceApp` TEXT, `captureId` INTEGER, `note` TEXT NOT NULL, `accountId` INTEGER NOT NULL DEFAULT 0, `toAccountId` INTEGER, `categoryId` INTEGER, `fromApp` TEXT, `toApp` TEXT, `feeMinor` INTEGER NOT NULL DEFAULT 0, `identifiers` TEXT, `todoId` INTEGER, FOREIGN KEY(`accountId`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE NO ACTION , FOREIGN KEY(`toAccountId`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE NO ACTION , FOREIGN KEY(`categoryId`) REFERENCES `categories`(`id`) ON UPDATE NO ACTION ON DELETE NO ACTION )",
         "fields": [
           {
             "fieldPath": "id",
@@ -498,13 +498,6 @@
             "fieldPath": "todoId",
             "columnName": "todoId",
             "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "revision",
-            "columnName": "revision",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -952,7 +945,7 @@
       },
       {
         "tableName": "categories",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `nameKey` TEXT NOT NULL, `type` TEXT NOT NULL, `archived` INTEGER NOT NULL, `budgetMinor` INTEGER, `preferencesImported` INTEGER NOT NULL, `parentId` INTEGER)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `nameKey` TEXT NOT NULL, `type` TEXT NOT NULL, `archived` INTEGER NOT NULL, `budgetMinor` INTEGER, `preferencesImported` INTEGER NOT NULL, `parentId` INTEGER, `rollover` TEXT NOT NULL DEFAULT 'RESET', `rolloverStartDay` INTEGER, `carryMinor` INTEGER NOT NULL DEFAULT 0)",
         "fields": [
           {
             "fieldPath": "id",
@@ -999,6 +992,25 @@
             "fieldPath": "parentId",
             "columnName": "parentId",
             "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "rollover",
+            "columnName": "rollover",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'RESET'"
+          },
+          {
+            "fieldPath": "rolloverStartDay",
+            "columnName": "rolloverStartDay",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "carryMinor",
+            "columnName": "carryMinor",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -1269,7 +1281,7 @@
       },
       {
         "tableName": "budget_groups",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `fixedLimitMinor` INTEGER, `incomeBasisPoints` INTEGER)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `fixedLimitMinor` INTEGER, `incomeBasisPoints` INTEGER, `rollover` TEXT NOT NULL DEFAULT 'RESET', `rolloverStartDay` INTEGER, `carryMinor` INTEGER NOT NULL DEFAULT 0)",
         "fields": [
           {
             "fieldPath": "id",
@@ -1292,6 +1304,25 @@
             "fieldPath": "incomeBasisPoints",
             "columnName": "incomeBasisPoints",
             "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "rollover",
+            "columnName": "rollover",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'RESET'"
+          },
+          {
+            "fieldPath": "rolloverStartDay",
+            "columnName": "rolloverStartDay",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "carryMinor",
+            "columnName": "carryMinor",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -1362,7 +1393,7 @@
       },
       {
         "tableName": "financial_config",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `monthlyCapMinor` INTEGER, `plannedIncomeMinor` INTEGER, `legacyMonthlyBudgetImported` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `monthlyCapMinor` INTEGER, `plannedIncomeMinor` INTEGER, `legacyMonthlyBudgetImported` INTEGER NOT NULL DEFAULT 0, `budgetCadence` TEXT NOT NULL DEFAULT 'MONTHLY', `budgetAnchorDay` INTEGER NOT NULL DEFAULT 19723, `capRollover` TEXT NOT NULL DEFAULT 'RESET', `capRolloverStartDay` INTEGER, `capCarryMinor` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -1383,6 +1414,39 @@
           {
             "fieldPath": "legacyMonthlyBudgetImported",
             "columnName": "legacyMonthlyBudgetImported",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "budgetCadence",
+            "columnName": "budgetCadence",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'MONTHLY'"
+          },
+          {
+            "fieldPath": "budgetAnchorDay",
+            "columnName": "budgetAnchorDay",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "19723"
+          },
+          {
+            "fieldPath": "capRollover",
+            "columnName": "capRollover",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'RESET'"
+          },
+          {
+            "fieldPath": "capRolloverStartDay",
+            "columnName": "capRolloverStartDay",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "capCarryMinor",
+            "columnName": "capCarryMinor",
             "affinity": "INTEGER",
             "notNull": true,
             "defaultValue": "0"
@@ -2178,7 +2242,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '5adb8c05230f224b61239bd4dd73aba6')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'f8a26a2602f1ca11321dc3d1e95db160')"
     ]
   }
 }

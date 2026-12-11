@@ -25,10 +25,12 @@ The page also links to Android's notification settings, offers "Send test remind
   becoming eligible again after access recovers. Listener disconnection alone and a
   quiet transaction history are not evidence of missed transactions. Checks run on
   app resume, daily notification checks, and the existing six-hour maintenance job.
-- Budget alerts use confirmed monthly spending, including transfer fees but excluding
-  transfer principal and debt disbursements, with the same category rollups as Stats.
-  Monthly, category and group limits are eligible. Choose 80%, 90% or 100%; each budget
-  alerts once per selected threshold and calendar month. Multiple crossings are batched.
+- Budget alerts use confirmed spending in the current budget period, including transfer
+  fees but excluding transfer principal and debt disbursements, with the same category
+  rollups as Stats. The overall cap, category and group budgets are eligible, measured
+  against each one's effective limit (limit plus carry-over). Choose 80%, 90% or 100%;
+  each budget alerts once per selected threshold and budget period. Multiple crossings
+  are batched.
 - Weekly summaries describe the previous completed Monday–Sunday week in local time,
   plus current outstanding reviews. Choose a delivery weekday; a missed day can catch
   up later that week. Tapping opens Stats for the summarized dates. Empty ledgers

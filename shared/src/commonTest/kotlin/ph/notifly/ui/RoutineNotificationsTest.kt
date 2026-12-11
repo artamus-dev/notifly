@@ -19,8 +19,9 @@ class RoutineNotificationsTest {
                        sent: Set<String> = emptySet(), categories: List<Category> = emptyList(),
                        groups: List<BudgetGroup> = emptyList(), finance: FinancialConfiguration = FinancialConfiguration(10000),
                        drafts: List<CapturedDraft> = emptyList(), quiet: Boolean = false,
-                       available: Set<RoutineNotificationKind> = RoutineNotificationKind.entries.toSet()) =
-        routineNotification(config, today, TimeZone.UTC, rows, drafts, categories, groups, finance, lastDay, lastWeek, sent, quiet, available)
+                       available: Set<RoutineNotificationKind> = RoutineNotificationKind.entries.toSet(),
+                       paySchedule: PaySchedule? = null) =
+        routineNotification(config, today, TimeZone.UTC, rows, drafts, categories, groups, finance, lastDay, lastWeek, sent, quiet, available, paySchedule)
 
     @Test fun settingsSummaryCountsEnabledTypesAndShowsBlockedState() {
         assertEquals("All off", notificationSummary(null, NotificationSettings(), allowed = true))
@@ -70,8 +71,48 @@ class RoutineNotificationsTest {
         val config = settings.copy(weeklySummary = false, reviewReminders = false)
         assertNull(notice(listOf(row(7999), row(90000, TransactionStatus.NEEDS_REVIEW), row(90000, at = "2026-10-20T00:00:00Z")), config))
         assertEquals(RoutineNotificationKind.BUDGET, assertNotNull(notice(listOf(row()), config)).kind)
-        assertNull(notice(listOf(row()), config, finance = FinancialConfiguration(0)))
         assertNull(notice(listOf(row()), config, finance = FinancialConfiguration()))
+    }
+
+    @Test fun budgetAlertCopyNamesThePeriodLimit() {
+        val config = settings.copy(weeklySummary = false, reviewReminders = false)
+        assertEquals("1 budget has reached 80% of this period's limit in confirmed spending.", assertNotNull(notice(listOf(row()), config)).text)
+        val categories = listOf(Category(1, "Food", TransactionType.EXPENSE, budgetMinor = 10000))
+        assertEquals("2 budgets have reached 80% of this period's limit in confirmed spending.",
+            assertNotNull(notice(listOf(row()), config, categories = categories)).text)
+    }
+
+    @Test fun weeklyBudgetPeriodKeysByWeekStartAndCountsOnlyThisWeek() {
+        val config = settings.copy(weeklySummary = false, reviewReminders = false)
+        val finance = FinancialConfiguration(10000, period = BudgetPeriod(BudgetCadence.WEEKLY, monday))
+        val thursday = LocalDate(2026, 10, 22)
+        assertNull(notice(listOf(row(8000, at = "2026-10-15T04:00:00Z"), row(7999, at = "2026-10-20T04:00:00Z")), config, today = thursday, finance = finance))
+        val result = assertNotNull(notice(listOf(row(8000, at = "2026-10-15T04:00:00Z"), row(8000, at = "2026-10-20T04:00:00Z")),
+            config, today = thursday, finance = finance))
+        assertEquals(setOf("2026-10-19:monthly:80"), result.budgetKeys)
+    }
+
+    @Test fun calendarMonthDefaultKeepsFirstOfMonthKeys() {
+        val config = settings.copy(weeklySummary = false, reviewReminders = false)
+        assertEquals(setOf("2026-10-01:monthly:80"), assertNotNull(notice(listOf(row()), config)).budgetKeys)
+    }
+
+    @Test fun surplusRolloverRaisesEffectiveLimitForAlerts() {
+        val config = settings.copy(weeklySummary = false, reviewReminders = false)
+        val categories = listOf(Category(1, "Food", TransactionType.EXPENSE, budgetMinor = 10000,
+            rollover = Rollover(RolloverPolicy.SURPLUS, LocalDate(2026, 10, 1), 5000)))
+        assertNull(notice(listOf(row(11000)), config, categories = categories, finance = FinancialConfiguration()))
+        val result = assertNotNull(notice(listOf(row(12000)), config, categories = categories, finance = FinancialConfiguration()))
+        assertEquals(setOf("2026-10-01:category:1:80"), result.budgetKeys)
+    }
+
+    @Test fun payPeriodCadenceUsesPassedPaySchedule() {
+        val config = settings.copy(weeklySummary = false, reviewReminders = false)
+        val finance = FinancialConfiguration(10000, period = BudgetPeriod(BudgetCadence.PAY_SCHEDULE))
+        val schedule = PaySchedule.MonthDays(listOf(10, 25), WeekendRule.AS_SCHEDULED)
+        assertNull(notice(listOf(row(8000, at = "2026-10-05T04:00:00Z")), config, finance = finance, paySchedule = schedule))
+        val result = assertNotNull(notice(listOf(row(8000, at = "2026-10-15T04:00:00Z")), config, finance = finance, paySchedule = schedule))
+        assertEquals(setOf("2026-10-10:monthly:80"), result.budgetKeys)
     }
 
     @Test fun categoryChildrenAndBudgetGroupsReuseRolledUpSpending() {

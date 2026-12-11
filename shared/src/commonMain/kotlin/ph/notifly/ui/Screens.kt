@@ -1869,7 +1869,7 @@ fun SettingsScreen(
                 SettingsRow("Accounts", "Bank, card and wallet balances and app links", onClick = { model.navigate("accounts") })
                 SettingsRow("Categories", "Customize income and expense categories", onClick = { model.navigate("categories") })
             SettingsRow("Merchant rules", "Categories Notifly fills in for merchants you choose or confirm", onClick = { model.navigate("merchant-rules") })
-                SettingsRow("Budgets", "Set a monthly limit and split it across categories", onClick = { model.navigate("budgets") })
+                SettingsRow("Budgets", "Set a spending limit and split it across categories", onClick = { model.navigate("budgets") })
                 SettingsRow("Pay schedule", paySummary(s.paySchedule), onClick = { model.navigate("pay-schedule") })
                 SettingsRow("Assign accounts", "Review captured transactions without an account", onClick = { model.navigate("account-review") })
             }
@@ -2038,6 +2038,11 @@ fun BudgetsScreen(model: BudgetsModel) {
     }
     // Archived categories stay listed while they hold a budget, since it still counts toward the cap.
     val categories = s.categories.filter { it.parentId == null && (!it.archived || it.budgetMinor != null) }
+    val progress by model.progress.collectAsState()
+    var periodSheet by rememberSaveable { mutableStateOf(false) }
+    val adj = budgetPeriodAdjective(s.period.cadence)
+    val lc = adj.lowercase()
+    val incomeNoun = if (s.period.cadence == BudgetCadence.PAY_SCHEDULE) "income per pay period" else "$lc income"
     val monthly = model.monthlyDraft ?: s.monthly?.let(::amountText).orEmpty()
     val plannedIncome = model.plannedIncomeDraft ?: s.plannedIncome?.let(::amountText).orEmpty()
     LaunchedEffect(s.groups) { model.loadGroups(s.groups) }
@@ -2072,7 +2077,7 @@ fun BudgetsScreen(model: BudgetsModel) {
         val fixed = if (draft.percent) null else parseAmountMinor(draft.amount)
         val points = if (draft.percent) runCatching { draft.amount.toBasisPoints() }.getOrNull() else null
         if (draft.name.isBlank() || (draft.percent && points == null) || (!draft.percent && fixed == null)) null
-        else BudgetGroup(draft.id.takeIf { it > 0 } ?: 0, draft.name, fixed, points, draft.categoryIds)
+        else BudgetGroup(draft.id.takeIf { it > 0 } ?: 0, draft.name, fixed, points, draft.categoryIds, Rollover(draft.rollover))
     }
     val validGroups = parsedGroups.size == groups.size && memberships.size == groupedIds.size
     val amounts = categories.filter { it.id !in groupedIds }.mapNotNull { parseAmountMinor(text(it)) } + groups.mapNotNull { draft ->
@@ -2086,7 +2091,7 @@ fun BudgetsScreen(model: BudgetsModel) {
     val lastMonth by model.lastMonth.collectAsState()
     // Item keys in display order, so scroll-to-error indices follow the layout instead of hard-coded positions.
     val order = buildList {
-        add("intro"); add("cap"); add("optional")
+        add("intro"); add("period"); add("cap"); add("optional")
         if (optionalExpanded) add("income")
         groups.forEach { add("group-${it.id}") }
         add("categories")
@@ -2123,7 +2128,22 @@ fun BudgetsScreen(model: BudgetsModel) {
     }
     val saveLabel = if (busy) "Saving…" else "Save budgets"
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    fun spentHint(minor: Long) = if (minor == 0L) "Nothing spent last month" else "${money(minor)} spent last month"
+    val anchor = s.period.anchor
+    val intro = when (s.period.cadence) {
+        BudgetCadence.MONTHLY -> "Monthly allocations reset on the ${dayLabel(anchor.day)}."
+        BudgetCadence.WEEKLY -> "Weekly allocations reset every ${weekdayName(anchor)}."
+        BudgetCadence.FORTNIGHTLY -> "Biweekly allocations reset every other ${weekdayName(anchor)}."
+        BudgetCadence.PAY_SCHEDULE -> "Pay period allocations reset on each payday."
+    } + " Only confirmed expenses count toward them."
+    val lastPeriod = when (s.period.cadence) {
+        BudgetCadence.MONTHLY -> "last month"
+        BudgetCadence.WEEKLY -> "last week"
+        BudgetCadence.FORTNIGHTLY -> "in the last two weeks"
+        BudgetCadence.PAY_SCHEDULE -> "last pay period"
+    }
+    fun spentHint(minor: Long) = if (minor == 0L) "Nothing spent $lastPeriod" else "${money(minor)} spent $lastPeriod"
+    val hideAmounts by model.hideAmounts.collectAsState()
+    if (periodSheet) BudgetPeriodSheet(model, s.period, s.paySchedule, hidden = hideAmounts) { periodSheet = false }
     StickyActionScaffold(actions = {
         Button(onClick = save, enabled = !busy, modifier = WideButton) { Text(saveLabel) }
     }, topBarAction = { TextButton(onClick = save, enabled = !busy) { Text(saveLabel) }
@@ -2137,17 +2157,29 @@ fun BudgetsScreen(model: BudgetsModel) {
                 verticalArrangement = Arrangement.spacedBy(Space.lg),
             ) {
                 item(key = "intro") {
-                    Text("Monthly allocations reset on the 1st. Only confirmed expenses count toward them.",
-                        Modifier.padding(top = Space.sm), style = MaterialTheme.typography.bodyMedium, color = muted)
+                    Text(intro, Modifier.padding(top = Space.sm), style = MaterialTheme.typography.bodyMedium, color = muted)
+                }
+                item(key = "period") {
+                    val locked = model.hasDrafts
+                    ListItem(
+                        headlineContent = { Text("Budget period") },
+                        supportingContent = { Text(if (locked) "Save or discard your changes first."
+                            else progress?.let { "$adj · ${periodRange(it.period)}" } ?: adj) },
+                        trailingContent = { TextButton(onClick = { periodSheet = true }, enabled = !locked) { Text("Change") } },
+                        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                        modifier = Modifier.clip(MaterialTheme.shapes.small))
                 }
                 item(key = "cap") { Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    MoneyField(monthly, { clearErrorForEdit(monthly, it); model.monthlyDraft = it }, label = { Text("Monthly budget") }, Modifier.fillMaxWidth().focusRequester(capFocus),
+                    MoneyField(monthly, { clearErrorForEdit(monthly, it); model.monthlyDraft = it }, label = { Text("$adj budget") }, Modifier.fillMaxWidth().focusRequester(capFocus),
                         isError = attempted && (invalid(monthly) || over),
                         supportingText = when {
                             attempted && invalid(monthly) -> { { Text(AMOUNT_ERROR) } }
                             attempted && over -> { { Text("Group and category allocations exceed this cap. Raise it or lower an allocation.") } }
                             else -> ({ Text(lastMonth?.total?.let { spentHint(it) + " · blank for no cap" } ?: "Overall spending limit. Leave blank for no cap.") })
                         })
+                    if (cap != null) CarryOver(model.capPolicyDraft ?: s.capRollover.policy, progress?.cap.takeUnless { hideAmounts }) {
+                        model.capPolicyDraft = it.takeIf { p -> p != s.capRollover.policy }
+                    }
                     Allocation(allocated, cap)
                 } }
                 item(key = "optional") { BudgetSectionHeader("Planned income & shared groups",
@@ -2157,10 +2189,10 @@ fun BudgetsScreen(model: BudgetsModel) {
                     else TextButton(onClick = { optionalExpanded = true }) { Text("Set up") }
                 } }
                 if (optionalExpanded) item(key = "income") { MoneyField(plannedIncome, { clearErrorForEdit(plannedIncome, it); model.plannedIncomeDraft = it },
-                    label = { Text("Planned monthly income") }, Modifier.fillMaxWidth().focusRequester(incomeFocus),
+                    label = { Text("Planned $incomeNoun") }, Modifier.fillMaxWidth().focusRequester(incomeFocus),
                     isError = attempted && incomeError, supportingText = when {
                         attempted && invalid(plannedIncome) -> ({ Text(AMOUNT_ERROR) })
-                        attempted && incomeError -> ({ Text("Set positive planned monthly income to use a percentage.") })
+                        attempted && incomeError -> ({ Text("Set positive planned $incomeNoun to use a percentage.") })
                         else -> ({ Text("Only needed for groups that use a percentage of income.") })
                     }) }
                 items(groups, key = { "group-${it.id}" }) { group ->
@@ -2178,16 +2210,17 @@ fun BudgetsScreen(model: BudgetsModel) {
                                 label = { Text("Percent of planned income") }, suffix = { Text("%") }, modifier = Modifier.fillMaxWidth().focusRequester(focus[1]),
                                 singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 isError = attempted && (runCatching { group.amount.toBasisPoints() }.isFailure || income == null),
-                                supportingText = if (attempted && income == null) ({ Text("Set planned monthly income to use a percentage.") })
+                                supportingText = if (attempted && income == null) ({ Text("Set planned $incomeNoun to use a percentage.") })
                                     else if (attempted && runCatching { group.amount.toBasisPoints() }.isFailure) ({ Text("Enter a percentage from 0.01% to 100% with up to two decimals.") })
                                     else income?.let { planned -> runCatching { group.amount.toBasisPoints() }.getOrNull()?.let { points ->
-                                        { Text("Monthly limit · ${money(BudgetGroup(name = group.name, incomeBasisPoints = points).limit(planned)!!)}") }
+                                        { Text("$adj limit · ${money(BudgetGroup(name = group.name, incomeBasisPoints = points).limit(planned)!!)}") }
                                     } })
                             else MoneyField(group.amount, { clearErrorForEdit(group.amount, it); model.updateGroup(group.copy(amount = it)) },
-                                label = { Text("Fixed monthly limit") }, modifier = Modifier.fillMaxWidth().focusRequester(focus[1]),
+                                label = { Text("Fixed $lc limit") }, modifier = Modifier.fillMaxWidth().focusRequester(focus[1]),
                                 isError = attempted && parseAmountMinor(group.amount) == null,
                                 supportingText = if (attempted && parseAmountMinor(group.amount) == null) ({ Text(AMOUNT_ERROR) })
                                     else groupSpent?.takeIf { group.categoryIds.isNotEmpty() }?.let { { Text(spentHint(it)) } })
+                            CarryOver(group.rollover, progress?.groups?.get(group.id).takeUnless { hideAmounts }) { model.updateGroup(group.copy(rollover = it)) }
                             Text("Choose categories. Their individual limits will be cleared when you save.", style = MaterialTheme.typography.bodySmall, color = muted)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                                 categories.forEach { category -> FilterChip(category.id in group.categoryIds, {
@@ -2208,7 +2241,7 @@ fun BudgetsScreen(model: BudgetsModel) {
                         }
                     }
                 }
-                item(key = "categories") { BudgetSectionHeader("Categories", "Set individual monthly limits, or leave blank for no limit.") }
+                item(key = "categories") { BudgetSectionHeader("Categories", "Set individual $lc limits, or leave blank for no limit.") }
                 if (categories.isEmpty()) item(key = "categories-empty") { Text("Add a spending category to give it a budget.", color = muted) }
                 items(categories, key = { "category-${it.id}" }) { category ->
                     val value = text(category)
@@ -2219,10 +2252,15 @@ fun BudgetsScreen(model: BudgetsModel) {
                         supportingContent = { Text(listOfNotNull("Shares ${groups.filter { category.id in it.categoryIds }.joinToString { it.name.ifBlank { "Unnamed group" } }} limit", hint).joinToString(" · ")) },
                         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                         modifier = Modifier.clip(MaterialTheme.shapes.small))
-                    else MoneyField(value, { clearErrorForEdit(value, it); edits[category.id] = it },
-                        label = { Text(name) }, Modifier.fillMaxWidth().focusRequester(categoryFocus.getValue(category.id)),
-                        isError = attempted && invalid(value),
-                        supportingText = if (attempted && invalid(value)) { { Text(AMOUNT_ERROR) } } else hint?.let { { Text(it) } })
+                    else Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        MoneyField(value, { clearErrorForEdit(value, it); edits[category.id] = it },
+                            label = { Text(name) }, Modifier.fillMaxWidth().focusRequester(categoryFocus.getValue(category.id)),
+                            isError = attempted && invalid(value),
+                            supportingText = if (attempted && invalid(value)) { { Text(AMOUNT_ERROR) } } else hint?.let { { Text(it) } })
+                        if (parseAmountMinor(value) != null) CarryOver(model.categoryPolicyDrafts[category.id] ?: category.rollover.policy, progress?.categories?.get(category.id).takeUnless { hideAmounts }) {
+                            if (it == category.rollover.policy) model.categoryPolicyDrafts.remove(category.id) else model.categoryPolicyDrafts[category.id] = it
+                        }
+                    }
                 }
             }
         }
@@ -2238,6 +2276,26 @@ private fun BudgetSectionHeader(title: String, description: String, action: (@Co
             action?.invoke()
         }
         Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** A budget's carry-over policy choice, with what the saved standing carries into this period. */
+@Composable
+private fun CarryOver(policy: RolloverPolicy, standing: BudgetStanding?, onPick: (RolloverPolicy) -> Unit) {
+    val options = listOf(
+        RolloverPolicy.RESET to ("Reset each period" to "Starts every period at its limit"),
+        RolloverPolicy.SURPLUS to ("Carry unspent" to "Unspent money adds to the next period"),
+        RolloverPolicy.BOTH to ("Carry both ways" to "Overspending also lowers the next period"),
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        Text("Carry-over", style = MaterialTheme.typography.titleSmall)
+        Segments(options.map { it.second.first }, options.indexOfFirst { it.first == policy }) { onPick(options[it].first) }
+        Text(options.first { it.first == policy }.second.second, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        standing?.takeIf { it.carryMinor != 0L }?.let {
+            val carried = if (it.carryMinor > 0) "${money(it.carryMinor)} carried over" else "${money(-it.carryMinor)} overspending carried"
+            Text("$carried · Effective limit ${money(it.effectiveMinor)}", style = MaterialTheme.typography.bodySmall.tabular(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

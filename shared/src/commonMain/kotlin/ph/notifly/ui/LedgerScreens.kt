@@ -62,13 +62,16 @@ class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListR
         .guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), if (statements == null) emptyMap() else null)
     data class State(val accounts: List<Account> = emptyList(), val categories: List<Category> = emptyList(),
         val apps: List<AllowedApp> = emptyList(), val drafts: List<CapturedDraft> = emptyList(), val loaded: Boolean = false,
-        val installedPackages: Set<String> = emptySet(), val hideAmounts: Boolean = true)
+        val installedPackages: Set<String> = emptySet(), val hideAmounts: Boolean = true,
+        val budgetCadence: BudgetCadence = BudgetCadence.MONTHLY)
     val state = combine(ledger.observeAccounts(), ledger.observeCategories(), apps.observeAll(), ledger.observeDrafts()) { a, c, apps, drafts ->
         State(a, c, apps, drafts, true)
     }.combine(apps.observeInstalled()) { state, installed ->
         state.copy(installedPackages = installed.mapTo(mutableSetOf()) { it.packageName })
     }.combine(preferences?.hideAmounts ?: flowOf(false)) { state, hidden ->
         state.copy(hideAmounts = hidden)
+    }.combine(ledger.observeFinancialConfiguration()) { state, config ->
+        state.copy(budgetCadence = config.period.cadence)
     }.guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), State())
     private val mutableBusy = MutableStateFlow(false)
     val busy = mutableBusy.asStateFlow()
@@ -632,7 +635,7 @@ fun CategoriesScreen(model: LedgerSettingsModel) {
             val parents = categories.mapNotNull { it.parentId }.toSet()
             categories.forEach { category ->
                 Box(if (category.parentId in categories.map { it.id }) Modifier.padding(start = Space.lg) else Modifier) {
-                    SettingsRow(category.name, if (category.archived) "Archived" else category.budgetMinor?.let { "Monthly budget · ${if (s.hideAmounts) "Amount hidden" else money(it)}" }
+                    SettingsRow(category.name, if (category.archived) "Archived" else category.budgetMinor?.let { "${budgetPeriodAdjective(s.budgetCadence)} budget · ${if (s.hideAmounts) "Amount hidden" else money(it)}" }
                         ?: if (category.id in parents) "Has sub-categories" else null,
                         onClick = { model.navigate("category/${category.id}/${type.name}") })
                 }

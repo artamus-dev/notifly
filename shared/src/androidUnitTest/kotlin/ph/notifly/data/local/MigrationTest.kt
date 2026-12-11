@@ -11,6 +11,8 @@ import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import ph.notifly.domain.model.BudgetPeriod
+import ph.notifly.domain.model.Rollover
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -210,6 +212,39 @@ class MigrationTest {
             assertNull(bill.replacedByDebtId)
             db.billDao().save(bill.copy(replacedByDebtId = 5))
             assertEquals(5L, db.billDao().byId(3)!!.replacedByDebtId)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
+    @Test fun upgradeFrom37KeepsBudgetsCalendarMonthWithReset() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-37-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/37.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO categories(id,name,nameKey,type,archived,budgetMinor,preferencesImported,parentId) VALUES (1,'[TEST] Coffee','[test] coffee','EXPENSE',0,50000,1,NULL)")
+            sqlite.execSQL("INSERT INTO budget_groups(id,name,fixedLimitMinor,incomeBasisPoints) VALUES (1,'[TEST] Group',200000,NULL)")
+            sqlite.execSQL("INSERT INTO financial_config(id,monthlyCapMinor,plannedIncomeMinor,legacyMonthlyBudgetImported) VALUES (1,300000,NULL,1)")
+            sqlite.version = 37
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val category = db.ledgerDao().categoryById(1)!!.toDomain()
+            assertEquals(50_000L, category.budgetMinor)
+            assertEquals(Rollover(), category.rollover)
+            val group = db.ledgerDao().budgetGroups().single().toDomain(emptyList())
+            assertEquals(200_000L, group.fixedLimitMinor)
+            assertEquals(Rollover(), group.rollover)
+            val config = db.ledgerDao().financialConfig().toDomain()
+            assertEquals(300_000L, config.monthlyCapMinor)
+            assertEquals(BudgetPeriod(), config.period)
+            assertEquals(Rollover(), config.capRollover)
         } finally { db.close(); context.deleteDatabase(name) }
     }
 

@@ -70,9 +70,10 @@ class BudgetsControlsTest {
         val category = runBlocking { ledger.observeCategories().first().first { it.type == TransactionType.EXPENSE } }
         var saves = 0
         val repository = object : LedgerRepository by ledger {
-            override suspend fun saveBudgetPlan(config: FinancialConfiguration, budgets: Map<Long, Long?>, groups: List<BudgetGroup>) {
+            override suspend fun saveBudgetPlan(config: FinancialConfiguration, budgets: Map<Long, Long?>, groups: List<BudgetGroup>,
+                                                rollovers: Map<Long, Rollover>) {
                 saves++
-                ledger.saveBudgetPlan(config, budgets, groups)
+                ledger.saveBudgetPlan(config, budgets, groups, rollovers)
             }
         }
         val model = BudgetsModel(repository)

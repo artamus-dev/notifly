@@ -8,6 +8,7 @@ import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
 import ph.notifly.domain.model.AccountType
+import ph.notifly.domain.model.BudgetCadence
 import ph.notifly.domain.model.Bill
 import ph.notifly.domain.model.BillDuePayment
 import ph.notifly.domain.model.CapturedDraft
@@ -21,9 +22,9 @@ import ph.notifly.domain.model.StatementStatus
 import ph.notifly.domain.model.Transaction
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.TransactionType
-import ph.notifly.domain.model.WeekendRule
 import ph.notifly.domain.model.duePayments
 import ph.notifly.domain.model.periodOn
+import ph.notifly.domain.model.satSub
 
 /** One captured ping on the home-screen widget. Drafts still waiting for an account are pending too. */
 data class WidgetCapture(
@@ -68,21 +69,12 @@ fun duesWithin(bills: List<Bill>, debts: List<DebtStatus>, balances: List<Accoun
     }
 }
 
-enum class BudgetCadence { WEEKLY, FORTNIGHTLY, MONTHLY, PAY_SCHEDULE }
-
-/** Reuses pay-period math: a budget resets the way a payday recurs. [anchor] is the first day of any period. */
-fun budgetSchedule(cadence: BudgetCadence, anchor: LocalDate, paySchedule: PaySchedule?): PaySchedule = when (cadence) {
-    BudgetCadence.WEEKLY -> PaySchedule.EveryWeeks(anchor, 1, WeekendRule.AS_SCHEDULED)
-    BudgetCadence.FORTNIGHTLY -> PaySchedule.EveryWeeks(anchor, 2, WeekendRule.AS_SCHEDULED)
-    BudgetCadence.MONTHLY -> PaySchedule.MonthDays(listOf(anchor.day), WeekendRule.AS_SCHEDULED)
-    BudgetCadence.PAY_SCHEDULE -> paySchedule ?: PaySchedule.MonthDays(listOf(1), WeekendRule.AS_SCHEDULED)
-}
-
 data class BudgetLeft(val period: PayPeriod, val limitMinor: Long, val spentMinor: Long, val pendingMinor: Long, val today: LocalDate) {
-    val leftMinor get() = limitMinor - spentMinor
+    val leftMinor get() = satSub(limitMinor, spentMinor)
     /** Today included. */
     val daysLeft get() = (period.next.toEpochDays() - today.toEpochDays()).toInt()
-    val perDayMinor get() = leftMinor.coerceAtLeast(0L) / daysLeft
+    // The widget's date can tick past [period] before its progress refreshes.
+    val perDayMinor get() = leftMinor.coerceAtLeast(0L) / daysLeft.coerceAtLeast(1)
 }
 
 /**
@@ -100,11 +92,6 @@ fun budgetLeft(rows: List<Transaction>, drafts: List<CapturedDraft>, schedule: P
         drafts.filter { it.type == TransactionType.EXPENSE && it.occurredAt.toLocalDateTime(zone).date.inPeriod() }.sumOf { it.amountMinor }
     return BudgetLeft(period, limitMinor, spent, pending, today)
 }
-
-/** A monthly cap scaled to [period]'s length; a calendar-month budget keeps the cap as is. */
-fun proratedLimit(monthlyCapMinor: Long, period: PayPeriod, cadence: BudgetCadence): Long =
-    if (cadence == BudgetCadence.MONTHLY) monthlyCapMinor
-    else monthlyCapMinor * (period.next.toEpochDays() - period.start.toEpochDays()) * 12 / 365
 
 /** "Overdue · 2 days", "Due today", "Due tomorrow" or "In 3 days". Words, so overdue never rests on color. */
 fun dueLabel(dueOn: LocalDate, today: LocalDate): String = when (val days = (dueOn.toEpochDays() - today.toEpochDays()).toInt()) {
