@@ -12,6 +12,14 @@ _Avoid_: Shared household ledger
 A phone or tablet the ledger owner has authorized to access their synced ledger.
 _Avoid_: Trusted user
 
+**Server pairing**:
+The connection that lets one Notifly installation upload confirmed transactions to a self-hosted server under its registered device identity.
+_Avoid_: Login
+
+**Pending upload**:
+A transaction change still waiting for acknowledgment from the self-hosted server. This includes changes the server cannot accept until corrected.
+_Avoid_: Review queue
+
 **Financial account**:
 A bank account, wallet, or other place where the person holds or tracks money.
 _Avoid_: Login account

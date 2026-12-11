@@ -266,12 +266,8 @@ commit as any Open or Accepted entry.
 
 | KI | Status | Expect |
 |---|---|---|
-| 043 | Open | Restoring a backup disconnects the self-hosted server; pair again. |
 | 042 | Open | Self-hosted sync does not download server-side entries. |
 | 041 | Open | Only PHP transactions sync to the self-hosted server. |
-| 040 | Open | Long titles or categories stay queued and never reach the server. |
-| 039 | Open | A changed server certificate needs disconnect and pair again. |
-| 038 | Open | Self-hosted sync runs only while the app process is alive. |
 | 037 | Open | The server URL must be typed; there is no mDNS discovery. |
 | 036 | Open | Automatically matched mission expenses keep counting after unlinking; no individual exclusion exists. |
 | 033 | Open | Loan OCR can misread `₱` as a leading `1`; `LoanParser` blanks it only where a printed total covers the amount. |

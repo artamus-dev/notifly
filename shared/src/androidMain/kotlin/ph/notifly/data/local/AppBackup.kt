@@ -35,6 +35,7 @@ object AppBackup {
     const val EXTRA_RESTORE_FAILED = "ph.notifly.extra.RESTORE_FAILED"
     private const val DATABASE_ENTRY = "notifly.db"
     private const val PREFERENCES_ENTRY = "preferences.txt"
+    private const val PAIRING_PROOF_ENTRY = "pairing-proof"
     private const val MAX_DATABASE_BYTES = 512L * 1024 * 1024
     private const val MAX_PREFERENCES_BYTES = 256L * 1024
     private const val MAX_ARCHIVE_BYTES = MAX_DATABASE_BYTES + MAX_PREFERENCES_BYTES + 2 * 1024 * 1024
@@ -62,6 +63,11 @@ object AppBackup {
                 zip.putNextEntry(ZipEntry(PREFERENCES_ENTRY))
                 zip.write(preferences.encodeToByteArray())
                 zip.closeEntry()
+                AndroidServerSync.backupProof(context, snapshot)?.let { proof ->
+                    zip.putNextEntry(ZipEntry(PAIRING_PROOF_ENTRY))
+                    zip.write(proof)
+                    zip.closeEntry()
+                }
                 zip.putNextEntry(ZipEntry(DATABASE_ENTRY))
                 snapshot.inputStream().use { it.copyTo(zip) }
                 zip.closeEntry()
@@ -94,7 +100,8 @@ object AppBackup {
         context.getDatabasePath(DATABASE_NAME).parentFile?.listFiles { file -> stagedName.matches(file.name) }?.forEach { it.delete() }
     }
 
-    class Staged internal constructor(internal val database: File, val preferences: String, val summary: LedgerSummary)
+    class Staged internal constructor(internal val database: File, val preferences: String, val summary: LedgerSummary,
+        internal val pairingId: String? = null)
 
     /** Legacy plaintext ZIPs are accepted only when the user explicitly selects that mode. */
     suspend fun stage(context: Context, input: InputStream, password: CharArray, legacy: Boolean = false): Staged {
@@ -103,6 +110,7 @@ object AppBackup {
         val portableKey = if (legacy) byteArrayOf() else BackupEncryption.databasePassword(password)
         try {
             var preferences: String? = null
+            var proof: ByteArray? = null
             val names = mutableSetOf<String>()
             input.use { raw ->
                 val bounded = boundedBackupInput(raw, MAX_ARCHIVE_BYTES)
@@ -116,15 +124,17 @@ object AppBackup {
                             when (entry.name) {
                                 PREFERENCES_ENTRY -> preferences = zip.readCapped(MAX_PREFERENCES_BYTES).decodeToString(throwOnInvalidSequence = true)
                                 DATABASE_ENTRY -> portable.outputStream().use { zip.copyCapped(it, MAX_DATABASE_BYTES) }
+                                PAIRING_PROOF_ENTRY -> proof = zip.readCapped(60)
                                 else -> error("Unexpected backup entry")
                             }
                         }
-                        require(names == setOf(DATABASE_ENTRY, PREFERENCES_ENTRY)) { "Not a Notifly backup" }
+                        require(DATABASE_ENTRY in names && PREFERENCES_ENTRY in names) { "Not a Notifly backup" }
                         // Verify the required final authentication chunk before opening any supplied SQLite file.
                         authenticated.copyCapped(discard, 1024L * 1024)
                     } finally { zip.close() }
                 }
             }
+            val pairingId = if (legacy) null else proof?.let { AndroidServerSync.verifyBackupProof(context, portable, it) }
             val sourceDriver = if (legacy) BundledSQLiteDriver() else EncryptedDatabase.driver(portableKey)
             sourceDriver.open(portable.path).use { connection ->
                 val version = connection.prepare("PRAGMA user_version").use { it.step(); it.getLong(0) }
@@ -147,23 +157,76 @@ object AppBackup {
                 EncryptedDatabase.export(source, staged, StorageEncryption(context).databasePassword())
             }
             EncryptedDatabase.driver(context).open(staged.path).use { EncryptedDatabase.verify(it) }
-            return Staged(staged, checkNotNull(preferences), summary)
+            return Staged(staged, checkNotNull(preferences), summary, pairingId)
         } catch (e: Throwable) {
             EncryptedDatabase.delete(staged)
             throw e
         } finally { portableKey.fill(0); EncryptedDatabase.delete(portable) }
     }
 
-    fun replace(context: Context, staged: Staged, live: AppDatabase): Boolean {
+    internal fun replace(context: Context, staged: Staged, live: AppDatabase, resume: Boolean): Boolean {
+        if (!staged.database.isFile) return false
         live.close()
         val target = context.getDatabasePath(DATABASE_NAME)
-        // The old WAL must be checkpointed by Room close before replacing its database.
-        if (!staged.database.renameTo(target)) return false
-        listOf("-wal", "-shm", "-journal").forEach { File(target.path + it).delete() }
-        EncryptedDatabase.delete(staged.database)
-        AndroidServerSync.forgetCredential(context)
-        return true
+        val driver = EncryptedDatabase.driver(context)
+        val sequences = if (target.exists()) driver.open(target.path).use { connection ->
+            // Eliminate old WAL sidecars before the atomic file swap.
+            connection.execSQL("PRAGMA journal_mode = DELETE")
+            syncSequences.associateWith { sequence(connection, it) }
+        } else emptyMap()
+        driver.open(staged.database.path).use { connection ->
+            connection.execSQL("PRAGMA journal_mode = DELETE")
+            connection.execSQL("BEGIN IMMEDIATE")
+            try {
+                sequences.forEach { (table, floor) ->
+                    val sequence = maxOf(sequence(connection, table), floor)
+                    connection.prepare("DELETE FROM sqlite_sequence WHERE name = ?").use {
+                        it.bindText(1, table)
+                        it.step()
+                    }
+                    connection.prepare("INSERT INTO sqlite_sequence(name, seq) VALUES (?, ?)").use {
+                        it.bindText(1, table)
+                        it.bindLong(2, sequence)
+                        it.step()
+                    }
+                }
+                // Preserve deleted rows' intent only for a verified pairing, using fresh IDs.
+                val pendingDeletes = if (resume) connection.prepare(
+                    "SELECT transactionId FROM pending_changes WHERE operation = 'DELETE' ORDER BY id",
+                ).use { query ->
+                    buildList {
+                        while (query.step()) add(query.getLong(0))
+                    }
+                } else emptyList()
+                connection.execSQL("DELETE FROM pending_changes")
+                if (resume) {
+                    pendingDeletes.forEach { transactionId ->
+                        connection.prepare("INSERT INTO pending_changes(transactionId, operation) VALUES (?, 'DELETE')").use {
+                            it.bindLong(1, transactionId)
+                            it.step()
+                        }
+                    }
+                    connection.execSQL("INSERT INTO pending_changes(transactionId, operation) " +
+                        "SELECT id, 'UPSERT' FROM transactions WHERE status = 'CONFIRMED' AND currency = 'PHP'")
+                }
+                connection.execSQL("COMMIT")
+            } catch (error: Throwable) {
+                connection.execSQL("ROLLBACK")
+                throw error
+            }
+        }
+        // Keep the atomic replacement as the last operation. A failure before it leaves the live ledger intact.
+        return staged.database.renameTo(target)
     }
+
+    private val syncSequences = listOf("pending_changes", "transactions")
+
+    private fun sequence(connection: SQLiteConnection, table: String): Long =
+        connection.prepare("SELECT COALESCE(MAX(seq), 0) FROM sqlite_sequence WHERE name = ?").use {
+            it.bindText(1, table)
+            it.step()
+            it.getLong(0)
+        }
 
     fun restart(context: Context, activity: ComponentName, failed: Boolean): Nothing {
         context.startActivity(Intent.makeRestartActivityTask(activity).putExtra(EXTRA_RESTORE_FAILED, failed))

@@ -1,5 +1,6 @@
 package ph.notifly.data.local
 
+import android.net.Network
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URL
@@ -13,6 +14,7 @@ import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 
 internal data class ServerProbe(val fingerprint: String, val serverId: String, val name: String)
+internal class ServerPinMismatch : CertificateException("Server certificate does not match pin")
 
 internal fun spkiFingerprint(cert: X509Certificate): String =
     MessageDigest.getInstance("SHA-256").digest(cert.publicKey.encoded).joinToString("") { "%02X".format(it) }
@@ -21,7 +23,7 @@ internal class PinnedTrustManager(private val pin: String) : X509TrustManager {
     override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
         if (chain.isNullOrEmpty()) throw CertificateException("Empty certificate chain")
         val actual = spkiFingerprint(chain[0]).toByteArray(Charsets.UTF_8)
-        if (!MessageDigest.isEqual(actual, pin.toByteArray(Charsets.UTF_8))) throw CertificateException("Server certificate does not match pin")
+        if (!MessageDigest.isEqual(actual, pin.toByteArray(Charsets.UTF_8))) throw ServerPinMismatch()
     }
 
     override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
@@ -31,7 +33,11 @@ internal class PinnedTrustManager(private val pin: String) : X509TrustManager {
     override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
 }
 
-internal class ServerHttp {
+internal class ServerHttp(
+    private val openConnection: (URL, Network?) -> HttpsURLConnection = { url, network ->
+        (network?.openConnection(url) ?: url.openConnection()) as HttpsURLConnection
+    },
+) {
     fun normalizeUrl(input: String): String {
         val uri = try { java.net.URI(input.trim()) } catch (_: Exception) { throw IllegalArgumentException("Invalid server URL") }
         val host = (uri.host ?: throw IllegalArgumentException("Invalid server URL")).removeSurrounding("[", "]")
@@ -58,12 +64,13 @@ internal class ServerHttp {
         return ServerProbe(spkiFingerprint(cert), json.getString("serverId"), json.getString("name"))
     }
 
-    fun request(baseUrl: String, path: String, pin: String, token: String? = null, body: JSONObject? = null): JSONObject =
-        send(baseUrl, path, PinnedTrustManager(pin), token, body)
+    fun request(baseUrl: String, path: String, pin: String, token: String? = null, body: JSONObject? = null, network: Network? = null): JSONObject =
+        send(baseUrl, path, PinnedTrustManager(pin), token, body, network)
 
-    private fun send(baseUrl: String, path: String, trustManager: X509TrustManager, token: String?, body: JSONObject?): JSONObject {
+    private fun send(baseUrl: String, path: String, trustManager: X509TrustManager, token: String?, body: JSONObject?, network: Network? = null): JSONObject {
         require(path in allowedPaths) { "Unsupported server path" }
-        val connection = URL(normalizeUrl(baseUrl) + path).openConnection() as HttpsURLConnection
+        val url = URL(normalizeUrl(baseUrl) + path)
+        val connection = openConnection(url, network)
         try {
             connection.sslSocketFactory = SSLContext.getInstance("TLS").apply { init(null, arrayOf<TrustManager>(trustManager), null) }.socketFactory
             // Identity is the SPKI pin; LAN IPs change and the cert has no stable SAN.
@@ -80,8 +87,8 @@ internal class ServerHttp {
                 connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             }
             val status = connection.responseCode
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val bytes = stream?.use { input ->
+            if (status !in 200..299 || (path == "/api/v1/sync/changes" && status != 200)) throw ServerHttpException(status)
+            val bytes = connection.inputStream.use { input ->
                 val out = java.io.ByteArrayOutputStream()
                 val buffer = ByteArray(8192)
                 var total = 0
@@ -93,8 +100,7 @@ internal class ServerHttp {
                     out.write(buffer, 0, n)
                 }
                 out.toByteArray()
-            } ?: ByteArray(0)
-            if (status !in 200..299) throw ServerHttpException(status)
+            }
             return JSONObject(String(bytes, Charsets.UTF_8))
         } finally { connection.disconnect() }
     }

@@ -297,6 +297,9 @@ interface TransactionDao : ReconciliationQueries {
     @Query("SELECT COUNT(*) FROM pending_changes")
     fun observePendingCount(): Flow<Int>
 
+    @Query("SELECT * FROM pending_changes ORDER BY id")
+    fun observePendingChanges(): Flow<List<PendingChangeEntity>>
+
     @Query("DELETE FROM pending_changes WHERE id = :changeId")
     suspend fun acknowledge(changeId: Long)
 

@@ -613,7 +613,8 @@ fun NotiflyApp(
                     val settingsList: @Composable () -> Unit = {
                         SettingsScreen(m, permissionAvailable, requestPermission, versionName, isDebugBuild, biometricAvailable, authenticateBiometric,
                             crashReportingAvailable = crashReportingAvailable, ledger = ledger, demo = demo, onDemo = { if (!it) demoModel.clear(); demo = it }, transactions = transactions, allowDataTransfer = !demo, notificationsAllowed = notificationsAllowed, requestNotifications = requestNotifications,
-                            onDataMessage = { snackbar.showSnackbar(it) }, setupSummary = if (guide.loaded) setupSummary(setupProgress) else null)
+                            onDataMessage = { snackbar.showSnackbar(it) }, setupSummary = if (guide.loaded) setupSummary(setupProgress) else null,
+                            onEditSyncTransaction = { id -> navigation.navigate("edit/$id?editing=true") })
                     }
                     val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
                     ListDetailPaneScaffold(directive,
@@ -659,9 +660,13 @@ fun NotiflyApp(
                         duplicateId = id, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules) }; Events(m, handle)
                     EditorDestination("Duplicate transaction", snackbar, m, appLabels) { if (!nav.popBackStack()) navigation.navigate("transactions") }
                 }
-                composable("edit/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
+                composable("edit/{id}?editing={editing}", arguments = listOf(
+                    navArgument("id") { type = NavType.LongType },
+                    navArgument("editing") { type = NavType.BoolType; defaultValue = false },
+                )) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
-                    val m = viewModel { EditorModel(transactions, id, captures, ledger = ledger, apps = apps, debts = debts, planner = planner, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules) }; Events(m, handle)
+                    val editing = it.arguments?.read { getBoolean("editing") } ?: false
+                    val m = viewModel { EditorModel(transactions, id, captures, ledger = ledger, apps = apps, debts = debts, planner = planner, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules, startInEditMode = editing) }; Events(m, handle)
                     EditorDestination(if (id == 0L) "Add transaction" else "Edit transaction", snackbar, m, appLabels) { if (!nav.popBackStack()) navigation.navigate("home") }
                 }
                 composable("import") {
