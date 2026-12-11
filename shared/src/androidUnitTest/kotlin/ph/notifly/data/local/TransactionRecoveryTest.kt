@@ -51,14 +51,14 @@ class TransactionRecoveryTest {
             assertTrue(repo.observeAll().first().isEmpty())
             assertEquals(0L, repo.observeConfirmedNetMinor().first())
             undo()
-            assertEquals(rows.toSet(), repo.observeAll().first().toSet())
+            assertEquals(rows.map { it.copy(revision = it.revision + 1) }.toSet(), repo.observeAll().first().toSet())
             assertEquals(net, repo.observeConfirmedNetMinor().first())
             assertEquals(billBefore, db.billDao().byId(billId))
             assertEquals(billPayments, db.billDao().observePayments().first())
             assertEquals(debtBefore, db.debtDao().byId(debtId))
             assertEquals(debtPayments, db.debtDao().observePayments().first())
             assertFailsWith<IllegalArgumentException> { undo() }
-            assertEquals(rows.toSet(), repo.observeAll().first().toSet())
+            assertEquals(rows.map { it.copy(revision = it.revision + 1) }.toSet(), repo.observeAll().first().toSet())
         } finally { db.close() }
     }
 
@@ -74,8 +74,7 @@ class TransactionRecoveryTest {
             assertFailsWith<IllegalArgumentException> { repo.deleteRecoverably(listOf(first, second.copy(title = "stale"))) }
             assertEquals(setOf(first, second), repo.observeAll().first().toSet())
             val undo = repo.deleteRecoverably(listOf(first, second))
-            val replacement = first.copy(title = "replacement")
-            repo.upsert(replacement)
+            val replacement = repo.byId(repo.upsert(first.copy(title = "replacement")))!!
             val beforeQueue = dao.pendingChanges()
             assertFailsWith<IllegalArgumentException> { undo() }
             assertEquals(listOf(replacement), repo.observeAll().first())
@@ -178,7 +177,7 @@ class TransactionRecoveryTest {
             assertEquals(queue, db.transactionDao().pendingChanges())
             db.useWriterConnection { it.usePrepared("DROP TRIGGER fail_recovery") { statement -> statement.step() } }
             undo()
-            assertEquals(setOf(first, second), repo.observeAll().first().toSet())
+            assertEquals(setOf(first.copy(revision = first.revision + 1), second.copy(revision = second.revision + 1)), repo.observeAll().first().toSet())
         } finally { db.close() }
     }
 
@@ -194,7 +193,7 @@ class TransactionRecoveryTest {
             val undo = repo.deleteRecoverably(listOf(original))
             assertEquals(listOf(sibling), repo.observeAll().first())
             undo()
-            assertEquals(setOf(original, sibling), repo.observeAll().first().toSet())
+            assertEquals(setOf(original.copy(revision = original.revision + 1), sibling), repo.observeAll().first().toSet())
             assertEquals(TransactionStatus.CONFIRMED, repo.byId(original.id)!!.status)
             assertEquals(TransactionStatus.DUPLICATE, repo.byId(sibling.id)!!.status)
         } finally { db.close() }

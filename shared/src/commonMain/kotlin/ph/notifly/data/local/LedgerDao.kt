@@ -105,7 +105,7 @@ interface LedgerDao : TransactionDao {
     @Query("SELECT COUNT(*) FROM bills WHERE category = :name COLLATE NOCASE") suspend fun categoryBillCount(name: String): Int
     @Query("SELECT * FROM transactions WHERE type = :type AND (categoryId = :id OR (categoryId IS NULL AND category = :sourceName COLLATE NOCASE))")
     suspend fun categoryTransactions(id: Long, sourceName: String, type: String): List<TransactionEntity>
-    @Query("UPDATE transactions SET categoryId = :destinationId, category = :destinationName WHERE type = :type AND (categoryId = :id OR (categoryId IS NULL AND category = :sourceName COLLATE NOCASE))")
+    @Query("UPDATE transactions SET categoryId = :destinationId, category = :destinationName, revision = revision + 1 WHERE type = :type AND (categoryId = :id OR (categoryId IS NULL AND category = :sourceName COLLATE NOCASE))")
     suspend fun moveCategoryTransactions(id: Long, sourceName: String, type: String, destinationId: Long, destinationName: String)
     @Query("UPDATE bills SET category = :destinationName WHERE category = :sourceName COLLATE NOCASE") suspend fun moveCategoryBills(sourceName: String, destinationName: String)
     @Query("SELECT COUNT(*) FROM todos WHERE categoryId = :id") suspend fun categoryTodoCount(id: Long): Int
@@ -234,7 +234,8 @@ interface LedgerDao : TransactionDao {
     @Query("DELETE FROM card_statements WHERE cardAccountId = :id") suspend fun clearStatements(id: Long)
     @Query("DELETE FROM captured_drafts WHERE id = :id") suspend fun deleteDraft(id: Long)
     @Insert suspend fun insertDraft(draft: CapturedDraftEntity): Long
-    @Query("UPDATE transactions SET category = :name WHERE categoryId = :id") suspend fun renameTransactions(id: Long, name: String)
+    @Query("UPDATE transactions SET category = :name, revision = revision + 1 WHERE categoryId = :id AND category != :name")
+    suspend fun renameTransactions(id: Long, name: String)
     @Query("INSERT OR REPLACE INTO pending_changes(transactionId, operation) SELECT id, 'UPSERT' FROM transactions WHERE categoryId = :id AND status = 'CONFIRMED' AND currency = 'PHP'")
     suspend fun enqueueCategoryRename(id: Long)
 

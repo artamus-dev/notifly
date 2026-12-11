@@ -48,6 +48,8 @@ data class Transaction(
     val identifiers: List<NotificationIdentifier>? = null,
     /** The to-do the person tagged this expense or transfer to; local planning only. A deleted to-do's ID is never reused. */
     val todoId: Long? = null,
+    /** Local mutation generation used to invalidate stale actions; never sent to the sync server. */
+    val revision: Long = 0,
 )
 
 /** A confirmed merchant credit allocated to a purchase. */

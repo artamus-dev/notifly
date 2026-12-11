@@ -23,6 +23,13 @@ import ph.notifly.domain.model.hasDuplicateReference
 import ph.notifly.domain.model.requiresDuplicateResolution
 import ph.notifly.domain.model.duplicateReferences
 
+private object MathSafeRevision {
+    fun next(revision: Long): Long {
+        require(revision < Long.MAX_VALUE) { "Transaction revision exhausted." }
+        return revision + 1
+    }
+}
+
 @Dao
 interface TransactionDao : ReconciliationQueries {
     @Query("SELECT * FROM purchase_refunds") fun observePurchaseRefunds(): Flow<List<PurchaseRefundEntity>>
@@ -92,6 +99,47 @@ interface TransactionDao : ReconciliationQueries {
     @Query("SELECT * FROM transactions WHERE id = :id")
     suspend fun byId(id: Long): TransactionEntity?
 
+    @Query("SELECT * FROM transactions WHERE captureId = :captureId")
+    suspend fun byCaptureId(captureId: Long): List<TransactionEntity>
+
+    @Query("SELECT * FROM captured_drafts WHERE amountMinor = :amountMinor")
+    suspend fun captureDraftCandidates(amountMinor: Long): List<CapturedDraftEntity>
+
+    /** Only unambiguous account assignments can be confirmed outside the editor. */
+    suspend fun captureEligible(row: TransactionEntity): Boolean {
+        if (row.status != "NEEDS_REVIEW" || row.type !in listOf("INCOME", "EXPENSE") ||
+            row.captureId == null || row.sourceApp.isNullOrBlank() || row.title.isBlank() ||
+            row.amountMinor <= 0 || row.currency != "PHP" || row.feeMinor != 0L || row.toAccountId != null) return false
+        if (linkedAccountIds(row.sourceApp) != listOf(row.accountId)) return false
+        val references = decodeIdentifiers(row.identifiers).duplicateReferences()
+        if (references.isNotEmpty() && captureDraftCandidates(row.amountMinor).any { draft ->
+                decodeIdentifiers(draft.identifiers).duplicateReferences().any { it in references }
+            }) return false
+        val group = duplicateGroupFor(row)
+        return group.none { it.id != row.id } && !group.map { it.toDomain() }.requiresDuplicateResolution()
+    }
+
+    @androidx.room.Transaction
+    suspend fun captureCandidate(captureId: Long): TransactionEntity? {
+        val row = byCaptureId(captureId).singleOrNull() ?: return null
+        return row.takeIf { captureEligible(it) }
+    }
+
+    @androidx.room.Transaction
+    suspend fun confirmCapture(expected: TransactionEntity): TransactionEntity? {
+        if (expected.captureId == null || captureCandidate(expected.captureId) != expected) return null
+        saveLocally(expected.copy(status = "CONFIRMED"))
+        return byId(expected.id)
+    }
+
+    @androidx.room.Transaction
+    suspend fun undoCapture(expected: TransactionEntity): Boolean {
+        if (expected.status != "CONFIRMED" || expected.captureId == null ||
+            expected.type !in listOf("INCOME", "EXPENSE") || byId(expected.id) != expected) return false
+        saveLocally(expected.copy(status = "NEEDS_REVIEW"))
+        return true
+    }
+
     @Query("SELECT * FROM transactions")
     suspend fun all(): List<TransactionEntity>
 
@@ -109,7 +157,7 @@ interface TransactionDao : ReconciliationQueries {
     @androidx.room.Transaction
     suspend fun importDrafts(entities: List<TransactionEntity>, onProgress: suspend (Int) -> Unit = {}): Int {
         onProgress(0)
-        fun TransactionEntity.draft() = copy(id = 0, captureId = null, status = "NEEDS_REVIEW")
+        fun TransactionEntity.draft() = copy(id = 0, captureId = null, status = "NEEDS_REVIEW", revision = 0)
         // ponytail: dedupe loads the ledger into memory; persist import fingerprints if large ledgers make this costly.
         val known = all().map { it.draft() }.toMutableSet()
         val withoutIdentifiers = known.map { it.copy(identifiers = null) }.toMutableSet()
@@ -262,7 +310,12 @@ interface TransactionDao : ReconciliationQueries {
             previous?.let { invalidateEvidence(it) }
             invalidateEvidence(entity)
         }
-        return upsertRow(entity)
+        val revision = when {
+            previous != null -> MathSafeRevision.next(previous.revision)
+            entity.id != 0L -> MathSafeRevision.next(entity.revision)
+            else -> 0
+        }
+        return upsertRow(entity.copy(revision = revision))
     }
 
     suspend fun invalidateEvidence(entity: TransactionEntity) {
@@ -276,7 +329,7 @@ interface TransactionDao : ReconciliationQueries {
     @androidx.room.Transaction
     suspend fun insertExact(entity: TransactionEntity): Long {
         invalidateEvidence(entity)
-        return insertExactRow(entity)
+        return insertExactRow(entity.copy(revision = MathSafeRevision.next(entity.revision)))
     }
 
     @Query("DELETE FROM transactions WHERE id = :id")

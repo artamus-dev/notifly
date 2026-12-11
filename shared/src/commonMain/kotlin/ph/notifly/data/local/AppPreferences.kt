@@ -128,6 +128,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     private val billPromptDismissedKey = booleanPreferencesKey("bill_reminder_prompt_dismissed")
     private val reviewRemindersKey = booleanPreferencesKey("review_reminders")
     private val goalRemindersKey = booleanPreferencesKey("goal_reminders")
+    private val captureActionsKey = booleanPreferencesKey("capture_actions")
     private val captureAlertsKey = booleanPreferencesKey("capture_alerts")
     private val budgetAlertsKey = booleanPreferencesKey("budget_alerts")
     private val weeklySummaryKey = booleanPreferencesKey("weekly_summary")
@@ -194,6 +195,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     val notificationSettings = data.map { prefs -> NotificationSettings(
         reviewReminders = prefs[reviewRemindersKey] ?: false,
         goalReminders = prefs[goalRemindersKey] ?: false,
+        captureActions = prefs[captureActionsKey] ?: false,
         captureAlerts = prefs[captureAlertsKey] ?: false,
         budgetAlerts = prefs[budgetAlertsKey] ?: false,
         weeklySummary = prefs[weeklySummaryKey] ?: false,
@@ -295,6 +297,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     suspend fun setBillPromptDismissed(value: Boolean) { store.edit { it[billPromptDismissedKey] = value } }
     suspend fun setReviewReminders(value: Boolean) { store.edit { it[reviewRemindersKey] = value } }
     suspend fun setGoalReminders(value: Boolean) { store.edit { it[goalRemindersKey] = value } }
+    suspend fun setCaptureActions(value: Boolean) { store.edit { it[captureActionsKey] = value } }
     suspend fun setCaptureAlerts(value: Boolean) { store.edit { it[captureAlertsKey] = value } }
     suspend fun setBudgetAlerts(value: Boolean) { store.edit { it[budgetAlertsKey] = value } }
     suspend fun setWeeklySummary(value: Boolean) { store.edit { it[weeklySummaryKey] = value } }

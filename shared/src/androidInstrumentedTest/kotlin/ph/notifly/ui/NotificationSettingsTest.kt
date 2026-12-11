@@ -61,7 +61,7 @@ class NotificationSettingsTest {
         }
         listOf(false, true).forEach { mode ->
             compose.runOnIdle { dark = mode }
-            listOf("Review reminders", "Capture alerts", "Budget alerts", "Budget threshold", "Weekly summary",
+            listOf("Review reminders", "Capture alerts", "Capture notifications", "Budget alerts", "Budget threshold", "Weekly summary",
                 "Summary day", "Daily notification time", "Android notification settings").forEach { title ->
                 compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(title))
                 compose.onNodeWithText(title).assertIsDisplayed()
@@ -95,13 +95,13 @@ class NotificationSettingsTest {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     SettingsGroup {
                         NotificationSettingsRows(state.notifications, false, { permissionRequests++ },
-                            model::reviewReminders, model::goalReminders, model::captureAlerts, model::budgetAlerts, model::weeklySummary, model::backupReminders,
+                            model::reviewReminders, model::goalReminders, model::captureAlerts, model::captureActions, model::budgetAlerts, model::weeklySummary, model::backupReminders,
                             model::notificationTime, model::budgetAlertPercent, model::summaryDay)
                     }
                 }
             }
         }
-        listOf("Review reminders", "Capture alerts", "Budget alerts", "Weekly summary").forEach { title ->
+        listOf("Review reminders", "Capture alerts", "Capture notifications", "Budget alerts", "Weekly summary").forEach { title ->
             compose.onNodeWithText(title).performScrollTo().assertIsOff().performClick().assertIsOn()
         }
         compose.waitUntil { model.state.value.notifications.let { it.reviewReminders && it.captureAlerts && it.budgetAlerts && it.weeklySummary } }
@@ -122,8 +122,8 @@ class NotificationSettingsTest {
         compose.waitUntil { !model.state.value.notifications.reviewReminders }
         runBlocking {
             val saved = AppPreferences(store).notificationSettings.first()
-            assertEquals(ph.notifly.domain.model.NotificationSettings(false, true, true, true, 1215, 90, 5), saved)
+            assertEquals(ph.notifly.domain.model.NotificationSettings(false, true, true, true, 1215, 90, 5, captureActions = true), saved)
         }
-        compose.runOnIdle { assertEquals(4, permissionRequests) }
+        compose.runOnIdle { assertEquals(5, permissionRequests) }
     }
 }

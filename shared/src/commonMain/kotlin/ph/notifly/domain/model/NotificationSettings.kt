@@ -12,6 +12,7 @@ data class NotificationSettings(
     val summaryDay: Int = 1,
     val goalReminders: Boolean = false,
     val backupReminders: Boolean = false,
+    val captureActions: Boolean = false,
 ) {
     init {
         require(minuteOfDay in 0..1439)

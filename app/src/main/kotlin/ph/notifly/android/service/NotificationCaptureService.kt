@@ -28,12 +28,26 @@ class NotificationCaptureService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         scope.launch {
-            try { processing.withLock { source.capture(sbn.toEvent()) } }
+            try {
+                processing.withLock {
+                    (source as NotificationTransactionSource).capture(sbn.toEvent(), ::postCapturedDraft)
+                }
+            }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 reporter.report(e, ErrorSite.NOTIFICATION_CAPTURE)
                 (source as NotificationTransactionSource).storageError()
             }
+        }
+    }
+
+    private suspend fun postCapturedDraft(captureId: Long) {
+        try {
+            CaptureNotifications.post(this, captureId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            reporter.report(e, ErrorSite.NOTIFICATION_CAPTURE)
         }
     }
 
