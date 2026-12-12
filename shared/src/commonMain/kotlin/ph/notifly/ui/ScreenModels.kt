@@ -1264,7 +1264,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     ledger.initialize()
                     val transactions = repository.observeAll().first()
                     val t = (duplicateId ?: id).takeIf { it != 0L }?.let { repository.byId(it) }
-                    mutableState.value = if ((id != 0L || duplicateId != null) && t == null) EditorState(error = "Transaction no longer exists.")
+                    val initialState = if ((id != 0L || duplicateId != null) && t == null) EditorState(error = "Transaction no longer exists.")
                     else {
                         val now = Clock.System.now()
                         val local = (t?.occurredAt ?: now).toLocalDateTime(TimeZone.currentSystemDefault())
@@ -1278,6 +1278,10 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                             frequentAccountIds = frequentAccountIds(transactions, now),
                             time = local.hour.toString().padStart(2, '0') + ":" + local.minute.toString().padStart(2, '0'))
                     }
+                    mutableState.value = initialState.copy(
+                        manualEntryFavorites = state.value.manualEntryFavorites,
+                        recentManualEntries = state.value.recentManualEntries,
+                    )
                     if (t?.status == TransactionStatus.NEEDS_REVIEW && t.categoryId != null) {
                         val rule = ruleFor(t.title, t.type, ledger.observeCategories().first())
                         if (rule?.categoryId == t.categoryId) mutableState.value = state.value.copy(rule = rule)
