@@ -152,6 +152,9 @@ internal fun TransactionImportScreen(model: TransactionImportModel, demo: Boolea
                 }
             }
         }
+        if (total > 0 && model.mappedHeaders.isNotEmpty() && model.preview == null && !model.saving && model.importedCount == null) item {
+            TextButton(onClick = model::changeMapping) { Text("Change columns") }
+        }
         if (total > 0 && model.invalidRows.isNotEmpty() && model.importedCount == null) item {
             Text("${model.invalidRows.size} ${if (model.invalidRows.size == 1) "row" else "rows"} can't be read and won't be imported.", color = MaterialTheme.colorScheme.error)
             model.invalidRows.take(5).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -166,6 +169,7 @@ internal fun TransactionImportScreen(model: TransactionImportModel, demo: Boolea
                 val matched = rows.count { it.match.kind == ImportMatchKind.MATCHED }
                 val possible = rows.count { it.match.kind == ImportMatchKind.POSSIBLE_DUPLICATE }
                 Text("Preview", style = MaterialTheme.typography.titleLarge)
+                TextButton(onClick = model::backToAccounts) { Text("Change accounts") }
                 Spacer(Modifier.height(Space.sm))
                 Text("$new new · $matched already in Notifly · $possible possible ${if (possible == 1) "duplicate" else "duplicates"}")
                 Text("Amount alone never counts as a match. Matched rows are left alone, and only fill in a missing reference.",

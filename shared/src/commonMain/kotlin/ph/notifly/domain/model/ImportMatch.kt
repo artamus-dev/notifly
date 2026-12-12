@@ -14,6 +14,8 @@ enum class ImportEvidence(val label: String) {
 
 data class ImportMatch(val kind: ImportMatchKind, val existing: Transaction? = null, val evidence: List<ImportEvidence> = emptyList())
 
+private const val MIN_MERCHANT_KEY = 3
+
 private fun String.merchantKey() = lowercase().filter(Char::isLetterOrDigit)
 
 private fun Transaction.day(zone: TimeZone) = occurredAt.toLocalDateTime(zone).date.toEpochDays()
@@ -33,7 +35,8 @@ fun classifyImport(row: Transaction, existing: List<Transaction>, zone: TimeZone
         val sameReference = row.hasDuplicateReference(other)
         val nearDate = abs(row.day(zone) - other.day(zone)) <= 1
         val otherKey = other.title.merchantKey()
-        val merchant = rowKey.isNotEmpty() && otherKey.isNotEmpty() && (rowKey in otherKey || otherKey in rowKey)
+        // Very short names would match almost anything and silently skip a real row.
+        val merchant = rowKey.length >= MIN_MERCHANT_KEY && otherKey.length >= MIN_MERCHANT_KEY && (rowKey in otherKey || otherKey in rowKey)
         val candidate = when {
             sameReference -> ImportMatch(ImportMatchKind.MATCHED, other,
                 listOf(ImportEvidence.REFERENCE) + base + listOfNotNull(ImportEvidence.DATE.takeIf { nearDate }, ImportEvidence.MERCHANT.takeIf { merchant }))

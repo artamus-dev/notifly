@@ -205,8 +205,9 @@ interface TransactionDao : ReconciliationQueries {
     suspend fun importBatch(entities: List<TransactionEntity>, enrich: Map<Long, List<NotificationIdentifier>>, nowMillis: Long,
         onProgress: suspend (Int) -> Unit = {}): Triple<Long, Int, Int> {
         val ids = importDraftIds(entities, onProgress)
-        val batchId = insertImportBatch(ImportBatchEntity(importedAtMillis = nowMillis, insertedCount = ids.size))
-        insertImportBatchRows(ids.map { ImportBatchRowEntity(it, batchId) })
+        // A file whose rows were all skipped leaves no empty batch behind to undo.
+        val batchId = if (ids.isEmpty()) 0L else insertImportBatch(ImportBatchEntity(importedAtMillis = nowMillis, insertedCount = ids.size))
+            .also { insertImportBatchRows(ids.map { id -> ImportBatchRowEntity(id, it) }) }
         var enriched = 0
         enrich.forEach { (id, references) ->
             val row = byId(id) ?: return@forEach

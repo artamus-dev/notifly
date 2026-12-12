@@ -42,4 +42,8 @@ class ImportMatchTest {
         assertEquals(ImportMatchKind.NEW, classifyImport(tx(account = 2), listOf(tx()), utc).kind)
         assertEquals(ImportMatchKind.NEW, classifyImport(tx(currency = "USD"), listOf(tx()), utc).kind)
     }
+
+    @Test fun tinyMerchantNamesNeverMatch() {
+        assertEquals(ImportMatchKind.POSSIBLE_DUPLICATE, classifyImport(tx(title = "A"), listOf(tx(title = "Aa")), utc).kind)
+    }
 }
