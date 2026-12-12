@@ -81,7 +81,7 @@ object TransactionCsv {
 
     private const val TOO_MANY_ROWS = "Import up to 10,000 transactions at a time."
     private const val SECTION_ROWS = 1_000
-    private const val HEADER_ERROR = "Choose a Notifly or Budge transaction CSV with the original column headers."
+    internal const val HEADER_ERROR = "Choose a Notifly or Budge transaction CSV with the original column headers."
     private val budgeMeta = listOf("Format version", "Period", "User ID")
     private val budgeColumns = listOf("Date", "Payment", "Is paid", "Amount", "Currency", "Account", "Category",
         "Subcategory", "Goal", "Description")

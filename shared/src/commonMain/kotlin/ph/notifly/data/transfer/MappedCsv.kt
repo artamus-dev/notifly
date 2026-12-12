@@ -15,6 +15,15 @@ object MappedCsv {
             ?: throw IllegalArgumentException("This CSV is empty. Choose another file.")
     }
 
+    /** A starting mapping from common header names; the person confirms or changes every choice. */
+    fun guess(headers: List<String>): ColumnMapping {
+        fun find(vararg hints: String) = headers.firstOrNull { h -> hints.any { h.contains(it, ignoreCase = true) } }
+        val amount = find("amount")
+        return ColumnMapping("", find("date").orEmpty(), find("description", "details", "particulars", "merchant", "narrative", "payee").orEmpty(),
+            amount = amount.orEmpty(), debit = if (amount == null) find("debit", "withdrawal") else null,
+            credit = if (amount == null) find("credit", "deposit") else null, reference = find("reference", "ref"))
+    }
+
     /** Parses every row on its own, so one bad row doesn't block the rest. */
     fun decode(csv: String, mapping: ColumnMapping, zone: TimeZone = TimeZone.currentSystemDefault()): List<MappedRow> {
         require(csv.length <= TransactionCsv.MAX_CHARS) { "CSV is too large. Use a file under 5 million characters." }
