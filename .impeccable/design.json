@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-10-22T13:19:39.248215+00:00",
+  "generatedAt": "2026-12-12T17:18:24Z",
   "title": "Design System: Notifly",
   "extensions": {
     "colorMeta": {
@@ -389,9 +389,9 @@
       "css": ".ds-reviews { display: flex; flex-wrap: wrap; gap: 8px; max-width: 400px; } .ds-review { flex: 1 1 112px; min-width: 0; display: flex; flex-direction: column; gap: 4px; border: none; border-radius: 18px; padding: 12px 8px; background: #3A1F66; color: #CBB6FF; font-family: Geist, system-ui, sans-serif; text-align: left; cursor: pointer; } .ds-review span { display: flex; align-items: center; gap: 4px; font-size: 16px; font-weight: 500; font-variant-numeric: tabular-nums; } .ds-review b { font-size: 12px; font-weight: 500; overflow-wrap: anywhere; } .ds-review svg { width: 16px; height: 16px; } .ds-review-clear { background: #1A1422; color: #A39AB6; } .ds-review:hover { filter: brightness(1.06); } .ds-review:focus-visible { outline: 2px solid #CBB6FF; outline-offset: 2px; } .ds-review:active { filter: brightness(.94); }"
     },
     {
-      "name": "Colour Palette Option",
+      "name": "Color Palette Option",
       "kind": "custom",
-      "description": "Named selectable option in Look & feel's horizontal palette strip, with four theme-role quarters and a selected check. This selected Ube dark specimen does not preview device wallpaper colours.",
+      "description": "Named selectable option in Look & feel's horizontal palette strip, with four theme-role quarters and a selected check. This selected Ube dark specimen does not preview device wallpaper colors.",
       "html": "<div role=\"radiogroup\" aria-label=\"Colour palette\"><button class=\"ds-palette\" role=\"radio\" aria-checked=\"true\"><span class=\"ds-palette-tile\"><svg viewBox=\"0 0 44 44\" width=\"44\" height=\"44\" aria-hidden=\"true\"><path fill=\"#CBB6FF\" d=\"M22 22H44A22 22 0 0 1 22 44Z\"/><path fill=\"#CBC2DC\" d=\"M22 22V44A22 22 0 0 1 0 22Z\"/><path fill=\"#CBB6FF\" d=\"M22 22H0A22 22 0 0 1 22 0Z\"/><path fill=\"#3A1F66\" d=\"M22 22V0A22 22 0 0 1 44 22Z\"/></svg><span class=\"ds-palette-check\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\"><path d=\"m5 12 4 4 10-10\"/></svg></span></span><span>Ube</span></button></div>",
       "css": ".ds-palette { display: inline-flex; min-width: 88px; flex-direction: column; align-items: center; gap: 8px; padding: 8px 0; border: none; border-radius: 24px; background: transparent; color: #F4F0F8; font: 500 14px Geist, system-ui, sans-serif; cursor: pointer; } .ds-palette-tile { position: relative; display: grid; place-items: center; width: 72px; height: 72px; border-radius: 24px; background: #3A1F66; } .ds-palette-check { position: absolute; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #CBB6FF; color: #26134A; } .ds-palette:hover { background: #221A2D; } .ds-palette:focus-visible { outline: 2px solid #CBB6FF; outline-offset: 2px; } .ds-palette:active { background: #2D2439; }"
     },
@@ -405,7 +405,7 @@
   ],
   "narrative": {
     "northStar": "The Checked Receipt",
-    "overview": "Every notification becomes a slip that waits. It sits as an open ring, uncounted, until the user stamps it with a check. The whole system is built to make that single transition legible and satisfying: open ring to filled tick, pending line to headline balance. Everything else is quiet so the transition reads.\n\nUbe is a violet-on-night world. The brand is dark-first: deep plum surfaces stepping up in small tonal increments, with Lilac as the one light in the room. The app follows the system light/dark setting by default; light theme is the same hues inverted onto Gata (a warm off-white), a first-class theme rather than a separate identity. Voice lives in Fraunces: italic serif on taglines and empty states against Geist everywhere else. Numbers are Geist with tabular figures, so money columns align and both pesos and centavos retain full contrast.\n\nThe system is Material 3 Expressive in structure (navigation bar, ListItem, Material buttons, snackbars) with the brand expressed through colour roles, type, shape and motion, never through custom controls. Tone: calm, confident, private. It is not loud, glossy, or gamified.",
+    "overview": "Every notification becomes a slip that waits. It sits as an open ring, uncounted, until the user stamps it with a check. The whole system is built to make that single transition legible and satisfying: open ring to filled tick, pending line to headline balance. Everything else is quiet so the transition reads.\n\nUbe is a violet-on-night world. The brand is dark-first: deep plum surfaces stepping up in small tonal increments, with Lilac as the one light in the room. The app follows the system light/dark setting by default; light theme is the same hues inverted onto Gata (a warm off-white), a first-class theme rather than a separate identity. Voice lives in Fraunces: italic serif on taglines and empty states against Geist everywhere else. Numbers are Geist with tabular figures, so money columns align and both pesos and centavos retain full contrast.\n\nThe system is Material 3 Expressive in structure (navigation bar, ListItem, Material buttons, snackbars) with the brand expressed through color roles, type, shape and motion, never through custom controls. Tone: calm, confident, private. It is not loud, glossy, or gamified.",
     "keyCharacteristics": [
       "Pending is an outlined ring; confirmed is a filled tick. This pair is the product's core semantic and never changes meaning.",
       "Tonal depth, flat at rest. Shadows are rare.",
@@ -417,7 +417,7 @@
     "rules": [
       {
         "name": "The Ring-and-Tick Rule",
-        "body": "Pending is always an outlined ring in the tertiary role; confirmed is always a filled circle in `accents.confirmed` with a check. Never express status by colour alone; the words \"Needs review\" accompany the ring.",
+        "body": "Pending is always an outlined ring in the tertiary role; confirmed is always a filled circle in `accents.confirmed` with a check. Never express status by color alone; the words \"Needs review\" accompany the ring.",
         "section": "colors"
       },
       {
@@ -432,7 +432,7 @@
       },
       {
         "name": "The Roles-Only Rule",
-        "body": "All colour comes from `MaterialTheme.colorScheme` or `MaterialTheme.accents`. No hex outside `ui/theme/Color.kt`.",
+        "body": "All color comes from `MaterialTheme.colorScheme` or `MaterialTheme.accents`. No hex outside `shared/src/commonMain/kotlin/ph/notifly/ui/theme/Color.kt`.",
         "section": "colors"
       },
       {
@@ -442,7 +442,7 @@
       },
       {
         "name": "The Sixteen Slots Rule",
-        "body": "Every palette, Wallpaper included, has 16 category colours per mode in two lightness bands. The order puts the eight most distinct first, and neighbouring slots differ in both hue and lightness, so small category sets look as clean as large ones. Each colour meets 3:1 against the chart surfaces. Only a window with more than 16 categories reuses a colour. Change the count or recipe in `tools/generate_colors.py`, never by hand in `Color.kt`.",
+        "body": "Every palette, Wallpaper included, has 16 category colors per mode in two lightness bands. The order puts the eight most distinct first, and neighboring slots differ in both hue and lightness, so small category sets look as clean as large ones. Each color meets 3:1 against the chart surfaces. Only a window with more than 16 categories reuses a color. Change the count or recipe in `tools/generate_colors.py`, never by hand in `Color.kt`.",
         "section": "colors"
       },
       {
@@ -472,17 +472,27 @@
       },
       {
         "name": "The Flat-By-Default Rule",
-        "body": "Surfaces carry no shadow at rest. Raise a surface by stepping its container colour, not by adding a shadow.",
+        "body": "Surfaces carry no shadow at rest. Raise a surface by stepping its container color, not by adding a shadow.",
         "section": "elevation"
       },
       {
         "name": "The Mission Feedback Rule",
         "body": "The assignment dialog separates the eligible transaction count (titleMedium), skipped-row explanation and confirmation reminder (onSurfaceVariant body text). Keep its content scrollable and its actions available at large text sizes. Adding a pending transaction leaves it in review. Removal controls use the error role, retain accessible action labels and Material disabled states, and offer Undo through the existing snackbar. Detail rows reuse TransactionRow's narrow-width amount stacking rather than introducing another row layout.",
         "section": "components"
+      },
+      {
+        "name": "The Backup Age Rule",
+        "body": "The Back up all data row leads its supporting text with the age of the last verified backup (\"Last backup 12 days ago.\") or \"No backup yet.\" once any transaction exists. After 30 days the text turns to the error role, says what to do, and gains a trailing info icon; the state is never color-only. Unverified saves are failures, never \"unverified backups\".",
+        "section": "components"
+      },
+      {
+        "name": "The Restore Preview Rule",
+        "body": "Restore asks for the file and password first, then shows one \"Replace all data?\" dialog: Backup file and This device, each with transaction and account counts and a last-added date, never amounts. Warnings appear only when true (backup older than the device, server uploads will pause) as error-role text with an icon. \"Replace all data\" uses the error role; Cancel changes nothing. Keep the content scrollable at large text sizes.",
+        "section": "components"
       }
     ],
     "dos": [
-      "**Do** show pending as its own line under the confirmed balance, labelled \"not counted\".",
+      "**Do** show pending as its own line under the confirmed balance, labeled \"not counted\".",
       "**Do** set all money with tabular figures and fully opaque centavos.",
       "**Do** step container tones for depth instead of adding shadows.",
       "**Do** pair every status ring or tick with words.",
@@ -490,8 +500,8 @@
       "**Do** keep Fraunces for brand voice and Geist for everything functional."
     ],
     "donts": [
-      "**Don't** colour expenses red or income green; use `accents.income` / `accents.expense`, signed with + and −.",
-      "**Don't** use hex outside `ui/theme/Color.kt`, and don't use `Color.Gray` or `Color.White` from guide samples.",
+      "**Don't** color expenses red or income green; use `accents.income` / `accents.expense`, signed with + and −.",
+      "**Don't** use hex outside `shared/src/commonMain/kotlin/ph/notifly/ui/theme/Color.kt`, and don't use `Color.Gray` or `Color.White`.",
       "**Don't** let a pending item move the headline balance or share its line.",
       "**Don't** introduce a second accent hue in Ube; the system has one light.",
       "**Don't** use Fraunces for numbers, labels, or buttons.",
