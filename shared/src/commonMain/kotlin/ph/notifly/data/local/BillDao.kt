@@ -121,6 +121,10 @@ interface BillDao {
         }
     }
 
+    @Query("SELECT suggestionKey FROM recurring_dismissals") fun observeDismissedSuggestions(): Flow<List<String>>
+    @Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE) suspend fun dismissSuggestion(row: RecurringDismissalEntity)
+    @Query("DELETE FROM recurring_dismissals WHERE suggestionKey = :key") suspend fun restoreSuggestion(key: String)
+
     @Query("SELECT * FROM bill_payments WHERE transactionId = :id") suspend fun paymentsForTransaction(id: Long): List<BillPaymentEntity>
 
     /**

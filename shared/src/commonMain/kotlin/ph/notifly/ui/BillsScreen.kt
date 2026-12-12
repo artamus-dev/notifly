@@ -135,7 +135,7 @@ private fun UpcomingTab(model: BillsModel, s: BillsState, appLabels: Map<String,
     val active = s.duePayments
     val showPrompt = s.reminderDays == null && !s.promptDismissed && active.isNotEmpty()
     if (!s.loaded) return
-    if (active.isEmpty() && s.detected.isEmpty() && s.setAsides.isEmpty()) {
+    if (active.isEmpty() && s.detected.isEmpty() && s.setAsides.isEmpty() && s.suggestions.isEmpty() && s.priceChanges.isEmpty()) {
         EmptyState("Nothing due.", "Add a bill, or let Notifly spot due notices from your allowed apps.", Modifier.fillMaxSize())
         return
     }
@@ -157,6 +157,14 @@ private fun UpcomingTab(model: BillsModel, s: BillsState, appLabels: Map<String,
             items(s.detected.size, key = { "detected:" + s.detected[it].id }) { i ->
                 DetectedRow(s.detected[i], appLabels, s.hideAmounts, model)
             }
+        }
+        if (s.suggestions.isNotEmpty()) {
+            item { SectionHeader("Suggested recurring") }
+            items(s.suggestions.size, key = { "suggested:" + s.suggestions[it].key }) { i -> SuggestionRow(s.suggestions[i], s.hideAmounts, model) }
+        }
+        if (s.priceChanges.isNotEmpty()) {
+            item { SectionHeader("Charge changed") }
+            items(s.priceChanges.size, key = { "price:" + s.priceChanges[it].key }) { i -> PriceChangeRow(s.priceChanges[i], s.hideAmounts, model) }
         }
         listOf("Overdue" to s.groups.overdue, "This week" to s.groups.thisWeek, "Later" to s.groups.later).forEach { (title, rows) ->
             if (rows.isNotEmpty()) {
@@ -323,6 +331,62 @@ private fun DetectedRow(bill: Bill, appLabels: Map<String, String>, hidden: Bool
         text = { Text("You can undo this immediately after dismissing.") },
         confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { confirmDismiss = false; model.dismiss(bill) }) { Text("Dismiss") } },
         dismissButton = { TextButton(onClick = { confirmDismiss = false }) { Text("Cancel") } },
+    )
+}
+
+/** A repeating charge found in confirmed expenses. Nothing is scheduled until Approve; dates and amount spread are shown as found. */
+@Composable
+private fun SuggestionRow(found: RecurringSuggestion, hidden: Boolean, model: BillsModel) {
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val amount = if (found.amountVaries) "${money(found.lowMinor)}–${money(found.highMinor)}" else money(found.amountMinor)
+    val schedule = found.repeat.label() + " · next " + found.nextDates.joinToString(", ") { shortDate(it) }
+    val uncertainty = listOfNotNull(if (found.amountVaries) "Amount varies" else null, if (found.datesVary) "Dates vary" else null)
+        .joinToString(" · ").ifEmpty { null }
+    ListItem(
+        modifier = Modifier.semantics {
+            contentDescription = listOfNotNull("Suggested ${found.repeat.label().lowercase()} bill", found.name, if (hidden) null else amount,
+                "from ${found.charges} charges", uncertainty).joinToString(", ")
+        },
+        leadingContent = { DateStamp(found.nextDates.first()) },
+        supportingContent = {
+            Column {
+                Text(schedule, style = MaterialTheme.typography.bodySmall, color = secondary)
+                Text("From ${found.charges} confirmed charges" + (uncertainty?.let { " · $it" } ?: ""), style = MaterialTheme.typography.bodySmall,
+                    color = if (uncertainty == null) secondary else MaterialTheme.colorScheme.tertiary)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { model.approve(found) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Add bill") }
+                    TextButton(onClick = { model.dismissSuggestion(found.key) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Dismiss") }
+                }
+            }
+        },
+        trailingContent = { Text(amount, style = MaterialTheme.typography.titleMedium.tabular(), modifier = hiddenMoneyModifier(hidden)) },
+        content = { Text(found.name, style = MaterialTheme.typography.titleMedium) },
+    )
+}
+
+/** The latest charge of a confirmed recurring bill differs from its amount. The bill changes only on Update bill. */
+@Composable
+private fun PriceChangeRow(change: PriceChange, hidden: Boolean, model: BillsModel) {
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    ListItem(
+        modifier = Modifier.semantics {
+            contentDescription = listOfNotNull("${change.bill.name} charge changed", if (hidden) null else "charged ${money(change.chargedMinor)}, bill says ${money(change.bill.amountMinor)}").joinToString(", ")
+        },
+        supportingContent = {
+            Column {
+                Row {
+                    Text("Charged ", style = MaterialTheme.typography.bodySmall, color = secondary)
+                    Text(money(change.chargedMinor), style = MaterialTheme.typography.bodySmall, color = secondary, modifier = hiddenMoneyModifier(hidden))
+                    Text(" on ${shortDate(change.chargedOn)} · bill says ", style = MaterialTheme.typography.bodySmall, color = secondary)
+                    Text(money(change.bill.amountMinor), style = MaterialTheme.typography.bodySmall, color = secondary, modifier = hiddenMoneyModifier(hidden))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { model.updateAmount(change) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Update bill") }
+                    TextButton(onClick = { model.dismissSuggestion(change.key) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Keep amount") }
+                }
+            }
+        },
+        content = { Text(change.bill.name, style = MaterialTheme.typography.titleMedium) },
     )
 }
 

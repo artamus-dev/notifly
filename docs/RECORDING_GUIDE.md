@@ -254,6 +254,19 @@ history. A matching one-time bill is updated only when its due date is the same.
 A later one-time notice stays a separate bill even when an earlier one is unpaid or
 already settled. Confirmation itself records no payment and moves no money.
 
+## Suggested recurring bills
+
+Bills shows **Suggested recurring** when confirmed expenses from one merchant repeat weekly or
+monthly three times, or yearly twice, with the latest charges on schedule and amounts within a
+quarter of the highest. Names are matched ignoring case, so use one title per merchant. A merchant
+that already has a bill, a charge shared with a debt, a fully refunded charge, a transfer or a row
+still needing review never forms a suggestion; a partial refund lowers that charge's amount.
+Amounts or dates that move are shown as varying, never averaged. **Add bill** creates a confirmed
+bill on the first previewed date; **Dismiss** hides that merchant and schedule. Nothing changes
+until you choose. When a bill's latest matching charge differs from its amount, **Charge changed**
+offers **Update bill** (amount only; the schedule stays) or **Keep amount**. Fortnightly,
+quarterly and semi-monthly charges are not suggested because bills have no such schedule.
+
 ## Recurring charge on a card whose date moves
 
 *Example: insurance of ₱1,700 is charged to the card each month, on a date that

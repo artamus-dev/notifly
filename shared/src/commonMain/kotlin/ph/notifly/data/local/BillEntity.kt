@@ -60,3 +60,7 @@ fun Bill.toEntity() = BillEntity(id, name, amountMinor, category, accountId, sta
  */
 fun BillPaymentEntity.toDomain() = BillPayment(id, billId, LocalDate.fromEpochDays(dueOnDay), transactionId,
     Instant.fromEpochMilliseconds(settledAtMillis))
+
+/** A recurring suggestion or price-change hint the person dismissed. Local only; it travels in database backups. */
+@Entity(tableName = "recurring_dismissals")
+data class RecurringDismissalEntity(@PrimaryKey val suggestionKey: String)

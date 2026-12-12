@@ -20,6 +20,32 @@ import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 class MigrationTest {
+    @Test fun upgradeFrom39KeepsBillsAndAddsEmptyRecurringDismissals() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-39-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/39.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO bills(id,name,amountMinor,category,accountId,startsOnDay,repeats,settled,status,detected,sourceApp,captureId,remindedForDay,createdAtMillis) VALUES (3,'[TEST] Water',45000,'Bills',NULL,20000,'MONTHLY',0,'CONFIRMED',0,NULL,NULL,NULL,1000)")
+            sqlite.version = 39
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            assertEquals(45_000L, db.billDao().byId(3)!!.amountMinor)
+            assertTrue(db.billDao().observeDismissedSuggestions().first().isEmpty())
+            db.billDao().dismissSuggestion(RecurringDismissalEntity("[test] water|MONTHLY"))
+            db.billDao().dismissSuggestion(RecurringDismissalEntity("[test] water|MONTHLY"))
+            assertEquals(listOf("[test] water|MONTHLY"), db.billDao().observeDismissedSuggestions().first())
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
     @Test fun upgradeFrom37PreservesTransactionAndInitializesRevision() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-37-${System.nanoTime()}.db"

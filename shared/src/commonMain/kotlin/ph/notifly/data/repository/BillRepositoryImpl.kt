@@ -31,5 +31,8 @@ class BillRepositoryImpl(private val dao: BillDao) : BillRepository {
     override suspend fun markReplaced(id: Long, debtId: Long) {
         require(dao.markReplaced(id, debtId) == 1) { "This bill changed. Open it again and retry." }
     }
+    override fun observeDismissedSuggestions() = dao.observeDismissedSuggestions().map { it.toSet() }
+    override suspend fun dismissSuggestion(key: String) = dao.dismissSuggestion(ph.notifly.data.local.RecurringDismissalEntity(key))
+    override suspend fun restoreSuggestion(key: String) = dao.restoreSuggestion(key)
     override suspend fun markReminded(id: Long, due: LocalDate) = dao.markReminded(id, due.toEpochDays())
 }

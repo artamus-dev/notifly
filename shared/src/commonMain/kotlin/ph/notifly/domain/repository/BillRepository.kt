@@ -52,4 +52,10 @@ interface BillRepository {
      * @throws IllegalArgumentException if the bill is missing, unconfirmed or already replaced.
      */
     suspend fun markReplaced(id: Long, debtId: Long)
+    /** Observes the keys of dismissed recurring suggestions and price-change hints. */
+    fun observeDismissedSuggestions(): Flow<Set<String>> = kotlinx.coroutines.flow.flowOf(emptySet())
+    /** Hides a suggestion or hint by [key]; repeating it is harmless. */
+    suspend fun dismissSuggestion(key: String) {}
+    /** Reverses [dismissSuggestion]; an unknown key is ignored. */
+    suspend fun restoreSuggestion(key: String) {}
 }
