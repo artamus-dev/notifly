@@ -106,6 +106,13 @@ class BugReportUiTest {
             single<AppCatalogRepository> { ph.notifly.data.catalog.StaticAppCatalog() }
             single<ph.notifly.domain.repository.MerchantRuleRepository> { DemoMerchantRules() }
             single<ph.notifly.domain.repository.CardStatementRepository> { DemoCardStatements() }
+            single<ph.notifly.domain.repository.ReconciliationRepository> {
+                ph.notifly.data.repository.ReconciliationRepositoryImpl(db.reconciliationDao())
+            }
+            // Not started: no queue observer or sync job; AppBackup needs the Android type.
+            single<ph.notifly.domain.repository.ServerSync> {
+                ph.notifly.data.local.AndroidServerSync(androidx.test.core.app.ApplicationProvider.getApplicationContext(), db)
+            }
         }
         FoldableTestActivity.content = {
             KoinApplication(application = { modules(dependencies) }) {
