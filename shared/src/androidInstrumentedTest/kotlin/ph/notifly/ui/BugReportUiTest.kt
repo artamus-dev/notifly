@@ -106,6 +106,7 @@ class BugReportUiTest {
             single<AppCatalogRepository> { ph.notifly.data.catalog.StaticAppCatalog() }
             single<ph.notifly.domain.repository.MerchantRuleRepository> { DemoMerchantRules() }
             single<ph.notifly.domain.repository.CardStatementRepository> { DemoCardStatements() }
+            single<ph.notifly.domain.repository.SpendableRepository> { DemoSpendable() }
             single<ph.notifly.domain.repository.ReconciliationRepository> {
                 ph.notifly.data.repository.ReconciliationRepositoryImpl(db.reconciliationDao())
             }
