@@ -27,11 +27,19 @@ private fun row(amount: Long, account: Long, type: TransactionType = Transaction
     Transaction(title = "[TEST]", amountMinor = amount, type = type, status = status, category = "Food",
         occurredAt = TODAY.atStartOfDayIn(TimeZone.UTC), sourceApp = null, captureId = null, accountId = account)
 
+private fun goal(id: Long, ask: Long, accountId: Long? = null, started: String = "2030-10-01") =
+    GoalStatus(Goal(id = id, name = "[TEST] goal $id", targetMinor = 10_000_000, plan = GoalPlan.BY_CONTRIBUTION, perCadenceMinor = ask,
+        accountId = accountId, createdAt = EPOCH, startedOn = LocalDate.parse(started)), emptyList(), SCHEDULE, TODAY)
+
+private fun GoalStatus.madeOn(day: String) = copy(entries = listOf(GoalEntry(goalId = goal.id, kind = GoalEntryKind.SET_ASIDE, amountMinor = 1, on = LocalDate.parse(day), createdAt = EPOCH)))
+
 private fun estimate(
     schedule: PaySchedule? = SCHEDULE, accounts: List<Account> = listOf(acct(1)), balances: Map<Long, Long> = mapOf(1L to 1_000_000L),
     dues: List<DuePayment> = emptyList(), income: List<ExpectedIncome> = emptyList(), pending: List<Transaction> = emptyList(),
-    choices: Set<String> = emptySet(),
-) = spendableEstimate(schedule, accounts, balances, dues, emptyList(), income, pending, choices, TODAY)
+    choices: Set<String> = emptySet(), goals: List<GoalStatus> = emptyList(), later: List<DuePayment> = emptyList(),
+) = spendableEstimate(schedule, accounts, balances, dues,
+    { from, to -> (dues.filter { !it.overdue(TODAY) } + later).filter { it.dueOn in from..to }.map { CalendarDue(it, paid = false) } },
+    goals, income, pending, choices, TODAY)
 
 class SpendableEstimateTest {
     @Test fun subtractsObligationsBeforePaydayOnly() {
@@ -91,12 +99,53 @@ class SpendableEstimateTest {
 
     @Test fun perDayRoundsDownAndDropsOnPayday() {
         assertEquals(333_333, assertIs<SpendableEstimate.Estimate>(estimate()).perDayMinor)
-        val onPayday = spendableEstimate(SCHEDULE, listOf(acct(1)), mapOf(1L to 1_000_000L), emptyList(), emptyList(), emptyList(), emptyList(), emptySet(), LocalDate.parse("2030-11-15"))
+        val onPayday = spendableEstimate(SCHEDULE, listOf(acct(1)), mapOf(1L to 1_000_000L), emptyList(), { _, _ -> emptyList() }, emptyList(), emptyList(), emptyList(), emptySet(), LocalDate.parse("2030-11-15"))
         assertFalse((onPayday as SpendableEstimate.Estimate).payday == LocalDate.parse("2030-11-15"))
     }
 
     @Test fun incomeValidationRejectsBlankAndNonPositive() {
         assertFalse(runCatching { ExpectedIncome(name = " ", amountMinor = 1, on = TODAY).validate() }.isSuccess)
         assertFalse(runCatching { ExpectedIncome(name = "x", amountMinor = 0, on = TODAY).validate() }.isSuccess)
+    }
+
+    @Test fun everyUnpaidOccurrenceBeforePaydayCounts() {
+        val result = assertIs<SpendableEstimate.Estimate>(estimate(dues = listOf(bill(1, "2030-11-13", 100_000)),
+            later = listOf(bill(1, "2030-11-14", 100_000))))
+        assertEquals(800_000, result.spendableMinor)
+    }
+
+    @Test fun excludingOneDatedPaymentKeepsTheNextOne() {
+        val first = bill(1, "2030-11-13", 100_000)
+        val next = bill(1, "2030-11-14", 100_000)
+        val result = assertIs<SpendableEstimate.Estimate>(estimate(dues = listOf(first), later = listOf(next), choices = setOf(SpendableKeys.due(first))))
+        assertEquals(900_000, result.spendableMinor)
+    }
+
+    @Test fun paidAndCarriedEntriesAreSkipped() {
+        val due = bill(1, "2030-11-13", 100_000)
+        val result = spendableEstimate(SCHEDULE, listOf(acct(1)), mapOf(1L to 1_000_000L), emptyList(),
+            { _, _ -> listOf(CalendarDue(due, paid = true), CalendarDue(due, paid = false, carried = true)) }, emptyList(), emptyList(), emptyList(), emptySet(), TODAY)
+        assertEquals(1_000_000, assertIs<SpendableEstimate.Estimate>(result).spendableMinor)
+    }
+
+    @Test fun goalReserveCountsThisPeriodsUnmadeSetAside() {
+        val on = setOf(SpendableKeys.GOAL_RESERVES)
+        val off = assertIs<SpendableEstimate.Estimate>(estimate(goals = listOf(goal(1, 50_000))))
+        assertEquals(1_000_000, off.spendableMinor)
+        val reserved = assertIs<SpendableEstimate.Estimate>(estimate(goals = listOf(goal(1, 50_000)), choices = on))
+        assertEquals(950_000, reserved.spendableMinor)
+        assertEquals(50_000, reserved.reserveMinor)
+    }
+
+    @Test fun goalReserveSkipsMadeSetAsidesAndOutsideAccounts() {
+        val on = setOf(SpendableKeys.GOAL_RESERVES)
+        val accounts = listOf(acct(1), acct(2, locked = true))
+        val made = goal(1, 50_000).madeOn("2030-11-01")
+        val outside = goal(2, 70_000, accountId = 2)
+        val inside = goal(3, 20_000, accountId = 1)
+        val notStarted = goal(4, 90_000, started = "2030-11-10")
+        val result = assertIs<SpendableEstimate.Estimate>(estimate(accounts = accounts, goals = listOf(made, outside, inside, notStarted), choices = on))
+        assertEquals(listOf(3L), result.reserves.map { it.goal.id })
+        assertEquals(980_000, result.spendableMinor)
     }
 }

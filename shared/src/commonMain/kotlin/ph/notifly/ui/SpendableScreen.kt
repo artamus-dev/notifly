@@ -50,7 +50,7 @@ class SpendableModel(bills: BillsModel, ledger: LedgerRepository, transactions: 
             val balances = accountBalances(i.accounts, i.rows).associate { it.account.id to it.estimate }
             SpendableState(loaded = i.bills.loaded, today = i.bills.today, accounts = i.accounts.filter { !it.archived }, choices = i.choices, income = i.income,
                 hasGoalReserves = i.bills.goalStatuses.any { it.askMinor != null && it.schedule != null },
-                estimate = spendableEstimate(schedule, i.accounts, balances, i.bills.duePayments, i.bills.goalStatuses, i.income, i.rows, i.choices, i.bills.today))
+                estimate = spendableEstimate(schedule, i.accounts, balances, i.bills.duePayments, i.bills::calendar, i.bills.goalStatuses, i.income, i.rows, i.choices, i.bills.today))
         }.combine(preferences.hideAmounts) { s, hide -> s.copy(hideAmounts = hide) }
         .guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SpendableState())
 
@@ -63,10 +63,11 @@ class SpendableModel(bills: BillsModel, ledger: LedgerRepository, transactions: 
 }
 
 @Composable
-internal fun SpendableCard(s: SpendableState, open: (() -> Unit)? = null) {
+internal fun SpendableCard(s: SpendableState, stale: Boolean = false, retry: () -> Unit = {}, open: (() -> Unit)? = null) {
     if (!s.loaded) return
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Card(if (open == null) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().semantics { role = Role.Button }.clickable(onClick = open), shape = MaterialTheme.shapes.extraLarge, colors = brandCardColors()) {
+    val action = if (stale) retry else open
+    Card(if (action == null) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().semantics { role = Role.Button }.clickable(onClick = action), shape = MaterialTheme.shapes.extraLarge, colors = brandCardColors()) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             when (val e = s.estimate) {
                 is SpendableEstimate.Estimate -> {
@@ -87,6 +88,7 @@ internal fun SpendableCard(s: SpendableState, open: (() -> Unit)? = null) {
                 }
                 null -> Unit
             }
+            if (stale) Text("Couldn't refresh. Tap to try again.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
     }
 }
@@ -94,10 +96,11 @@ internal fun SpendableCard(s: SpendableState, open: (() -> Unit)? = null) {
 @Composable
 fun SpendableScreen(model: SpendableModel, openPaySchedule: () -> Unit) {
     val s by model.state.collectAsState()
+    val read by model.readState.collectAsState()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var editing by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Space.lg, vertical = Space.md), verticalArrangement = Arrangement.spacedBy(Space.lg)) {
-        SpendableCard(s)
+        SpendableCard(s, stale = read.failed, retry = model::retryRead)
         when (val e = s.estimate) {
             is SpendableEstimate.InsufficientData -> if (SpendableMissing.PAY_SCHEDULE in e.missing) TextButton(openPaySchedule) { Text("Set pay schedule") }
             is SpendableEstimate.Estimate -> {

@@ -15,15 +15,15 @@ data class ExpectedIncome(val id: Long = 0, val name: String, val amountMinor: L
 }
 
 /**
- * Keys under which the person's choices are stored: [account] opts a spending account out, [due] leaves one due
- * payment out. Stale keys for deleted rows are ignored.
+ * Keys under which the person's choices are stored: [account] opts a spending account out, [due] leaves one dated
+ * payment out, so the next occurrence still counts. Stale keys for deleted rows are ignored.
  */
 object SpendableKeys {
     fun account(id: Long) = "account:$id"
     fun due(payment: DuePayment): String = when (payment) {
-        is BillDuePayment -> "bill:${payment.bill.id}"
-        is InstallmentDuePayment -> "debt:${payment.status.debt.id}"
-        is CardDuePayment -> "card:${payment.account.id}"
+        is BillDuePayment -> "bill:${payment.bill.id}:${payment.dueOn}"
+        is InstallmentDuePayment -> "debt:${payment.status.debt.id}:${payment.dueOn}"
+        is CardDuePayment -> "card:${payment.account.id}:${payment.dueOn}"
     }
     const val GOAL_RESERVES = "setting:goalReserves"
 }
@@ -67,15 +67,18 @@ fun spendingAccounts(accounts: List<Account>, choices: Set<String>): List<Accoun
 /**
  * Estimates what can be spent from today until [PaySchedule]'s next payday.
  *
- * [balances] maps account IDs to confirmed balances. Review rows are passed as [pending] and only reported. Due payments
- * count once, as listed by [duePayments]; ones due on or after the payday wait for it. Goal reserves apply when
- * [SpendableKeys.GOAL_RESERVES] is chosen, for goals whose account is null or a spending account.
+ * [balances] maps account IDs to confirmed balances. Review rows are passed as [pending] and only reported. Overdue
+ * payments from [dues] count, then every unpaid occurrence [calendar] lists from today through the day before payday
+ * (a weekly bill counts each week); card-charged ones stay out. Goal reserves apply when [SpendableKeys.GOAL_RESERVES]
+ * is chosen: a set-aside this pay period's payday asked for and not yet made, for goals whose account is null or a
+ * spending account.
  */
 fun spendableEstimate(
     schedule: PaySchedule?,
     accounts: List<Account>,
     balances: Map<Long, Long>,
     dues: List<DuePayment>,
+    calendar: (LocalDate, LocalDate) -> List<CalendarDue>,
     goals: List<GoalStatus>,
     income: List<ExpectedIncome>,
     pending: List<Transaction>,
@@ -90,11 +93,19 @@ fun spendableEstimate(
     if (missing.isNotEmpty() || schedule == null) return SpendableEstimate.InsufficientData(missing)
     val payday = schedule.periodOn(today).next
     val ids = spending.mapTo(mutableSetOf()) { it.id }
-    val obligations = dues.filter { it.counted && it.dueOn < payday }
+    val overdue = dues.filter { it.counted && it.overdue(today) }
+    val upcoming = calendar(today, payday.minus(1, DateTimeUnit.DAY)).filter { it.payment.counted && !it.paid && !it.carried }.map { it.payment }
+    val obligations = (overdue + upcoming).sortedWith(compareBy({ it.dueOn }, { it.name.lowercase() }))
         .map { SpendableObligation(it, SpendableKeys.due(it) in choices) }
+    val periodStart = schedule.periodOn(today).start
     val reserves = if (SpendableKeys.GOAL_RESERVES !in choices) emptyList()
-    else plannedSetAsides(goals, today, today, payday.minus(1, DateTimeUnit.DAY))
-        .filter { it.goal.accountId == null || it.goal.accountId in ids }
+    else goals.mapNotNull { status ->
+        val ask = status.askMinor ?: return@mapNotNull null
+        val goal = status.goal
+        val asked = goal.archivedAt == null && periodStart >= goal.startedOn && schedule.goalDays(goal.cadence, periodStart, periodStart).isNotEmpty()
+        val made = status.entries.any { it.goalId == goal.id && it.kind == GoalEntryKind.SET_ASIDE && (it.on >= periodStart || it.reminderOn == periodStart) }
+        PlannedSetAside(goal, periodStart, ask).takeIf { asked && !made && (goal.accountId == null || goal.accountId in ids) }
+    }.sortedWith(compareBy({ it.goal.name.lowercase() }, { it.goal.id }))
     val balance = spending.sumOf { balances[it.id] ?: 0L }
     val counted = obligations.filter { !it.excluded }.sumOf { it.payment.amountMinor }
     val reserve = reserves.sumOf { it.amountMinor }

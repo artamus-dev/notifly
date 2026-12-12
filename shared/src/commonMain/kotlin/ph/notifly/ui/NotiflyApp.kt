@@ -428,7 +428,8 @@ fun NotiflyApp(
                         } }
                         else -> null
                     }, goalsModel = goalActions, planner = plannerActions,
-                    spendableCard = { val s by spendableModel.state.collectAsState(); Events(spendableModel, handle); SpendableCard(s) { navigation.navigate("spendable") } }) }
+                    spendableCard = { val s by spendableModel.state.collectAsState(); val read by spendableModel.readState.collectAsState(); Events(spendableModel, handle)
+                        SpendableCard(s, stale = read.failed, retry = spendableModel::retryRead) { navigation.navigate("spendable") } }) }
                 composable("spendable") {
                     val sm = spendableModelFor(bills, transactions, ledger, preferences, debts, cardStatements, goals, spendableRepository)
                     Events(sm, handle)
