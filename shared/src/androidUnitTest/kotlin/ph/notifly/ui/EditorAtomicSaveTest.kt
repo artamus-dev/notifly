@@ -78,6 +78,27 @@ class EditorAtomicSaveTest {
         override suspend fun link(debtId: Long, transactionId: Long, creditedMinor: Long?): Long = throw IllegalStateException("link failed")
     }
 
+    @Test fun newEditorsKeepSavedManualEntryFavoritesAndRecentValues() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val h = harness()
+        try {
+            h.seed()
+            val favorite = ManualEntryFavorite("favorite-1", "[TEST] coffee", "[TEST] coffee", 1_250,
+                TransactionType.EXPENSE, "Other", null, 1, null)
+            val recent = RecentManualEntry("[TEST] coffee", 1_250, TransactionType.EXPENSE, "Other", null, 1, null)
+            h.preferences.saveManualEntryFavorite(favorite)
+            h.preferences.rememberManualEntry(recent)
+
+            val firstEditor = h.editor()
+            assertEquals(listOf(favorite), firstEditor.state.value.manualEntryFavorites)
+            assertEquals(listOf(recent), firstEditor.state.value.recentManualEntries)
+
+            val nextEditor = h.editor()
+            assertEquals(listOf(favorite), nextEditor.state.value.manualEntryFavorites)
+            assertEquals(listOf(recent), nextEditor.state.value.recentManualEntries)
+        } finally { h.close(); Dispatchers.resetMain() }
+    }
+
     @Test fun categoryHistoryOnlyLearnsAcceptedExplicitEdits() = runTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         val h = harness()

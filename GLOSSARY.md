@@ -92,6 +92,9 @@ Transactions or captured drafts with the same explicit reference, amount, and cu
 **Confirmed transaction**:
 A transaction that counts: one the person has confirmed, or a transfer between their own accounts, which is confirmed when recorded. Only confirmed transactions move balances, budgets and insights.
 
+**Manual entry favorite**:
+A named, reusable set of editable transaction details that a person explicitly saves for faster manual entry. It does not include a transaction date, capture identity or settlement links.
+
 **Transfer**:
 Money moved between two of the person's own financial accounts. Its amount counts as neither spending nor income; only its fee counts as spending.
 
