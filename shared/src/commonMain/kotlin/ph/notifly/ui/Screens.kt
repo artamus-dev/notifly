@@ -1747,8 +1747,10 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                         Text("${favorite.name} · ${money(favorite.amountMinor)}", modifier = Modifier.fillMaxWidth())
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { renameFavoriteId = favorite.id; renameFavoriteName = favorite.name; favoriteManager = false }) { Text("Rename") }
-                        TextButton(onClick = { deleteFavoriteId = favorite.id; favoriteManager = false }) { Text("Delete") }
+                        TextButton(onClick = { renameFavoriteId = favorite.id; renameFavoriteName = favorite.name; favoriteManager = false },
+                            modifier = Modifier.semantics { contentDescription = "Rename ${favorite.name}" }) { Text("Rename") }
+                        TextButton(onClick = { deleteFavoriteId = favorite.id; favoriteManager = false },
+                            modifier = Modifier.semantics { contentDescription = "Delete ${favorite.name}" }) { Text("Delete") }
                     }
                 }
             }
