@@ -101,7 +101,9 @@ private fun suggestion(key: String, repeat: BillRepeat, rows: List<Charge>, toda
     val low = run.minOf { it.netMinor }
     val high = run.maxOf { it.netMinor }
     if ((high - low) * 4 > high) return null
-    val upcoming = generateSequence(1) { it + 1 }.map { repeat.step(last.on, it) }.filter { it >= today }.take(3).toList()
+    // The preview is anchored on its first date so the bill an approval creates repeats on exactly these dates.
+    val first = generateSequence(1) { it + 1 }.map { repeat.step(last.on, it) }.first { it >= today }
+    val upcoming = (0..2).map { repeat.step(first, it) }
     return RecurringSuggestion(
         key = recurringKey(key, repeat), name = last.transaction.title.trim(), repeat = repeat, amountMinor = last.netMinor,
         lowMinor = low, highMinor = high, lastOn = last.on, nextDates = upcoming, charges = run.size,

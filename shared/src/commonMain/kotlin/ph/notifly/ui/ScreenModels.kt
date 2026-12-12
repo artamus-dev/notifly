@@ -1779,7 +1779,7 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
         }
     } ?: flowOf(emptyList())
     private val recurring = combine(transactions.observeAll(), transactions.observePurchaseRefunds(), transactions.observePurchaseShares(),
-        bills.observeBills(), bills.observeDismissedSuggestions(), bills.observePayments(), debts?.observePayments() ?: flowOf(emptyList()),
+        bills.observeBills(), bills.observeDismissedSuggestions(), bills.observePayments(), debts?.observePayments() ?: flowOf(emptyList<DebtPayment>()), localToday(),
     ) { values ->
         @Suppress("UNCHECKED_CAST") val rows = values[0] as List<Transaction>
         @Suppress("UNCHECKED_CAST") val refunds = values[1] as List<PurchaseRefund>
@@ -1788,9 +1788,10 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
         @Suppress("UNCHECKED_CAST") val dismissed = values[4] as Set<String>
         @Suppress("UNCHECKED_CAST") val billPayments = values[5] as List<BillPayment>
         @Suppress("UNCHECKED_CAST") val debtPayments = values[6] as List<DebtPayment>
+        val today = values[7] as LocalDate
         val zone = TimeZone.currentSystemDefault()
         val paid = billPayments.mapNotNull { it.transactionId }.toSet() + debtPayments.map { it.transactionId }
-        recurringSuggestions(rows, refunds, shares, all, dismissed, today(), zone, paid) to priceChanges(rows, refunds, shares, all, dismissed, zone)
+        recurringSuggestions(rows, refunds, shares, all, dismissed, today, zone, paid) to priceChanges(rows, refunds, shares, all, dismissed, zone)
     }
     val state = combine(bills.observeBills(), bills.observePayments(), transactions.observeAll(), ledger.observeAccounts()) { b, p, t, a ->
         val unresolved = t.filter { it.status == TransactionStatus.DUPLICATE }.flatMap { duplicateGroup(it, t) }.map { it.id }.toSet()
@@ -1870,10 +1871,17 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
         mutableEvents.emit(UiEvent.Message(text, onUndo = { bills.unsettle(paymentId); undoExtra() }))
     }
     /** Creates a confirmed bill from the suggestion on the person's approval; Undo deletes it. */
-    fun approve(suggestion: RecurringSuggestion) = work {
-        val id = bills.save(suggestion.toBill(Clock.System.now()))
-        mutableEvents.emit(UiEvent.Message("${suggestion.name} bill added", onUndo = { bills.delete(id) }))
+    fun approve(suggestion: RecurringSuggestion): kotlinx.coroutines.Job {
+        // Tapping twice before the list refreshes must not add two bills.
+        if (!approving.add(suggestion.key)) return work {}
+        return work {
+            val name = normalizeMerchant(suggestion.name)
+            if (bills.observeBills().first().any { normalizeMerchant(it.name) == name }) return@work
+            val id = bills.save(suggestion.toBill(Clock.System.now()))
+            mutableEvents.emit(UiEvent.Message("${suggestion.name} bill added", onUndo = { bills.delete(id) }))
+        }.apply { invokeOnCompletion { approving.remove(suggestion.key) } }
     }
+    private val approving = mutableSetOf<String>()
     /** Hides the suggestion or price-change hint with Undo; the bill and ledger are untouched. */
     fun dismissSuggestion(key: String) = work {
         bills.dismissSuggestion(key)
@@ -1883,7 +1891,10 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
     fun updateAmount(change: PriceChange) = work {
         val current = requireNotNull(bills.byId(change.bill.id)) { "This bill no longer exists." }
         bills.save(current.copy(amountMinor = change.chargedMinor))
-        mutableEvents.emit(UiEvent.Message("${current.name} amount updated", onUndo = { bills.save(current) }))
+        // Undo restores only the amount, so a payment or skip recorded meanwhile keeps its settled count.
+        mutableEvents.emit(UiEvent.Message("${current.name} amount updated", onUndo = {
+            bills.byId(current.id)?.let { bills.save(it.copy(amountMinor = current.amountMinor)) }
+        }))
     }
     /** One day before is the default; the lead time can be changed in Settings. */
     fun turnOnReminders() = work { preferences.setBillReminderDays(1) }

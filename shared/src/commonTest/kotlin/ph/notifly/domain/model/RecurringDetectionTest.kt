@@ -79,6 +79,13 @@ class RecurringDetectionTest {
         assertTrue(detect(rows).isEmpty())
     }
 
+    @Test fun monthEndPreviewMatchesTheDatesOfTheBillItCreates() {
+        val rows = listOf(LocalDate(2026, 1, 31), LocalDate(2026, 2, 28), LocalDate(2026, 3, 31)).map { spend("Rent", it, 500000) }
+        val found = detect(rows).single()
+        val bill = found.toBill(today.atStartOfDayIn(zone))
+        assertEquals(found.nextDates, (0..2).map { bill.occurrence(it) })
+    }
+
     @Test fun chargesAlreadyPayingABillOrDebtAreNotSuggestedAgain() {
         val rows = monthly("Loan", 100000, 100000, 100000)
         assertTrue(recurringSuggestions(rows, emptyList(), emptyList(), emptyList(), emptySet(), today, zone, rows.map { it.id }.toSet()).isEmpty())
