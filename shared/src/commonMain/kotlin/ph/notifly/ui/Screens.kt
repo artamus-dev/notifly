@@ -291,7 +291,8 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                snackbar: SnackbarHostState? = null, demo: Boolean = false,
                listeningApps: List<String> = emptyList(), accessOn: Boolean = true, requestAccess: () -> Unit = {},
                settled: Boolean = true, goals: List<GoalStatus> = emptyList(), animated: Boolean = true,
-               setupCard: (@Composable () -> Unit)? = null, goalsModel: GoalsModel? = null, planner: PlannerModel? = null) {
+               setupCard: (@Composable () -> Unit)? = null, goalsModel: GoalsModel? = null, planner: PlannerModel? = null,
+               spendableCard: (@Composable () -> Unit)? = null) {
     val s by model.state.collectAsState()
     val plannerState = planner?.state?.collectAsState()?.value
     val read by model.readState.collectAsState()
@@ -382,6 +383,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                 NextBillLine(s.nextBill, 0, s.hideAmounts) { model.navigate("bills") }
             }
             if (setupCard != null) item(key = "setup-guide", span = { GridItemSpan(maxLineSpan) }) { setupCard() }
+            if (spendableCard != null) item(key = "spendable", span = { GridItemSpan(maxLineSpan) }) { spendableCard() }
             // To-do periods lead, then Goals and Notes; see homeCards.
             val goalsCard: (@Composable () -> Unit)? = if (goals.isEmpty()) null else { {
                 HomeGoalsCard(goals.take(3), s.hideAmounts, animated, goalsModel?.takeIf { settled }) { model.navigate(it) }
