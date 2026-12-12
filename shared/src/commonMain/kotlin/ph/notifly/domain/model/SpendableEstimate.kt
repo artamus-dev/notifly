@@ -94,7 +94,10 @@ fun spendableEstimate(
     val payday = schedule.periodOn(today).next
     val ids = spending.mapTo(mutableSetOf()) { it.id }
     val overdue = dues.filter { it.counted && it.overdue(today) }
-    val upcoming = calendar(today, payday.minus(1, DateTimeUnit.DAY)).filter { it.payment.counted && !it.paid && !it.carried }.map { it.payment }
+    // The calendar lists a part-paid payment at its full amount; [dues] carries what is still owed for the same dated payment.
+    val owed = dues.associateBy { SpendableKeys.due(it) }
+    val upcoming = calendar(today, payday.minus(1, DateTimeUnit.DAY)).filter { it.payment.counted && !it.paid && !it.carried }
+        .map { owed[SpendableKeys.due(it.payment)] ?: it.payment }
     val obligations = (overdue + upcoming).sortedWith(compareBy({ it.dueOn }, { it.name.lowercase() }))
         .map { SpendableObligation(it, SpendableKeys.due(it) in choices) }
     val periodStart = schedule.periodOn(today).start

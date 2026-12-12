@@ -148,4 +148,11 @@ class SpendableEstimateTest {
         assertEquals(listOf(3L), result.reserves.map { it.goal.id })
         assertEquals(980_000, result.spendableMinor)
     }
+
+    @Test fun partPaidPaymentCountsOnlyWhatIsStillOwed() {
+        val remaining = bill(1, "2030-11-13", 60_000)
+        val result = spendableEstimate(SCHEDULE, listOf(acct(1)), mapOf(1L to 1_000_000L), listOf(remaining),
+            { _, _ -> listOf(CalendarDue(bill(1, "2030-11-13", 100_000), paid = false)) }, emptyList(), emptyList(), emptyList(), emptySet(), TODAY)
+        assertEquals(940_000, assertIs<SpendableEstimate.Estimate>(result).spendableMinor)
+    }
 }
