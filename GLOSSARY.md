@@ -77,6 +77,15 @@ A transaction waiting for the person to confirm it, such as one drafted from a c
 **Review queue**:
 The transactions and captured drafts waiting for the person's review, including those that need a financial account or duplicate resolution. Correcting a draft does not confirm it.
 
+**Import batch**:
+The transactions added by one CSV import. Until the person touches them, the whole batch can be undone; rows already confirmed, linked or edited stay.
+
+**Column mapping**:
+The person's saved choice of which CSV column holds the date, description, amount and reference, so the same bank export imports the same way next time. It holds column names only, never amounts.
+
+**Matched row**:
+An imported row that agrees with an existing transaction on its reference, or on amount, date within a day and merchant, for the same account and currency. Amount alone never matches. By default it only fills blanks on the existing transaction, and the person can skip it.
+
 **Possible duplicate**:
 Transactions or captured drafts with the same explicit reference, amount, and currency that may describe the same money movement. The person chooses which transaction to keep before it can count.
 

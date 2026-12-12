@@ -243,6 +243,8 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         transactions.indices.forEach { onProgress(it + 1) }
         return added.size
     }
+    override suspend fun importBatch(rows: List<Transaction>, enrich: Map<Long, List<ph.notifly.domain.model.NotificationIdentifier>>, onProgress: suspend (Int) -> Unit) =
+        ph.notifly.domain.repository.ImportOutcome(0, importTransactions(rows, onProgress), 0)
     override suspend fun upsert(transaction: Transaction): Long {
         require(transaction.accountId > 0 && transaction.amountMinor > 0 && transaction.title.isNotBlank() && transaction.currency == "PHP")
         require(transaction.type != TransactionType.TRANSFER || (transaction.toAccountId != null && transaction.toAccountId != transaction.accountId))

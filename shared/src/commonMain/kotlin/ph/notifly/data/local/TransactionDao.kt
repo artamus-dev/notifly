@@ -6,6 +6,7 @@ import androidx.room.Upsert
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import kotlinx.coroutines.flow.Flow
+import ph.notifly.domain.model.NotificationIdentifier
 import ph.notifly.domain.model.RuleMatch
 import ph.notifly.domain.model.TransactionType
 import ph.notifly.domain.model.accountFor
@@ -155,13 +156,17 @@ interface TransactionDao : ReconciliationQueries {
     }
 
     @androidx.room.Transaction
-    suspend fun importDrafts(entities: List<TransactionEntity>, onProgress: suspend (Int) -> Unit = {}): Int {
+    suspend fun importDrafts(entities: List<TransactionEntity>, onProgress: suspend (Int) -> Unit = {}): Int =
+        importDraftIds(entities, onProgress).size
+
+    @androidx.room.Transaction
+    suspend fun importDraftIds(entities: List<TransactionEntity>, onProgress: suspend (Int) -> Unit = {}): List<Long> {
         onProgress(0)
         fun TransactionEntity.draft() = copy(id = 0, captureId = null, status = "NEEDS_REVIEW", revision = 0)
         // ponytail: dedupe loads the ledger into memory; persist import fingerprints if large ledgers make this costly.
         val known = all().map { it.draft() }.toMutableSet()
         val withoutIdentifiers = known.map { it.copy(identifiers = null) }.toMutableSet()
-        var inserted = 0
+        val insertedIds = mutableListOf<Long>()
         entities.forEachIndexed { index, entity ->
             val draft = try {
                 require(entity.title.isNotBlank() && entity.amountMinor > 0 && entity.currency == "PHP")
@@ -176,14 +181,56 @@ interface TransactionDao : ReconciliationQueries {
             val fresh = if (decodeIdentifiers(draft.identifiers).duplicateReferences().isEmpty())
                 withoutIdentifiers.add(fingerprint.copy(identifiers = null)) else known.add(fingerprint)
             if (fresh) {
-                saveLocally(draft, importing = true)
+                insertedIds += saveLocally(draft, importing = true)
                 known.add(fingerprint)
                 withoutIdentifiers.add(fingerprint.copy(identifiers = null))
-                inserted++
             }
             onProgress(index + 1)
         }
-        return inserted
+        return insertedIds
+    }
+
+    @Insert suspend fun insertImportBatch(batch: ImportBatchEntity): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertImportBatchRows(rows: List<ImportBatchRowEntity>)
+    @Query("SELECT transactionId FROM import_batch_rows WHERE batchId = :batchId") suspend fun importBatchTransactionIds(batchId: Long): List<Long>
+    @Query("SELECT * FROM import_batches ORDER BY id DESC LIMIT 1") fun observeLatestImportBatch(): Flow<ImportBatchEntity?>
+    @Query("SELECT COUNT(*) FROM import_batch_rows WHERE batchId = :batchId") fun observeImportBatchRows(batchId: Long): Flow<Int>
+    @Query("DELETE FROM import_batches WHERE id = :batchId") suspend fun deleteImportBatch(batchId: Long)
+    @Query("SELECT * FROM csv_column_mappings ORDER BY name COLLATE NOCASE") fun observeColumnMappings(): Flow<List<CsvColumnMappingEntity>>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putColumnMapping(mapping: CsvColumnMappingEntity)
+    @Query("DELETE FROM csv_column_mappings WHERE name = :name") suspend fun deleteColumnMapping(name: String)
+
+    /** Adds the drafts as one batch, then fills missing references on existing rows. Existing amounts, status, account and title never change. */
+    @androidx.room.Transaction
+    suspend fun importBatch(entities: List<TransactionEntity>, enrich: Map<Long, List<NotificationIdentifier>>, nowMillis: Long,
+        onProgress: suspend (Int) -> Unit = {}): Triple<Long, Int, Int> {
+        val ids = importDraftIds(entities, onProgress)
+        // A file whose rows were all skipped leaves no empty batch behind to undo.
+        val batchId = if (ids.isEmpty()) 0L else insertImportBatch(ImportBatchEntity(importedAtMillis = nowMillis, insertedCount = ids.size))
+            .also { insertImportBatchRows(ids.map { id -> ImportBatchRowEntity(id, it) }) }
+        var enriched = 0
+        enrich.forEach { (id, references) ->
+            val row = byId(id) ?: return@forEach
+            if (decodeIdentifiers(row.identifiers).duplicateReferences().isNotEmpty() || references.isEmpty()) return@forEach
+            saveLocally(row.copy(identifiers = encodeIdentifiers(references)), importing = true)
+            enriched++
+        }
+        return Triple(batchId, ids.size, enriched)
+    }
+
+    /** Removes only batch rows still untouched: needs review, never edited (revision 0) and unlinked. Others stay. Returns removed and kept. */
+    @androidx.room.Transaction
+    suspend fun undoImportBatch(batchId: Long): Pair<Int, Int> {
+        var removed = 0
+        val ids = importBatchTransactionIds(batchId)
+        for (id in ids) {
+            val row = byId(id) ?: continue
+            val untouched = row.status == "NEEDS_REVIEW" && row.revision == 0L && try { requireUnlinked(id); sharedPaymentLinks(id) == 0 && billLinks(id) == 0 &&
+                debtPaymentDirections(id).isEmpty() && debtDisbursementDirections(id).isEmpty() } catch (_: IllegalArgumentException) { false }
+            if (untouched) { deleteLocally(id); removed++ }
+        }
+        deleteImportBatch(batchId)
+        return removed to ids.size - removed
     }
 
     @Query("SELECT * FROM accounts WHERE id = :id") suspend fun accountById(id: Long): AccountEntity?

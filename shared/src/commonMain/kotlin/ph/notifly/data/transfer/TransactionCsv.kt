@@ -81,7 +81,7 @@ object TransactionCsv {
 
     private const val TOO_MANY_ROWS = "Import up to 10,000 transactions at a time."
     private const val SECTION_ROWS = 1_000
-    private const val HEADER_ERROR = "Choose a Notifly or Budge transaction CSV with the original column headers."
+    internal const val HEADER_ERROR = "Choose a Notifly or Budge transaction CSV with the original column headers."
     private val budgeMeta = listOf("Format version", "Period", "User ID")
     private val budgeColumns = listOf("Date", "Payment", "Is paid", "Amount", "Currency", "Account", "Category",
         "Subcategory", "Goal", "Description")
@@ -193,7 +193,9 @@ object TransactionCsv {
         firstOrNull()?.let { it in "'=+-@\t\r\n" } == true ||
             trimStart().firstOrNull()?.let { it in "=+-@" } == true
 
-    private fun records(csv: String): List<List<String>> {
+    internal const val MAX_MAPPED_COLUMNS = 40
+
+    internal fun records(csv: String, maxColumns: Int = columns.size + accountColumns.size + 1): List<List<String>> {
         val rows = mutableListOf<List<String>>()
         val fields = mutableListOf<String>()
         val field = StringBuilder()
@@ -221,7 +223,7 @@ object TransactionCsv {
                 '\r', '\n' -> { if (c == '\r' && csv.getOrNull(i) == '\n') i++; endRow() }
                 else -> { require(!closed) { "Invalid CSV quoting." }; field.append(c) }
             }
-            require(fields.size < columns.size + accountColumns.size + 1) { "Too many CSV columns." }
+            require(fields.size < maxColumns) { "Too many CSV columns." }
         }
         require(!quoted) { "CSV has an unclosed quoted field." }
         if (field.isNotEmpty() || fields.isNotEmpty() || closed) endRow()

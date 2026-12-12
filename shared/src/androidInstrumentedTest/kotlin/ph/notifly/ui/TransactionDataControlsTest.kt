@@ -107,14 +107,16 @@ class TransactionDataControlsTest {
             val importer = object : TransactionRepository by destination {
                 override suspend fun importTransactions(transactions: List<Transaction>, onProgress: suspend (Int) -> Unit): Int =
                     destination.importTransactions(transactions) { row -> onProgress(row); delay(500) }
+                override suspend fun importBatch(rows: List<Transaction>, enrich: Map<Long, List<ph.notifly.domain.model.NotificationIdentifier>>, onProgress: suspend (Int) -> Unit) =
+                    ph.notifly.domain.repository.ImportOutcome(0, importTransactions(rows, onProgress), 0)
             }
             val initial = runBlocking { destination.observeAll().first() }
             compose.runOnIdle { repository = importer }
             compose.onNodeWithText("Import transactions").performClick()
             compose.onNodeWithText("Choose CSV file").performClick()
-            compose.waitUntil(10_000) { compose.onAllNodesWithText("Import 4 transactions").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Preview import").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("4 transactions · 0 / 2 accounts assigned").assertExists()
-            compose.onNodeWithText("Import 4 transactions").assertIsNotEnabled()
+            compose.onNodeWithText("Preview import").assertIsNotEnabled()
             compose.onNodeWithText("[TEST] Old savings · wallet").performClick()
             compose.onNodeWithText("Maya wallet").performClick()
             compose.onNodeWithText("[TEST] Old wallet · wallet").performClick()
@@ -125,6 +127,8 @@ class TransactionDataControlsTest {
             compose.runOnIdle { dark = true }
             screenshot(context, "import-export-review.png")
             assertEquals(initial, runBlocking { destination.observeAll().first() })
+            compose.onNodeWithText("Preview import").performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Import 4 transactions").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Import 4 transactions").performClick()
             compose.onNodeWithText("Importing transactions").assertExists()
             screenshot(context, "import-progress.png")
@@ -134,7 +138,7 @@ class TransactionDataControlsTest {
             compose.onNodeWithText("Keep importing").performClick()
             compose.waitUntil(10_000) { compose.onAllNodesWithText("Import complete").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("4 / 4 rows processed").assertExists()
-            compose.onNodeWithText("4 transactions imported for review. 0 duplicates skipped.").assertExists()
+            compose.onNodeWithText("4 transactions imported for review. 0 rows skipped.").assertExists()
             screenshot(context, "import-complete.png")
             val imported = runBlocking { destination.observeAll().first() }.filter { it.id !in initial.map { row -> row.id } }
             assertEquals(4, imported.size)
