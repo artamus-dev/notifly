@@ -90,4 +90,31 @@ class TransactionImportTest {
             assertEquals(1, repository.observeAll().first().size)
         } finally { db.close() }
     }
+
+    @Test fun batchImportEnrichesBlankReferencesAndUndoKeepsTouchedRows() = runTest {
+        val db = Room.inMemoryDatabaseBuilder<AppDatabase>(ApplicationProvider.getApplicationContext())
+            .setDriver(AndroidSQLiteDriver()).build()
+        try {
+            db.seedTestAccounts()
+            val repository = TransactionRepositoryImpl(db.transactionDao())
+            fun tx(title: String, amount: Long) = Transaction(title = title, amountMinor = amount, type = TransactionType.EXPENSE,
+                status = TransactionStatus.NEEDS_REVIEW, category = "Other", occurredAt = Instant.parse("2026-10-01T00:00:00Z"),
+                sourceApp = null, captureId = null, accountId = 1)
+            val existing = repository.upsert(tx("[TEST] Captured coffee", 5_000))
+            val ref = listOf(NotificationIdentifier(IdentifierType.REFERENCE, "REF-1"))
+            val outcome = repository.importBatch(listOf(tx("[TEST] A", 100), tx("[TEST] B", 200), tx("[TEST] C", 300)), mapOf(existing to ref))
+            assertEquals(3, outcome.inserted); assertEquals(1, outcome.enriched)
+            val enriched = repository.byId(existing)!!
+            assertEquals(ref, enriched.identifiers); assertEquals(5_000L, enriched.amountMinor); assertEquals("[TEST] Captured coffee", enriched.title)
+            assertEquals(3, repository.observeLatestImportBatch().first()!!.remaining)
+            // Enrichment never overwrites a reference the row already has.
+            assertEquals(0, repository.importBatch(emptyList(), mapOf(existing to listOf(NotificationIdentifier(IdentifierType.REFERENCE, "OTHER")))).enriched)
+            val rows = repository.observeAll().first().filter { it.title in listOf("[TEST] A", "[TEST] B", "[TEST] C") }.associateBy { it.title }
+            repository.upsert(rows.getValue("[TEST] A").copy(status = TransactionStatus.CONFIRMED))
+            repository.upsert(rows.getValue("[TEST] B").copy(note = "edited"))
+            val undo = repository.undoImportBatch(outcome.batchId)
+            assertEquals(1, undo.removed); assertEquals(2, undo.kept)
+            assertEquals(setOf("[TEST] A", "[TEST] B", "[TEST] Captured coffee"), repository.observeAll().first().map { it.title }.toSet())
+        } finally { db.close() }
+    }
 }

@@ -8,10 +8,10 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 
-const val DATABASE_VERSION = 40
+const val DATABASE_VERSION = 41
 
 @Database(
-    entities = [RecurringDismissalEntity::class, PurchaseRefundEntity::class, PurchaseShareEntity::class, MissionTransactionExclusionEntity::class, ReconciliationEvidenceEntity::class, ReconciliationEntity::class, TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class, BudgetGroupEntity::class, BudgetGroupCategoryEntity::class, FinancialConfigEntity::class, RecordIdentityAliasEntity::class, DebtEntity::class, DebtPaymentEntity::class, GoalEntity::class, GoalEntryEntity::class, GoalImageEntity::class, TodoEntity::class, NoteEntity::class, MerchantRuleEntity::class, CardStatementEntity::class],
+    entities = [RecurringDismissalEntity::class, PurchaseRefundEntity::class, PurchaseShareEntity::class, MissionTransactionExclusionEntity::class, ReconciliationEvidenceEntity::class, ReconciliationEntity::class, TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class, BudgetGroupEntity::class, BudgetGroupCategoryEntity::class, FinancialConfigEntity::class, RecordIdentityAliasEntity::class, DebtEntity::class, DebtPaymentEntity::class, GoalEntity::class, GoalEntryEntity::class, GoalImageEntity::class, TodoEntity::class, NoteEntity::class, MerchantRuleEntity::class, CardStatementEntity::class, ImportBatchEntity::class, ImportBatchRowEntity::class, CsvColumnMappingEntity::class],
     version = DATABASE_VERSION,
     // Reconciliation evidence is local and travels only in encrypted database backups.
 )
@@ -36,6 +36,15 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
 }
 
 val databaseMigrations = arrayOf(
+    object : androidx.room.migration.Migration(40, 41) {
+        /** Adds import batches (for undo) and saved CSV column mappings; no existing row changes. Database errors propagate. */
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            connection.prepare("CREATE TABLE IF NOT EXISTS import_batches (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, importedAtMillis INTEGER NOT NULL, insertedCount INTEGER NOT NULL)").use { it.step() }
+            connection.prepare("CREATE TABLE IF NOT EXISTS import_batch_rows (transactionId INTEGER NOT NULL, batchId INTEGER NOT NULL, PRIMARY KEY(transactionId), FOREIGN KEY(transactionId) REFERENCES transactions(id) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(batchId) REFERENCES import_batches(id) ON UPDATE NO ACTION ON DELETE CASCADE)").use { it.step() }
+            connection.prepare("CREATE INDEX IF NOT EXISTS index_import_batch_rows_batchId ON import_batch_rows (batchId)").use { it.step() }
+            connection.prepare("CREATE TABLE IF NOT EXISTS csv_column_mappings (name TEXT NOT NULL, dateColumn TEXT NOT NULL, descriptionColumn TEXT NOT NULL, amountColumn TEXT, debitColumn TEXT, creditColumn TEXT, referenceColumn TEXT, dateFormat TEXT NOT NULL, PRIMARY KEY(name))").use { it.step() }
+        }
+    },
     object : androidx.room.migration.Migration(39, 40) {
         /** Adds the dismissed recurring suggestions; no suggestion is stored. Database errors propagate. */
         override fun migrate(connection: androidx.sqlite.SQLiteConnection) {

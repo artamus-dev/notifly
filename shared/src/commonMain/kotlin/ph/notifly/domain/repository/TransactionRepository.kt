@@ -2,7 +2,9 @@ package ph.notifly.domain.repository
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import ph.notifly.domain.model.ColumnMapping
 import ph.notifly.domain.model.Debt
+import ph.notifly.domain.model.NotificationIdentifier
 import ph.notifly.domain.model.PurchaseRefund
 import ph.notifly.domain.model.PurchaseShare
 import ph.notifly.domain.model.MissionTransactionExclusion
@@ -41,6 +43,16 @@ interface TransactionRepository {
         throw IllegalArgumentException("Splitting is unavailable in this transaction store.")
     /** Atomically appends drafts, skipping exact duplicates. Progress counts processed rows, starting at zero; only return means committed. */
     suspend fun importTransactions(transactions: List<Transaction>, onProgress: suspend (Int) -> Unit = {}): Int
+    /** Adds [rows] as one undoable batch and fills missing references on the [enrich] rows; nothing else on them changes. */
+    suspend fun importBatch(rows: List<Transaction>, enrich: Map<Long, List<NotificationIdentifier>> = emptyMap(), onProgress: suspend (Int) -> Unit = {}): ImportOutcome =
+        throw IllegalArgumentException("Batch import is unavailable in this transaction store.")
+    /** Removes the batch's untouched review rows; confirmed, edited or linked rows stay. */
+    suspend fun undoImportBatch(batchId: Long): ImportUndo =
+        throw IllegalArgumentException("Undo is unavailable in this transaction store.")
+    fun observeLatestImportBatch(): Flow<ImportBatchInfo?> = flowOf(null)
+    fun observeColumnMappings(): Flow<List<ColumnMapping>> = flowOf(emptyList())
+    suspend fun saveColumnMapping(mapping: ColumnMapping): Unit = throw IllegalArgumentException("Mappings are unavailable in this transaction store.")
+    suspend fun deleteColumnMapping(name: String): Unit = throw IllegalArgumentException("Mappings are unavailable in this transaction store.")
     suspend fun delete(id: Long)
     /** Deletes unchanged saved rows atomically; the temporary Undo restores exact rows and links or fails without writing. */
     suspend fun deleteRecoverably(expected: List<Transaction>): suspend () -> Unit =
@@ -60,3 +72,8 @@ interface TransactionRepository {
     /** Confirmed only. NEEDS_REVIEW must not move the headline balance. */
     fun observeConfirmedNetMinor(): Flow<Long>
 }
+
+data class ImportOutcome(val batchId: Long, val inserted: Int, val enriched: Int)
+data class ImportUndo(val removed: Int, val kept: Int)
+/** The most recent import: [remaining] rows still belong to it. */
+data class ImportBatchInfo(val batchId: Long, val importedAtMillis: Long, val remaining: Int)

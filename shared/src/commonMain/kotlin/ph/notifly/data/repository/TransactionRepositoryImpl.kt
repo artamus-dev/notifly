@@ -22,6 +22,16 @@ import ph.notifly.domain.model.DebtKind
 import ph.notifly.domain.model.Transaction
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.repository.TransactionRepository
+import ph.notifly.domain.repository.ImportBatchInfo
+import ph.notifly.domain.repository.ImportOutcome
+import ph.notifly.domain.repository.ImportUndo
+import ph.notifly.domain.model.ColumnMapping
+import ph.notifly.domain.model.MappedDateFormat
+import ph.notifly.domain.model.NotificationIdentifier
+import ph.notifly.data.local.CsvColumnMappingEntity
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 
 class TransactionRepositoryImpl(
     private val dao: TransactionDao,
@@ -225,6 +235,32 @@ class TransactionRepositoryImpl(
     override suspend fun importTransactions(transactions: List<Transaction>, onProgress: suspend (Int) -> Unit): Int {
         ledger?.initialize(); return dao.importDrafts(transactions.map { it.toEntity() }, onProgress)
     }
+
+    override suspend fun importBatch(rows: List<Transaction>, enrich: Map<Long, List<NotificationIdentifier>>, onProgress: suspend (Int) -> Unit): ImportOutcome {
+        ledger?.initialize()
+        val (id, inserted, enriched) = dao.importBatch(rows.map { it.toEntity() }, enrich, kotlin.time.Clock.System.now().toEpochMilliseconds(), onProgress)
+        return ImportOutcome(id, inserted, enriched)
+    }
+
+    override suspend fun undoImportBatch(batchId: Long): ImportUndo = dao.undoImportBatch(batchId).let { (removed, kept) -> ImportUndo(removed, kept) }
+
+    @kotlin.OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    override fun observeLatestImportBatch(): Flow<ImportBatchInfo?> = dao.observeLatestImportBatch().flatMapLatest { batch ->
+        if (batch == null) flowOf(null) else dao.observeImportBatchRows(batch.id).map { ImportBatchInfo(batch.id, batch.importedAtMillis, it) }
+    }
+
+    override fun observeColumnMappings(): Flow<List<ColumnMapping>> = dao.observeColumnMappings().map { rows ->
+        rows.map { ColumnMapping(it.name, it.dateColumn, it.descriptionColumn, it.amountColumn, it.debitColumn, it.creditColumn, it.referenceColumn,
+            runCatching { MappedDateFormat.valueOf(it.dateFormat) }.getOrDefault(MappedDateFormat.ISO)) }
+    }
+
+    override suspend fun saveColumnMapping(mapping: ColumnMapping) {
+        require(mapping.name.isNotBlank() && mapping.isComplete()) { "Name the mapping and choose its date, description and amount columns." }
+        dao.putColumnMapping(CsvColumnMappingEntity(mapping.name.trim(), mapping.date, mapping.description, mapping.amount, mapping.debit,
+            mapping.credit, mapping.reference, mapping.dateFormat.name))
+    }
+
+    override suspend fun deleteColumnMapping(name: String) = dao.deleteColumnMapping(name)
 
     override fun observeConfirmedNetMinor(): Flow<Long> =
         dao.observeConfirmedNetMinor()
