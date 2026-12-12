@@ -19,6 +19,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import okio.IOException
 import ph.notifly.domain.model.PaySchedule
+import ph.notifly.domain.model.TransactionType
 import ph.notifly.domain.model.NotificationSettings
 import ph.notifly.domain.model.WeekendRule
 import ph.notifly.ui.theme.NotiflyPalette
@@ -52,6 +53,49 @@ data class ManualBalance(val minor: Long, val setAt: Instant)
 
 data class Appearance(val palette: NotiflyPalette = NotiflyPalette.Ube, val themeMode: ThemeMode = ThemeMode.SYSTEM)
 
+/** Reusable, explicitly saved fields for the manual transaction editor. */
+data class ManualEntryFavorite(
+    val id: String,
+    val name: String,
+    val title: String,
+    val amountMinor: Long,
+    val type: TransactionType,
+    val category: String,
+    val categoryId: Long?,
+    val accountId: Long?,
+    val toAccountId: Long?,
+)
+
+/** Recent manual entry values only; dates, capture identity, settlement links and raw text are excluded. */
+data class RecentManualEntry(
+    val title: String,
+    val amountMinor: Long,
+    val type: TransactionType,
+    val category: String,
+    val categoryId: Long?,
+    val accountId: Long?,
+    val toAccountId: Long?,
+)
+
+private fun String.entryEncoded() = Base64.encode(encodeToByteArray())
+private fun decodeEntryString(value: String) = runCatching { Base64.decode(value).decodeToString() }.getOrNull()
+private fun ManualEntryFavorite.encode() = listOf(id, name.entryEncoded(), title.entryEncoded(), amountMinor.toString(),
+    type.name, category.entryEncoded(), categoryId?.toString().orEmpty(), accountId?.toString().orEmpty(), toAccountId?.toString().orEmpty()).joinToString(":")
+private fun String.decodeFavorite(): ManualEntryFavorite? = runCatching {
+    val p = split(':')
+    require(p.size == 9)
+    ManualEntryFavorite(p[0], decodeEntryString(p[1])!!, decodeEntryString(p[2])!!, p[3].toLong(),
+        TransactionType.valueOf(p[4]), decodeEntryString(p[5])!!, p[6].toLongOrNull(), p[7].toLongOrNull(), p[8].toLongOrNull())
+}.getOrNull()
+private fun RecentManualEntry.encode() = listOf(title.entryEncoded(), amountMinor.toString(), type.name,
+    category.entryEncoded(), categoryId?.toString().orEmpty(), accountId?.toString().orEmpty(), toAccountId?.toString().orEmpty()).joinToString(":")
+private fun String.decodeRecentEntry(): RecentManualEntry? = runCatching {
+    val p = split(':')
+    require(p.size == 7)
+    RecentManualEntry(decodeEntryString(p[0])!!, p[1].toLong(), TransactionType.valueOf(p[2]),
+        decodeEntryString(p[3])!!, p[4].toLongOrNull(), p[5].toLongOrNull(), p[6].toLongOrNull())
+}.getOrNull()
+
 /** `weeks:2:2026-10-05:FRIDAY_BEFORE` or `days:15,31:FRIDAY_BEFORE`; anything else reads back as no schedule. */
 internal fun PaySchedule.encode(): String = when (this) {
     is PaySchedule.EveryWeeks -> "weeks:$weeks:$anchor:${weekend.name}"
@@ -69,6 +113,49 @@ internal fun decodePaySchedule(text: String): PaySchedule? = runCatching {
 }.getOrNull()
 
 class AppPreferences(private val store: DataStore<Preferences>) {
+    private val data = store.data.catch { exception ->
+        if (exception is CancellationException) throw exception else if (exception is IOException) emit(emptyPreferences()) else throw exception
+    }
+    private val manualFavoritesKey = stringPreferencesKey("manual_entry_favorites")
+    private val recentManualEntriesKey = stringPreferencesKey("recent_manual_entries")
+    private fun readManualFavorites(prefs: Preferences) = prefs[manualFavoritesKey].orEmpty().split('|')
+        .mapNotNull(String::decodeFavorite).take(20)
+    private fun readRecentManualEntries(prefs: Preferences) = prefs[recentManualEntriesKey].orEmpty().split('|')
+        .mapNotNull(String::decodeRecentEntry).take(5)
+    val manualEntryFavorites = data.map(::readManualFavorites).distinctUntilChanged()
+    val recentManualEntries = data.map(::readRecentManualEntries).distinctUntilChanged()
+
+    suspend fun saveManualEntryFavorite(favorite: ManualEntryFavorite) {
+        require(favorite.name.isNotBlank() && favorite.amountMinor > 0)
+        store.edit { prefs ->
+            val rows = readManualFavorites(prefs).filterNot { it.id == favorite.id }
+            require(rows.size < 20) { "You can save up to 20 favorites." }
+            prefs[manualFavoritesKey] = (rows + favorite).joinToString("|") { it.encode() }
+        }
+    }
+    suspend fun renameManualEntryFavorite(id: String, name: String) {
+        require(name.isNotBlank())
+        store.edit { prefs ->
+            val rows = readManualFavorites(prefs)
+            require(rows.any { it.id == id }) { "This favorite no longer exists." }
+            prefs[manualFavoritesKey] = rows.map { if (it.id == id) it.copy(name = name.trim()) else it }
+                .joinToString("|") { it.encode() }
+        }
+    }
+    suspend fun deleteManualEntryFavorite(id: String) {
+        store.edit { prefs -> prefs[manualFavoritesKey] = readManualFavorites(prefs).filterNot { it.id == id }.joinToString("|") { it.encode() } }
+    }
+    suspend fun rememberManualEntry(entry: RecentManualEntry) {
+        if (entry.amountMinor <= 0) return
+        store.edit { prefs ->
+            val rows = readRecentManualEntries(prefs).filterNot {
+                it.title == entry.title && it.amountMinor == entry.amountMinor && it.type == entry.type &&
+                    it.category == entry.category && it.categoryId == entry.categoryId &&
+                    it.accountId == entry.accountId && it.toAccountId == entry.toAccountId
+            }
+            prefs[recentManualEntriesKey] = (listOf(entry) + rows).take(5).joinToString("|") { it.encode() }
+        }
+    }
     private val categoryChoicePrefix = "category_choice_count:"
     val categoryChoices = store.data.catch { if (it is IOException) emit(emptyPreferences()) else throw it }.map { prefs ->
         prefs.asMap().mapNotNull { (key, value) ->
@@ -157,9 +244,6 @@ class AppPreferences(private val store: DataStore<Preferences>) {
             runCatching { Base64.decode(hash); Base64.decode(salt) }.isSuccess -> PinState.Set
             else -> PinState.Unreadable
         }
-    }
-    private val data = store.data.catch { exception ->
-        if (exception is IOException) emit(emptyPreferences()) else throw exception
     }
     val recentSearches = data.map(::readSearches).distinctUntilChanged()
     val appearance = data.map { prefs -> Appearance(
