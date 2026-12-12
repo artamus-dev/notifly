@@ -17,6 +17,16 @@ on:
       - '!.impeccable/**'
       - '!.github/**'
       - '!VERSION'
+      # Docs site and offline tooling are checked by the Docs and Agent tooling workflows.
+      - '!web/**'
+      - '!mkdocs.yml'
+      - '!tools/**'
+      - 'tools/check_money.py'
+      - 'tools/check_library_definitions.py'
+      - 'tools/fetch_model.sh'
+      - 'tools/run_android_checks.py'
+      - 'tools/android_device_claim.py'
+      - 'tools/agent_avds.json'
       - '.github/workflows/ci.yml'
   push:
     branches:
@@ -100,6 +110,7 @@ jobs:
           packages: platform-tools
 
       - name: Unit tests and debug APK
+        id: unit
         run: ./gradlew :shared:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug
 
       # Compare dependency metadata; remotely fetched SPDX text can drift independently.
@@ -107,9 +118,9 @@ jobs:
         run: python tools/check_library_definitions.py
 
       # Separate invocation so lint still reports when tests fail. Running lint and Robolectric
-      # workers in one build risks OOM on the 7 GB runner.
+      # workers in one build risks OOM on the 7 GB runner. Skip when setup failed before Gradle ran.
       - name: Lint
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.unit.conclusion != 'skipped' }}
         run: ./gradlew :app:lintDebug :shared:lintDebug
 
       - name: Upload test reports
@@ -134,17 +145,53 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  scope:
+    name: UI evidence scope
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      ui: ${{ steps.diff.outputs.ui }}
+    steps:
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      # PRs skip the emulator only when every changed file is outside the shared androidTest APK
+      # (the only APK it installs) and the UI check scripts; anything unlisted runs it.
+      # Pushes always run it.
+      - name: Decide whether UI evidence can change
+        id: diff
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            echo "ui=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed="$(git diff --name-only HEAD^1 HEAD)"
+          printf '%s\n' "$changed"
+          keep='^(\.github/workflows/ci\.yml|tools/(run_android_checks\.py|android_device_claim\.py|agent_avds\.json))$'
+          skip='^(app/|shared/src/(commonTest|androidUnitTest|iosMain)/|tools/|docs/|web/|\.github/|\.(serena|codex|claude|impeccable)/)|^(\.mcp\.json|VERSION|mkdocs\.yml)$|\.md$'
+          if grep -qE "$keep" <<< "$changed" || grep -qvE "$skip" <<< "$changed"; then
+            ui=true
+          else
+            ui=false
+          fi
+          echo "ui=$ui" | tee -a "$GITHUB_OUTPUT"
+
+  # PRs run UI evidence alongside unit tests for wall time; master pushes wait for unit tests
+  # (ui-push) so a red build does not spend emulator minutes. Both share the steps below.
   ui:
     name: Exact money and UI evidence
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    needs: test
+    if: github.event_name == 'pull_request' && needs.scope.outputs.ui == 'true'
+    needs: scope
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
+    env: &ui-env
       GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx2560M -Dkotlin.daemon.jvmargs=-Xmx2048M
       # API 37+ images are published with a minor version (android-37.0), not android-37.
       SYSTEM_IMAGE: system-images;android-37.0;google_apis;x86_64
-    steps:
+    steps: &ui-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -243,3 +290,12 @@ jobs:
           path: temp/android-checks/
           retention-days: 7
           if-no-files-found: error
+
+  ui-push:
+    name: Exact money and UI evidence (master)
+    if: github.event_name != 'pull_request'
+    needs: [scope, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: *ui-env
+    steps: *ui-steps
