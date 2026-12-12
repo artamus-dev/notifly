@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import ph.notifly.domain.repository.CaptureRepository
 import ph.notifly.data.parser.ModelNotificationParser
 import ph.notifly.data.parser.ParseOutcome
+import ph.notifly.domain.model.CAPTURE_FAILED_PREFIX
 import ph.notifly.domain.model.CaptureResult
 import ph.notifly.domain.model.RawCapture
 import ph.notifly.domain.model.Transaction
@@ -122,7 +123,7 @@ class NotificationTransactionSource(
         }
     }
     fun connected(value: Boolean) { mutableConnection.value = if (value) "Connected" else "Disconnected" }
-    fun storageError() { mutableConnection.value = "Capture failed — check device storage, then reconnect" }
+    fun storageError() { mutableConnection.value = "$CAPTURE_FAILED_PREFIX — check device storage, then reconnect" }
     private fun digest(value: String) = MessageDigest.getInstance("SHA-256")
         .digest(value.toByteArray(Charsets.UTF_8))
         .joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
