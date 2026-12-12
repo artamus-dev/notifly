@@ -1721,6 +1721,8 @@ data class BillsState(
     val cards: List<CardOwed> = emptyList(),
     val statements: List<StatementStatus> = emptyList(),
     val goalStatuses: List<GoalStatus> = emptyList(),
+    val suggestions: List<RecurringSuggestion> = emptyList(),
+    val priceChanges: List<PriceChange> = emptyList(),
 ) {
     val detected = bills.filter { it.status == TransactionStatus.NEEDS_REVIEW }
     val duePayments = duePayments(bills, debtStatuses, cards, statements, today)
@@ -1776,12 +1778,27 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
             g.map { GoalStatus(it, e, schedule, today) }
         }
     } ?: flowOf(emptyList())
+    private val recurring = combine(transactions.observeAll(), transactions.observePurchaseRefunds(), transactions.observePurchaseShares(),
+        bills.observeBills(), bills.observeDismissedSuggestions(), bills.observePayments(), debts?.observePayments() ?: flowOf(emptyList()),
+    ) { values ->
+        @Suppress("UNCHECKED_CAST") val rows = values[0] as List<Transaction>
+        @Suppress("UNCHECKED_CAST") val refunds = values[1] as List<PurchaseRefund>
+        @Suppress("UNCHECKED_CAST") val shares = values[2] as List<PurchaseShare>
+        @Suppress("UNCHECKED_CAST") val all = values[3] as List<Bill>
+        @Suppress("UNCHECKED_CAST") val dismissed = values[4] as Set<String>
+        @Suppress("UNCHECKED_CAST") val billPayments = values[5] as List<BillPayment>
+        @Suppress("UNCHECKED_CAST") val debtPayments = values[6] as List<DebtPayment>
+        val zone = TimeZone.currentSystemDefault()
+        val paid = billPayments.mapNotNull { it.transactionId }.toSet() + debtPayments.map { it.transactionId }
+        recurringSuggestions(rows, refunds, shares, all, dismissed, today(), zone, paid) to priceChanges(rows, refunds, shares, all, dismissed, zone)
+    }
     val state = combine(bills.observeBills(), bills.observePayments(), transactions.observeAll(), ledger.observeAccounts()) { b, p, t, a ->
         val unresolved = t.filter { it.status == TransactionStatus.DUPLICATE }.flatMap { duplicateGroup(it, t) }.map { it.id }.toSet()
         BillsState(bills = b, payments = p, transactions = t.filter { it.id !in unresolved }, accountNames = a.associate { it.id to it.name }, loaded = true)
     }.combine(debtStatusFlow) { s, d -> s.copy(debtStatuses = d) }
         .combine(cardData) { s, (cards, list) -> s.copy(cards = cards, statements = list) }
         .combine(goalStatusFlow) { s, g -> s.copy(goalStatuses = g) }
+        .combine(recurring) { s, (found, changes) -> s.copy(suggestions = found, priceChanges = changes) }
         .combine(preferences.hideAmounts) { s, hide -> s.copy(hideAmounts = hide) }
         .combine(preferences.billReminderDays) { s, days -> s.copy(reminderDays = days) }
         .combine(preferences.billPromptDismissed) { s, dismissed -> s.copy(promptDismissed = dismissed) }
@@ -1851,6 +1868,22 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
         val paymentId = bills.settle(bill.id, due, transactionId)
         if (paymentId < 0) return
         mutableEvents.emit(UiEvent.Message(text, onUndo = { bills.unsettle(paymentId); undoExtra() }))
+    }
+    /** Creates a confirmed bill from the suggestion on the person's approval; Undo deletes it. */
+    fun approve(suggestion: RecurringSuggestion) = work {
+        val id = bills.save(suggestion.toBill(Clock.System.now()))
+        mutableEvents.emit(UiEvent.Message("${suggestion.name} bill added", onUndo = { bills.delete(id) }))
+    }
+    /** Hides the suggestion or price-change hint with Undo; the bill and ledger are untouched. */
+    fun dismissSuggestion(key: String) = work {
+        bills.dismissSuggestion(key)
+        mutableEvents.emit(UiEvent.Message("Suggestion dismissed", onUndo = { bills.restoreSuggestion(key) }))
+    }
+    /** Sets the bill's amount to its latest charge on approval, keeping its schedule; Undo restores the old amount. */
+    fun updateAmount(change: PriceChange) = work {
+        val current = requireNotNull(bills.byId(change.bill.id)) { "This bill no longer exists." }
+        bills.save(current.copy(amountMinor = change.chargedMinor))
+        mutableEvents.emit(UiEvent.Message("${current.name} amount updated", onUndo = { bills.save(current) }))
     }
     /** One day before is the default; the lead time can be changed in Settings. */
     fun turnOnReminders() = work { preferences.setBillReminderDays(1) }
