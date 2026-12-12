@@ -229,3 +229,14 @@ The amount someone owes you for their share of a purchase you paid for. Confirmi
 
 **Net personal spending**:
 The portion of a purchase you bear after confirmed refunds and other people's confirmed shares. It belongs to the period of the purchase.
+
+**Spendable estimate**:
+An estimate of what the person can spend before their next payday: the confirmed balances of their spending accounts, less the due payments before that payday and any goal reserves they chose. Pending captures never count. It is an estimate, never a promise, and moves no money.
+_Avoid_: Safe to spend, available balance
+
+**Spending account**:
+A financial account whose confirmed balance counts toward the spendable estimate. Credit cards and locked funds never are; other accounts are by default and the person can opt each one out.
+
+**Expected income**:
+Income the person has said will arrive on a date before their next payday. It is shown beside the spendable estimate and never added to it.
+_Avoid_: Planned income (that is the amount a budget period is planned around)

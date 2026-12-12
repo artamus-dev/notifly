@@ -135,6 +135,7 @@ class DemoDataModel : ViewModel() {
         val cardStatements = DemoCardStatements()
         val ledger = DemoLedger(transactions, bills, statements = cardStatements)
         val goals = DemoGoals()
+        val spendable = DemoSpendable()
         val planner = DemoPlanner()
         init { transactions.planner = planner }
         val apps = DemoAllowList()
@@ -201,6 +202,7 @@ fun NotiflyApp(
     val realDebts = koinInject<DebtRepository>()
     val realGoals = koinInject<GoalRepository>()
     val realCardStatements = koinInject<CardStatementRepository>()
+    val realSpendable = koinInject<SpendableRepository>()
     val realPlanner = koinInject<ph.notifly.domain.repository.PlannerRepository>()
     val catalog = koinInject<AppCatalogRepository>()
     val realRules = koinInject<ph.notifly.domain.repository.MerchantRuleRepository>()
@@ -216,6 +218,7 @@ fun NotiflyApp(
     val debts = demoData?.debts ?: realDebts
     val goals = demoData?.goals ?: realGoals
     val cardStatements = demoData?.cardStatements ?: realCardStatements
+    val spendableRepository = demoData?.spendable ?: realSpendable
     val planner = demoData?.planner ?: realPlanner
     val apps = demoData?.apps ?: realApps
     val demoRules = remember(demo) { DemoMerchantRules() }
@@ -291,7 +294,7 @@ fun NotiflyApp(
         guide.progress(permissionAvailable && captureConnection == "Connected", batteryExempt)
     }
     val endTour = { demoModel.clear(); demo = false }
-    val railSecondary = listOf("setup-guide", "appearance", "notifications", "settings", "debt/{id}", "goals", "goal/{id}", "planner", "accounts", "categories", "merchant-rules", "budgets", "pay-schedule", "allow-list", "finance-apps", "licenses", "log", "capture-health")
+    val railSecondary = listOf("setup-guide", "appearance", "notifications", "settings", "debt/{id}", "goals", "goal/{id}", "planner", "accounts", "categories", "merchant-rules", "budgets", "pay-schedule", "spendable", "allow-list", "finance-apps", "licenses", "log", "capture-health")
     // No default-palette frame while the persisted theme or security state is still loading.
     val loadedAppearance = appearance ?: return
     if (onboarded == null || pinState == null) return
@@ -413,6 +416,7 @@ fun NotiflyApp(
                 composable("home") { val m = viewModel { HomeModel(transactions, apps, preferences, ledger, bills, debts = debts, statements = cardStatements) }; Events(m, handle)
                     val goalActions = viewModel { GoalsModel(goals, ledger, preferences) }; Events(goalActions, handle)
                     val plannerActions = viewModel { PlannerModel(planner, transactions, ledger, preferences, debts) }; Events(plannerActions, handle)
+                    val spendableModel = spendableModelFor(bills, transactions, ledger, preferences, debts, cardStatements, goals, spendableRepository)
                     HomeScreen(m, appLabels, snackbar, demo,
                     allowed.filter { it.listening }.map { it.label }, permissionAvailable, requestPermission,
                     settled = transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible, goals = goalStatuses, animated = animationsEnabled,
@@ -423,7 +427,16 @@ fun NotiflyApp(
                                 skip = setupGuide::dismiss, startTour = { demo = true; setupGuide.startTour() })
                         } }
                         else -> null
-                    }, goalsModel = goalActions, planner = plannerActions) }
+                    }, goalsModel = goalActions, planner = plannerActions,
+                    spendableCard = { val s by spendableModel.state.collectAsState(); val read by spendableModel.readState.collectAsState(); Events(spendableModel, handle)
+                        SpendableCard(s, stale = read.failed, retry = spendableModel::retryRead) { navigation.navigate("spendable") } }) }
+                composable("spendable") {
+                    val sm = spendableModelFor(bills, transactions, ledger, preferences, debts, cardStatements, goals, spendableRepository)
+                    Events(sm, handle)
+                    AppDestination("Spendable estimate", snackbar, onBack = { if (!nav.popBackStack()) navigation.navigate("home") }, maxWidth = FormWidth) {
+                        SpendableScreen(sm) { navigation.navigate("pay-schedule") }
+                    }
+                }
                 composable("setup-guide") {
                     AppDestination("Setup guide", snackbar, onBack = { if (!nav.popBackStack()) navigation.navigate("home") }, maxWidth = FormWidth) {
                         SetupGuideScreen(setupGuide, guide, setupProgress, demo, requestPermission, requestBatteryExemption,
@@ -1090,4 +1103,13 @@ internal suspend fun SnackbarHostState.showMessage(event: UiEvent.Message,
             action = "Retry"
         }
     }
+}
+
+@Composable
+private fun spendableModelFor(bills: ph.notifly.domain.repository.BillRepository, transactions: ph.notifly.domain.repository.TransactionRepository,
+    ledger: ph.notifly.domain.repository.LedgerRepository, preferences: ph.notifly.data.local.AppPreferences, debts: ph.notifly.domain.repository.DebtRepository,
+    statements: ph.notifly.domain.repository.CardStatementRepository, goals: ph.notifly.domain.repository.GoalRepository,
+    spendable: ph.notifly.domain.repository.SpendableRepository): SpendableModel {
+    val source = viewModel(key = "spendable-bills") { BillsModel(bills, transactions, ledger, preferences, debts, statements = statements, goals = goals) }
+    return viewModel(key = "spendable") { SpendableModel(source, ledger, transactions, spendable, preferences) }
 }

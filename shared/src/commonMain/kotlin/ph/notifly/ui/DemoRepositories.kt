@@ -849,3 +849,19 @@ class DemoMerchantRules : ph.notifly.domain.repository.MerchantRuleRepository {
 
 // Mirrors LedgerDao: carry-over belongs to a limit.
 private fun Category.carryOnlyWithLimit() = if (budgetMinor == null || archived || parentId != null) copy(rollover = Rollover()) else this
+
+/** Demo choices and expected income, discarded with the demo; never touches real settings. */
+class DemoSpendable : ph.notifly.domain.repository.SpendableRepository {
+    private val income = MutableStateFlow<List<ph.notifly.domain.model.ExpectedIncome>>(emptyList())
+    private val choices = MutableStateFlow<Set<String>>(emptySet())
+    override fun observeIncome() = income
+    override fun observeChoices() = choices
+    override suspend fun saveIncome(income: ph.notifly.domain.model.ExpectedIncome): Long {
+        income.validate()
+        val id = if (income.id != 0L) income.id else (this.income.value.maxOfOrNull { it.id } ?: 0) + 1
+        this.income.value = this.income.value.filterNot { it.id == id } + income.copy(id = id)
+        return id
+    }
+    override suspend fun deleteIncome(id: Long) { income.value = income.value.filterNot { it.id == id } }
+    override suspend fun setChoice(key: String, on: Boolean) { choices.value = if (on) choices.value + key else choices.value - key }
+}

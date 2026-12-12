@@ -103,6 +103,7 @@ class PurchaseAdjustmentsNavigationTest {
             single<LedgerRepository> { DemoLedger(transactions, bills) }
             single<GoalRepository> { DemoGoals() }
             single<CardStatementRepository> { DemoCardStatements() }
+            single<ph.notifly.domain.repository.SpendableRepository> { DemoSpendable() }
             single<PlannerRepository> { DemoPlanner() }
             single<CaptureRepository> { DemoCaptures() }
             single<BillRepository> { bills }
