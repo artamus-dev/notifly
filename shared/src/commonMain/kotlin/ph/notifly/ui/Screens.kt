@@ -1882,6 +1882,7 @@ fun SettingsScreen(
         item {
             SettingsGroup {
                 SettingsRow("Allowed notification apps", "Only these apps can provide payment alerts to Notifly", onClick = { model.navigate("allow-list") })
+                SettingsRow("Capture health", "Check access and get recovery help if alerts stop", onClick = { model.navigate("capture-health") })
                 SettingsRow("Notification log", "See what was captured and what couldn't be read", onClick = { model.navigate("log") })
                 SettingsRow("Finance apps", "Link apps to accounts for transfer detection; this does not allow notifications", onClick = { model.navigate("finance-apps") })
                 if (model.accurateOcrAvailable) SettingsRow(

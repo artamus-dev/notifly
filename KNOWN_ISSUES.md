@@ -866,3 +866,5 @@ Notifly cannot detect or fix it.
 
 **Workaround:** In Settings > Battery > Background usage limits, remove Notifly
 from the sleeping and deep sleeping lists and add it to "Never sleeping apps".
+
+Settings > Capture health lists this and other maker-specific steps; it cannot detect the setting.

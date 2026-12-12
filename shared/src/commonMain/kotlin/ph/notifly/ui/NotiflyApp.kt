@@ -291,7 +291,7 @@ fun NotiflyApp(
         guide.progress(permissionAvailable && captureConnection == "Connected", batteryExempt)
     }
     val endTour = { demoModel.clear(); demo = false }
-    val railSecondary = listOf("setup-guide", "appearance", "notifications", "settings", "debt/{id}", "goals", "goal/{id}", "planner", "accounts", "categories", "merchant-rules", "budgets", "pay-schedule", "allow-list", "finance-apps", "licenses", "log")
+    val railSecondary = listOf("setup-guide", "appearance", "notifications", "settings", "debt/{id}", "goals", "goal/{id}", "planner", "accounts", "categories", "merchant-rules", "budgets", "pay-schedule", "allow-list", "finance-apps", "licenses", "log", "capture-health")
     // No default-palette frame while the persisted theme or security state is still loading.
     val loadedAppearance = appearance ?: return
     if (onboarded == null || pinState == null) return
@@ -369,6 +369,20 @@ fun NotiflyApp(
                 val logWide = route == "log" && wide
                 AppDestination("Notification log", snackbar, onBack = onBack, maxWidth = if (logWide) Dp.Infinity else FormWidth) {
                     LogScreen(m, appLabels, isDebugBuild, twoPane = logWide, onMessage = { handle(UiEvent.Message(it)) })
+                }
+            },
+            "capture-health" to { onBack ->
+                val log by captures.observeLog().collectAsState(emptyList())
+                val source = koinInject<ph.notifly.domain.source.TransactionSource>()
+                val connection by source.connection.collectAsState()
+                var now by remember { mutableStateOf(kotlin.time.Clock.System.now()) }
+                LaunchedEffect(log) { now = kotlin.time.Clock.System.now() }
+                val checks = remember(permissionAvailable, connection, batteryExempt, notificationsAllowed, allowed, log, now) {
+                    ph.notifly.domain.model.captureHealthChecks(permissionAvailable, connection, batteryExempt, notificationsAllowed,
+                        allowed.count { it.listening }, log.maxOfOrNull { it.capturedAt }, now)
+                }
+                AppDestination("Capture health", snackbar, onBack = onBack, maxWidth = FormWidth) {
+                    CaptureHealthScreen(checks, requestPermission, requestBatteryExemption, openAllowedApps = { navigation.navigate("allow-list") })
                 }
             },
             "licenses" to { onBack ->
@@ -703,6 +717,7 @@ fun NotiflyApp(
                     val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, draftId = it.arguments?.read { getLong("id") }, debts = debts, planner = planner, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules) }; Events(m, handle)
                     EditorDestination("Review transaction", snackbar, m, appLabels) { nav.popBackStack() } }
                 composable("log") { settingsPaneBodies.getValue("log").invoke { if (!nav.popBackStack()) navigation.navigate("home") } }
+                composable("capture-health") { settingsPaneBodies.getValue("capture-health").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
                 composable("licenses") { settingsPaneBodies.getValue("licenses").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
                 composable("from-log/{captureId}", arguments = listOf(navArgument("captureId") { type = NavType.LongType })) {
                     val m = viewModel { EditorModel(transactions, 0L, captures, it.arguments?.read { getLong("captureId") }, ledger, apps, debts = debts, planner = planner, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules) }; Events(m, handle)
