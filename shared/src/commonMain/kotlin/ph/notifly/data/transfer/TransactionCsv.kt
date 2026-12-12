@@ -193,7 +193,9 @@ object TransactionCsv {
         firstOrNull()?.let { it in "'=+-@\t\r\n" } == true ||
             trimStart().firstOrNull()?.let { it in "=+-@" } == true
 
-    private fun records(csv: String): List<List<String>> {
+    internal const val MAX_MAPPED_COLUMNS = 40
+
+    internal fun records(csv: String, maxColumns: Int = columns.size + accountColumns.size + 1): List<List<String>> {
         val rows = mutableListOf<List<String>>()
         val fields = mutableListOf<String>()
         val field = StringBuilder()
@@ -221,7 +223,7 @@ object TransactionCsv {
                 '\r', '\n' -> { if (c == '\r' && csv.getOrNull(i) == '\n') i++; endRow() }
                 else -> { require(!closed) { "Invalid CSV quoting." }; field.append(c) }
             }
-            require(fields.size < columns.size + accountColumns.size + 1) { "Too many CSV columns." }
+            require(fields.size < maxColumns) { "Too many CSV columns." }
         }
         require(!quoted) { "CSV has an unclosed quoted field." }
         if (field.isNotEmpty() || fields.isNotEmpty() || closed) endRow()
