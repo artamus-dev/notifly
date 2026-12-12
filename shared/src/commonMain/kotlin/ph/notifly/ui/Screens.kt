@@ -1507,6 +1507,12 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
     var split by rememberSaveable { mutableStateOf(false) }
     var splitAmount by rememberSaveable { mutableStateOf("") }
     var sourceExpanded by rememberSaveable { mutableStateOf(false) }
+    var favoriteDialog by rememberSaveable { mutableStateOf(false) }
+    var favoriteName by rememberSaveable { mutableStateOf("") }
+    var favoriteManager by rememberSaveable { mutableStateOf(false) }
+    var renameFavoriteId by rememberSaveable { mutableStateOf<String?>(null) }
+    var renameFavoriteName by rememberSaveable { mutableStateOf("") }
+    var deleteFavoriteId by rememberSaveable { mutableStateOf<String?>(null) }
     val titleFocus = remember { FocusRequester() }
     val amountFocus = remember { FocusRequester() }
     val feeFocus = remember { FocusRequester() }
@@ -1561,6 +1567,14 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
         item {
             Segments(TransactionType.entries.map { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } },
                 TransactionType.entries.indexOf(s.type)) { model.edit(type = TransactionType.entries[it]) }
+            val recentTypes = s.recentManualEntries.map { it.type }.distinct().filter { it != s.type }
+            RecentValueChips("Recent types", recentTypes.map { it.filterLabel() }) { model.edit(type = recentTypes[it]) }
+            if (model.supportsManualFavorites && s.original == null && s.captureId == null && !s.fromDraft) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (s.manualEntryFavorites.isNotEmpty()) OutlinedButton(onClick = { favoriteManager = true }) { Text("Favorites (${s.manualEntryFavorites.size})") }
+                    TextButton(enabled = s.ready && !s.saving, onClick = { favoriteName = ""; favoriteDialog = true }) { Text("Save favorite") }
+                }
+            }
         }
         item {
             OutlinedTextField(s.title, { model.edit(title = it) }, label = { Text(if (s.titleRequired) "Description" else "Description (optional)") },
@@ -1568,6 +1582,8 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                 modifier = Modifier.fillMaxWidth().focusRequester(titleFocus), singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 keyboardActions = KeyboardActions(onNext = { amountFocus.requestFocus() }))
+            val recentTitles = s.recentManualEntries.map { it.title }.filter(String::isNotBlank).distinct().take(4)
+            RecentValueChips("Recent descriptions", recentTitles) { model.edit(title = recentTitles[it]) }
         }
         item {
             MoneyField(s.amount, { model.edit(amount = it) }, label = { Text(if (s.type == TransactionType.TRANSFER) "Amount to transfer (PHP)" else "Amount (PHP)") },
@@ -1576,6 +1592,8 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                 modifier = Modifier.fillMaxWidth().focusRequester(amountFocus),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (s.ready && !s.saving) model.save() }))
+            val recentAmounts = s.recentManualEntries.map { it.amountMinor }.distinct().take(4)
+            RecentValueChips("Recent amounts", recentAmounts.map(::money)) { model.edit(amount = amountText(recentAmounts[it])) }
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1590,12 +1608,20 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                 AccountPicker(if (s.type == TransactionType.TRANSFER) "From account" else "Account",
                     s.accountId, s.accounts.filter { !it.archived || it.id == s.original?.accountId }, s.accountError,
                     suggested = s.suggestedAccountIds, frequent = s.frequentAccountIds, note = guessNote(s, s.accountId)) { model.edit(accountId = it) }
+                val recentAccountIds = s.recentManualEntries.mapNotNull { it.accountId }.distinct().filter { id -> s.accounts.any { it.id == id && !it.archived && it.id != s.accountId } }.take(4)
+                RecentValueChips("Recent accounts", recentAccountIds.mapNotNull { id -> s.accounts.find { it.id == id }?.name }) {
+                    model.edit(accountId = recentAccountIds[it])
+                }
                 if (s.type == TransactionType.TRANSFER) {
                     Icon(painterResource(Res.drawable.symbol_arrow_downward), null,
                         Modifier.align(Alignment.CenterHorizontally), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     AccountPicker("To account", s.toAccountId,
                         s.accounts.filter { (!it.archived || it.id == s.original?.toAccountId) && it.id != s.accountId }, s.toAccountError,
                         suggested = s.suggestedAccountIds, frequent = s.frequentAccountIds, note = guessNote(s, s.toAccountId, inbound = true)) { model.edit(toAccountId = it) }
+                    val recentDestinationIds = s.recentManualEntries.mapNotNull { it.toAccountId }.distinct().filter { id -> s.accounts.any { it.id == id && !it.archived && it.id != s.toAccountId && it.id != s.accountId } }.take(4)
+                    RecentValueChips("Recent destinations", recentDestinationIds.mapNotNull { id -> s.accounts.find { it.id == id }?.name }) {
+                        model.edit(toAccountId = recentDestinationIds[it])
+                    }
                 }
                 if (s.accounts.none { !it.archived }) {
                     TextButton(onClick = { model.navigate("account/0") }) { Text("Create an account") }
@@ -1627,6 +1653,10 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                         choices.mapNotNull { c -> c.parentId?.let { names[it] }?.let { c.name to it } }.toMap(),
                         choices.associate { it.name to it.id },
                         suggestionIds = choices.filterNot { it.archived }.map { it.id }.toSet()) { model.chooseCategory(it) }
+                    val recentCategoryIds = s.recentManualEntries.filter { it.type == s.type }
+                        .mapNotNull { it.categoryId }.distinct().filter { id -> choices.any { it.id == id } }.take(4)
+                    val recentCategories = recentCategoryIds.mapNotNull { id -> choices.find { it.id == id }?.name }
+                    RecentValueChips("Recent categories", recentCategories) { model.chooseCategoryId(recentCategoryIds[it]) }
                     s.rule?.takeIf { names[it.categoryId] == s.category }?.let { rule ->
                         TextButton(onClick = { model.navigate("merchant-rule/${rule.id}") }) {
                             Icon(painterResource(Res.drawable.symbol_label), null, Modifier.padding(end = Space.sm).size(18.dp))
@@ -1703,6 +1733,34 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
             }
         }
     }
+    if (favoriteDialog) AlertDialog(onDismissRequest = { favoriteDialog = false }, title = { Text("Save favorite") },
+        text = { OutlinedTextField(favoriteName, { favoriteName = it }, label = { Text("Favorite name") }, singleLine = true) },
+        confirmButton = { TextButton(enabled = favoriteName.isNotBlank() && !s.saving, onClick = {
+            favoriteDialog = false; model.saveManualFavorite(favoriteName)
+        }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = { favoriteDialog = false }) { Text("Cancel") } })
+    if (favoriteManager) AlertDialog(onDismissRequest = { favoriteManager = false }, title = { Text("Favorites") },
+        text = { Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            s.manualEntryFavorites.forEach { favorite ->
+                Column(Modifier.fillMaxWidth()) {
+                    TextButton(onClick = { favoriteManager = false; model.applyFavorite(favorite) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("${favorite.name} · ${money(favorite.amountMinor)}", modifier = Modifier.fillMaxWidth())
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { renameFavoriteId = favorite.id; renameFavoriteName = favorite.name; favoriteManager = false }) { Text("Rename") }
+                        TextButton(onClick = { deleteFavoriteId = favorite.id; favoriteManager = false }) { Text("Delete") }
+                    }
+                }
+            }
+        } }, confirmButton = { TextButton(onClick = { favoriteManager = false }) { Text("Done") } })
+    renameFavoriteId?.let { id -> AlertDialog(onDismissRequest = { renameFavoriteId = null }, title = { Text("Rename favorite") },
+        text = { OutlinedTextField(renameFavoriteName, { renameFavoriteName = it }, label = { Text("Favorite name") }, singleLine = true) },
+        confirmButton = { TextButton(enabled = renameFavoriteName.isNotBlank(), onClick = { renameFavoriteId = null; model.renameManualFavorite(id, renameFavoriteName) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = { renameFavoriteId = null }) { Text("Cancel") } }) }
+    deleteFavoriteId?.let { id -> AlertDialog(onDismissRequest = { deleteFavoriteId = null }, title = { Text("Delete favorite?") },
+        text = { Text("This removes the saved favorite. No transactions are changed.") },
+        confirmButton = { TextButton(onClick = { deleteFavoriteId = null; model.deleteManualFavorite(id) }) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = { deleteFavoriteId = null }) { Text("Cancel") } }) }
     }
     if (split) {
         val amount = parseAmountMinor(splitAmount)
@@ -1726,6 +1784,19 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
         text = { Text("You can undo this immediately after deleting.") },
         confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { delete = false; model.delete() }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { delete = false }) { Text("Cancel") } })
+}
+
+@Composable
+private fun RecentValueChips(label: String, values: List<String>, onSelect: (Int) -> Unit) {
+    if (values.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            values.forEachIndexed { index, value ->
+                SuggestionChip(onClick = { onSelect(index) }, label = { Text(value, maxLines = 1) })
+            }
+        }
+    }
 }
 
 private const val RELEASE_NOTES_URL = "https://github.com/kryoware/notifly/releases"

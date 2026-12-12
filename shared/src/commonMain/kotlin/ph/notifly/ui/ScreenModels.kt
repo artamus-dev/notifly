@@ -23,6 +23,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import ph.notifly.data.local.AppPreferences
+import ph.notifly.data.local.ManualEntryFavorite
+import ph.notifly.data.local.RecentManualEntry
 import ph.notifly.data.local.PinResult
 import ph.notifly.domain.diagnostics.ErrorReporter
 import ph.notifly.domain.diagnostics.ErrorSite
@@ -1140,6 +1142,8 @@ data class EditorState(
     val purchaseRefunds: List<PurchaseRefund> = emptyList(),
     val purchaseShares: List<PurchaseShare> = emptyList(),
     val refundForPurchase: Transaction? = null,
+    val manualEntryFavorites: List<ManualEntryFavorite> = emptyList(),
+    val recentManualEntries: List<RecentManualEntry> = emptyList(),
 ) {
     private fun fields() = listOf(title, amount, category, type, date, time, accountId, toAccountId, sourceApp, fee, debtId, todoId)
     private val confirmedMember get() = original?.status == TransactionStatus.CONFIRMED
@@ -1186,6 +1190,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                   private val rules: MerchantRuleRepository? = null,
                   private val payingCardId: Long? = null, private val payingCardAmountMinor: Long? = null,
                   startInEditMode: Boolean = false) : ScreenModel() {
+    val supportsManualFavorites get() = categoryPreferences != null
     private suspend fun ruleFor(title: String, type: TransactionType, categories: List<Category>): MerchantRule? {
         val active = categories.filter { !it.archived && it.type == type }.map { it.id }.toSet()
         return (rules?.observe()?.first().orEmpty().matchFor(title, type, active) as? RuleMatch.Found)?.rule
@@ -1208,15 +1213,30 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
     private fun draftOf(s: EditorState, found: Boolean) = s.toDraft(explicitCategory)
         .takeIf { found && (s.dirty || it.errors.isNotEmpty() || it.explicitCategory == s.category) }
     fun chooseCategory(name: String) {
+        chooseCategory(state.value.categories.firstOrNull { it.name == name && it.type == state.value.type })
+    }
+    fun chooseCategoryId(id: Long) {
+        chooseCategory(state.value.categories.firstOrNull { it.id == id && it.type == state.value.type })
+    }
+    private fun chooseCategory(category: Category?) {
+        if (category == null) return
         // Marked before the edit so the draft written for that state change carries the choice.
-        explicitCategory = name
-        edit(category = name)
+        explicitCategory = category.name
+        edit(category = category.name)
+        mutableState.value = state.value.copy(categoryId = category.id)
         // Re-picking the current category changes no state, so the collector below would not record the choice.
         val s = state.value
         if (keepDraft && s.loaded && s.ready) savedState?.storeEditorDraft(savedKey, draftOf(s, true))
     }
     private var initialized = false
     init {
+        categoryPreferences?.let { preferences ->
+            viewModelScope.launch {
+                combine(preferences.manualEntryFavorites, preferences.recentManualEntries, ::Pair).collect { (favorites, recent) ->
+                    mutableState.value = state.value.copy(manualEntryFavorites = favorites, recentManualEntries = recent)
+                }
+            }
+        }
         if (id > 0 && duplicateId == null) viewModelScope.launch {
             state.first { it.loaded }
             combine(repository.observeAll(), repository.observePurchaseRefunds(), repository.observePurchaseShares(),
@@ -1409,6 +1429,56 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
             feeError = null, debtId = keptDebt, todoId = todoId.takeIf { type != TransactionType.INCOME },
             accountError = null, toAccountError = null, error = null, titleError = null, amountError = null, dateError = null, timeError = null)
     }
+
+    fun applyFavorite(favorite: ManualEntryFavorite) {
+        val s = state.value
+        if (s.viewing || s.saving || s.original != null) return
+        val origin = s.accounts.firstOrNull { it.id == favorite.accountId && !it.archived }?.id
+        val destination = s.accounts.firstOrNull { it.id == favorite.toAccountId && !it.archived && it.id != origin }?.id
+        val category = s.categories.firstOrNull { it.type == favorite.type && it.id == favorite.categoryId && !it.archived }
+            ?: s.categories.firstOrNull { it.type == favorite.type && it.name == favorite.category && !it.archived }
+        val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date.toString()
+        edit(title = favorite.title, amount = amountText(favorite.amountMinor), type = favorite.type,
+            date = today, category = category?.name ?: "Other", accountId = origin, toAccountId = destination,
+            sourceApp = null, fee = "", debtId = null, todoId = null)
+        mutableState.value = state.value.copy(categoryId = category?.id, time = s.time, accountError = null, toAccountError = null)
+    }
+
+    fun saveManualFavorite(name: String) {
+        val s = state.value
+        val amount = parseAmountMinor(s.amount)
+        val account = s.accounts.firstOrNull { it.id == s.accountId && !it.archived }
+        val destination = s.accounts.firstOrNull { it.id == s.toAccountId && !it.archived && it.id != account?.id }
+        if (categoryPreferences == null || s.original != null || s.captureId != null || s.fromDraft ||
+            name.isBlank() || amount == null || amount <= 0 || account == null ||
+            (s.type == TransactionType.TRANSFER && destination == null)) {
+            mutableState.value = s.copy(error = "Add a name, valid amount, and active account before saving a favorite.")
+            return
+        }
+        val category = if (s.type == TransactionType.TRANSFER) "Transfer" else s.category
+        work {
+            try {
+                categoryPreferences.saveManualEntryFavorite(ManualEntryFavorite(
+                    id = "${Clock.System.now().toEpochMilliseconds()}-${kotlin.random.Random.nextLong().toULong()}",
+                    name = name.trim(), title = s.title.trim(), amountMinor = amount, type = s.type,
+                    category = category, categoryId = s.categoryId, accountId = account.id, toAccountId = destination?.id,
+                ))
+                mutableEvents.emit(UiEvent.Message("Favorite saved"))
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { mutableState.value = state.value.copy(error = e.message ?: "Couldn't save this favorite. Try again.") }
+        }
+    }
+
+    fun renameManualFavorite(id: String, name: String) = updateManualFavorite { renameManualEntryFavorite(id, name) }
+    fun deleteManualFavorite(id: String) = updateManualFavorite { deleteManualEntryFavorite(id) }
+    private fun updateManualFavorite(action: suspend AppPreferences.() -> Unit) {
+        val preferences = categoryPreferences ?: return
+        work {
+            try { preferences.action() }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { mutableState.value = state.value.copy(error = e.message ?: "Couldn't update this favorite. Try again.") }
+        }
+    }
     fun linkPurchaseRefund(refundId: Long, personalMinor: Long, friendMinor: Long) = updatePurchase { purchase ->
         repository.linkPurchaseRefund(purchase.id, refundId, personalMinor, friendMinor)
     }
@@ -1559,6 +1629,14 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                 if (explicitCategory == s.category && s.type != TransactionType.TRANSFER) {
                     categoryPreferences.rememberCategory(s.categoryId)
                     explicitCategory = null
+                }
+                if (s.original == null && draftId == null && s.captureId == null && billId == null &&
+                    payingDebtId == null && payingCardId == null) {
+                    categoryPreferences?.rememberManualEntry(RecentManualEntry(
+                        title = s.title.trim(), amountMinor = amount, type = s.type,
+                        category = if (s.type == TransactionType.TRANSFER) "Transfer" else s.category,
+                        categoryId = s.categoryId, accountId = account.id, toAccountId = destination?.id,
+                    ))
                 }
                 discardSavedDraft()
                 if (s.original?.status == TransactionStatus.NEEDS_REVIEW || draftId != null) {
