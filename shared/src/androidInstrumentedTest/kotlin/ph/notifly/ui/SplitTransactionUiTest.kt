@@ -41,8 +41,8 @@ class SplitTransactionUiTest {
         gate.complete(Unit)
         compose.waitUntil(5_000) { model.state.value.ready }
         compose.onNodeWithText("Split transaction").assertIsEnabled().performClick()
-        compose.onNodeWithText("Amount to split off").performTextReplacement("25.00")
-        compose.onNodeWithText("Split").assertIsEnabled()
+        compose.onNodeWithText("Line 1 amount").performTextReplacement("75.00")
+        compose.onNodeWithText("Save split").assertIsNotEnabled()
         compose.onNodeWithText("Cancel").performClick()
         assertEquals(10_000L, runBlocking { repository.byId(1) }!!.amountMinor)
     }
@@ -56,17 +56,17 @@ class SplitTransactionUiTest {
         compose.waitUntil(5_000) { model.state.value.ready && model.state.value.loaded }
         compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Split transaction"))
         compose.onNodeWithText("Split transaction").performClick()
-        compose.onNodeWithText("Amount to split off").performTextReplacement("100.00")
-        compose.onNodeWithText("Split").assertIsNotEnabled()
-        compose.onNodeWithText("Cancel").performClick()
-        assertEquals(10_000L, runBlocking { repository.byId(1) }!!.amountMinor)
-        compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Split transaction"))
-        compose.onNodeWithText("Split transaction").performClick()
-        compose.onNodeWithText("Amount to split off").performTextReplacement("25.00")
-        compose.onNodeWithText("Split").performClick()
+        compose.onNodeWithText("Line 1 amount").performTextReplacement("100.00")
+        compose.onNodeWithText("Save split").assertIsNotEnabled()
+        compose.onNodeWithText("Line 1 amount").performTextReplacement("75.00")
+        compose.onNodeWithText("Remaining ₱25.00").assertExists()
+        compose.onAllNodesWithText("Use remaining")[1].performClick()
+        compose.onNodeWithText("Fully allocated").assertExists()
+        compose.onNodeWithText("Save split").performScrollTo().assertIsEnabled().performClick()
         compose.waitUntil(5_000) { runBlocking { repository.byId(1) }?.amountMinor == 7_500L }
         assertEquals(2_500L, runBlocking { repository.byId(2) }!!.amountMinor)
         assertEquals(status, runBlocking { repository.byId(1) }!!.status)
         assertEquals(status, runBlocking { repository.byId(2) }!!.status)
+        compose.waitUntil(5_000) { model.state.value.splitSize == 2 }
     }
 }

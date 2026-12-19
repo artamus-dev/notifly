@@ -15,7 +15,9 @@ import ph.notifly.domain.model.matchFor
 import ph.notifly.domain.model.merchantKey
 import ph.notifly.domain.model.disbursementType
 import ph.notifly.domain.model.paymentType
-import ph.notifly.domain.model.splitPart
+import ph.notifly.domain.model.SplitLine
+import ph.notifly.domain.model.splitBlocker
+import ph.notifly.domain.model.splitLineError
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import ph.notifly.domain.model.todoProgress
@@ -150,10 +152,23 @@ interface TransactionDao : ReconciliationQueries {
     suspend fun duplicateGroupFor(entity: TransactionEntity): List<TransactionEntity> {
         if (decodeIdentifiers(entity.identifiers).duplicateReferences().isEmpty())
             return if (entity.id == 0L) emptyList() else listOf(entity)
-        val candidates = referenceCandidates(entity.amountMinor, entity.currency)
-        val ids = duplicateGroup(entity.toDomain(), candidates.map { it.toDomain() }).map { it.id }.toSet()
+        // A split purchase's anchor keeps the capture reference, so it matches by the purchase total, not its own line.
+        val total = purchaseTotal(entity.id) ?: entity.amountMinor
+        val candidates = (referenceCandidates(total, entity.currency) + splitAnchorCandidates(total, entity.currency)).distinctBy { it.id }
+        val effective = candidates.map { it.copy(amountMinor = purchaseTotal(it.id) ?: it.amountMinor).toDomain() }
+        val ids = duplicateGroup(entity.copy(amountMinor = total).toDomain(), effective).map { it.id }.toSet()
         return candidates.filter { it.id in ids }
     }
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertPurchaseLines(rows: List<PurchaseLineEntity>)
+    @Query("SELECT anchorId FROM purchase_lines WHERE transactionId = :id") suspend fun anchorOf(id: Long): Long?
+    @Query("SELECT t.* FROM transactions t JOIN purchase_lines l ON l.transactionId = t.id WHERE l.anchorId = :anchorId ORDER BY (t.id = :anchorId) DESC, t.id")
+    suspend fun purchaseRows(anchorId: Long): List<TransactionEntity>
+    @Query("DELETE FROM purchase_lines WHERE anchorId = :anchorId") suspend fun clearPurchaseLines(anchorId: Long)
+    @Query("SELECT SUM(m.amountMinor) FROM purchase_lines g JOIN transactions m ON m.id = g.transactionId WHERE g.anchorId = :anchorId")
+    suspend fun purchaseTotal(anchorId: Long): Long?
+    @Query("SELECT t.* FROM transactions t WHERE t.currency = :currency AND t.id IN (SELECT g.anchorId FROM purchase_lines g JOIN transactions m ON m.id = g.transactionId GROUP BY g.anchorId HAVING SUM(m.amountMinor) = :amountMinor)")
+    suspend fun splitAnchorCandidates(amountMinor: Long, currency: String): List<TransactionEntity>
 
     @androidx.room.Transaction
     suspend fun importDrafts(entities: List<TransactionEntity>, onProgress: suspend (Int) -> Unit = {}): Int =
@@ -282,27 +297,70 @@ interface TransactionDao : ReconciliationQueries {
         return rules.accountFor(title, TransactionType.valueOf(type), sourceApp, linkedAccountIds(sourceApp).toSet())
     }
 
+    /** The rows of the purchase holding [id], anchor first; just that row when it isn't split. */
+    suspend fun purchaseGroup(id: Long): List<TransactionEntity> =
+        anchorOf(id)?.let { purchaseRows(it) } ?: listOfNotNull(byId(id))
+
+    /**
+     * Reallocates the purchase made of [expected] (anchor first) into [lines], mapping line N onto row N.
+     * Extra lines add rows that copy the anchor's date, account, title and review status but none of its
+     * capture identity; surplus rows are deleted. The total never changes. Stale input or any rule
+     * violation throws before writing, and everything commits together.
+     */
     @androidx.room.Transaction
-    suspend fun splitLocally(expected: ph.notifly.domain.model.Transaction, minor: Long): Long {
-        require(byId(expected.id)?.toDomain() == expected) { "Transaction changed. Reopen it before splitting." }
-        requireUnlinked(expected.id)
-        val part = expected.splitPart(minor)
-        require(billLinks(expected.id) == 0 && debtPaymentDirections(expected.id).isEmpty() &&
-            debtDisbursementDirections(expected.id).isEmpty()) { "Linked bill or debt transactions cannot be split." }
+    suspend fun allocateLocally(expected: List<ph.notifly.domain.model.Transaction>, lines: List<SplitLine>): List<Long> {
+        val anchor = requireNotNull(expected.firstOrNull()) { "Nothing to split." }
+        require(anchorOf(anchor.id).let { it == null || it == anchor.id }) { "Reopen the whole purchase before splitting it." }
+        val current = purchaseGroup(anchor.id)
+        require(current.map { it.toDomain() } == expected) { "Transaction changed. Reopen it before splitting." }
+        require(expected.all { it.splitBlocker() == null }) { requireNotNull(expected.firstNotNullOfOrNull { it.splitBlocker() }) }
+        val total = expected.sumOf { it.amountMinor }
+        splitLineError(total, lines, minimum = if (expected.size > 1) 1 else 2)?.let { throw IllegalArgumentException(it) }
+        require(expected.all { billLinks(it.id) == 0 && debtPaymentDirections(it.id).isEmpty() &&
+            debtDisbursementDirections(it.id).isEmpty() }) { "Linked bill or debt transactions cannot be split." }
         val zone = TimeZone.currentSystemDefault()
-        val day = expected.occurredAt.toLocalDateTime(zone).date
         val categories = splitCategories().map { it.toDomain() }
-        require(countingTodos().none {
-            val progress = todoProgress(it.toDomain(), listOf(expected), categories, day, zone)
-            progress.counted.isNotEmpty() || progress.pending.isNotEmpty()
+        val counting = countingTodos().map { it.toDomain() }
+        // A split's lines would each count as a purchase, so the proposed categories matter as well as the stored ones.
+        val proposed = if (lines.size > 1) lines.map { line ->
+            (expected.find { it.id == line.rowId } ?: anchor).copy(amountMinor = line.amountMinor, category = line.category, categoryId = line.categoryId)
+        } else emptyList()
+        require((expected + proposed).none { row ->
+            val day = row.occurredAt.toLocalDateTime(zone).date
+            counting.any { val progress = todoProgress(it, listOf(row), categories, day, zone); progress.counted.isNotEmpty() || progress.pending.isNotEmpty() }
         }) { "This purchase contributes to a count-based mission and cannot be split." }
-        saveLocally(expected.copy(amountMinor = expected.amountMinor - minor).toEntity())
-        // Validate inherited archived references as an edit of the checked source, then insert a new row.
-        // splitPart rejects reference identifiers and duplicate status, so this child cannot join a duplicate group.
-        val child = validated(part.toEntity().copy(id = expected.id)).copy(id = 0)
-        val id = upsert(child)
-        if (child.status == "CONFIRMED") enqueue(PendingChangeEntity(transactionId = id, operation = "UPSERT"))
-        return id
+
+        val kept = lines.mapNotNull { it.rowId }
+        require(lines.first().rowId == anchor.id && kept.distinct().size == kept.size && kept.all { id -> current.any { it.id == id } }) {
+            "Reopen the whole purchase before splitting it."
+        }
+        val edits = lines.mapNotNull { line -> current.find { it.id == line.rowId }?.let { it to line } }.filter { (row, line) ->
+            row.amountMinor != line.amountMinor || row.category != line.category || row.categoryId != line.categoryId || row.note != line.note
+        }
+        val removed = current.filter { it.id !in kept }
+        (edits.map { it.first } + removed).forEach { requireUnlinked(it.id) }
+        val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
+        // Validate as an edit of the anchor as stored now, so references it inherited while archived stay allowed
+        // even when this same save moves the anchor to another category.
+        val additions = lines.filter { it.rowId == null }.map { line ->
+            val part = current.first().copy(id = 0, amountMinor = line.amountMinor, category = line.category, categoryId = line.categoryId,
+                note = line.note, captureId = null, identifiers = null, sourceApp = null, fromApp = null, toApp = null,
+                createdAtMillis = now, revision = 0)
+            validated(part.copy(id = anchor.id)).copy(id = 0)
+        }.iterator()
+        edits.forEach { (row, line) ->
+            saveLocally(row.copy(amountMinor = line.amountMinor, category = line.category, categoryId = line.categoryId, note = line.note), fromGroup = true)
+        }
+        removed.forEach { deleteRowLocally(it.id) }
+        val ids = lines.map { line ->
+            line.rowId ?: run {
+                val child = additions.next()
+                upsert(child).also { id -> if (child.status == "CONFIRMED") enqueue(PendingChangeEntity(transactionId = id, operation = "UPSERT")) }
+            }
+        }
+        clearPurchaseLines(anchor.id)
+        if (ids.size > 1) insertPurchaseLines(ids.map { PurchaseLineEntity(it, anchor.id) })
+        return ids
     }
 
     suspend fun categoryForName(name: String, type: String): CategoryEntity {
@@ -409,11 +467,18 @@ interface TransactionDao : ReconciliationQueries {
      * @throws IllegalArgumentException if the title is blank or the amount is not positive.
      */
     @androidx.room.Transaction
-    suspend fun saveLocally(entity: TransactionEntity, importing: Boolean = false): Long {
+    suspend fun saveLocally(entity: TransactionEntity, importing: Boolean = false, fromGroup: Boolean = false): Long {
         require(entity.title.isNotBlank() && entity.amountMinor > 0)
         val previous = if (entity.id != 0L) byId(entity.id) else null
+        val inSplit = !fromGroup && previous != null && anchorOf(previous.id) != null
+        if (inSplit) {
+            require(previous!!.amountMinor == entity.amountMinor && previous.type == entity.type && previous.currency == entity.currency) {
+                "Change the amounts of a split purchase with Edit split."
+            }
+            require(entity.todoId == null && entity.toAccountId == null) { "A split purchase can't be tagged to a mission or turned into a transfer." }
+        }
         val matches = duplicateGroupFor(previous ?: entity)
-        val candidate = if (previous == null && matches.any { entity.toDomain().hasDuplicateReference(it.toDomain()) })
+        val candidate = if (previous == null && matches.any { entity.toDomain().hasDuplicateReference(it.copy(amountMinor = purchaseTotal(it.id) ?: it.amountMinor).toDomain()) })
             entity.copy(status = "DUPLICATE") else entity
         val valid = validated(candidate, importing)
         require(previous == null || previous.status == "CONFIRMED" || valid.status != "CONFIRMED" ||
@@ -432,6 +497,13 @@ interface TransactionDao : ReconciliationQueries {
         }
         if (valid.status == "CONFIRMED") enqueue(PendingChangeEntity(transactionId = id, operation = "UPSERT"))
         else if (previous?.status == "CONFIRMED") enqueue(PendingChangeEntity(transactionId = id, operation = "DELETE"))
+        // Every line of a split purchase shares one status, date, account and title.
+        if (inSplit && (previous!!.status != valid.status || previous.occurredAtMillis != valid.occurredAtMillis ||
+                previous.accountId != valid.accountId || previous.title != valid.title)) {
+            purchaseGroup(id).filter { it.id != id }.forEach {
+                saveLocally(it.copy(status = valid.status, occurredAtMillis = valid.occurredAtMillis, accountId = valid.accountId, title = valid.title), fromGroup = true)
+            }
+        }
         return id
     }
 
@@ -440,12 +512,19 @@ interface TransactionDao : ReconciliationQueries {
         val valid = validated(entity.copy(status = "CONFIRMED"))
         upsert(valid)
         enqueue(PendingChangeEntity(transactionId = entity.id, operation = "UPSERT"))
+        // A split purchase's other lines follow the retained anchor's status.
+        purchaseGroup(entity.id).filter { it.id != entity.id }.forEach { saveLocally(it.copy(status = "CONFIRMED"), fromGroup = true) }
         return entity.id
     }
 
     /** Deletes an existing row and queues deletion only if it was confirmed; missing IDs are ignored. */
     @androidx.room.Transaction
     suspend fun deleteLocally(id: Long) {
+        val group = anchorOf(id)?.let { purchaseRows(it).map { row -> row.id } } ?: listOf(id)
+        group.forEach { deleteRowLocally(it) }
+    }
+
+    suspend fun deleteRowLocally(id: Long) {
         val previous = byId(id) ?: return
         requireUnlinked(id)
         require(sharedPaymentLinks(id) == 0) { "Unlink this shared payment before deleting it." }

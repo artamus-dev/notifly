@@ -234,6 +234,16 @@ The amount someone owes you for their share of a purchase you paid for. Confirmi
 **Net personal spending**:
 The portion of a purchase you bear after confirmed refunds and other people's confirmed shares. It belongs to the period of the purchase.
 
+**Split purchase**:
+One real payment divided into lines that add up exactly to its amount. Its lines share a date, account and review status, so they confirm, discard and delete together.
+_Avoid_: Itemized transaction, sub-transaction
+
+**Allocation line**:
+One line of a split purchase, with its own amount, category and note.
+
+**Anchor line**:
+The line of a split purchase that keeps the original capture identity; it is the transaction that was split.
+
 **Spendable estimate**:
 An estimate of what the person can spend before their next payday: the confirmed balances of their spending accounts, less the due payments before that payday and any goal reserves they chose. Pending captures never count. It is an estimate, never a promise, and moves no money.
 _Avoid_: Safe to spend, available balance

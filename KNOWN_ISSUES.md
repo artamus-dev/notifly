@@ -44,6 +44,21 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 
 ## Open
 
+### KI-044: Split purchase lines are counted separately by a later count-based mission
+
+- **Status:** Open
+- **Severity:** Low
+- **Area:** ledger
+- **Affects:** Unreleased; purchases split into several lines
+- **Found:** 2026-12-19
+- **Tracking:** #208
+
+**Symptoms:** A count-based mission created after a purchase was split counts each line as a purchase. A purchase that already counts toward a count-based mission cannot be split, and a split purchase cannot be tagged to a mission.
+
+**Cause:** The split editor checks count-based missions when it saves; mission progress counts rows and does not know which rows form one purchase (`todoProgress`).
+
+**Workaround:** Merge the lines back into one with Edit split before creating the mission. CSV export also lists each line as its own row.
+
 ### KI-042: Self-hosted sync does not download server-side entries
 
 - **Status:** Open

@@ -2,8 +2,67 @@
   "formatVersion": 1,
   "database": {
     "version": 43,
-    "identityHash": "4a1c09a7c199047bcea320e57272d370",
+    "identityHash": "1131de02028f5c72ac0856d647d66672",
     "entities": [
+      {
+        "tableName": "purchase_lines",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`transactionId` INTEGER NOT NULL, `anchorId` INTEGER NOT NULL, PRIMARY KEY(`transactionId`), FOREIGN KEY(`transactionId`) REFERENCES `transactions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`anchorId`) REFERENCES `transactions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "transactionId",
+            "columnName": "transactionId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "anchorId",
+            "columnName": "anchorId",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "transactionId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_purchase_lines_anchorId",
+            "unique": false,
+            "columnNames": [
+              "anchorId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_purchase_lines_anchorId` ON `${TABLE_NAME}` (`anchorId`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "transactions",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "transactionId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          },
+          {
+            "table": "transactions",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "anchorId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
       {
         "tableName": "expected_incomes",
         "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `amountMinor` INTEGER NOT NULL, `onDay` INTEGER NOT NULL, `accountId` INTEGER)",
@@ -751,7 +810,7 @@
       },
       {
         "tableName": "allowed_apps",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`packageName` TEXT NOT NULL, `label` TEXT NOT NULL, `kind` TEXT NOT NULL, `listening` INTEGER NOT NULL, `capturedCount` INTEGER NOT NULL, `finance` INTEGER NOT NULL DEFAULT 0, `categoryId` INTEGER, `unverifiedMessagingSource` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`packageName`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`packageName` TEXT NOT NULL, `label` TEXT NOT NULL, `kind` TEXT NOT NULL, `listening` INTEGER NOT NULL, `capturedCount` INTEGER NOT NULL, `finance` INTEGER NOT NULL DEFAULT 0, `categoryId` INTEGER, PRIMARY KEY(`packageName`))",
         "fields": [
           {
             "fieldPath": "packageName",
@@ -794,13 +853,6 @@
             "fieldPath": "categoryId",
             "columnName": "categoryId",
             "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "unverifiedMessagingSource",
-            "columnName": "unverifiedMessagingSource",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -809,61 +861,6 @@
             "packageName"
           ]
         }
-      },
-      {
-        "tableName": "blocked_senders",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`packageName` TEXT NOT NULL, `normalizedLabel` TEXT NOT NULL, `senderLabel` TEXT NOT NULL, PRIMARY KEY(`packageName`, `normalizedLabel`), FOREIGN KEY(`packageName`) REFERENCES `allowed_apps`(`packageName`) ON UPDATE NO ACTION ON DELETE CASCADE )",
-        "fields": [
-          {
-            "fieldPath": "packageName",
-            "columnName": "packageName",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "normalizedLabel",
-            "columnName": "normalizedLabel",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "senderLabel",
-            "columnName": "senderLabel",
-            "affinity": "TEXT",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "packageName",
-            "normalizedLabel"
-          ]
-        },
-        "indices": [
-          {
-            "name": "index_blocked_senders_packageName",
-            "unique": false,
-            "columnNames": [
-              "packageName"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_blocked_senders_packageName` ON `${TABLE_NAME}` (`packageName`)"
-          }
-        ],
-        "foreignKeys": [
-          {
-            "table": "allowed_apps",
-            "onDelete": "CASCADE",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "packageName"
-            ],
-            "referencedColumns": [
-              "packageName"
-            ]
-          }
-        ]
       },
       {
         "tableName": "pending_changes",
@@ -2533,7 +2530,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '4a1c09a7c199047bcea320e57272d370')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '1131de02028f5c72ac0856d647d66672')"
     ]
   }
 }

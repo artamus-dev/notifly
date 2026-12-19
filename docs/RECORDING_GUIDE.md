@@ -520,19 +520,24 @@ eligible.
 
 ## Split a transaction
 
-Open an ordinary income or expense and choose **Split transaction**. Enter an
-amount above zero and below the original amount. Splitting reduces the original
-and creates a new row for that exact amount in one database transaction. Both
-retain their date, account, category and review status; the combined amount and
-confirmed balance remain unchanged. The new row opens in the editor and has no
-copied capture or reference identity. Cancelling writes nothing. A changed or
-already-split source must be reopened before another split.
+Open an ordinary income or expense and choose **Split transaction**. Divide the amount
+across 2 to 10 lines, each with its own amount, category and note. **Remaining** shows
+the exact amount still to allocate, and **Save split** stays disabled until it is zero.
+Cancelling writes nothing; saving is one database transaction. Every line keeps the
+original date, account, title and review status, so the combined amount and confirmed
+balance stay the same.
 
-Transfers, linked bill/debt records, explicit mission tags and transactions carrying
-identifiers cannot be split. Purchases contributing to a count-based mission are
-also protected, so one purchase cannot become two. Untagged spending-total missions
-keep the same combined amount. Edit or categorize the new row through the normal
-editor after splitting.
+The original transaction is the **anchor line**: it keeps its capture and reference
+identifiers, so a repeated notification for the full amount is still flagged as a duplicate.
+The other lines have no capture identity. Lines confirm, discard and delete together;
+changing the amount of one line outside the split editor is refused. Choose **Edit split**
+to resize lines, add or remove them, or merge back to one transaction.
+
+A refund or shared-expense IOU attaches to one line and is capped at that line's amount.
+Transfers, duplicates, transactions linked to a bill or debt, and transactions tagged to a
+mission cannot be split, and neither can a purchase that counts toward a count-based
+mission. A line with a refund or IOU link must be unlinked before its amount or
+category changes. Untagged spending-total missions keep the same combined amount.
 
 ## Mission transaction details
 
