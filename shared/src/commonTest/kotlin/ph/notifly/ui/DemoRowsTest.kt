@@ -9,9 +9,15 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import ph.notifly.domain.model.TransactionStatus
+import ph.notifly.domain.model.Transaction
+import ph.notifly.domain.model.SplitLine
+import ph.notifly.domain.repository.TransactionRepository
 import ph.notifly.domain.model.TransactionType
 
 class DemoRowsTest {
+    private suspend fun TransactionRepository.splitOff(row: Transaction, minor: Long) = allocate(listOf(row),
+        listOf(SplitLine(row.amountMinor - minor, row.category, row.categoryId, row.note, row.id), SplitLine(minor, row.category, row.categoryId, row.note)))
+
     @Test fun demoSplitRejectsLiveBillAndDebtLinksWithoutChangingRows() = runTest {
         val rows = demoRows(Random(7))
         val bills = DemoBills(rows)
@@ -21,16 +27,39 @@ class DemoRowsTest {
             bills.observePayments().first().mapNotNull { it.transactionId }
         assertTrue(linked.isNotEmpty())
         for (row in rows.filter { it.id in linked }) {
-            assertFailsWith<IllegalArgumentException> { transactions.split(row, 1) }
+            assertFailsWith<IllegalArgumentException> { transactions.splitOff(row, 1) }
             assertEquals(rows, transactions.observeAll().first())
         }
         val payment = bills.observePayments().first().first { it.transactionId != null }
         bills.unsettle(payment.id)
         val row = rows.first { it.id == payment.transactionId }
         if (row.id !in linkedToDebts(debts.observeDebts().first(), debts.observePayments().first())) {
-            transactions.split(row, 1)
+            transactions.splitOff(row, 1)
             assertEquals(rows.size + 1, transactions.observeAll().first().size)
         }
+    }
+    @Test fun demoSplitLinesShareStatusDeleteTogetherAndRestoreTogether() = runTest {
+        val rows = demoRows(Random(7))
+        val bills = DemoBills(rows)
+        val debts = DemoDebts(rows)
+        val transactions = DemoTransactions(rows, bills, debts)
+        val linked = linkedToDebts(debts.observeDebts().first(), debts.observePayments().first()) +
+            bills.observePayments().first().mapNotNull { it.transactionId }
+        val row = rows.first { it.id !in linked && it.type == TransactionType.EXPENSE && it.status == TransactionStatus.NEEDS_REVIEW &&
+            it.amountMinor >= 2 && it.identifiers.isNullOrEmpty() }
+        val ids = transactions.splitOff(row, 1)
+        // One status for every line, and amounts only change through the split editor.
+        transactions.upsert(transactions.byId(row.id)!!.copy(status = TransactionStatus.CONFIRMED))
+        assertEquals(listOf(TransactionStatus.CONFIRMED), ids.map { transactions.byId(it)!!.status }.distinct())
+        assertFailsWith<IllegalArgumentException> { transactions.upsert(transactions.byId(ids[1])!!.copy(amountMinor = 5)) }
+        val before = transactions.observeAll().first()
+        val undo = transactions.deleteRecoverably(listOf(transactions.byId(ids[1])!!))
+        assertTrue(ids.all { transactions.byId(it) == null })
+        undo()
+        assertEquals(ids, transactions.splitGroup(row.id).map { it.id })
+        assertEquals(before.toSet(), transactions.observeAll().first().toSet())
+        transactions.delete(ids[1])
+        assertTrue(ids.all { transactions.byId(it) == null })
     }
     @Test fun everySeedShowsReviewIncomeAndUniqueIds() {
         repeat(50) { seed ->

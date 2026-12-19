@@ -206,19 +206,43 @@ class DemoTransactions(initial: List<Transaction> = listOf(
             .take(limit)
     }
     override suspend fun byId(id: Long) = rows.value.find { it.id == id }
-    override suspend fun split(expected: Transaction, minor: Long): Long {
-        requireUnlinked(expected.id)
-        require(rows.value.firstOrNull { it.id == expected.id } == expected) { "Transaction changed. Reopen it before splitting." }
-        require(bills?.observePayments()?.first().orEmpty().none { it.transactionId == expected.id } &&
-            debts?.observePayments()?.first().orEmpty().none { it.transactionId == expected.id } &&
-            debts?.observeDebts()?.first().orEmpty().none { it.disbursementTransactionId == expected.id }) {
+    private var anchors = mapOf<Long, Long>()
+    override suspend fun splitGroup(id: Long): List<Transaction> {
+        val anchor = anchors[id] ?: return listOfNotNull(byId(id))
+        return rows.value.filter { anchors[it.id] == anchor }.sortedBy { if (it.id == anchor) -1L else it.id }
+    }
+    override suspend fun allocate(expected: List<Transaction>, lines: List<SplitLine>): List<Long> {
+        val anchor = requireNotNull(expected.firstOrNull()) { "Nothing to split." }
+        require(splitGroup(anchor.id) == expected) { "Transaction changed. Reopen it before splitting." }
+        expected.forEach { row -> row.splitBlocker()?.let { throw IllegalArgumentException(it) } }
+        splitLineError(expected.sumOf { it.amountMinor }, lines, if (expected.size > 1) 1 else 2)?.let { throw IllegalArgumentException(it) }
+        val kept = lines.mapNotNull { it.rowId }
+        require(lines.first().rowId == anchor.id && kept.distinct().size == kept.size && kept.all { id -> expected.any { it.id == id } }) {
+            "Reopen the whole purchase before splitting it."
+        }
+        expected.forEach { requireUnlinked(it.id) }
+        require(bills?.observePayments()?.first().orEmpty().none { p -> expected.any { it.id == p.transactionId } } &&
+            debts?.observePayments()?.first().orEmpty().none { p -> expected.any { it.id == p.transactionId } } &&
+            debts?.observeDebts()?.first().orEmpty().none { d -> expected.any { it.id == d.disbursementTransactionId } }) {
             "Linked bill or debt transactions cannot be split."
         }
-        val part = expected.splitPart(minor)
-        val id = maxOf(nextId, (rows.value.maxOfOrNull { it.id } ?: 0) + 1)
-        nextId = id + 1
-        rows.value = rows.value.map { if (it.id == expected.id) it.copy(amountMinor = it.amountMinor - minor) else it } + part.copy(id = id)
-        return id
+        val removed = expected.filter { it.id !in kept }.map { it.id }.toSet()
+        val edited = lines.mapNotNull { line -> expected.find { it.id == line.rowId }?.let { row ->
+            row.id to row.copy(amountMinor = line.amountMinor, category = line.category, categoryId = line.categoryId, note = line.note)
+        } }.toMap()
+        val added = mutableListOf<Transaction>()
+        val ids = lines.map { line ->
+            line.rowId ?: run {
+                val id = maxOf(nextId, (rows.value.maxOfOrNull { it.id } ?: 0) + 1)
+                nextId = id + 1
+                added += anchor.copy(id = id, amountMinor = line.amountMinor, category = line.category, categoryId = line.categoryId, note = line.note,
+                    captureId = null, identifiers = null, sourceApp = null, fromApp = null, toApp = null, createdAt = Clock.System.now())
+                id
+            }
+        }
+        rows.value = rows.value.filterNot { it.id in removed }.map { edited[it.id] ?: it } + added
+        anchors = anchors.filterValues { it != anchor.id } + if (ids.size > 1) ids.associateWith { anchor.id } else emptyMap()
+        return ids
     }
     override suspend fun resolveDuplicates(keepId: Long, candidateIds: Set<Long>): Long {
         val kept = requireNotNull(byId(keepId)) { "This group changed. Reopen it and choose again." }
@@ -251,6 +275,13 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         require(transaction.feeMinor >= 0 && transaction.amountMinor <= Long.MAX_VALUE - transaction.feeMinor)
         require(transaction.type == TransactionType.TRANSFER || transaction.feeMinor == 0L)
         val previous = byId(transaction.id)
+        val inSplit = previous != null && anchors[previous.id] != null
+        if (inSplit) {
+            require(previous!!.amountMinor == transaction.amountMinor && previous.type == transaction.type && previous.currency == transaction.currency) {
+                "Change the amounts of a split purchase with Edit split."
+            }
+            require(transaction.todoId == null && transaction.toAccountId == null) { "A split purchase can't be tagged to a mission or turned into a transfer." }
+        }
         if (previous != null && (previous.type != transaction.type || previous.status != transaction.status || previous.amountMinor != transaction.amountMinor || previous.currency != transaction.currency)) {
             requireUnlinked(transaction.id)
             requireNoSharedPayment(transaction.id)
@@ -264,22 +295,36 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         val matching = transaction.id == 0L && rows.value.any { transaction.hasDuplicateReference(it) }
         val status = if (matching) TransactionStatus.DUPLICATE
             else if (transaction.type == TransactionType.TRANSFER && transaction.status != TransactionStatus.DUPLICATE) TransactionStatus.CONFIRMED else transaction.status
-        rows.value = (rows.value.filterNot { it.id == id } + transaction.copy(id = id, status = status))
-            .sortedWith(compareByDescending<Transaction> { it.occurredAt }.thenByDescending { it.createdAt })
+        val saved = transaction.copy(id = id, status = status)
+        // Every line of a split purchase shares one status, date, account and title.
+        val siblings = if (inSplit) splitGroup(id).map { it.id }.filter { it != id }.toSet() else emptySet()
+        rows.value = (rows.value.filterNot { it.id == id }.map { row ->
+            if (row.id in siblings) row.copy(status = saved.status, occurredAt = saved.occurredAt, accountId = saved.accountId, title = saved.title) else row
+        } + saved).sortedWith(compareByDescending<Transaction> { it.occurredAt }.thenByDescending { it.createdAt })
         return id
     }
-    override suspend fun delete(id: Long) { requireUnlinked(id); requireNoSharedPayment(id); rows.value = rows.value.filterNot { it.id == id }; exclusions.value = exclusions.value.filterNot { it.transactionId == id } }
+    override suspend fun delete(id: Long) {
+        val ids = splitGroup(id).map { it.id }.toSet().ifEmpty { setOf(id) }
+        ids.forEach { requireUnlinked(it); requireNoSharedPayment(it) }
+        rows.value = rows.value.filterNot { it.id in ids }
+        exclusions.value = exclusions.value.filterNot { it.transactionId in ids }
+        anchors = anchors.filterKeys { it !in ids }
+    }
     override suspend fun deleteRecoverably(expected: List<Transaction>): suspend () -> Unit {
-        val selected = expected.distinctBy { it.id }
-        require(selected.all { it.id > 0 && rows.value.find { row -> row.id == it.id } == it }) {
+        val picked = expected.distinctBy { it.id }
+        require(picked.all { it.id > 0 && rows.value.find { row -> row.id == it.id } == it }) {
             "The selection changed. Select the transactions again."
         }
+        // Deleting one line of a split purchase deletes them all; Undo restores the whole purchase.
+        val selected = picked.flatMap { splitGroup(it.id) }.distinctBy { it.id }
         val ids = selected.map { it.id }.toSet()
+        val removedAnchors = anchors.filterKeys { it in ids }
         ids.forEach { requireUnlinked(it); requireNoSharedPayment(it) }
         val removedExclusions = exclusions.value.filter { it.transactionId in ids }
         exclusions.value = exclusions.value.filterNot { it.transactionId in ids }
         val groups = selected.associate { it.id to duplicateGroup(it, rows.value) }
         rows.value = rows.value.filterNot { it.id in ids }
+        anchors = anchors.filterKeys { it !in ids }
         var restored = false
         return {
             require(!restored) { "These transactions have already been restored." }
@@ -289,6 +334,7 @@ class DemoTransactions(initial: List<Transaction> = listOf(
             }) { "Couldn't restore transactions because related data changed. Review the transactions and try again." }
             rows.value = (current + selected).sortedWith(compareByDescending<Transaction> { it.occurredAt }.thenByDescending { it.createdAt })
             exclusions.value += removedExclusions
+            anchors += removedAnchors
             restored = true
         }
     }
