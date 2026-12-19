@@ -2,8 +2,12 @@ package ph.notifly.domain.model
 
 const val MAX_SPLIT_LINES = 10
 
-/** One allocation line of a split purchase; date, account, title and review status stay shared by every line. */
-data class SplitLine(val amountMinor: Long, val category: String, val categoryId: Long?, val note: String)
+/**
+ * One allocation line of a split purchase; date, account, title and review status stay shared by every line.
+ * [rowId] names the stored row this line continues, so removing or reordering lines never moves values between rows;
+ * null adds a new row. The first line always continues the anchor.
+ */
+data class SplitLine(val amountMinor: Long, val category: String, val categoryId: Long?, val note: String, val rowId: Long? = null)
 
 /** Why [this] can't be allocated, or null for an ordinary income or expense. Capture identifiers are allowed: the anchor line keeps them. */
 fun Transaction.splitBlocker(): String? = when {

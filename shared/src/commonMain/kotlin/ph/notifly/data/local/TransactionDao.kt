@@ -326,27 +326,29 @@ interface TransactionDao : ReconciliationQueries {
             counting.any { val progress = todoProgress(it, listOf(row), categories, day, zone); progress.counted.isNotEmpty() || progress.pending.isNotEmpty() }
         }) { "This purchase contributes to a count-based mission and cannot be split." }
 
-        val changed = current.zip(lines).filter { (row, line) ->
+        val kept = lines.mapNotNull { it.rowId }
+        require(lines.first().rowId == anchor.id && kept.distinct().size == kept.size && kept.all { id -> current.any { it.id == id } }) {
+            "Reopen the whole purchase before splitting it."
+        }
+        val edits = lines.mapNotNull { line -> current.find { it.id == line.rowId }?.let { it to line } }.filter { (row, line) ->
             row.amountMinor != line.amountMinor || row.category != line.category || row.categoryId != line.categoryId || row.note != line.note
         }
-        (changed.map { it.first } + current.drop(lines.size)).forEach { requireUnlinked(it.id) }
-        val ids = mutableListOf<Long>()
-        current.zip(lines).forEach { (row, line) ->
-            val edited = row.copy(amountMinor = line.amountMinor, category = line.category, categoryId = line.categoryId, note = line.note)
-            if (edited != row) saveLocally(edited, fromGroup = true)
-            ids += row.id
+        val removed = current.filter { it.id !in kept }
+        (edits.map { it.first } + removed).forEach { requireUnlinked(it.id) }
+        edits.forEach { (row, line) ->
+            saveLocally(row.copy(amountMinor = line.amountMinor, category = line.category, categoryId = line.categoryId, note = line.note), fromGroup = true)
         }
-        current.drop(lines.size).forEach { deleteRowLocally(it.id) }
+        removed.forEach { deleteRowLocally(it.id) }
         val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
-        lines.drop(current.size).forEach { line ->
-            val part = current.first().copy(id = 0, amountMinor = line.amountMinor, category = line.category, categoryId = line.categoryId,
-                note = line.note, captureId = null, identifiers = null, sourceApp = null, fromApp = null, toApp = null,
-                createdAtMillis = now, revision = 0)
-            // Validate as an edit of the anchor so references it inherited while archived stay allowed.
-            val child = validated(part.copy(id = anchor.id)).copy(id = 0)
-            val id = upsert(child)
-            if (child.status == "CONFIRMED") enqueue(PendingChangeEntity(transactionId = id, operation = "UPSERT"))
-            ids += id
+        val ids = lines.map { line ->
+            line.rowId ?: run {
+                val part = current.first().copy(id = 0, amountMinor = line.amountMinor, category = line.category, categoryId = line.categoryId,
+                    note = line.note, captureId = null, identifiers = null, sourceApp = null, fromApp = null, toApp = null,
+                    createdAtMillis = now, revision = 0)
+                // Validate as an edit of the anchor so references it inherited while archived stay allowed.
+                val child = validated(part.copy(id = anchor.id)).copy(id = 0)
+                upsert(child).also { id -> if (child.status == "CONFIRMED") enqueue(PendingChangeEntity(transactionId = id, operation = "UPSERT")) }
+            }
         }
         clearPurchaseLines(anchor.id)
         if (ids.size > 1) insertPurchaseLines(ids.map { PurchaseLineEntity(it, anchor.id) })
@@ -487,10 +489,11 @@ interface TransactionDao : ReconciliationQueries {
         }
         if (valid.status == "CONFIRMED") enqueue(PendingChangeEntity(transactionId = id, operation = "UPSERT"))
         else if (previous?.status == "CONFIRMED") enqueue(PendingChangeEntity(transactionId = id, operation = "DELETE"))
-        // Every line of a split purchase shares one status, date and account.
-        if (inSplit && (previous!!.status != valid.status || previous.occurredAtMillis != valid.occurredAtMillis || previous.accountId != valid.accountId)) {
+        // Every line of a split purchase shares one status, date, account and title.
+        if (inSplit && (previous!!.status != valid.status || previous.occurredAtMillis != valid.occurredAtMillis ||
+                previous.accountId != valid.accountId || previous.title != valid.title)) {
             purchaseGroup(id).filter { it.id != id }.forEach {
-                saveLocally(it.copy(status = valid.status, occurredAtMillis = valid.occurredAtMillis, accountId = valid.accountId), fromGroup = true)
+                saveLocally(it.copy(status = valid.status, occurredAtMillis = valid.occurredAtMillis, accountId = valid.accountId, title = valid.title), fromGroup = true)
             }
         }
         return id

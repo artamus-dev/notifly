@@ -216,24 +216,29 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         require(splitGroup(anchor.id) == expected) { "Transaction changed. Reopen it before splitting." }
         expected.forEach { row -> row.splitBlocker()?.let { throw IllegalArgumentException(it) } }
         splitLineError(expected.sumOf { it.amountMinor }, lines, if (expected.size > 1) 1 else 2)?.let { throw IllegalArgumentException(it) }
+        val kept = lines.mapNotNull { it.rowId }
+        require(lines.first().rowId == anchor.id && kept.distinct().size == kept.size && kept.all { id -> expected.any { it.id == id } }) {
+            "Reopen the whole purchase before splitting it."
+        }
         expected.forEach { requireUnlinked(it.id) }
         require(bills?.observePayments()?.first().orEmpty().none { p -> expected.any { it.id == p.transactionId } } &&
             debts?.observePayments()?.first().orEmpty().none { p -> expected.any { it.id == p.transactionId } } &&
             debts?.observeDebts()?.first().orEmpty().none { d -> expected.any { it.id == d.disbursementTransactionId } }) {
             "Linked bill or debt transactions cannot be split."
         }
-        val ids = mutableListOf<Long>()
-        val removed = expected.drop(lines.size).map { it.id }.toSet()
-        val edited = expected.zip(lines).associate { (row, line) ->
-            ids += row.id
+        val removed = expected.filter { it.id !in kept }.map { it.id }.toSet()
+        val edited = lines.mapNotNull { line -> expected.find { it.id == line.rowId }?.let { row ->
             row.id to row.copy(amountMinor = line.amountMinor, category = line.category, categoryId = line.categoryId, note = line.note)
-        }
-        val added = lines.drop(expected.size).map { line ->
-            val id = maxOf(nextId, (rows.value.maxOfOrNull { it.id } ?: 0) + 1)
-            nextId = id + 1
-            ids += id
-            anchor.copy(id = id, amountMinor = line.amountMinor, category = line.category, categoryId = line.categoryId, note = line.note,
-                captureId = null, identifiers = null, sourceApp = null, fromApp = null, toApp = null, createdAt = Clock.System.now())
+        } }.toMap()
+        val added = mutableListOf<Transaction>()
+        val ids = lines.map { line ->
+            line.rowId ?: run {
+                val id = maxOf(nextId, (rows.value.maxOfOrNull { it.id } ?: 0) + 1)
+                nextId = id + 1
+                added += anchor.copy(id = id, amountMinor = line.amountMinor, category = line.category, categoryId = line.categoryId, note = line.note,
+                    captureId = null, identifiers = null, sourceApp = null, fromApp = null, toApp = null, createdAt = Clock.System.now())
+                id
+            }
         }
         rows.value = rows.value.filterNot { it.id in removed }.map { edited[it.id] ?: it } + added
         anchors = anchors.filterValues { it != anchor.id } + if (ids.size > 1) ids.associateWith { anchor.id } else emptyMap()

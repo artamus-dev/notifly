@@ -36,6 +36,8 @@ internal fun SplitEditorSheet(rows: List<Transaction>, categories: List<Category
     val resplit = rows.size > 1
     var amounts by rememberSaveable { mutableStateOf(if (resplit) rows.map { amountText(it.amountMinor) } else listOf(amountText(total), "")) }
     var names by rememberSaveable { mutableStateOf(if (resplit) rows.map { it.category } else listOf(anchor.category, anchor.category)) }
+    // 0 marks a line that adds a new row; every other value is the stored row the line continues.
+    var rowIds by rememberSaveable { mutableStateOf(if (resplit) rows.map { it.id } else listOf(anchor.id, 0L)) }
     var notes by rememberSaveable { mutableStateOf(if (resplit) rows.map { it.note } else listOf(anchor.note, "")) }
     val choices = categories.filter { !it.archived && it.type == anchor.type }
     val byName = choices.associateBy { it.name }
@@ -44,7 +46,7 @@ internal fun SplitEditorSheet(rows: List<Transaction>, categories: List<Category
         ?: anchor.categoryId.takeIf { anchor.category == names[index] }
     val parsed = amounts.map(::parseAmountMinor)
     val remaining = splitRemaining(total, parsed)
-    val lines = names.indices.map { SplitLine(parsed[it] ?: 0L, names[it], categoryId(it), notes[it]) }
+    val lines = names.indices.map { SplitLine(parsed[it] ?: 0L, names[it], categoryId(it), notes[it], rowIds[it].takeIf { id -> id > 0 }) }
     val minimum = if (resplit) 1 else 2
     val problem = if (parsed.any { it == null }) "Enter every amount." else splitLineError(total, lines, minimum)
     val parentNames = choices.associate { it.id to it.name }
@@ -68,6 +70,7 @@ internal fun SplitEditorSheet(rows: List<Transaction>, categories: List<Category
                         if (index > 0 && lines.size > minimum) TextButton(onClick = {
                             amounts = amounts.filterIndexed { i, _ -> i != index }
                             names = names.filterIndexed { i, _ -> i != index }
+                            rowIds = rowIds.filterIndexed { i, _ -> i != index }
                             notes = notes.filterIndexed { i, _ -> i != index }
                         }) { Text("Remove") }
                     }
@@ -83,7 +86,7 @@ internal fun SplitEditorSheet(rows: List<Transaction>, categories: List<Category
                 }
             }
             OutlinedButton(enabled = lines.size < MAX_SPLIT_LINES && !saving, onClick = {
-                amounts = amounts + ""; names = names + anchor.category; notes = notes + ""
+                amounts = amounts + ""; names = names + anchor.category; notes = notes + ""; rowIds = rowIds + 0L
             }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Add line") }
             val summary = when {
                 remaining == null -> "Remaining: enter every amount"

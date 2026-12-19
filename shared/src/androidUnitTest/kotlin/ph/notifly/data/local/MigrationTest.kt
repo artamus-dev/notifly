@@ -20,6 +20,37 @@ import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 class MigrationTest {
+    @Test fun upgradeFrom42KeepsTransactionsAndAddsPurchaseLinesThatFollowDeletes() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-42-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/42.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO accounts(id,name,nameKey,type,freeTransfer,balanceMinor,balanceAsOfMillis,archived,preferencesImported,excludedFromBalance) VALUES (1,'[TEST] Wallet','[test] wallet','WALLET',0,0,0,0,0,0)")
+            sqlite.execSQL("INSERT INTO transactions(id,title,amountMinor,currency,type,status,category,occurredAtMillis,createdAtMillis,note,accountId,revision) VALUES (7,'[TEST] Purchase',500,'PHP','EXPENSE','NEEDS_REVIEW','Food',100,100,'',1,1)")
+            sqlite.version = 42
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val dao = db.transactionDao()
+            assertEquals(500L, dao.byId(7)!!.amountMinor)
+            assertNull(dao.anchorOf(7))
+            assertEquals(listOf(7L), dao.purchaseGroup(7).map { it.id })
+            val second = dao.upsert(dao.byId(7)!!.copy(id = 0, title = "[TEST] Line"))
+            dao.insertPurchaseLines(listOf(PurchaseLineEntity(7, 7), PurchaseLineEntity(second, 7)))
+            assertEquals(listOf(7L, second), dao.purchaseGroup(second).map { it.id })
+            dao.delete(7)
+            assertNull(dao.anchorOf(second))
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
     @Test fun upgradeFrom41KeepsTransactionsAndAddsEmptySpendableTables() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-41-${System.nanoTime()}.db"

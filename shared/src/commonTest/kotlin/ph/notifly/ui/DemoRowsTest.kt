@@ -16,7 +16,7 @@ import ph.notifly.domain.model.TransactionType
 
 class DemoRowsTest {
     private suspend fun TransactionRepository.splitOff(row: Transaction, minor: Long) = allocate(listOf(row),
-        listOf(SplitLine(row.amountMinor - minor, row.category, row.categoryId, row.note), SplitLine(minor, row.category, row.categoryId, row.note)))
+        listOf(SplitLine(row.amountMinor - minor, row.category, row.categoryId, row.note, row.id), SplitLine(minor, row.category, row.categoryId, row.note)))
 
     @Test fun demoSplitRejectsLiveBillAndDebtLinksWithoutChangingRows() = runTest {
         val rows = demoRows(Random(7))

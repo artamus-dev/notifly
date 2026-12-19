@@ -89,14 +89,15 @@ class SplitTransactionTest {
         } finally { h.close() }
     }
 
-    private fun line(of: Transaction, amount: Long) = SplitLine(amount, of.category, of.categoryId, of.note)
+    private fun line(of: Transaction, amount: Long, rowId: Long? = null) = SplitLine(amount, of.category, of.categoryId, of.note, rowId)
 
     private suspend fun LedgerHarness.split(original: Transaction, minor: Long): Long =
-        transactions.allocate(listOf(original), listOf(line(original, original.amountMinor - minor), line(original, minor))).last()
+        transactions.allocate(listOf(original), listOf(line(original, original.amountMinor - minor, original.id), line(original, minor))).last()
 
+    /** Line N continues stored row N; lines beyond the stored rows add rows. */
     private suspend fun LedgerHarness.resplit(id: Long, vararg amounts: Long): List<Long> {
         val group = transactions.splitGroup(id)
-        return transactions.allocate(group, amounts.map { line(group.first(), it) })
+        return transactions.allocate(group, amounts.mapIndexed { i, amount -> line(group.first(), amount, group.getOrNull(i)?.id) })
     }
 
     private fun harness() = LedgerHarness(Room.inMemoryDatabaseBuilder<AppDatabase>(ApplicationProvider.getApplicationContext())
@@ -289,6 +290,29 @@ class SplitTransactionTest {
             assertEquals(listOf(TransactionStatus.CONFIRMED), ids.map { h.transactions.byId(it)!!.status }.distinct())
             assertNull(h.transactions.byId(again))
             assertFailsWith<IllegalArgumentException> { h.transactions.upsert(h.transactions.byId(ids.last())!!.copy(todoId = 1)) }
+        } finally { h.close() }
+    }
+
+    @Test fun removingAMiddleLineKeepsAnotherLinesRefundAndTheAnchorTitleFollowsToEveryLine() = runTest {
+        val h = harness()
+        try {
+            h.seed()
+            val original = source(h)
+            val ids = h.resplit(original.id, 6_000, 2_000, 2_000)
+            val credit = h.transactions.upsert(Transaction(title = "[TEST] Refund", amountMinor = 500, type = TransactionType.INCOME,
+                status = TransactionStatus.CONFIRMED, category = "Other", occurredAt = Clock.System.now(), sourceApp = null, captureId = null, accountId = 1))
+            h.transactions.linkPurchaseRefund(ids[2], credit, 500, 0)
+            val group = h.transactions.splitGroup(original.id)
+            // Dropping the unlinked middle line must not touch the refunded line, even though it moves up one position.
+            h.transactions.allocate(group, listOf(line(group[0], 8_000, ids[0]), line(group[2], 2_000, ids[2])))
+            assertNull(h.transactions.byId(ids[1]))
+            assertEquals(listOf(8_000L, 2_000L), h.transactions.splitGroup(original.id).map { it.amountMinor })
+            val anchor = h.transactions.byId(original.id)!!
+            h.transactions.upsert(anchor.copy(title = "[TEST] Renamed"))
+            assertEquals(listOf("[TEST] Renamed"), h.transactions.splitGroup(original.id).map { it.title }.distinct())
+            val now = h.transactions.splitGroup(original.id)
+            assertFailsWith<IllegalArgumentException> { h.transactions.allocate(now, listOf(line(now[0], 7_000, ids[0]), line(now[1], 3_000, ids[2]))) }
+            assertFailsWith<IllegalArgumentException> { h.transactions.allocate(now, listOf(line(now[0], 8_000, ids[2]), line(now[1], 2_000, ids[0]))) }
         } finally { h.close() }
     }
 }
