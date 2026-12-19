@@ -881,6 +881,7 @@ class TransactionsModel(private val repository: TransactionRepository, private v
         val unmatched = view.unmatchedChoices(state.value)
         filter(restored)
         search(view.query)
+        reviewFilter(ReviewFilter.ALL)
         if (unmatched > 0) work {
             mutableEvents.emit(UiEvent.Message("“${view.name}” opened. ${if (unmatched == 1) "1 saved choice matches" else "$unmatched saved choices match"} no transactions."))
         }

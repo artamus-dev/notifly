@@ -37,6 +37,10 @@ class SavedLedgerViewsTest {
         val custom = LocalDate(2026, 1, 2)..LocalDate(2026, 1, 9)
         assertEquals(custom, filters.copy(dates = custom).toSavedView("2", "Jan", "", today).toFilters(LocalDate(2027, 1, 1), false).dates)
         assertEquals(true, saved.toFilters(today, true).hideRewards)
+        val ambiguous = LocalDate(2026, 3, 7)
+        val sevenDays = datePresets(ambiguous).first { it.key == "last7" }.range
+        assertEquals(datePresets(ambiguous).first { it.key == "thisMonth" }.range, sevenDays)
+        assertEquals("range:2026-03-01..2026-03-07", filters.copy(dates = sevenDays).toSavedView("4", "Week", "", ambiguous).date)
         assertNull(filters.copy(dates = null).toSavedView("3", "Any", "", today).toFilters(today, false).dates)
         assertFailsWith<IllegalArgumentException> { saved.copy(date = "preset:retired").toFilters(today, false) }
     }

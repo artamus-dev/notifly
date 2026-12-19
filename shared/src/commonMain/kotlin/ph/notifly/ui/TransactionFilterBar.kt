@@ -83,11 +83,15 @@ internal fun datePresets(today: LocalDate): List<DatePreset> {
     )
 }
 
-/** A preset range is saved by name so reopening it later means the same period relative to that day; other ranges keep their dates. */
+/**
+ * A range that exactly one preset produces today is saved by name, so reopening it later means the same period relative to that day.
+ * Other ranges, and ranges several presets produce (on the 7th, "This month" equals "Last 7 days"), keep their dates because
+ * the chosen preset cannot be known.
+ */
 internal fun TransactionFilters.toSavedView(id: String, name: String, query: String, today: LocalDate) = SavedLedgerView(
     id = id, name = name, needsReview = needsReview, types = types, accountIds = accountIds,
     categories = categories, sourceApps = sourceApps, query = query.trim(),
-    date = dates?.let { range -> datePresets(today).firstOrNull { it.range == range }?.let { "preset:${it.key}" }
+    date = dates?.let { range -> datePresets(today).filter { it.range == range }.singleOrNull()?.let { "preset:${it.key}" }
         ?: "range:${range.start}..${range.endInclusive}" }.orEmpty())
 
 /**
