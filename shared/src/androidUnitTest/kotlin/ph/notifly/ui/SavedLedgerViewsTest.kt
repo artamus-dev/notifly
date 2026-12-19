@@ -31,13 +31,14 @@ class SavedLedgerViewsTest {
         val saved = filters.toSavedView("1", "Food", " latte ", today)
         assertEquals("preset:last30", saved.date)
         assertEquals("latte", saved.query)
-        assertEquals(filters, saved.toFilters(today))
-        val later = saved.toFilters(LocalDate(2026, 4, 2))
+        assertEquals(filters, saved.toFilters(today, false))
+        val later = saved.toFilters(LocalDate(2026, 4, 2), false)
         assertEquals(LocalDate(2026, 3, 4)..LocalDate(2026, 4, 2), later.dates)
         val custom = LocalDate(2026, 1, 2)..LocalDate(2026, 1, 9)
-        assertEquals(custom, filters.copy(dates = custom).toSavedView("2", "Jan", "", today).toFilters(LocalDate(2027, 1, 1)).dates)
-        assertNull(filters.copy(dates = null).toSavedView("3", "Any", "", today).toFilters(today).dates)
-        assertFailsWith<IllegalArgumentException> { saved.copy(date = "preset:retired").toFilters(today) }
+        assertEquals(custom, filters.copy(dates = custom).toSavedView("2", "Jan", "", today).toFilters(LocalDate(2027, 1, 1), false).dates)
+        assertEquals(true, saved.toFilters(today, true).hideRewards)
+        assertNull(filters.copy(dates = null).toSavedView("3", "Any", "", today).toFilters(today, false).dates)
+        assertFailsWith<IllegalArgumentException> { saved.copy(date = "preset:retired").toFilters(today, false) }
     }
 
     @Test fun reopeningAViewWithMissingChoicesKeepsThemAndSaysSo() = runTest {

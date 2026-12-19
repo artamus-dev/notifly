@@ -85,7 +85,6 @@ data class SavedLedgerView(
     val id: String,
     val name: String,
     val needsReview: Boolean = false,
-    val hideRewards: Boolean = false,
     val types: Set<TransactionType> = emptySet(),
     val accountIds: Set<Long> = emptySet(),
     val categories: Set<String> = emptySet(),
@@ -117,14 +116,14 @@ private fun String.decodeRecentEntry(): RecentManualEntry? = runCatching {
         decodeEntryString(p[3])!!, p[4].toLongOrNull(), p[5].toLongOrNull(), p[6].toLongOrNull())
 }.getOrNull()
 
-private fun SavedLedgerView.encode() = listOf(id, name.entryEncoded(), if (needsReview) "1" else "0", if (hideRewards) "1" else "0",
+private fun SavedLedgerView.encode() = listOf(id, name.entryEncoded(), if (needsReview) "1" else "0",
     types.joinToString(",") { it.name }, accountIds.joinToString(","), categories.joinToString(",") { it.entryEncoded() },
     sourceApps.joinToString(",") { it?.entryEncoded() ?: NO_APP }, date.entryEncoded(), query.entryEncoded()).joinToString(":")
 private fun String.decodeSavedView(): SavedLedgerView? = runCatching {
     val p = split(':')
-    require(p.size == 10 && p[0].isNotEmpty())
+    require(p.size == 9 && p[0].isNotEmpty())
     fun list(text: String) = text.split(',').filter(String::isNotEmpty)
-    val date = decodeEntryString(p[8])!!
+    val date = decodeEntryString(p[7])!!
     when {
         date.isEmpty() -> Unit
         date.startsWith("preset:") -> require(date.length > 7)
@@ -133,10 +132,10 @@ private fun String.decodeSavedView(): SavedLedgerView? = runCatching {
         }
         else -> error("Unknown date")
     }
-    SavedLedgerView(p[0], decodeEntryString(p[1])!!.trim().also { require(it.isNotEmpty()) }, p[2] == "1", p[3] == "1",
-        list(p[4]).map(TransactionType::valueOf).toSet(), list(p[5]).map(String::toLong).toSet(),
-        list(p[6]).map { decodeEntryString(it)!! }.toSet(), list(p[7]).map { if (it == NO_APP) null else decodeEntryString(it)!! }.toSet(),
-        date, decodeEntryString(p[9])!!)
+    SavedLedgerView(p[0], decodeEntryString(p[1])!!.trim().also { require(it.isNotEmpty()) }, p[2] == "1",
+        list(p[3]).map(TransactionType::valueOf).toSet(), list(p[4]).map(String::toLong).toSet(),
+        list(p[5]).map { decodeEntryString(it)!! }.toSet(), list(p[6]).map { if (it == NO_APP) null else decodeEntryString(it)!! }.toSet(),
+        date, decodeEntryString(p[8])!!)
 }.getOrNull()
 
 private fun List<SavedLedgerView>.requireUniqueName(name: String, ownId: String?) {
@@ -222,8 +221,12 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     private fun readSavedViews(prefs: Preferences) = prefs[savedViewsKey].orEmpty().split('|')
         .mapNotNull(String::decodeSavedView).take(MAX_SAVED_VIEWS)
     val savedLedgerViews = data.map(::readSavedViews).distinctUntilChanged()
+    /** Rows this version cannot read (for example from a newer app) are written back untouched. */
     private suspend fun editSavedViews(change: (List<SavedLedgerView>) -> List<SavedLedgerView>) {
-        store.edit { prefs -> prefs[savedViewsKey] = change(readSavedViews(prefs)).joinToString("|") { it.encode() } }
+        store.edit { prefs ->
+            val unreadable = prefs[savedViewsKey].orEmpty().split('|').filter { it.isNotEmpty() && it.decodeSavedView() == null }
+            prefs[savedViewsKey] = (change(readSavedViews(prefs)).map { it.encode() } + unreadable).joinToString("|")
+        }
     }
     suspend fun saveLedgerView(view: SavedLedgerView) = editSavedViews { it.withSavedView(view) }
     suspend fun renameLedgerView(id: String, name: String) = editSavedViews { it.withRenamedView(id, name) }

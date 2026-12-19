@@ -860,7 +860,7 @@ class TransactionsModel(private val repository: TransactionRepository, private v
     private fun today() = Clock.System.now().toLocalDateTime(zone).date
     fun saveView(name: String) = work {
         val s = state.value
-        require(s.filters != TransactionFilters() || s.query.isNotBlank()) { "Set a filter or search before saving a view." }
+        require(s.filters.copy(hideRewards = false) != TransactionFilters() || s.query.isNotBlank()) { "Set a filter or search before saving a view." }
         val view = s.filters.toSavedView("${Clock.System.now().toEpochMilliseconds()}-${kotlin.random.Random.nextLong().toULong()}",
             name.trim(), s.query, today())
         if (preferences != null) preferences.saveLedgerView(view) else sessionViews.value = sessionViews.value.withSavedView(view)
@@ -874,7 +874,7 @@ class TransactionsModel(private val repository: TransactionRepository, private v
     }
     /** Restores the view's filters and search exactly as saved; choices that no longer match anything are reported, never dropped. */
     fun openView(view: SavedLedgerView): Boolean {
-        val restored = try { view.toFilters(today()) } catch (e: IllegalArgumentException) {
+        val restored = try { view.toFilters(today(), state.value.filters.hideRewards) } catch (e: IllegalArgumentException) {
             work { mutableEvents.emit(UiEvent.Message(e.message ?: "This view can't be opened.")) }
             return false
         }

@@ -85,13 +85,16 @@ internal fun datePresets(today: LocalDate): List<DatePreset> {
 
 /** A preset range is saved by name so reopening it later means the same period relative to that day; other ranges keep their dates. */
 internal fun TransactionFilters.toSavedView(id: String, name: String, query: String, today: LocalDate) = SavedLedgerView(
-    id = id, name = name, needsReview = needsReview, hideRewards = hideRewards, types = types, accountIds = accountIds,
+    id = id, name = name, needsReview = needsReview, types = types, accountIds = accountIds,
     categories = categories, sourceApps = sourceApps, query = query.trim(),
     date = dates?.let { range -> datePresets(today).firstOrNull { it.range == range }?.let { "preset:${it.key}" }
         ?: "range:${range.start}..${range.endInclusive}" }.orEmpty())
 
-/** Throws [IllegalArgumentException] when the view names a date preset this version no longer has. */
-internal fun SavedLedgerView.toFilters(today: LocalDate) = TransactionFilters(needsReview, types, accountIds, categories, sourceApps,
+/**
+ * Hide interest & cashback is an app-wide setting, so a view neither stores nor changes it; [hideRewards] carries the current one.
+ * Throws [IllegalArgumentException] when the view names a date preset this version no longer has.
+ */
+internal fun SavedLedgerView.toFilters(today: LocalDate, hideRewards: Boolean) = TransactionFilters(needsReview, types, accountIds, categories, sourceApps,
     when {
         date.startsWith("preset:") -> requireNotNull(datePresets(today).firstOrNull { it.key == date.removePrefix("preset:") }?.range) {
             "This view uses a date range that is no longer available. Edit it from Filters."
@@ -161,7 +164,7 @@ internal fun TransactionFiltersBar(s: TransactionsState, appLabels: Map<String, 
             }
         }
         FilterSheet.VIEWS -> if (views != null) FoldAwareBottomSheet(onDismissRequest = dismiss) {
-            val canSave = (f != TransactionFilters() || s.query.isNotBlank()) && views.views.size < MAX_SAVED_VIEWS
+            val canSave = (f.copy(hideRewards = false) != TransactionFilters() || s.query.isNotBlank()) && views.views.size < MAX_SAVED_VIEWS
             val today = remember { today() }
             Row(Modifier.fillMaxWidth().padding(start = Space.xxl, end = Space.md), verticalAlignment = Alignment.CenterVertically) {
                 Text("Saved views", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
@@ -176,7 +179,7 @@ internal fun TransactionFiltersBar(s: TransactionsState, appLabels: Map<String, 
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             LazyColumn(Modifier.padding(bottom = Space.xxl)) {
                 items(views.views, key = { it.id }) { view ->
-                    val restored = runCatching { view.toFilters(today) }.getOrNull()
+                    val restored = runCatching { view.toFilters(today, f.hideRewards) }.getOrNull()
                     val unmatched = view.unmatchedChoices(s)
                     val parts = listOfNotNull(
                         view.query.takeIf(String::isNotBlank)?.let { "“$it”" },
@@ -186,7 +189,6 @@ internal fun TransactionFiltersBar(s: TransactionsState, appLabels: Map<String, 
                         summary(view.accountIds, "", "accounts", accountName).takeIf(String::isNotEmpty),
                         summary(view.categories, "", "categories") { it }.takeIf(String::isNotEmpty),
                         summary(view.sourceApps, "", "apps") { appLabel(it, appLabels) }.takeIf(String::isNotEmpty),
-                        "Hides interest & cashback".takeIf { view.hideRewards },
                     )
                     ListItem(
                         headlineContent = { Text(view.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -229,7 +231,7 @@ internal fun TransactionFiltersBar(s: TransactionsState, appLabels: Map<String, 
     }
     deleting?.let { id ->
         val view = views?.views?.find { it.id == id }
-        if (view == null) deleting = null else AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete saved view?") },
+        if (view == null) LaunchedEffect(Unit) { deleting = null } else AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete saved view?") },
             text = { Text("“${view.name}” is removed. Your transactions are not affected.") },
             confirmButton = { TextButton(onClick = { deleting = null; views?.delete(id) }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } })

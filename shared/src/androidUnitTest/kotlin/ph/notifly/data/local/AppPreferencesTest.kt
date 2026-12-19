@@ -127,6 +127,11 @@ class AppPreferencesTest {
             it[key] = "bad:row|" + it[key] + "|x:Zm9v:0:0:NOPE::::::"
         } }
         assertEquals(listOf("Good"), preferences.savedLedgerViews.first().map { it.name })
+        preferences.saveLedgerView(SavedLedgerView("two", "Second"))
+        val kept = store.data.first()[stringPreferencesKey("saved_ledger_views")]!!.split('|')
+        assertEquals(true, "bad:row" in kept)
+        assertEquals(true, "x:Zm9v:0:0:NOPE::::::" in kept)
+        assertEquals(listOf("Good", "Second"), preferences.savedLedgerViews.first().map { it.name })
     }
 
     private fun failingStore(error: Throwable) = object : DataStore<Preferences> {
