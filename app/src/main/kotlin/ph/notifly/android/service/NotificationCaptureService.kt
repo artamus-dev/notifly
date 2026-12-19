@@ -1,5 +1,6 @@
 package ph.notifly.android.service
 
+import android.app.Notification
 import android.content.ComponentName
 import androidx.core.app.NotificationCompat
 import android.service.notification.NotificationListenerService
@@ -89,14 +90,13 @@ class NotificationCaptureService : NotificationListenerService() {
                     extras = emptyMap(),
                 )
             },
-            readSenderLabels = {
-                val style = postedNotification?.let { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(it) }
-                style?.messages.orEmpty().mapNotNull { message ->
-                    val sender = message.person?.name ?: message.sender
-                    sender?.toString()
-                }
-            },
+            readSenderLabels = { postedNotification.messagingSenderLabels() },
         )
     }
 
+}
+
+internal fun Notification?.messagingSenderLabels(): List<String> {
+    val style = this?.let { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(it) }
+    return style?.messages.orEmpty().mapNotNull { message -> (message.person?.name ?: message.sender)?.toString() }
 }

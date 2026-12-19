@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -24,7 +25,7 @@ import org.jetbrains.compose.resources.painterResource
 import ph.notifly.domain.model.*
 import ph.notifly.ui.theme.Space
 
-internal data class ReviewQueueItem(val id: Long, val title: String, val subtitle: String)
+internal data class ReviewQueueItem(val id: Long, val title: String, val subtitle: String, val sourceApp: String? = null)
 
 /** Shares the transaction list's contextual selection pattern across non-transaction review rows. */
 @Composable
@@ -33,6 +34,7 @@ internal fun ReviewQueue(rows: List<ReviewQueueItem>, busy: Boolean, intro: Stri
     actions: @Composable RowScope.(Set<Long>, () -> Unit) -> Unit) {
     var selected by rememberSaveable(stateSaver = IdSetSaver) { mutableStateOf<Set<Long>>(emptySet()) }
     val locked = LocalAppLocked.current
+    val unverifiedPackages = LocalUnverifiedMessagingPackages.current
     LaunchedEffect(rows) { selected = selected.intersect(rows.map { it.id }.toSet()) }
     LaunchedEffect(locked) { if (locked) selected = emptySet() }
     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = selected.isNotEmpty(),
@@ -66,14 +68,21 @@ internal fun ReviewQueue(rows: List<ReviewQueueItem>, busy: Boolean, intro: Stri
                     if (it) Icon(painterResource(Res.drawable.symbol_check_circle), null, Modifier.size(40.dp)) else StatusMark(false)
                 } }
                 val toggle = { if (!busy && !locked) selected = if (checked) selected - row.id else selected + row.id }
-                val modifier = Modifier.fillMaxWidth().semantics { contentDescription = "${row.title}, ${row.subtitle}" }
+                val unverified = row.sourceApp in unverifiedPackages
+                val modifier = Modifier.fillMaxWidth().semantics {
+                    contentDescription = "${row.title}, ${row.subtitle}${if (unverified) ", Unverified source" else ""}"
+                }
+                val supporting: @Composable () -> Unit = { Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    if (unverified) UnverifiedSourceBadge(Modifier.clearAndSetSemantics {})
+                    Text(row.subtitle)
+                } }
                 val colors = ListItemDefaults.colors(containerColor = color, selectedContainerColor = color)
                 if (selected.isNotEmpty()) ListItem(checked = checked, onCheckedChange = { toggle() }, modifier = modifier,
-                    colors = colors, leadingContent = leading, supportingContent = { Text(row.subtitle) }, content = { Text(row.title) })
+                    colors = colors, leadingContent = leading, supportingContent = supporting, content = { Text(row.title) })
                 else ListItem(onClick = { if (!busy && !locked) open(row.id) }, onLongClick = { toggle() }, onLongClickLabel = "Select for review",
                     modifier = modifier, colors = colors, leadingContent = leading,
                     trailingContent = rowActions?.let { action -> { action(row) } },
-                    supportingContent = { Text(row.subtitle) }, content = { Text(row.title) })
+                    supportingContent = supporting, content = { Text(row.title) })
             }
         }
     }
@@ -110,7 +119,7 @@ fun AccountReviewScreen(model: LedgerSettingsModel) {
     LaunchedEffect(locked) { if (locked) discardId = null }
     ReadContent(model, Modifier.fillMaxSize()) {
         ReviewQueue(s.drafts.map { ReviewQueueItem(it.id, it.title, "${if (s.hideAmounts) "Amount hidden" else money(it.amountMinor)} · ${it.type.name.lowercase().replaceFirstChar { c -> c.uppercase() }}" +
-            (it.accountHint?.let { hint -> " · Ending $hint" } ?: "")) }, busy,
+            (it.accountHint?.let { hint -> " · Ending $hint" } ?: ""), it.sourceApp) }, busy,
             "Long-press to select drafts. Assignment confirms income/expense drafts using Other category. Transfers and duplicates need individual review.",
             "No drafts need account assignment.", open = { model.navigate("draft/$it") }, rowActions = { row ->
                 IconTooltip("Discard draft") { IconButton(enabled = !busy && !locked, onClick = { discardId = row.id }, modifier = Modifier.size(48.dp)) {
@@ -149,7 +158,7 @@ fun BillReviewScreen(model: BillsModel) {
     val busy by model.reviewBusy.collectAsState()
     val accounts by model.reviewAccounts.collectAsState()
     ReadContent(model, Modifier.fillMaxSize()) {
-        ReviewQueue(s.detected.map { ReviewQueueItem(it.id, it.name, if (s.hideAmounts) "Amount hidden" else money(it.amountMinor)) }, busy,
+        ReviewQueue(s.detected.map { ReviewQueueItem(it.id, it.name, if (s.hideAmounts) "Amount hidden" else money(it.amountMinor), it.sourceApp) }, busy,
             "Long-press to select detected bills. Assigning an account leaves them in review; confirming a bill does not record a payment.",
             "No bills need review.", open = { model.navigate("bill/$it") }) { ids, clear ->
             var assigning by remember { mutableStateOf(false) }

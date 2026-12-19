@@ -2590,6 +2590,7 @@ private fun MessagingSafetyDialog(app: AllowedApp, model: AllowListModel, onDism
     var error by rememberSaveable(app.packageName) { mutableStateOf<String?>(null) }
     var saving by remember(app.packageName) { mutableStateOf(false) }
     val label = senderInput.trim()
+    val tooLong = label.length > MAX_BLOCKED_SENDER_LABEL_LENGTH
     val duplicate = label.isNotEmpty() && blockedLabels.any { normalizeSenderLabel(it) == normalizeSenderLabel(label) }
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
@@ -2621,28 +2622,29 @@ private fun MessagingSafetyDialog(app: AllowedApp, model: AllowListModel, onDism
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                     OutlinedTextField(senderInput, { value ->
-                        senderInput = value.take(MAX_BLOCKED_SENDER_LABEL_LENGTH)
+                        senderInput = value
                         error = null
-                    }, label = { Text("Sender label") }, singleLine = true, enabled = !saving,
+                    }, label = { Text("Sender label") }, singleLine = true, enabled = !saving, isError = tooLong,
+                        supportingText = if (tooLong) { { Text("Use $MAX_BLOCKED_SENDER_LABEL_LENGTH characters or fewer.") } } else null,
                         modifier = Modifier.weight(1f))
                     TextButton(onClick = {
                         blockedLabels = blockedLabels + label
                         senderInput = ""
                         error = null
-                    }, enabled = !saving && label.isNotEmpty() && !duplicate) { Text("Block") }
+                    }, enabled = !saving && label.isNotEmpty() && !duplicate && !tooLong) { Text("Block") }
                 }
                 error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = { TextButton(onClick = {
             saving = true
-            val pending = if (label.isNotEmpty() && !duplicate) blockedLabels + label else blockedLabels
+            val pending = if (label.isNotEmpty() && !duplicate && !tooLong) blockedLabels + label else blockedLabels
             model.setMessagingSettings(app.packageName, markUnverified, pending) { message ->
                 saving = false
                 error = message
                 if (message == null) onDismiss()
             }
-        }, enabled = !saving) { Text("Save") } },
+        }, enabled = !saving && !tooLong) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("Cancel") } },
     )
 }
