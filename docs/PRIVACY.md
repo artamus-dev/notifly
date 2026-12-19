@@ -54,7 +54,7 @@ accounts and balances; transaction amounts, dates, merchants, categories, notes,
 payment references and account identifiers where present; budgets; bills;
 debts and repayments; savings goals, their set-asides and optional cover photos;
 daily, weekly and monthly missions and the notes you write; pay schedules; the apps you allow and the categories you assign them; and app
-preferences and recent searches.
+preferences, recent searches and the saved views you name.
 
 These records are used on your device to maintain your ledger, calculate
 balances, display spending insights, manage budgets and debts, and provide

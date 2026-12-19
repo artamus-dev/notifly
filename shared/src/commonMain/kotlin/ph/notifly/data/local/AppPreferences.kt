@@ -77,6 +77,27 @@ data class RecentManualEntry(
     val toAccountId: Long?,
 )
 
+/**
+ * A named Transactions search. [date] is `""`, `preset:KEY` (resolved against today when reopened) or `range:START..END`.
+ * Choices are stored as typed: a deleted account or unused category stays listed so reopening never broadens the view.
+ */
+data class SavedLedgerView(
+    val id: String,
+    val name: String,
+    val needsReview: Boolean = false,
+    val hideRewards: Boolean = false,
+    val types: Set<TransactionType> = emptySet(),
+    val accountIds: Set<Long> = emptySet(),
+    val categories: Set<String> = emptySet(),
+    val sourceApps: Set<String?> = emptySet(),
+    val date: String = "",
+    val query: String = "",
+)
+
+const val MAX_SAVED_VIEWS = 20
+const val MAX_SAVED_VIEW_NAME = 40
+
+private const val NO_APP = "~"
 private fun String.entryEncoded() = Base64.encode(encodeToByteArray())
 private fun decodeEntryString(value: String) = runCatching { Base64.decode(value).decodeToString() }.getOrNull()
 private fun ManualEntryFavorite.encode() = listOf(id, name.entryEncoded(), title.entryEncoded(), amountMinor.toString(),
@@ -95,6 +116,47 @@ private fun String.decodeRecentEntry(): RecentManualEntry? = runCatching {
     RecentManualEntry(decodeEntryString(p[0])!!, p[1].toLong(), TransactionType.valueOf(p[2]),
         decodeEntryString(p[3])!!, p[4].toLongOrNull(), p[5].toLongOrNull(), p[6].toLongOrNull())
 }.getOrNull()
+
+private fun SavedLedgerView.encode() = listOf(id, name.entryEncoded(), if (needsReview) "1" else "0", if (hideRewards) "1" else "0",
+    types.joinToString(",") { it.name }, accountIds.joinToString(","), categories.joinToString(",") { it.entryEncoded() },
+    sourceApps.joinToString(",") { it?.entryEncoded() ?: NO_APP }, date.entryEncoded(), query.entryEncoded()).joinToString(":")
+private fun String.decodeSavedView(): SavedLedgerView? = runCatching {
+    val p = split(':')
+    require(p.size == 10 && p[0].isNotEmpty())
+    fun list(text: String) = text.split(',').filter(String::isNotEmpty)
+    val date = decodeEntryString(p[8])!!
+    when {
+        date.isEmpty() -> Unit
+        date.startsWith("preset:") -> require(date.length > 7)
+        date.startsWith("range:") -> date.removePrefix("range:").split("..").let { r ->
+            require(r.size == 2 && LocalDate.parse(r[0]) <= LocalDate.parse(r[1]))
+        }
+        else -> error("Unknown date")
+    }
+    SavedLedgerView(p[0], decodeEntryString(p[1])!!.trim().also { require(it.isNotEmpty()) }, p[2] == "1", p[3] == "1",
+        list(p[4]).map(TransactionType::valueOf).toSet(), list(p[5]).map(String::toLong).toSet(),
+        list(p[6]).map { decodeEntryString(it)!! }.toSet(), list(p[7]).map { if (it == NO_APP) null else decodeEntryString(it)!! }.toSet(),
+        date, decodeEntryString(p[9])!!)
+}.getOrNull()
+
+private fun List<SavedLedgerView>.requireUniqueName(name: String, ownId: String?) {
+    require(name.isNotEmpty() && name.length <= MAX_SAVED_VIEW_NAME) { "Name the view in up to $MAX_SAVED_VIEW_NAME characters." }
+    require(none { it.id != ownId && it.name.equals(name, ignoreCase = true) }) { "A saved view named “$name” already exists." }
+}
+/** Shared by stored and demo views so both enforce the same name and size rules. */
+fun List<SavedLedgerView>.withSavedView(view: SavedLedgerView): List<SavedLedgerView> {
+    val name = view.name.trim()
+    requireUniqueName(name, view.id)
+    val rest = filterNot { it.id == view.id }
+    require(rest.size < MAX_SAVED_VIEWS) { "You can save up to $MAX_SAVED_VIEWS views." }
+    return rest + view.copy(name = name)
+}
+fun List<SavedLedgerView>.withRenamedView(id: String, name: String): List<SavedLedgerView> {
+    val trimmed = name.trim()
+    require(any { it.id == id }) { "This view no longer exists." }
+    requireUniqueName(trimmed, id)
+    return map { if (it.id == id) it.copy(name = trimmed) else it }
+}
 
 /** `weeks:2:2026-10-05:FRIDAY_BEFORE` or `days:15,31:FRIDAY_BEFORE`; anything else reads back as no schedule. */
 internal fun PaySchedule.encode(): String = when (this) {
@@ -156,6 +218,16 @@ class AppPreferences(private val store: DataStore<Preferences>) {
             prefs[recentManualEntriesKey] = (listOf(entry) + rows).take(5).joinToString("|") { it.encode() }
         }
     }
+    private val savedViewsKey = stringPreferencesKey("saved_ledger_views")
+    private fun readSavedViews(prefs: Preferences) = prefs[savedViewsKey].orEmpty().split('|')
+        .mapNotNull(String::decodeSavedView).take(MAX_SAVED_VIEWS)
+    val savedLedgerViews = data.map(::readSavedViews).distinctUntilChanged()
+    private suspend fun editSavedViews(change: (List<SavedLedgerView>) -> List<SavedLedgerView>) {
+        store.edit { prefs -> prefs[savedViewsKey] = change(readSavedViews(prefs)).joinToString("|") { it.encode() } }
+    }
+    suspend fun saveLedgerView(view: SavedLedgerView) = editSavedViews { it.withSavedView(view) }
+    suspend fun renameLedgerView(id: String, name: String) = editSavedViews { it.withRenamedView(id, name) }
+    suspend fun deleteLedgerView(id: String) = editSavedViews { rows -> rows.filterNot { it.id == id } }
     private val categoryChoicePrefix = "category_choice_count:"
     val categoryChoices = store.data.catch { if (it is IOException) emit(emptyPreferences()) else throw it }.map { prefs ->
         prefs.asMap().mapNotNull { (key, value) ->
@@ -331,7 +403,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     suspend fun setPalette(value: NotiflyPalette) { store.edit { it[paletteKey] = value.name } }
 
     // App lock state stays on this device: a backup must never set or clear the PIN.
-    private val backupStrings = listOf(recentSearchesKey, paletteKey, themeModeKey, homeAccountOrderKey, payScheduleKey)
+    private val backupStrings = listOf(recentSearchesKey, savedViewsKey, paletteKey, themeModeKey, homeAccountOrderKey, payScheduleKey)
     private val backupBooleans = listOf(onboardingKey, hideAmountsKey, hideRewardsKey, retentionKey, crashReportingKey, billPromptDismissedKey,
         reviewRemindersKey, captureAlertsKey, budgetAlertsKey, weeklySummaryKey, goalRemindersKey, backupRemindersKey)
     private val backupLongs = listOf(monthlyBudgetKey)

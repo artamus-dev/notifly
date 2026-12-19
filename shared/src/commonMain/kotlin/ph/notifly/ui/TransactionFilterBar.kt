@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -30,12 +31,16 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
+import androidx.compose.ui.text.style.TextOverflow
+import ph.notifly.data.local.MAX_SAVED_VIEWS
+import ph.notifly.data.local.MAX_SAVED_VIEW_NAME
+import ph.notifly.data.local.SavedLedgerView
 import ph.notifly.domain.model.TransactionType
 import ph.notifly.ui.theme.Space
 import kotlin.time.Clock
 import kotlin.time.Instant
 
-private enum class FilterSheet { MAIN, DATE, ACCOUNT, CATEGORY, APP }
+private enum class FilterSheet { MAIN, DATE, ACCOUNT, CATEGORY, APP, VIEWS }
 
 internal fun TransactionType.filterLabel() = when (this) {
     TransactionType.INCOME -> "Income"
@@ -65,16 +70,42 @@ internal fun dateRangeLabel(range: ClosedRange<LocalDate>, today: LocalDate = to
 
 private fun today() = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
 
+internal data class DatePreset(val key: String, val label: String, val range: ClosedRange<LocalDate>)
+
 /** Presets resolve to concrete dates when chosen, so "This month" keeps the days it was picked with. */
-private fun datePresets(today: LocalDate): List<Pair<String, ClosedRange<LocalDate>>> {
+internal fun datePresets(today: LocalDate): List<DatePreset> {
     val monthStart = LocalDate(today.year, today.month, 1)
     return listOf(
-        "Last 7 days" to today.minus(6, DateTimeUnit.DAY)..today,
-        "Last 30 days" to today.minus(29, DateTimeUnit.DAY)..today,
-        "This month" to monthStart..today,
-        "Last month" to monthStart.minus(1, DateTimeUnit.MONTH)..monthStart.minus(1, DateTimeUnit.DAY),
+        DatePreset("last7", "Last 7 days", today.minus(6, DateTimeUnit.DAY)..today),
+        DatePreset("last30", "Last 30 days", today.minus(29, DateTimeUnit.DAY)..today),
+        DatePreset("thisMonth", "This month", monthStart..today),
+        DatePreset("lastMonth", "Last month", monthStart.minus(1, DateTimeUnit.MONTH)..monthStart.minus(1, DateTimeUnit.DAY)),
     )
 }
+
+/** A preset range is saved by name so reopening it later means the same period relative to that day; other ranges keep their dates. */
+internal fun TransactionFilters.toSavedView(id: String, name: String, query: String, today: LocalDate) = SavedLedgerView(
+    id = id, name = name, needsReview = needsReview, hideRewards = hideRewards, types = types, accountIds = accountIds,
+    categories = categories, sourceApps = sourceApps, query = query.trim(),
+    date = dates?.let { range -> datePresets(today).firstOrNull { it.range == range }?.let { "preset:${it.key}" }
+        ?: "range:${range.start}..${range.endInclusive}" }.orEmpty())
+
+/** Throws [IllegalArgumentException] when the view names a date preset this version no longer has. */
+internal fun SavedLedgerView.toFilters(today: LocalDate) = TransactionFilters(needsReview, types, accountIds, categories, sourceApps,
+    when {
+        date.startsWith("preset:") -> requireNotNull(datePresets(today).firstOrNull { it.key == date.removePrefix("preset:") }?.range) {
+            "This view uses a date range that is no longer available. Edit it from Filters."
+        }
+        date.startsWith("range:") -> date.removePrefix("range:").split("..").let { LocalDate.parse(it[0])..LocalDate.parse(it[1]) }
+        else -> null
+    }, hideRewards)
+
+/** Choices that no longer have any transaction (deleted account, unused category) so the user can see why a view is empty. */
+internal fun SavedLedgerView.unmatchedChoices(s: TransactionsState) =
+    accountIds.count { it !in s.accountOptions } + categories.count { it !in s.categoryOptions } + sourceApps.count { it !in s.appOptions }
+
+internal class SavedViewActions(val views: List<SavedLedgerView>, val open: (SavedLedgerView) -> Unit,
+                                val save: (String) -> Unit, val rename: (String, String) -> Unit, val delete: (String) -> Unit)
 
 /**
  * One filter entry point for the ledger and expanded search; selections apply immediately and combine.
@@ -82,11 +113,14 @@ private fun datePresets(today: LocalDate): List<Pair<String, ClosedRange<LocalDa
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun TransactionFiltersBar(s: TransactionsState, appLabels: Map<String, String>, onChange: (TransactionFilters) -> Unit,
-                                  modifier: Modifier = Modifier) {
+                                  modifier: Modifier = Modifier, views: SavedViewActions? = null) {
     val f = s.filters
     var sheet by rememberSaveable { mutableStateOf<FilterSheet?>(null) }
     val focus = LocalFocusManager.current
     val accountName = { id: Long -> s.accountNames[id] ?: "Deleted account" }
+    var naming by rememberSaveable { mutableStateOf<String?>(null) }
+    var draft by rememberSaveable { mutableStateOf("") }
+    var deleting by rememberSaveable { mutableStateOf<String?>(null) }
     val activeCount = f.searchCount + f.types.size + (if (f.needsReview) 1 else 0) + (if (f.hideRewards) 1 else 0)
     FlowRow(modifier.fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.sm),
         horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
@@ -97,6 +131,9 @@ internal fun TransactionFiltersBar(s: TransactionsState, appLabels: Map<String, 
         FilterChip(selected = sheet != null, onClick = { focus.clearFocus(); sheet = FilterSheet.MAIN },
             label = { Text(if (activeCount == 0) "Filters" else "Filters · $activeCount") },
             modifier = Modifier.semantics { contentDescription = if (activeCount == 0) "Filters" else "Filters, $activeCount active" })
+        if (views != null) AssistChip(onClick = { focus.clearFocus(); sheet = FilterSheet.VIEWS },
+            label = { Text(if (views.views.isEmpty()) "Saved views" else "Saved views · ${views.views.size}") },
+            leadingIcon = { Icon(painterResource(Res.drawable.symbol_star), null, Modifier.size(AssistChipDefaults.IconSize)) })
     }
     val dismiss = { sheet = null }
     when (sheet) {
@@ -123,6 +160,51 @@ internal fun TransactionFiltersBar(s: TransactionsState, appLabels: Map<String, 
                 item { FilterOption("App", summary(f.sourceApps, "Any app", "apps") { appLabel(it, appLabels) }, Res.drawable.symbol_notifications) { sheet = FilterSheet.APP } }
             }
         }
+        FilterSheet.VIEWS -> if (views != null) FoldAwareBottomSheet(onDismissRequest = dismiss) {
+            val canSave = (f != TransactionFilters() || s.query.isNotBlank()) && views.views.size < MAX_SAVED_VIEWS
+            val today = remember { today() }
+            Row(Modifier.fillMaxWidth().padding(start = Space.xxl, end = Space.md), verticalAlignment = Alignment.CenterVertically) {
+                Text("Saved views", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
+                TextButton(onClick = { draft = ""; naming = "" }, enabled = canSave) { Text("Save current") }
+            }
+            Text(when {
+                views.views.size >= MAX_SAVED_VIEWS -> "You can save up to $MAX_SAVED_VIEWS views. Delete one to save another."
+                views.views.isEmpty() -> "No saved views yet. Set filters or a search, then choose Save current."
+                !canSave -> "Set filters or a search to save them as a view."
+                else -> "Reopen a view to restore its filters and search."
+            }, Modifier.padding(horizontal = Space.xxl, vertical = Space.xs), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LazyColumn(Modifier.padding(bottom = Space.xxl)) {
+                items(views.views, key = { it.id }) { view ->
+                    val restored = runCatching { view.toFilters(today) }.getOrNull()
+                    val unmatched = view.unmatchedChoices(s)
+                    val parts = listOfNotNull(
+                        view.query.takeIf(String::isNotBlank)?.let { "“$it”" },
+                        view.types.takeIf { it.isNotEmpty() }?.joinToString("/") { it.filterLabel() },
+                        "Needs review".takeIf { view.needsReview },
+                        if (restored == null) "Date unavailable" else restored.dates?.let { dateRangeLabel(it, today) },
+                        summary(view.accountIds, "", "accounts", accountName).takeIf(String::isNotEmpty),
+                        summary(view.categories, "", "categories") { it }.takeIf(String::isNotEmpty),
+                        summary(view.sourceApps, "", "apps") { appLabel(it, appLabels) }.takeIf(String::isNotEmpty),
+                        "Hides interest & cashback".takeIf { view.hideRewards },
+                    )
+                    ListItem(
+                        headlineContent = { Text(view.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        supportingContent = { Text(parts.joinToString(" · ").ifEmpty { "No filters" } +
+                            if (unmatched > 0) " · $unmatched ${if (unmatched == 1) "choice matches" else "choices match"} no transactions" else "",
+                            maxLines = 3, overflow = TextOverflow.Ellipsis) },
+                        trailingContent = { Row {
+                            IconTooltip("Rename ${view.name}") { IconButton(onClick = { draft = view.name; naming = view.id }) {
+                                Icon(painterResource(Res.drawable.symbol_edit), "Rename ${view.name}") } }
+                            IconTooltip("Delete ${view.name}") { IconButton(onClick = { deleting = view.id }) {
+                                Icon(painterResource(Res.drawable.symbol_delete), "Delete ${view.name}") } }
+                        } },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        modifier = Modifier.clickable(onClickLabel = "Open ${view.name}") { views.open(view); dismiss() },
+                    )
+                }
+            }
+        }
         FilterSheet.DATE -> DateSheet(f.dates, { onChange(f.copy(dates = it)) }, dismiss)
         FilterSheet.ACCOUNT -> MultiSelectSheet("Accounts", s.accountOptions, f.accountIds, accountName,
             { onChange(f.copy(accountIds = it)) }, dismiss)
@@ -131,6 +213,26 @@ internal fun TransactionFiltersBar(s: TransactionsState, appLabels: Map<String, 
         FilterSheet.APP -> MultiSelectSheet("Apps", s.appOptions, f.sourceApps, { appLabel(it, appLabels) },
             { onChange(f.copy(sourceApps = it)) }, dismiss)
         null -> Unit
+    }
+    val target = naming
+    if (views != null && target != null) {
+        val name = draft.trim()
+        val taken = views.views.any { it.id != target && it.name.equals(name, ignoreCase = true) }
+        AlertDialog(onDismissRequest = { naming = null }, title = { Text(if (target.isEmpty()) "Save view" else "Rename view") },
+            text = { OutlinedTextField(draft, { draft = it.take(MAX_SAVED_VIEW_NAME) }, label = { Text("View name") }, singleLine = true,
+                isError = taken, supportingText = { if (taken) Text("A saved view with this name already exists.") }) },
+            confirmButton = { TextButton(enabled = name.isNotEmpty() && !taken, onClick = {
+                naming = null
+                if (target.isEmpty()) views.save(name) else views.rename(target, name)
+            }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { naming = null }) { Text("Cancel") } })
+    }
+    deleting?.let { id ->
+        val view = views?.views?.find { it.id == id }
+        if (view == null) deleting = null else AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete saved view?") },
+            text = { Text("“${view.name}” is removed. Your transactions are not affected.") },
+            confirmButton = { TextButton(onClick = { deleting = null; views?.delete(id) }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } })
     }
 }
 
@@ -191,10 +293,10 @@ private fun DateSheet(current: ClosedRange<LocalDate>?, onChange: (ClosedRange<L
                 modifier = Modifier.selectable(chosen, role = Role.RadioButton, onClick = onClick),
             )
             Option("Any time", null, current == null) { onChange(null); onDismiss() }
-            presets.forEach { (label, range) ->
+            presets.forEach { (_, label, range) ->
                 Option(label, dateRangeLabel(range, today), current == range) { onChange(range); onDismiss() }
             }
-            val isCustom = current != null && presets.none { it.second == current }
+            val isCustom = current != null && presets.none { it.range == current }
             Option("Custom range", current?.takeIf { isCustom }?.let { dateRangeLabel(it, today) } ?: "Pick start and end dates", isCustom) { custom = true }
         }
     }

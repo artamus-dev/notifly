@@ -804,6 +804,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                        registerNavigationGuard: (((() -> Unit) -> Boolean)?) -> Unit = {}) {
     val s by model.state.collectAsState()
     val recentSearches by model.recentSearches.collectAsState()
+    val savedViews by model.savedViews.collectAsState()
     val batchBusy by model.batchBusy.collectAsState()
     val bulkCategories by model.bulkCategories.collectAsState()
     var categoryDialog by rememberSaveable { mutableStateOf(false) }
@@ -868,6 +869,9 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
         onBackCompleted = { searchField.clearText() })
     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = model.correction != null,
         onBackCompleted = { guarded { model.editCorrection(null) } })
+    val viewActions = SavedViewActions(savedViews,
+        open = { view -> guarded { if (model.openView(view)) searchField.edit { replace(0, length, view.query) } } },
+        save = model::saveView, rename = model::renameView, delete = model::deleteView)
     val searchInput = @Composable {
         SearchBarDefaults.InputField(searchField, searchBar,
             onSearch = { model.rememberSearch(searchField.text.toString()); scope.launch { searchBar.animateToCollapsed() } },
@@ -929,7 +933,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
             LaunchedEffect(locked) { if (locked) searchBar.animateToCollapsed() }
             if (!selectionMode && !locked) {
                 val results: @Composable ColumnScope.() -> Unit = {
-                    TransactionFiltersBar(s, appLabels, { filters -> guarded { model.filter(filters) } })
+                    TransactionFiltersBar(s, appLabels, { filters -> guarded { model.filter(filters) } }, views = viewActions)
                     if (searchField.text.isBlank() && s.filters.copy(hideRewards = false) == TransactionFilters()) {
                         LazyColumn(Modifier.fillMaxWidth()) {
                             item {
@@ -980,7 +984,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
     val searching = searchBar.currentValue == SearchBarValue.Expanded
     Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
         if (!searching) {
-            TransactionFiltersBar(s, appLabels, { filters -> guarded { model.filter(filters) } }, Modifier.fillMaxWidth())
+            TransactionFiltersBar(s, appLabels, { filters -> guarded { model.filter(filters) } }, Modifier.fillMaxWidth(), viewActions)
             if (s.filters.needsReview) ReviewFilterChips(s.reviewFilter, { filter -> guarded { model.reviewFilter(filter) } },
                 assignAccounts = if (s.accountIssueIds.any { it < 0 }) {{ guarded { model.navigate("account-review") } }} else null)
         }
