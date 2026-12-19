@@ -92,6 +92,7 @@ class FoldableAdaptationTest {
             single<DebtRepository> { data.debts }
             single<ph.notifly.domain.repository.AppCatalogRepository> { ph.notifly.data.catalog.StaticAppCatalog() }
             single<ph.notifly.domain.repository.MerchantRuleRepository> { DemoMerchantRules() }
+            single<ph.notifly.domain.repository.NotificationTemplateRepository> { DemoNotificationTemplates() }
         }
         var wide by mutableStateOf(true)
         var launchRoute by mutableStateOf("debts")

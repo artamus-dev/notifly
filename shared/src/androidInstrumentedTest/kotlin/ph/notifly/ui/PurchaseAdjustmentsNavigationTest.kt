@@ -110,6 +110,7 @@ class PurchaseAdjustmentsNavigationTest {
             single<DebtRepository> { debts }
             single<AppCatalogRepository> { ph.notifly.data.catalog.StaticAppCatalog() }
             single<MerchantRuleRepository> { DemoMerchantRules() }
+            single<ph.notifly.domain.repository.NotificationTemplateRepository> { DemoNotificationTemplates() }
         }
         val fixture = koinApplication { modules(dependencies) }
         FoldableTestActivity.content = {
