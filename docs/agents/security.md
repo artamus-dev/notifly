@@ -126,9 +126,12 @@ that enforces it. Each line gives the control, where it lives, and why it exists
 - A package's primary account (`Account.primaryApps`, `defaultFor`) catches alerts that name no account
   when several accounts are linked. A contradictory last-four still blocks the fallback
   (`matchAccount`), and a name match wins over the primary. Transfers never use the primary: only a single linked account or an explicit match resolves them.
-- Capture trusts the sending package, not the message author. An allowed SMS or chat app lets
-  anyone who can message the user create review rows (KI-030); the allow-list copy steers users
-  to bank and e-wallet apps.
+- Capture trusts the sending package for the allow-list, not the message author. For an app the
+  person marks as an unverified messaging source, Android `MessagingStyle` sender labels can be
+  blocked per app; a notification is dropped before its text is read if any included sender matches.
+  This is exact label filtering, not identity verification: another person can spoof the displayed
+  name. Review rows from marked apps carry an unverified-source badge and still require confirmation
+  (KI-030). Sender labels and settings remain local; no notification text is logged or uploaded.
 - Capture notifications require a separate opt-in. Confirm and Edit require a source in the
   bundled finance catalog, an eligible pending transaction, and visible amounts. Hide amounts
   limits the notification to Open review. Protected actions pass through app unlock and

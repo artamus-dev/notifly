@@ -46,6 +46,8 @@ class CaptureAlertsTest {
     private val apps = object : AllowListRepository {
         override fun observeAll() = flowOf(listOf(AllowedApp("test.app", "[TEST]", "bank", listening)))
         override suspend fun isAllowed(packageName: String) = listening
+        override suspend fun blockedSenderLabels(packageName: String) = emptyList<String>()
+        override suspend fun setMessagingSettings(packageName: String, unverifiedSource: Boolean, blockedSenderLabels: List<String>) = Unit
         override suspend fun setListening(packageName: String, listening: Boolean) = Unit
         override suspend fun setFinance(packageName: String, finance: Boolean) = Unit
         override suspend fun setCategory(packageName: String, categoryId: Long?) = Unit

@@ -28,6 +28,7 @@ data class NotificationEvent(
     val key: String,
     val sourceApp: String,
     val postedAtMillis: Long,
+    val readSenderLabels: () -> List<String> = { emptyList() },
     val readContent: () -> NotificationContent,
 )
 

@@ -14,6 +14,7 @@ import ph.notifly.domain.model.RawCapture
 import ph.notifly.domain.model.Transaction
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.TransactionType
+import ph.notifly.domain.model.notificationHasBlockedSender
 import ph.notifly.domain.diagnostics.TransactionMetricEvent
 import ph.notifly.domain.diagnostics.TransactionMetricReason
 import ph.notifly.domain.diagnostics.TransactionMetrics
@@ -58,6 +59,10 @@ class NotificationTransactionSource(
         ledger.initialize()
         captures.purgeExpired()
         if (!allowList.isAllowed(event.sourceApp)) {
+            return
+        }
+        val blockedSenders = allowList.blockedSenderLabels(event.sourceApp)
+        if (blockedSenders.isNotEmpty() && notificationHasBlockedSender(event.readSenderLabels(), blockedSenders)) {
             return
         }
         val sourceAppLabel = runCatching {

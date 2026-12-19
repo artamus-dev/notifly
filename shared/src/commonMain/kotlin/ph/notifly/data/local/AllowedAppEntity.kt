@@ -13,4 +13,5 @@ data class AllowedAppEntity(
     val capturedCount: Int = 0,
     @ColumnInfo(defaultValue = "0") val finance: Boolean = false,
     val categoryId: Long? = null,
+    @ColumnInfo(defaultValue = "0") val unverifiedMessagingSource: Boolean = false,
 )

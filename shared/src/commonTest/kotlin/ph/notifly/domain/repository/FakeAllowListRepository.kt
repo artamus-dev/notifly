@@ -39,6 +39,15 @@ class FakeAllowListRepository : AllowListRepository {
         }
     }
 
+    override suspend fun blockedSenderLabels(packageName: String) =
+        store.value.firstOrNull { it.packageName == packageName }?.blockedSenderLabels.orEmpty()
+
+    override suspend fun setMessagingSettings(packageName: String, unverifiedSource: Boolean, blockedSenderLabels: List<String>) {
+        store.update { list -> list.map { if (it.packageName == packageName) it.copy(
+            unverifiedMessagingSource = unverifiedSource, blockedSenderLabels = blockedSenderLabels,
+        ) else it } }
+    }
+
     /** Helper for seeding test data. */
     fun seed(vararg apps: AllowedApp) {
         store.value = apps.toList()

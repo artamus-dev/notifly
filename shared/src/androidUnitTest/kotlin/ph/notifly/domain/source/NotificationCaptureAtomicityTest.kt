@@ -54,8 +54,38 @@ class NotificationCaptureAtomicityTest {
         ModelNotificationParser(context, NotificationParser(), asset = "absent_model.json"),
         LedgerRepositoryImpl(db.ledgerDao(), AppPreferences(store)), BillReminderParser(), packageLastUpdateTimeMillis = packageLastUpdateTimeMillis)
 
-    private fun event(key: String, app: String, body: String, postedAt: Long) =
-        NotificationEvent(key, app, postedAt) { NotificationContent("", body) }
+    private fun event(key: String, app: String, body: String, postedAt: Long, senderLabels: List<String> = emptyList()) =
+        NotificationEvent(key, app, postedAt, readSenderLabels = { senderLabels }) { NotificationContent("", body) }
+
+    @Test fun blockedMessagingSenderDropsWholeNotificationAndUntrustedDisplayNamesStayInReview() = runTest {
+        val db = database()
+        try {
+            val packageName = "[TEST] messages"
+            db.allowedAppDao().upsert(AllowedAppEntity(packageName, "[TEST] Messages", "Other", listening = true, finance = true))
+            db.ledgerDao().saveAccount(Account(1, "[TEST] Wallet", AccountType.WALLET, linkedApps = setOf(packageName)))
+            val apps = AllowListRepositoryImpl(db.allowedAppDao())
+            apps.setMessagingSettings(packageName, unverifiedSource = true, blockedSenderLabels = listOf("Blocked Person"))
+            val source = source(db)
+            var blockedContentRead = false
+            source.capture(NotificationEvent("blocked", packageName, 1,
+                readSenderLabels = { listOf("Friend", "  BLOCKED PERSON ") }) {
+                blockedContentRead = true
+                NotificationContent("", "PHP 800.00 added to your wallet from ACME CORP.")
+            })
+
+            assertFalse(blockedContentRead)
+            assertTrue(db.rawCaptureDao().observeLog(null).first().isEmpty())
+            assertTrue(db.transactionDao().all().isEmpty())
+            assertEquals(0, db.allowedAppDao().observeAll().first().single().capturedCount)
+
+            source.capture(event("spoofed-display-name", packageName,
+                "PHP 800.00 added to your wallet from ACME CORP.", 2, senderLabels = listOf("Bank")))
+            val transaction = db.transactionDao().all().single().toDomain()
+            assertEquals(ph.notifly.domain.model.TransactionStatus.NEEDS_REVIEW, transaction.status)
+            assertEquals(true, apps.observeAll().first().single().unverifiedMessagingSource)
+            assertEquals(0L, db.transactionDao().observeConfirmedNetMinor().first())
+        } finally { db.close() }
+    }
 
     @Test fun identifiersSurviveRedactedBodiesAndAmountlessEarlyReturns() = runTest {
         val db = database()

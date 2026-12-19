@@ -319,6 +319,13 @@ class DemoAllowList : AllowListRepository {
     override suspend fun incrementCapturedCount(packageName: String) {
         rows.value = rows.value.map { if (it.packageName == packageName) it.copy(capturedCount = it.capturedCount + 1) else it }
     }
+    override suspend fun blockedSenderLabels(packageName: String) = rows.value.firstOrNull { it.packageName == packageName }?.blockedSenderLabels.orEmpty()
+    override suspend fun setMessagingSettings(packageName: String, unverifiedSource: Boolean, blockedSenderLabels: List<String>) {
+        rows.value = rows.value.map { if (it.packageName == packageName) it.copy(
+            unverifiedMessagingSource = unverifiedSource,
+            blockedSenderLabels = blockedSenderLabels.map(String::trim).filter(String::isNotBlank).distinctBy { it.lowercase() },
+        ) else it }
+    }
 }
 
 class DemoCaptures : CaptureRepository {

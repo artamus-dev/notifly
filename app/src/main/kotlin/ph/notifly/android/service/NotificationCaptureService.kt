@@ -1,6 +1,7 @@
 package ph.notifly.android.service
 
 import android.content.ComponentName
+import androidx.core.app.NotificationCompat
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import kotlinx.coroutines.CancellationException
@@ -74,7 +75,8 @@ class NotificationCaptureService : NotificationListenerService() {
 
     /** Defers reading notification text until the source has accepted the package. */
     private fun StatusBarNotification.toEvent(): NotificationEvent {
-        val extras = notification?.extras
+        val postedNotification = notification
+        val extras = postedNotification?.extras
         return NotificationEvent(
             key = key,
             sourceApp = packageName,
@@ -86,6 +88,13 @@ class NotificationCaptureService : NotificationListenerService() {
                         ?: extras?.getCharSequence("android.text"))?.toString().orEmpty(),
                     extras = emptyMap(),
                 )
+            },
+            readSenderLabels = {
+                val style = postedNotification?.let { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(it) }
+                style?.messages.orEmpty().mapNotNull { message ->
+                    val sender = message.person?.name ?: message.sender
+                    sender?.toString()
+                }
             },
         )
     }
