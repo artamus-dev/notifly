@@ -40,3 +40,7 @@ internal fun LetterAvatar(label: String, modifier: Modifier = Modifier, size: Dp
 /** Captures store the app label, transactions the package; this resolves either to a package. */
 internal fun Map<String, String>.packageFor(labelOrPackage: String?): String? =
     labelOrPackage?.takeIf { it in this } ?: entries.firstOrNull { it.value == labelOrPackage }?.key
+
+/** Like [packageFor], but null when several apps share the label: a capture stores only the label, so the sender is unknown. */
+internal fun Map<String, String>.uniquePackageFor(labelOrPackage: String?): String? =
+    labelOrPackage?.takeIf { it in this } ?: entries.filter { it.value == labelOrPackage }.singleOrNull()?.key

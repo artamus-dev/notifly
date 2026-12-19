@@ -12,7 +12,9 @@ class NotificationTemplateParser(private val amounts: NotificationParser = Notif
             runCatching { template.validate() }.getOrNull() ?: return@mapNotNull null
             val (before, after) = template.pattern.split(NotificationTemplate.AMOUNT_TOKEN, limit = 2)
             val expression = Regex(
-                "^${Regex.escape(before.replace(Regex("\\s+"), " "))}($AMOUNT)${Regex.escape(after.replace(Regex("\\s+"), " "))}$",
+                // The slot must cover the whole number: fixed text may not take digits, a decimal part or a K suffix from it.
+                "^${Regex.escape(before.replace(Regex("\\s+"), " "))}(?<![0-9])(?<![0-9][.,])($AMOUNT)(?![0-9])(?![.,][0-9])(?![kK])" +
+                    "${Regex.escape(after.replace(Regex("\\s+"), " "))}$",
                 RegexOption.IGNORE_CASE,
             )
             val match = expression.matchEntire(normalizedBody) ?: return@mapNotNull null

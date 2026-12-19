@@ -177,8 +177,9 @@ fun LogScreen(model: LogModel, appLabels: Map<String, String> = emptyMap(), isDe
                         CaptureDetail(
                             capture, label, parser, isExpanded,
                             onAddTransaction = { model.navigate("from-log/${capture.id}") },
-                            onTeachTemplate = appLabels.packageFor(capture.sourceApp)?.takeIf { capture.result == CaptureResult.UNRECOGNIZED }?.let { pkg ->
-                                { model.navigate("notification-template/0?sourceApp=$pkg") }
+                            onTeachTemplate = appLabels.packageFor(capture.sourceApp)?.takeIf { capture.result == CaptureResult.UNRECOGNIZED }?.let {
+                                // With two apps sharing the label the sender is unknown, so the editor leaves the app unset.
+                                { model.navigate("notification-template/0" + (appLabels.uniquePackageFor(capture.sourceApp)?.let { pkg -> "?sourceApp=$pkg" } ?: "")) }
                             },
                         )
                     }
@@ -201,8 +202,9 @@ fun LogScreen(model: LogModel, appLabels: Map<String, String> = emptyMap(), isDe
                         CaptureDetail(
                             capture, label, parser, expanded = true,
                             onAddTransaction = { model.navigate("from-log/${capture.id}") },
-                            onTeachTemplate = appLabels.packageFor(capture.sourceApp)?.takeIf { capture.result == CaptureResult.UNRECOGNIZED }?.let { pkg ->
-                                { model.navigate("notification-template/0?sourceApp=$pkg") }
+                            onTeachTemplate = appLabels.packageFor(capture.sourceApp)?.takeIf { capture.result == CaptureResult.UNRECOGNIZED }?.let {
+                                // With two apps sharing the label the sender is unknown, so the editor leaves the app unset.
+                                { model.navigate("notification-template/0" + (appLabels.uniquePackageFor(capture.sourceApp)?.let { pkg -> "?sourceApp=$pkg" } ?: "")) }
                             },
                         )
                     }

@@ -86,6 +86,15 @@ class NotificationTemplateParserTest {
     }
 
     @Test
+    fun fixedTextCannotTakeDigitsOrTheScaleSuffixFromTheAmount() {
+        assertNull(parser.parse("[TEST] Purchase 125.00", listOf(expense.copy(pattern = "[TEST] Purchase 1{amount}"))))
+        assertNull(parser.parse("[TEST] Paid 5K", listOf(expense.copy(pattern = "[TEST] Paid {amount}K"))))
+        assertNull(parser.parse("[TEST] Paid 125.005", listOf(expense.copy(pattern = "[TEST] Paid {amount}5"))))
+        val whole = assertIs<ParseOutcome.Parsed>(parser.parse("[TEST] Paid PHP 5K.", listOf(expense.copy(pattern = "[TEST] Paid PHP {amount}."))))
+        assertEquals(500_000L, whole.draft.amountMinor)
+    }
+
+    @Test
     fun amountOnlyTemplatesAreRejected() {
         assertNull(parser.parse("125.00", listOf(expense.copy(pattern = "{amount}"))))
     }
