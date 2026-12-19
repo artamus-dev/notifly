@@ -72,6 +72,12 @@ internal class AppNavigation(
             navigate("planner")
             return
         }
+        // A finished template editor returns to the list it was opened from instead of stacking another list.
+        if (target == "notification-templates" && route == "notification-template/{id}") {
+            if (controller.popBackStack("notification-templates", inclusive = false)) return
+            controller.navigate(target) { launchSingleTop = true; popUpTo("notification-template/{id}?sourceApp={sourceApp}") { inclusive = true } }
+            return
+        }
         if (route == target) return
         if (target == "goals" && route == "goal/{id}") {
             if (!controller.popBackStack("goals", inclusive = false)) {

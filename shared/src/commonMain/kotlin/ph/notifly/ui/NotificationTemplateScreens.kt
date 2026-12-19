@@ -35,6 +35,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
+import ph.notifly.data.parser.NotificationParser
 import ph.notifly.data.parser.NotificationTemplateParser
 import ph.notifly.data.parser.ParseOutcome
 import ph.notifly.domain.model.AllowedApp
@@ -42,6 +43,9 @@ import ph.notifly.domain.model.NotificationTemplate
 import ph.notifly.domain.model.TransactionType
 import ph.notifly.domain.repository.NotificationTemplateRepository
 import ph.notifly.ui.theme.Space
+
+/** Preview result for a message the standard parser already accepts; templates only run when it refuses. */
+private val StandardParsing = ParseOutcome.Unrecognized("Standard parsing handles this message.")
 
 class NotificationTemplatesModel(private val repository: NotificationTemplateRepository) : ScreenModel() {
     val templates: StateFlow<List<NotificationTemplate>> = repository.observe()
@@ -148,12 +152,20 @@ fun NotificationTemplateEditorScreen(
     var showDelete by rememberSaveable(id) { mutableStateOf(false) }
     var attempt by rememberSaveable(id) { mutableIntStateOf(0) }
     val clipboard = LocalClipboardManager.current
-    val preview = remember(sourceApp, pattern, merchant, type, sample) {
+    val preview = remember(sourceApp, pattern, merchant, type, sample, templates, allowedApps) {
         val candidate = sourceApp?.let {
             NotificationTemplate(sourceApp = it, pattern = pattern, type = type, merchant = merchant.ifBlank { null })
         }
-        if (candidate == null || sample.isBlank()) null
-        else runCatching { NotificationTemplateParser().parse(sample, listOf(candidate)) }.getOrNull()
+        if (candidate == null || sample.isBlank()) null else runCatching {
+            // The capture path: standard parsing first, then this app's other enabled templates and the user's other finance apps.
+            val financeApps = allowedApps.filter { it.finance && it.packageName != candidate.sourceApp }.map { it.label }
+            if (NotificationParser().parse(sample, financeApps) !is ParseOutcome.Unrecognized) StandardParsing
+            else NotificationTemplateParser().parse(
+                sample,
+                templates.filter { it.sourceApp == candidate.sourceApp && it.id != id } + candidate,
+                financeApps,
+            )
+        }.getOrNull()
     }
     var validation by rememberSaveable(id) { mutableStateOf<String?>(null) }
     LaunchedEffect(attempt) {
@@ -234,6 +246,7 @@ fun NotificationTemplateEditorScreen(
                 Text(
                     when {
                         preview == null -> "No match. The capture will stay unrecognized."
+                        preview === StandardParsing -> "Standard parsing already handles this message, so this template would not run."
                         preview is ParseOutcome.Unrecognized -> preview.reason
                         matched != null -> "Matches as ${if (matched.draft.type == TransactionType.INCOME) "income" else "expense"}. It will still need review."
                         else -> "No match. The capture will stay unrecognized."
@@ -242,6 +255,7 @@ fun NotificationTemplateEditorScreen(
                 )
                 TextButton(onClick = {
                     val result = when (preview) {
+                        StandardParsing -> "handled by standard parsing"
                         is ParseOutcome.Parsed -> "matched"
                         is ParseOutcome.Unrecognized -> "ambiguous or blocked"
                         else -> "unrecognized"

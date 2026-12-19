@@ -54,6 +54,38 @@ class NotificationTemplateParserTest {
     }
 
     @Test
+    fun templateDraftsNeverCarryADirectionThatCouldPairThemIntoATransfer() {
+        val parsed = assertIs<ParseOutcome.Parsed>(parser.parse("[TEST] Paid PHP 125.00 to [TEST] STORE", listOf(expense)))
+        assertNull(parsed.draft.inbound)
+        assertEquals(TransactionType.EXPENSE, parsed.draft.type)
+    }
+
+    @Test
+    fun explicitForeignCurrenciesStayUnrecognized() {
+        val foreign = expense.copy(pattern = "[TEST] Purchase SGD {amount}")
+        assertNull(parser.parse("[TEST] Purchase SGD 125.00", listOf(foreign)))
+        assertNull(parser.parse("[TEST] Purchase JPY 125.00", listOf(foreign.copy(pattern = "[TEST] Purchase JPY {amount}"))))
+        assertNull(parser.parse("[TEST] Purchase \u00a5125.00", listOf(foreign.copy(pattern = "[TEST] Purchase \u00a5{amount}"))))
+    }
+
+    @Test
+    fun scheduledChargesAreCheckedAgainstTheAmountTheTemplateCaptured() {
+        val scheduled = expense.copy(pattern = "[TEST] Your account will be debited {amount} tomorrow")
+        assertNull(parser.parse("[TEST] Your account will be debited 125 tomorrow", listOf(scheduled)))
+    }
+
+    @Test
+    fun ownAccountTransfersAndOtherFinanceAppsStayUnrecognized() {
+        val own = expense.copy(pattern = "[TEST] Sent {amount} to your own savings")
+        assertNull(parser.parse("[TEST] Sent 125.00 to your own savings", listOf(own)))
+        val result = assertIs<ParseOutcome.Unrecognized>(parser.parse(
+            "[TEST] Paid PHP 125.00 to [TEST] STORE via BDO", listOf(expense.copy(pattern = "[TEST] Paid PHP {amount} to [TEST] STORE via BDO")),
+            financeApps = listOf("BDO Digital"),
+        ))
+        assertTrue(result.reason.contains("another finance app"))
+    }
+
+    @Test
     fun amountOnlyTemplatesAreRejected() {
         assertNull(parser.parse("125.00", listOf(expense.copy(pattern = "{amount}"))))
     }

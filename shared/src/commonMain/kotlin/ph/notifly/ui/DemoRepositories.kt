@@ -900,13 +900,16 @@ class DemoNotificationTemplates : ph.notifly.domain.repository.NotificationTempl
     override suspend fun enabledFor(sourceApp: String) = rows.value.filter { it.sourceApp == sourceApp && it.enabled }
     override suspend fun save(template: ph.notifly.domain.model.NotificationTemplate): Long {
         template.validate()
-        val samePattern = rows.value.any { it.sourceApp == template.sourceApp && it.pattern == template.pattern }
-        require(template.id != 0L || samePattern || rows.value.count { it.sourceApp == template.sourceApp } <
+        val pattern = template.pattern.trim().replace(Regex("\\s+"), " ")
+        require(template.id != 0L || rows.value.count { it.sourceApp == template.sourceApp } <
             ph.notifly.domain.model.NotificationTemplate.MAX_PER_SOURCE) {
             "An app can have up to ${ph.notifly.domain.model.NotificationTemplate.MAX_PER_SOURCE} templates."
         }
         val id = if (template.id != 0L) template.id else (rows.value.maxOfOrNull { it.id } ?: 0) + 1
-        rows.value = rows.value.filterNot { it.id == id || (it.sourceApp == template.sourceApp && it.pattern == template.pattern) } + template.copy(id = id)
+        require(rows.value.none { it.id != id && it.sourceApp == template.sourceApp && it.pattern.equals(pattern, ignoreCase = true) }) {
+            "Another template for this app already uses this wording. Edit that one instead."
+        }
+        rows.value = rows.value.filterNot { it.id == id } + template.copy(id = id, pattern = pattern)
         return id
     }
     override suspend fun delete(id: Long) { rows.value = rows.value.filterNot { it.id == id } }

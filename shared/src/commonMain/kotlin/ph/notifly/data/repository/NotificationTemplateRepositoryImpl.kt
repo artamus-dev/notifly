@@ -17,11 +17,10 @@ class NotificationTemplateRepositoryImpl(private val dao: NotificationTemplateDa
     override suspend fun save(template: NotificationTemplate): Long {
         template.validate()
         val normalized = template.copy(pattern = template.pattern.trim().replace(Regex("\\s+"), " "))
-        if (normalized.id == 0L && dao.countFor(normalized.sourceApp) >= NotificationTemplate.MAX_PER_SOURCE &&
-            !dao.exists(normalized.sourceApp, normalized.pattern)) {
+        if (normalized.id == 0L && dao.countFor(normalized.sourceApp) >= NotificationTemplate.MAX_PER_SOURCE) {
             throw IllegalArgumentException("An app can have up to ${NotificationTemplate.MAX_PER_SOURCE} templates.")
         }
-        return dao.put(normalized.toEntity())
+        return dao.putChecked(normalized.toEntity())
     }
 
     override suspend fun delete(id: Long) = dao.delete(id)
