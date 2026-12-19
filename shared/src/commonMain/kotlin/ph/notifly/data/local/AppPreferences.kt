@@ -97,6 +97,10 @@ const val MAX_SAVED_VIEWS = 20
 const val MAX_SAVED_VIEW_NAME = 40
 
 private const val NO_APP = "~"
+/** An empty choice would vanish between separators; neither sentinel is in the Base64 alphabet. */
+private const val EMPTY_CHOICE = "!"
+private fun String.choiceEncoded() = if (isEmpty()) EMPTY_CHOICE else entryEncoded()
+private fun decodeChoice(token: String) = if (token == EMPTY_CHOICE) "" else decodeEntryString(token)!!
 private fun String.entryEncoded() = Base64.encode(encodeToByteArray())
 private fun decodeEntryString(value: String) = runCatching { Base64.decode(value).decodeToString() }.getOrNull()
 private fun ManualEntryFavorite.encode() = listOf(id, name.entryEncoded(), title.entryEncoded(), amountMinor.toString(),
@@ -117,8 +121,8 @@ private fun String.decodeRecentEntry(): RecentManualEntry? = runCatching {
 }.getOrNull()
 
 private fun SavedLedgerView.encode() = listOf(id, name.entryEncoded(), if (needsReview) "1" else "0",
-    types.joinToString(",") { it.name }, accountIds.joinToString(","), categories.joinToString(",") { it.entryEncoded() },
-    sourceApps.joinToString(",") { it?.entryEncoded() ?: NO_APP }, date.entryEncoded(), query.entryEncoded()).joinToString(":")
+    types.joinToString(",") { it.name }, accountIds.joinToString(","), categories.joinToString(",") { it.choiceEncoded() },
+    sourceApps.joinToString(",") { it?.choiceEncoded() ?: NO_APP }, date.entryEncoded(), query.entryEncoded()).joinToString(":")
 private fun String.decodeSavedView(): SavedLedgerView? = runCatching {
     val p = split(':')
     require(p.size == 9 && p[0].isNotEmpty())
@@ -134,7 +138,7 @@ private fun String.decodeSavedView(): SavedLedgerView? = runCatching {
     }
     SavedLedgerView(p[0], decodeEntryString(p[1])!!.trim().also { require(it.isNotEmpty()) }, p[2] == "1",
         list(p[3]).map(TransactionType::valueOf).toSet(), list(p[4]).map(String::toLong).toSet(),
-        list(p[5]).map { decodeEntryString(it)!! }.toSet(), list(p[6]).map { if (it == NO_APP) null else decodeEntryString(it)!! }.toSet(),
+        list(p[5]).map(::decodeChoice).toSet(), list(p[6]).map { if (it == NO_APP) null else decodeChoice(it) }.toSet(),
         date, decodeEntryString(p[8])!!)
 }.getOrNull()
 

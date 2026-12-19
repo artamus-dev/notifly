@@ -121,7 +121,9 @@ class AppPreferencesTest {
     @Test fun malformedSavedViewsAreSkippedWithoutLosingTheRest() = runBlocking {
         val store = memoryStore()
         val preferences = AppPreferences(store)
-        preferences.saveLedgerView(SavedLedgerView("ok", "Good", date = "preset:last7"))
+        preferences.saveLedgerView(SavedLedgerView("ok", "Good", categories = setOf("", "Food"), sourceApps = setOf("", null), date = "preset:last7"))
+        assertEquals(setOf("", "Food"), preferences.savedLedgerViews.first().single().categories)
+        assertEquals(setOf("", null), preferences.savedLedgerViews.first().single().sourceApps)
         store.updateData { prefs -> prefs.toMutablePreferences().also {
             val key = stringPreferencesKey("saved_ledger_views")
             it[key] = "bad:row|" + it[key] + "|x:Zm9v:0:0:NOPE::::::"
