@@ -38,6 +38,29 @@ class DemoRowsTest {
             assertEquals(rows.size + 1, transactions.observeAll().first().size)
         }
     }
+    @Test fun demoSplitLinesShareStatusDeleteTogetherAndRestoreTogether() = runTest {
+        val rows = demoRows(Random(7))
+        val bills = DemoBills(rows)
+        val debts = DemoDebts(rows)
+        val transactions = DemoTransactions(rows, bills, debts)
+        val linked = linkedToDebts(debts.observeDebts().first(), debts.observePayments().first()) +
+            bills.observePayments().first().mapNotNull { it.transactionId }
+        val row = rows.first { it.id !in linked && it.type == TransactionType.EXPENSE && it.status == TransactionStatus.NEEDS_REVIEW &&
+            it.amountMinor >= 2 && it.identifiers.isNullOrEmpty() }
+        val ids = transactions.splitOff(row, 1)
+        // One status for every line, and amounts only change through the split editor.
+        transactions.upsert(transactions.byId(row.id)!!.copy(status = TransactionStatus.CONFIRMED))
+        assertEquals(listOf(TransactionStatus.CONFIRMED), ids.map { transactions.byId(it)!!.status }.distinct())
+        assertFailsWith<IllegalArgumentException> { transactions.upsert(transactions.byId(ids[1])!!.copy(amountMinor = 5)) }
+        val before = transactions.observeAll().first()
+        val undo = transactions.deleteRecoverably(listOf(transactions.byId(ids[1])!!))
+        assertTrue(ids.all { transactions.byId(it) == null })
+        undo()
+        assertEquals(ids, transactions.splitGroup(row.id).map { it.id })
+        assertEquals(before.toSet(), transactions.observeAll().first().toSet())
+        transactions.delete(ids[1])
+        assertTrue(ids.all { transactions.byId(it) == null })
+    }
     @Test fun everySeedShowsReviewIncomeAndUniqueIds() {
         repeat(50) { seed ->
             val rows = demoRows(Random(seed))

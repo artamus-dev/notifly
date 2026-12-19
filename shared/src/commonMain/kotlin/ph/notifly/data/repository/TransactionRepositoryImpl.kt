@@ -108,6 +108,12 @@ class TransactionRepositoryImpl(
 
     override suspend fun splitGroup(id: Long): List<Transaction> { ledger?.initialize(); return dao.purchaseGroup(id).map { it.toDomain() } }
 
+    override suspend fun duplicateGroupOf(id: Long): List<Transaction> {
+        ledger?.initialize()
+        val row = dao.byId(id) ?: return emptyList()
+        return dao.duplicateGroupFor(row).map { it.toDomain() }.sortedBy { it.id }
+    }
+
     override suspend fun allocate(expected: List<Transaction>, lines: List<SplitLine>): List<Long> {
         ledger?.initialize()
         return dao.allocateLocally(expected, lines)
@@ -124,7 +130,9 @@ class TransactionRepositoryImpl(
         }
         database.useWriterConnection { connection ->
             connection.withTransaction(SQLiteTransactionType.IMMEDIATE) {
-                (bills ?: database.billDao()).transactionDeleted(id)
+                val billDao = bills ?: database.billDao()
+                // Deleting one line of a split purchase deletes them all, so every line's links go with it.
+                dao.purchaseGroup(id).map { it.id }.ifEmpty { listOf(id) }.forEach { billDao.transactionDeleted(it) }
                 dao.deleteLocally(id)
             }
         }

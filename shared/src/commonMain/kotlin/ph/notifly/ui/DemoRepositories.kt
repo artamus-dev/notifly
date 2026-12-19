@@ -275,6 +275,13 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         require(transaction.feeMinor >= 0 && transaction.amountMinor <= Long.MAX_VALUE - transaction.feeMinor)
         require(transaction.type == TransactionType.TRANSFER || transaction.feeMinor == 0L)
         val previous = byId(transaction.id)
+        val inSplit = previous != null && anchors[previous.id] != null
+        if (inSplit) {
+            require(previous!!.amountMinor == transaction.amountMinor && previous.type == transaction.type && previous.currency == transaction.currency) {
+                "Change the amounts of a split purchase with Edit split."
+            }
+            require(transaction.todoId == null && transaction.toAccountId == null) { "A split purchase can't be tagged to a mission or turned into a transfer." }
+        }
         if (previous != null && (previous.type != transaction.type || previous.status != transaction.status || previous.amountMinor != transaction.amountMinor || previous.currency != transaction.currency)) {
             requireUnlinked(transaction.id)
             requireNoSharedPayment(transaction.id)
@@ -288,22 +295,36 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         val matching = transaction.id == 0L && rows.value.any { transaction.hasDuplicateReference(it) }
         val status = if (matching) TransactionStatus.DUPLICATE
             else if (transaction.type == TransactionType.TRANSFER && transaction.status != TransactionStatus.DUPLICATE) TransactionStatus.CONFIRMED else transaction.status
-        rows.value = (rows.value.filterNot { it.id == id } + transaction.copy(id = id, status = status))
-            .sortedWith(compareByDescending<Transaction> { it.occurredAt }.thenByDescending { it.createdAt })
+        val saved = transaction.copy(id = id, status = status)
+        // Every line of a split purchase shares one status, date, account and title.
+        val siblings = if (inSplit) splitGroup(id).map { it.id }.filter { it != id }.toSet() else emptySet()
+        rows.value = (rows.value.filterNot { it.id == id }.map { row ->
+            if (row.id in siblings) row.copy(status = saved.status, occurredAt = saved.occurredAt, accountId = saved.accountId, title = saved.title) else row
+        } + saved).sortedWith(compareByDescending<Transaction> { it.occurredAt }.thenByDescending { it.createdAt })
         return id
     }
-    override suspend fun delete(id: Long) { requireUnlinked(id); requireNoSharedPayment(id); rows.value = rows.value.filterNot { it.id == id }; exclusions.value = exclusions.value.filterNot { it.transactionId == id } }
+    override suspend fun delete(id: Long) {
+        val ids = splitGroup(id).map { it.id }.toSet().ifEmpty { setOf(id) }
+        ids.forEach { requireUnlinked(it); requireNoSharedPayment(it) }
+        rows.value = rows.value.filterNot { it.id in ids }
+        exclusions.value = exclusions.value.filterNot { it.transactionId in ids }
+        anchors = anchors.filterKeys { it !in ids }
+    }
     override suspend fun deleteRecoverably(expected: List<Transaction>): suspend () -> Unit {
-        val selected = expected.distinctBy { it.id }
-        require(selected.all { it.id > 0 && rows.value.find { row -> row.id == it.id } == it }) {
+        val picked = expected.distinctBy { it.id }
+        require(picked.all { it.id > 0 && rows.value.find { row -> row.id == it.id } == it }) {
             "The selection changed. Select the transactions again."
         }
+        // Deleting one line of a split purchase deletes them all; Undo restores the whole purchase.
+        val selected = picked.flatMap { splitGroup(it.id) }.distinctBy { it.id }
         val ids = selected.map { it.id }.toSet()
+        val removedAnchors = anchors.filterKeys { it in ids }
         ids.forEach { requireUnlinked(it); requireNoSharedPayment(it) }
         val removedExclusions = exclusions.value.filter { it.transactionId in ids }
         exclusions.value = exclusions.value.filterNot { it.transactionId in ids }
         val groups = selected.associate { it.id to duplicateGroup(it, rows.value) }
         rows.value = rows.value.filterNot { it.id in ids }
+        anchors = anchors.filterKeys { it !in ids }
         var restored = false
         return {
             require(!restored) { "These transactions have already been restored." }
@@ -313,6 +334,7 @@ class DemoTransactions(initial: List<Transaction> = listOf(
             }) { "Couldn't restore transactions because related data changed. Review the transactions and try again." }
             rows.value = (current + selected).sortedWith(compareByDescending<Transaction> { it.occurredAt }.thenByDescending { it.createdAt })
             exclusions.value += removedExclusions
+            anchors += removedAnchors
             restored = true
         }
     }

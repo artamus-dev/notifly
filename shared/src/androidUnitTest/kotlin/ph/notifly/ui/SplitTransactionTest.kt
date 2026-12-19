@@ -223,6 +223,61 @@ class SplitTransactionTest {
             h.resplit(original.id, 6_000, 4_000)
             val again = h.transactions.upsert(original.copy(id = 0, captureId = 26, amountMinor = 10_000))
             assertEquals(TransactionStatus.DUPLICATE, h.transactions.byId(again)!!.status)
+            // The editor must see the same group, so the original purchase is offered as the one to keep.
+            assertEquals(listOf(original.id, again), h.transactions.duplicateGroupOf(again).map { it.id })
+            assertEquals(listOf(original.id, again), h.transactions.duplicateGroupOf(original.id).map { it.id })
+        } finally { h.close() }
+    }
+
+    @Test fun deletingOneLineAlsoReleasesABillPaymentLinkedToAnotherLine() = runTest {
+        val h = harness()
+        try {
+            h.seed()
+            val original = source(h)
+            val ids = h.resplit(original.id, 6_000, 4_000)
+            val day = LocalDate(2026, 11, 1)
+            val bill = h.bills.save(Bill(name = "[TEST] Bill", amountMinor = 4_000, accountId = 1,
+                startsOn = day, repeat = BillRepeat.MONTHLY, status = TransactionStatus.CONFIRMED, createdAt = Clock.System.now()))
+            h.bills.settle(bill, day, ids[1])
+            assertEquals(1, h.db.transactionDao().billLinks(ids[1]))
+            h.transactions.delete(ids[0])
+            assertTrue(h.db.transactionDao().all().isEmpty())
+            assertEquals(0, h.db.transactionDao().billLinks(ids[1]))
+        } finally { h.close() }
+    }
+
+    @Test fun splitCannotCreateTwoCountedPurchasesInAMissionCategory() = runTest {
+        val h = harness()
+        try {
+            h.seed()
+            val original = source(h)
+            val food = h.db.transactionDao().categoryByName("food", "EXPENSE")!!
+            val zone = TimeZone.currentSystemDefault()
+            val day = original.occurredAt.toLocalDateTime(zone).date
+            h.db.plannerDao().upsertTodo(Todo(1, "[TEST] Food purchases", TodoPeriod.DAILY, TodoKind.SPEND_COUNT, categoryId = food.id,
+                targetCount = 3, startedOn = day, createdAt = Clock.System.now()).toEntity())
+            val lines = listOf(SplitLine(6_000, "Food", food.id, "", original.id), SplitLine(4_000, "Food", food.id, "", null))
+            assertFailsWith<IllegalArgumentException> { h.transactions.allocate(listOf(original), lines) }
+            assertEquals(1, h.db.transactionDao().all().size)
+            // One Food line is still one purchase in a different category's split, so lines outside the mission are fine.
+            h.transactions.allocate(listOf(original), listOf(line(original, 6_000, original.id), line(original, 4_000)))
+            assertEquals(2, h.db.transactionDao().all().size)
+        } finally { h.close() }
+    }
+
+    @Test fun newLineInheritsAnArchivedCategoryEvenWhenTheAnchorMovesToAnotherCategoryInTheSameSave() = runTest {
+        val h = harness()
+        try {
+            h.seed()
+            val original = source(h)
+            val dao = h.db.transactionDao()
+            val food = dao.categoryByName("food", "EXPENSE")!!
+            h.db.ledgerDao().upsertCategory(dao.categoryById(original.categoryId!!)!!.copy(archived = true))
+            val ids = h.transactions.allocate(listOf(original), listOf(
+                SplitLine(6_000, "Food", food.id, "", original.id),
+                SplitLine(4_000, original.category, original.categoryId, "", null)))
+            assertEquals(food.id, h.transactions.byId(ids[0])!!.categoryId)
+            assertEquals(original.categoryId, h.transactions.byId(ids[1])!!.categoryId)
         } finally { h.close() }
     }
 

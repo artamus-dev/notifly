@@ -1,6 +1,7 @@
 package ph.notifly.domain.repository
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import ph.notifly.domain.model.ColumnMapping
 import ph.notifly.domain.model.Debt
@@ -8,6 +9,7 @@ import ph.notifly.domain.model.NotificationIdentifier
 import ph.notifly.domain.model.PurchaseRefund
 import ph.notifly.domain.model.PurchaseShare
 import ph.notifly.domain.model.SplitLine
+import ph.notifly.domain.model.duplicateGroup
 import ph.notifly.domain.model.MissionTransactionExclusion
 import kotlin.time.Instant
 import ph.notifly.domain.model.Transaction
@@ -69,6 +71,9 @@ interface TransactionRepository {
      * Retrying the same retained ID after success is a no-op; a competing choice fails without writing.
      */
     suspend fun resolveDuplicates(keepId: Long, candidateIds: Set<Long>): Long
+    /** The reference group of the saved row [id], matching a split purchase by its total; empty when the row is missing. */
+    suspend fun duplicateGroupOf(id: Long): List<Transaction> =
+        byId(id)?.let { row -> duplicateGroup(row, observeAll().first()) }.orEmpty()
     /**
      * Runs [block] so every write it makes through this app's repositories commits together or not at all.
      * A throw or cancellation inside [block] rolls all of them back, including sync-queue entries.

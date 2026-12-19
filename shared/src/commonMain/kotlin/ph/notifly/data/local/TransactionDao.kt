@@ -321,7 +321,11 @@ interface TransactionDao : ReconciliationQueries {
         val zone = TimeZone.currentSystemDefault()
         val categories = splitCategories().map { it.toDomain() }
         val counting = countingTodos().map { it.toDomain() }
-        require(expected.none { row ->
+        // A split's lines would each count as a purchase, so the proposed categories matter as well as the stored ones.
+        val proposed = if (lines.size > 1) lines.map { line ->
+            (expected.find { it.id == line.rowId } ?: anchor).copy(amountMinor = line.amountMinor, category = line.category, categoryId = line.categoryId)
+        } else emptyList()
+        require((expected + proposed).none { row ->
             val day = row.occurredAt.toLocalDateTime(zone).date
             counting.any { val progress = todoProgress(it, listOf(row), categories, day, zone); progress.counted.isNotEmpty() || progress.pending.isNotEmpty() }
         }) { "This purchase contributes to a count-based mission and cannot be split." }
@@ -335,18 +339,22 @@ interface TransactionDao : ReconciliationQueries {
         }
         val removed = current.filter { it.id !in kept }
         (edits.map { it.first } + removed).forEach { requireUnlinked(it.id) }
+        val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
+        // Validate as an edit of the anchor as stored now, so references it inherited while archived stay allowed
+        // even when this same save moves the anchor to another category.
+        val additions = lines.filter { it.rowId == null }.map { line ->
+            val part = current.first().copy(id = 0, amountMinor = line.amountMinor, category = line.category, categoryId = line.categoryId,
+                note = line.note, captureId = null, identifiers = null, sourceApp = null, fromApp = null, toApp = null,
+                createdAtMillis = now, revision = 0)
+            validated(part.copy(id = anchor.id)).copy(id = 0)
+        }.iterator()
         edits.forEach { (row, line) ->
             saveLocally(row.copy(amountMinor = line.amountMinor, category = line.category, categoryId = line.categoryId, note = line.note), fromGroup = true)
         }
         removed.forEach { deleteRowLocally(it.id) }
-        val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
         val ids = lines.map { line ->
             line.rowId ?: run {
-                val part = current.first().copy(id = 0, amountMinor = line.amountMinor, category = line.category, categoryId = line.categoryId,
-                    note = line.note, captureId = null, identifiers = null, sourceApp = null, fromApp = null, toApp = null,
-                    createdAtMillis = now, revision = 0)
-                // Validate as an edit of the anchor so references it inherited while archived stay allowed.
-                val child = validated(part.copy(id = anchor.id)).copy(id = 0)
+                val child = additions.next()
                 upsert(child).also { id -> if (child.status == "CONFIRMED") enqueue(PendingChangeEntity(transactionId = id, operation = "UPSERT")) }
             }
         }
