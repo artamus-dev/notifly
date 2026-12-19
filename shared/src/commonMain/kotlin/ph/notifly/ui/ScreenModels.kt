@@ -773,10 +773,12 @@ data class TransactionFilters(
     val sourceApps: Set<String?> = emptySet(), val dates: ClosedRange<LocalDate>? = null,
     /** Hides income categorized as interest or cashback; pending rows stay visible while [needsReview] is on. */
     val hideRewards: Boolean = false,
+    /** Key of the date preset the user picked, so a saved view keeps that choice; null for custom ranges and links. */
+    val datePreset: String? = null,
 ) {
     /** Counts the date, account, category and source-app filter dimensions. */
     val searchCount get() = listOf(accountIds.isNotEmpty(), categories.isNotEmpty(), sourceApps.isNotEmpty(), dates != null).count { it }
-    fun clearSearch() = copy(accountIds = emptySet(), categories = emptySet(), sourceApps = emptySet(), dates = null)
+    fun clearSearch() = copy(accountIds = emptySet(), categories = emptySet(), sourceApps = emptySet(), dates = null, datePreset = null)
     fun matches(t: Transaction, zone: TimeZone) =
         (!needsReview || t.status != TransactionStatus.CONFIRMED) && (types.isEmpty() || t.type in types) &&
             (!hideRewards || needsReview || !t.isReward()) &&

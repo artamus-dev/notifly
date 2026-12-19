@@ -84,28 +84,28 @@ internal fun datePresets(today: LocalDate): List<DatePreset> {
 }
 
 /**
- * A range that exactly one preset produces today is saved by name, so reopening it later means the same period relative to that day.
- * Other ranges, and ranges several presets produce (on the 7th, "This month" equals "Last 7 days"), keep their dates because
- * the chosen preset cannot be known.
+ * A preset the user picked is saved by name, so reopening it later means the same period relative to that day.
+ * Custom ranges keep their exact dates, even when they happen to equal a preset.
  */
 internal fun TransactionFilters.toSavedView(id: String, name: String, query: String, today: LocalDate) = SavedLedgerView(
     id = id, name = name, needsReview = needsReview, types = types, accountIds = accountIds,
     categories = categories, sourceApps = sourceApps, query = query.trim(),
-    date = dates?.let { range -> datePresets(today).filter { it.range == range }.singleOrNull()?.let { "preset:${it.key}" }
-        ?: "range:${range.start}..${range.endInclusive}" }.orEmpty())
+    date = dates?.let { range -> datePreset?.let { "preset:$it" } ?: "range:${range.start}..${range.endInclusive}" }.orEmpty())
 
 /**
  * Hide interest & cashback is an app-wide setting, so a view neither stores nor changes it; [hideRewards] carries the current one.
  * Throws [IllegalArgumentException] when the view names a date preset this version no longer has.
  */
-internal fun SavedLedgerView.toFilters(today: LocalDate, hideRewards: Boolean) = TransactionFilters(needsReview, types, accountIds, categories, sourceApps,
-    when {
-        date.startsWith("preset:") -> requireNotNull(datePresets(today).firstOrNull { it.key == date.removePrefix("preset:") }?.range) {
+internal fun SavedLedgerView.toFilters(today: LocalDate, hideRewards: Boolean): TransactionFilters {
+    val preset = date.takeIf { it.startsWith("preset:") }?.removePrefix("preset:")?.let { key ->
+        requireNotNull(datePresets(today).firstOrNull { it.key == key }) {
             "This view uses a date range that is no longer available. Edit it from Filters."
         }
-        date.startsWith("range:") -> date.removePrefix("range:").split("..").let { LocalDate.parse(it[0])..LocalDate.parse(it[1]) }
-        else -> null
-    }, hideRewards)
+    }
+    val range = preset?.range ?: date.takeIf { it.startsWith("range:") }?.removePrefix("range:")?.split("..")
+        ?.let { LocalDate.parse(it[0])..LocalDate.parse(it[1]) }
+    return TransactionFilters(needsReview, types, accountIds, categories, sourceApps, range, hideRewards, preset?.key)
+}
 
 /** Choices that no longer have any transaction (deleted account, unused category) so the user can see why a view is empty. */
 internal fun SavedLedgerView.unmatchedChoices(s: TransactionsState) =
@@ -212,7 +212,7 @@ internal fun TransactionFiltersBar(s: TransactionsState, appLabels: Map<String, 
                 }
             }
         }
-        FilterSheet.DATE -> DateSheet(f.dates, { onChange(f.copy(dates = it)) }, dismiss)
+        FilterSheet.DATE -> DateSheet(f.dates, { range, preset -> onChange(f.copy(dates = range, datePreset = preset)) }, dismiss)
         FilterSheet.ACCOUNT -> MultiSelectSheet("Accounts", s.accountOptions, f.accountIds, accountName,
             { onChange(f.copy(accountIds = it)) }, dismiss)
         FilterSheet.CATEGORY -> MultiSelectSheet("Categories", s.categoryOptions, f.categories, { it },
@@ -285,12 +285,12 @@ private fun <T> MultiSelectSheet(title: String, options: List<T>, selected: Set<
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DateSheet(current: ClosedRange<LocalDate>?, onChange: (ClosedRange<LocalDate>?) -> Unit, onDismiss: () -> Unit) {
+private fun DateSheet(current: ClosedRange<LocalDate>?, onChange: (ClosedRange<LocalDate>?, String?) -> Unit, onDismiss: () -> Unit) {
     val today = remember { today() }
     val presets = remember(today) { datePresets(today) }
     var custom by rememberSaveable { mutableStateOf(false) }
     FoldAwareBottomSheet(onDismissRequest = onDismiss) {
-        SheetHeader("Date", current != null) { onChange(null) }
+        SheetHeader("Date", current != null) { onChange(null, null) }
         Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup().padding(bottom = Space.xxl)) {
             @Composable
             fun Option(label: String, supporting: String?, chosen: Boolean, onClick: () -> Unit) = ListItem(
@@ -300,9 +300,9 @@ private fun DateSheet(current: ClosedRange<LocalDate>?, onChange: (ClosedRange<L
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 modifier = Modifier.selectable(chosen, role = Role.RadioButton, onClick = onClick),
             )
-            Option("Any time", null, current == null) { onChange(null); onDismiss() }
-            presets.forEach { (_, label, range) ->
-                Option(label, dateRangeLabel(range, today), current == range) { onChange(range); onDismiss() }
+            Option("Any time", null, current == null) { onChange(null, null); onDismiss() }
+            presets.forEach { (key, label, range) ->
+                Option(label, dateRangeLabel(range, today), current == range) { onChange(range, key); onDismiss() }
             }
             val isCustom = current != null && presets.none { it.range == current }
             Option("Custom range", current?.takeIf { isCustom }?.let { dateRangeLabel(it, today) } ?: "Pick start and end dates", isCustom) { custom = true }
@@ -318,7 +318,7 @@ private fun DateSheet(current: ClosedRange<LocalDate>?, onChange: (ClosedRange<L
             confirmButton = {
                 TextButton(enabled = state.selectedStartDateMillis != null, onClick = {
                     val start = state.selectedStartDateMillis?.let(toDate)
-                    if (start != null) onChange(start..(state.selectedEndDateMillis?.let(toDate) ?: start))
+                    if (start != null) onChange(start..(state.selectedEndDateMillis?.let(toDate) ?: start), null)
                     custom = false
                     onDismiss()
                 }) { Text("Apply") }

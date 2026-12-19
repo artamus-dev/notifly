@@ -27,7 +27,7 @@ class SavedLedgerViewsTest {
 
     @Test fun presetDatesStayRelativeAndCustomRangesStayExact() {
         val filters = TransactionFilters(types = setOf(TransactionType.EXPENSE), accountIds = setOf(2L), categories = setOf("Food"),
-            sourceApps = setOf(null), needsReview = true, dates = datePresets(today).first { it.key == "last30" }.range)
+            sourceApps = setOf(null), needsReview = true, dates = datePresets(today).first { it.key == "last30" }.range, datePreset = "last30")
         val saved = filters.toSavedView("1", "Food", " latte ", today)
         assertEquals("preset:last30", saved.date)
         assertEquals("latte", saved.query)
@@ -35,12 +35,16 @@ class SavedLedgerViewsTest {
         val later = saved.toFilters(LocalDate(2026, 4, 2), false)
         assertEquals(LocalDate(2026, 3, 4)..LocalDate(2026, 4, 2), later.dates)
         val custom = LocalDate(2026, 1, 2)..LocalDate(2026, 1, 9)
-        assertEquals(custom, filters.copy(dates = custom).toSavedView("2", "Jan", "", today).toFilters(LocalDate(2027, 1, 1), false).dates)
+        assertEquals(custom, filters.copy(dates = custom, datePreset = null).toSavedView("2", "Jan", "", today).toFilters(LocalDate(2027, 1, 1), false).dates)
         assertEquals(true, saved.toFilters(today, true).hideRewards)
         val ambiguous = LocalDate(2026, 3, 7)
         val sevenDays = datePresets(ambiguous).first { it.key == "last7" }.range
         assertEquals(datePresets(ambiguous).first { it.key == "thisMonth" }.range, sevenDays)
-        assertEquals("range:2026-03-01..2026-03-07", filters.copy(dates = sevenDays).toSavedView("4", "Week", "", ambiguous).date)
+        assertEquals("preset:thisMonth", filters.copy(dates = sevenDays, datePreset = "thisMonth").toSavedView("4", "Month", "", ambiguous).date)
+        assertEquals("range:2026-03-01..2026-03-07", filters.copy(dates = sevenDays, datePreset = null).toSavedView("5", "Custom", "", ambiguous).date)
+        val april = LocalDate(2026, 4, 2)
+        assertEquals(LocalDate(2026, 4, 1)..april, filters.copy(dates = sevenDays, datePreset = "thisMonth")
+            .toSavedView("6", "Month", "", ambiguous).toFilters(april, false).dates)
         assertNull(filters.copy(dates = null).toSavedView("3", "Any", "", today).toFilters(today, false).dates)
         assertFailsWith<IllegalArgumentException> { saved.copy(date = "preset:retired").toFilters(today, false) }
     }
