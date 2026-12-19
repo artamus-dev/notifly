@@ -45,7 +45,7 @@ internal fun SplitEditorSheet(rows: List<Transaction>, categories: List<Category
         ?: rows.getOrNull(index)?.takeIf { it.category == names[index] }?.categoryId
         ?: anchor.categoryId.takeIf { anchor.category == names[index] }
     val parsed = amounts.map(::parseAmountMinor)
-    val remaining = splitRemaining(total, parsed)
+    val remaining = splitRemaining(total, amounts.mapIndexed { i, text -> if (text.isBlank()) 0L else parsed[i] })
     val lines = names.indices.map { SplitLine(parsed[it] ?: 0L, names[it], categoryId(it), notes[it], rowIds[it].takeIf { id -> id > 0 }) }
     val minimum = if (resplit) 1 else 2
     val problem = if (parsed.any { it == null }) "Enter every amount." else splitLineError(total, lines, minimum)

@@ -62,7 +62,7 @@ class SplitTransactionUiTest {
         compose.onNodeWithText("Remaining ₱25.00").assertExists()
         compose.onAllNodesWithText("Use remaining")[1].performClick()
         compose.onNodeWithText("Fully allocated").assertExists()
-        compose.onNodeWithText("Save split").assertIsEnabled().performClick()
+        compose.onNodeWithText("Save split").performScrollTo().assertIsEnabled().performClick()
         compose.waitUntil(5_000) { runBlocking { repository.byId(1) }?.amountMinor == 7_500L }
         assertEquals(2_500L, runBlocking { repository.byId(2) }!!.amountMinor)
         assertEquals(status, runBlocking { repository.byId(1) }!!.status)
