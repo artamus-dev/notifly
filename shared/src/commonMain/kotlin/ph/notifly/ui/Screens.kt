@@ -160,8 +160,9 @@ internal val TransactionRowStackWidth = 420.dp
 internal val LocalUnverifiedMessagingPackages = staticCompositionLocalOf<Set<String>> { emptySet() }
 
 @Composable
-internal fun UnverifiedSourceBadge() {
+internal fun UnverifiedSourceBadge(modifier: Modifier = Modifier) {
     Surface(
+        modifier = modifier,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         shape = MaterialTheme.shapes.small,
@@ -248,7 +249,7 @@ fun TransactionRow(
     val supporting: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
             val tertiary = MaterialTheme.colorScheme.tertiary
-            if (unverifiedSource) UnverifiedSourceBadge()
+            if (unverifiedSource) UnverifiedSourceBadge(Modifier.clearAndSetSemantics {})
             Text(buildAnnotatedString {
                 append(supportingText)
                 if (needsReview) {
