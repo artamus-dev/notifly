@@ -190,20 +190,21 @@ internal fun TransactionFiltersBar(s: TransactionsState, appLabels: Map<String, 
                         summary(view.categories, "", "categories") { it }.takeIf(String::isNotEmpty),
                         summary(view.sourceApps, "", "apps") { appLabel(it, appLabels) }.takeIf(String::isNotEmpty),
                     )
-                    ListItem(
-                        headlineContent = { Text(view.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = { Text(parts.joinToString(" · ").ifEmpty { "No filters" } +
-                            if (unmatched > 0) " · $unmatched ${if (unmatched == 1) "choice matches" else "choices match"} no transactions" else "",
-                            maxLines = 3, overflow = TextOverflow.Ellipsis) },
-                        trailingContent = { Row {
-                            IconTooltip("Rename ${view.name}") { IconButton(onClick = { draft = view.name; naming = view.id }) {
-                                Icon(painterResource(Res.drawable.symbol_edit), "Rename ${view.name}") } }
-                            IconTooltip("Delete ${view.name}") { IconButton(onClick = { deleting = view.id }) {
-                                Icon(painterResource(Res.drawable.symbol_delete), "Delete ${view.name}") } }
-                        } },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier.clickable(onClickLabel = "Open ${view.name}") { views.open(view); dismiss() },
-                    )
+                    // The open target and the row actions are siblings so each stays separately focusable for TalkBack.
+                    Row(Modifier.fillMaxWidth().padding(end = Space.md), verticalAlignment = Alignment.CenterVertically) {
+                        ListItem(
+                            headlineContent = { Text(view.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            supportingContent = { Text(parts.joinToString(" · ").ifEmpty { "No filters" } +
+                                if (unmatched > 0) " · $unmatched ${if (unmatched == 1) "choice matches" else "choices match"} no transactions" else "",
+                                maxLines = 3, overflow = TextOverflow.Ellipsis) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            modifier = Modifier.weight(1f).clickable(onClickLabel = "Open ${view.name}", role = Role.Button) { views.open(view); dismiss() },
+                        )
+                        IconTooltip("Rename ${view.name}") { IconButton(onClick = { draft = view.name; naming = view.id }) {
+                            Icon(painterResource(Res.drawable.symbol_edit), "Rename ${view.name}") } }
+                        IconTooltip("Delete ${view.name}") { IconButton(onClick = { deleting = view.id }) {
+                            Icon(painterResource(Res.drawable.symbol_delete), "Delete ${view.name}") } }
+                    }
                 }
             }
         }
@@ -221,7 +222,7 @@ internal fun TransactionFiltersBar(s: TransactionsState, appLabels: Map<String, 
         val name = draft.trim()
         val taken = views.views.any { it.id != target && it.name.equals(name, ignoreCase = true) }
         AlertDialog(onDismissRequest = { naming = null }, title = { Text(if (target.isEmpty()) "Save view" else "Rename view") },
-            text = { OutlinedTextField(draft, { draft = it.take(MAX_SAVED_VIEW_NAME) }, label = { Text("View name") }, singleLine = true,
+            text = { OutlinedTextField(draft, { draft = it.take(MAX_SAVED_VIEW_NAME).trimEnd { c -> c.isHighSurrogate() } }, label = { Text("View name") }, singleLine = true,
                 isError = taken, supportingText = { if (taken) Text("A saved view with this name already exists.") }) },
             confirmButton = { TextButton(enabled = name.isNotEmpty() && !taken, onClick = {
                 naming = null
@@ -231,7 +232,8 @@ internal fun TransactionFiltersBar(s: TransactionsState, appLabels: Map<String, 
     }
     deleting?.let { id ->
         val view = views?.views?.find { it.id == id }
-        if (view == null) LaunchedEffect(Unit) { deleting = null } else AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete saved view?") },
+        // A restored id can arrive before the list loads, so an unknown one just shows nothing.
+        if (view != null) AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete saved view?") },
             text = { Text("“${view.name}” is removed. Your transactions are not affected.") },
             confirmButton = { TextButton(onClick = { deleting = null; views?.delete(id) }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } })

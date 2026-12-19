@@ -219,7 +219,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     }
     private val savedViewsKey = stringPreferencesKey("saved_ledger_views")
     private fun readSavedViews(prefs: Preferences) = prefs[savedViewsKey].orEmpty().split('|')
-        .mapNotNull(String::decodeSavedView).take(MAX_SAVED_VIEWS)
+        .mapNotNull(String::decodeSavedView)
     val savedLedgerViews = data.map(::readSavedViews).distinctUntilChanged()
     /** Rows this version cannot read (for example from a newer app) are written back untouched. */
     private suspend fun editSavedViews(change: (List<SavedLedgerView>) -> List<SavedLedgerView>) {
