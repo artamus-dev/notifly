@@ -1732,6 +1732,8 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
             val undo = repository.atomically { repository.deleteRecoverably(listOf(t)) }
             discardSavedDraft()
             if (t.status == TransactionStatus.NEEDS_REVIEW) recordDiscard(t.sourceApp, t.type)
+            // The Message only navigates for single-row Undo, so leave this deleted editor explicitly.
+            mutableEvents.emit(UiEvent.Navigate("transactions"))
             mutableEvents.emit(UiEvent.Message("Split purchase deleted", onUndo = undo, retryUndo = true))
             return@work
         }

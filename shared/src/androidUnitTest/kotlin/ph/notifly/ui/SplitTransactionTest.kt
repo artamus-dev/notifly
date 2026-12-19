@@ -5,6 +5,13 @@ import androidx.room.useWriterConnection
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -244,6 +251,27 @@ class SplitTransactionTest {
             assertTrue(h.db.transactionDao().all().isEmpty())
             assertEquals(0, h.db.transactionDao().billLinks(ids[1]))
         } finally { h.close() }
+    }
+
+    @Test fun deletingASplitPurchaseFromItsEditorLeavesTheEditorAndOffersWholePurchaseUndo() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val h = harness()
+        try {
+            h.seed()
+            val original = source(h)
+            val ids = h.resplit(original.id, 6_000, 4_000)
+            val editor = h.editor(ids[1]).also { it.startEditing() }
+            val events = mutableListOf<UiEvent>()
+            val collector = launch(kotlinx.coroutines.Dispatchers.Unconfined) { editor.events.collect { events += it } }
+            editor.delete()
+            withContext(kotlinx.coroutines.Dispatchers.Default) { withTimeout(15_000) { while (events.size < 2) kotlinx.coroutines.delay(10) } }
+            collector.cancel()
+            assertEquals(UiEvent.Navigate("transactions"), events[0])
+            val message = events[1] as UiEvent.Message
+            assertTrue(ids.all { h.transactions.byId(it) == null })
+            message.onUndo!!.invoke()
+            assertEquals(ids, h.transactions.splitGroup(original.id).map { it.id })
+        } finally { h.close(); Dispatchers.resetMain() }
     }
 
     @Test fun splitCannotCreateTwoCountedPurchasesInAMissionCategory() = runTest {
