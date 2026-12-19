@@ -893,6 +893,25 @@ class DemoMerchantRules : ph.notifly.domain.repository.MerchantRuleRepository {
     override suspend fun applyToWaiting(rule: ph.notifly.domain.model.MerchantRule) = 0
 }
 
+/** Demo notification templates are isolated in memory and discarded when demo mode ends. */
+class DemoNotificationTemplates : ph.notifly.domain.repository.NotificationTemplateRepository {
+    private val rows = MutableStateFlow(emptyList<ph.notifly.domain.model.NotificationTemplate>())
+    override fun observe() = rows
+    override suspend fun enabledFor(sourceApp: String) = rows.value.filter { it.sourceApp == sourceApp && it.enabled }
+    override suspend fun save(template: ph.notifly.domain.model.NotificationTemplate): Long {
+        template.validate()
+        val samePattern = rows.value.any { it.sourceApp == template.sourceApp && it.pattern == template.pattern }
+        require(template.id != 0L || samePattern || rows.value.count { it.sourceApp == template.sourceApp } <
+            ph.notifly.domain.model.NotificationTemplate.MAX_PER_SOURCE) {
+            "An app can have up to ${ph.notifly.domain.model.NotificationTemplate.MAX_PER_SOURCE} templates."
+        }
+        val id = if (template.id != 0L) template.id else (rows.value.maxOfOrNull { it.id } ?: 0) + 1
+        rows.value = rows.value.filterNot { it.id == id || (it.sourceApp == template.sourceApp && it.pattern == template.pattern) } + template.copy(id = id)
+        return id
+    }
+    override suspend fun delete(id: Long) { rows.value = rows.value.filterNot { it.id == id } }
+}
+
 // Mirrors LedgerDao: carry-over belongs to a limit.
 private fun Category.carryOnlyWithLimit() = if (budgetMinor == null || archived || parentId != null) copy(rollover = Rollover()) else this
 

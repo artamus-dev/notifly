@@ -174,7 +174,13 @@ fun LogScreen(model: LogModel, appLabels: Map<String, String> = emptyMap(), isDe
                                 colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
                             )
                         }
-                        CaptureDetail(capture, label, parser, isExpanded) { model.navigate("from-log/${capture.id}") }
+                        CaptureDetail(
+                            capture, label, parser, isExpanded,
+                            onAddTransaction = { model.navigate("from-log/${capture.id}") },
+                            onTeachTemplate = if (capture.result == CaptureResult.UNRECOGNIZED && appLabels.packageFor(capture.sourceApp) != null) {
+                                { model.navigate("notification-template/0?sourceApp=${capture.sourceApp}") }
+                            } else null,
+                        )
                     }
                 }
             }
@@ -192,7 +198,13 @@ fun LogScreen(model: LogModel, appLabels: Map<String, String> = emptyMap(), isDe
                     val label = appLabels[capture.sourceApp] ?: capture.sourceApp
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.lg)) {
                         Text("$label · ${capture.result.label()}", style = MaterialTheme.typography.titleLarge)
-                        CaptureDetail(capture, label, parser, expanded = true) { model.navigate("from-log/${capture.id}") }
+                        CaptureDetail(
+                            capture, label, parser, expanded = true,
+                            onAddTransaction = { model.navigate("from-log/${capture.id}") },
+                            onTeachTemplate = if (capture.result == CaptureResult.UNRECOGNIZED && appLabels.packageFor(capture.sourceApp) != null) {
+                                { model.navigate("notification-template/0?sourceApp=${capture.sourceApp}") }
+                            } else null,
+                        )
                     }
                 } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("Select a capture", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -206,7 +218,14 @@ fun LogScreen(model: LogModel, appLabels: Map<String, String> = emptyMap(), isDe
 }
 
 @Composable
-private fun CaptureDetail(capture: RawCapture, label: String, parser: NotificationParser, expanded: Boolean, onAddTransaction: () -> Unit) {
+private fun CaptureDetail(
+    capture: RawCapture,
+    label: String,
+    parser: NotificationParser,
+    expanded: Boolean,
+    onAddTransaction: () -> Unit,
+    onTeachTemplate: (() -> Unit)?,
+) {
     val highlight = MaterialTheme.colorScheme.tertiaryContainer
     val onHighlight = MaterialTheme.colorScheme.onTertiaryContainer
     val body = capture.body ?: "Raw text not retained"
@@ -228,6 +247,7 @@ private fun CaptureDetail(capture: RawCapture, label: String, parser: Notificati
             Text("Captured: ${localDateTimeLabel(capture.capturedAt, is24HourClock())}")
             Text(capture.reason)
             if (capture.result == CaptureResult.UNRECOGNIZED) OutlinedButton(onClick = onAddTransaction) { Text("Create transaction manually") }
+            if (onTeachTemplate != null) OutlinedButton(onClick = onTeachTemplate) { Text("Teach a template for this app") }
         }
     }
 }

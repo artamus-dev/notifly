@@ -90,7 +90,7 @@ class NotificationTransactionSource(
         }
         val otherFinanceApps = allowList.observeAll().first().filter { it.finance && it.packageName != event.sourceApp }.map { it.label }
         var parsed = false
-        val id = when (val result = parser.parse(sourceAppLabel, body, otherFinanceApps)) {
+        val id = when (val result = parser.parseNotification(sourceAppLabel, event.sourceApp, body, otherFinanceApps)) {
             is ParseOutcome.Unrecognized -> captures.record(RawCapture(sourceApp = sourceAppLabel, capturedAt = now, body = body, extras = content.extras, identifiers = identifiers,
                 result = CaptureResult.UNRECOGNIZED, reason = result.reason, fingerprint = fingerprint))
             is ParseOutcome.Parsed -> {

@@ -2,7 +2,9 @@ package ph.notifly.data.parser
 
 import android.content.Context
 import java.io.FileNotFoundException
+import kotlinx.coroutines.CancellationException
 import ph.notifly.domain.model.TransactionType
+import ph.notifly.domain.repository.NotificationTemplateRepository
 
 const val MODEL_ASSET = "notification_model.json"
 
@@ -10,6 +12,7 @@ const val MODEL_ASSET = "notification_model.json"
 class ModelNotificationParser(
     context: Context,
     private val rules: NotificationParser,
+    private val templates: NotificationTemplateRepository? = null,
     asset: String = MODEL_ASSET,
 ) {
     // The asset is fetched from a private release; builds without it fall back to rules only.
@@ -49,5 +52,25 @@ class ModelNotificationParser(
                 reason = "Model confidence is low; rule-based suggestion needs review. ${parsed.reason}",
             )
         } else parsed
+    }
+
+    /** Notification-only path: explicit source templates run only when standard parsing refuses the body. */
+    suspend fun parseNotification(
+        source: String,
+        sourceApp: String,
+        body: String,
+        financeApps: Collection<String> = emptyList(),
+    ): ParseOutcome {
+        val standard = parse(source, body, financeApps)
+        if (standard !is ParseOutcome.Unrecognized) return standard
+        val repository = templates ?: return standard
+        val enabled = try {
+            repository.enabledFor(sourceApp)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return ParseOutcome.Unrecognized("Local templates could not be read. No transaction was drafted.")
+        }
+        return NotificationTemplateParser(rules).parse(body, enabled, financeApps) ?: standard
     }
 }

@@ -21,7 +21,7 @@ actual val androidModule: Module = module {
         ph.notifly.data.repository.AllowListRepositoryImpl(get<AppDatabase>().allowedAppDao(), get<ph.notifly.data.local.InstalledApps>().packages)
     }
     single { ph.notifly.data.local.appPreferences(get()) }
-    single { ModelNotificationParser(get(), get()) }
+    single { ModelNotificationParser(get(), get(), get()) }
     single<TransactionSource> { NotificationTransactionSource(get(), get(), get(), get(), get(), get(), get()) }
     single { ph.notifly.data.share.SharedImageReader(get()) }
     single { ph.notifly.data.share.OcrModels(androidContext()) }

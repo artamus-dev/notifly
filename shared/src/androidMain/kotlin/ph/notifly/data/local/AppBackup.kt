@@ -30,7 +30,7 @@ internal fun boundedBackupInput(input: InputStream, maximum: Long): InputStream 
     }
 }
 
-/** Portable, password-encrypted backup; raw notification text and device lock keys are excluded. */
+/** Portable, password-encrypted backup; raw notification text, local templates, and device lock keys are excluded. */
 object AppBackup {
     const val EXTRA_RESTORE_FAILED = "ph.notifly.extra.RESTORE_FAILED"
     private const val DATABASE_ENTRY = "notifly.db"
@@ -56,6 +56,7 @@ object AppBackup {
             }
             EncryptedDatabase.driver(portableKey).open(snapshot.path).use {
                 it.execSQL("UPDATE raw_captures SET body = NULL, extras = NULL") // mobsf-ignore: android_kotlin_sql_raw_query
+                it.execSQL("DELETE FROM notification_templates") // mobsf-ignore: android_kotlin_sql_raw_query
                 it.execSQL("VACUUM") // mobsf-ignore: android_kotlin_sql_raw_query
             }
             require(snapshot.length() <= MAX_DATABASE_BYTES) { "Backup database is too large" }

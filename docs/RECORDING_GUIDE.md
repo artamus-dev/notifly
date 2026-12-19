@@ -23,6 +23,12 @@ When capture pairs the two sides of a transfer, it keeps the sending side's fee
 whether that side arrives first or second (`RawCaptureDao.recordDraft`). The fee
 is charged once to the sending account, on top of the amount received.
 
+An unrecognized notification from an allowed app can use a local template: one
+literal message pattern with one `{amount}` slot and an explicit income or expense
+direction. A match is source-scoped, stays on-device, and creates a draft that must
+be reviewed. Templates are excluded from portable backups, never infer transfers, and
+leave ambiguous matches unrecognized.
+
 ## Comparing an account with a statement
 
 Open an account and choose **Compare with statement**, then enter the statement's

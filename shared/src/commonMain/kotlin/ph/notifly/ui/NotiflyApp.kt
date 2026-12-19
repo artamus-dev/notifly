@@ -206,6 +206,7 @@ fun NotiflyApp(
     val realPlanner = koinInject<ph.notifly.domain.repository.PlannerRepository>()
     val catalog = koinInject<AppCatalogRepository>()
     val realRules = koinInject<ph.notifly.domain.repository.MerchantRuleRepository>()
+    val realTemplates = koinInject<ph.notifly.domain.repository.NotificationTemplateRepository>()
     var demo by rememberSaveable { mutableStateOf(demo) }
     var barsDarkOverride by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(demo) { onDemoChanged(demo) }
@@ -223,6 +224,8 @@ fun NotiflyApp(
     val apps = demoData?.apps ?: realApps
     val demoRules = remember(demo) { DemoMerchantRules() }
     val rules = if (demo) demoRules else realRules
+    val demoTemplates = remember(demo) { DemoNotificationTemplates() }
+    val templates = if (demo) demoTemplates else realTemplates
     val allowed by apps.observeAll().collectAsState(emptyList())
     val appLabels = remember(allowed) { allowed.associate { it.packageName to it.label } }
     val categoryChoices by preferences.categoryChoices.collectAsState(emptyMap())
@@ -294,7 +297,7 @@ fun NotiflyApp(
         guide.progress(permissionAvailable && captureConnection == "Connected", batteryExempt)
     }
     val endTour = { demoModel.clear(); demo = false }
-    val railSecondary = listOf("setup-guide", "appearance", "notifications", "settings", "debt/{id}", "goals", "goal/{id}", "planner", "accounts", "categories", "merchant-rules", "budgets", "pay-schedule", "spendable", "allow-list", "finance-apps", "licenses", "log", "capture-health")
+    val railSecondary = listOf("setup-guide", "appearance", "notifications", "settings", "debt/{id}", "goals", "goal/{id}", "planner", "accounts", "categories", "merchant-rules", "notification-templates", "budgets", "pay-schedule", "spendable", "allow-list", "finance-apps", "licenses", "log", "capture-health")
     // No default-palette frame while the persisted theme or security state is still loading.
     val loadedAppearance = appearance ?: return
     if (onboarded == null || pinState == null) return
@@ -346,6 +349,10 @@ fun NotiflyApp(
             "merchant-rules" to { onBack ->
                 val m = viewModel(key = "settings-pane-merchant-rules-$demo") { MerchantRulesModel(rules, ledger, transactions) }; Events(m, handle)
                 AppDestination("Merchant rules", snackbar, onBack = onBack, maxWidth = FormWidth) { MerchantRulesScreen(m, appLabels) }
+            },
+            "notification-templates" to { onBack ->
+                val m = viewModel(key = "settings-pane-notification-templates-$demo") { NotificationTemplatesModel(templates) }; Events(m, handle)
+                AppDestination("Notification templates", snackbar, onBack = onBack, maxWidth = FormWidth) { NotificationTemplatesScreen(m, allowed) }
             },
             "budgets" to { onBack ->
                 val m = viewModel(key = "settings-pane-budgets") { BudgetsModel(ledger, createSavedStateHandle(), transactions, debts, preferences) }; Events(m, handle)
@@ -725,6 +732,16 @@ fun NotiflyApp(
                     val m = viewModel { MerchantRulesModel(rules, ledger, transactions) }; Events(m, handle)
                     AppDestination("Merchant rule", snackbar, maxWidth = FormWidth, sticky = true, onBack = { nav.popBackStack() }) {
                         MerchantRuleEditorScreen(m, it.arguments?.read { getLong("id") } ?: 0L, appLabels) } }
+                composable("notification-templates") { settingsPaneBodies.getValue("notification-templates").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
+                composable("notification-template/{id}?sourceApp={sourceApp}", arguments = listOf(
+                    navArgument("id") { type = NavType.LongType }, navArgument("sourceApp") { type = NavType.StringType; nullable = true; defaultValue = null },
+                )) {
+                    val m = viewModel(key = "notification-templates-editor-$demo-${it.arguments?.read { getLong("id") }}") { NotificationTemplatesModel(templates) }; Events(m, handle)
+                    AppDestination("Notification template", snackbar, maxWidth = FormWidth, sticky = true, onBack = { nav.popBackStack() }) {
+                        NotificationTemplateEditorScreen(m, it.arguments?.read { getLong("id") } ?: 0L, allowed, appLabels,
+                            it.arguments?.read { getStringOrNull("sourceApp") }, onMessage = { handle(UiEvent.Message(it)) })
+                    }
+                }
                 composable("account-review") { settingsPaneBodies.getValue("account-review").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
                 composable("draft/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, draftId = it.arguments?.read { getLong("id") }, debts = debts, planner = planner, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules) }; Events(m, handle)
