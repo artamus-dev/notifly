@@ -32,7 +32,7 @@ class SplitTransactionTest {
                 h.db.ledgerDao().upsertAccount(account.copy(archived = true))
                 h.db.ledgerDao().upsertCategory(category.copy(archived = true))
                 val net = h.transactions.observeConfirmedNetMinor().first()
-                val childId = h.transactions.split(original, 2_000)
+                val childId = h.split(original, 2_000)
                 val child = h.transactions.byId(childId)!!
                 assertEquals(original.accountId, child.accountId)
                 assertEquals(original.categoryId, child.categoryId)
@@ -63,7 +63,7 @@ class SplitTransactionTest {
             h.db.plannerDao().upsertTodo(Todo(1, "[TEST] Monthly purchases", TodoPeriod.MONTHLY,
                 TodoKind.SPEND_COUNT, targetCount = 2, startedOn = day, createdAt = Clock.System.now()).toEntity())
             val queue = h.db.transactionDao().pendingChanges()
-            assertFailsWith<IllegalArgumentException> { h.transactions.split(original, 5_000) }
+            assertFailsWith<IllegalArgumentException> { h.split(original, 5_000) }
             assertEquals(original, h.transactions.byId(id))
             assertEquals(1, h.db.transactionDao().all().size)
             assertEquals(queue, h.db.transactionDao().pendingChanges())
@@ -80,14 +80,23 @@ class SplitTransactionTest {
                 targetMinor = 20_000, startedOn = day, createdAt = Clock.System.now())
             h.db.plannerDao().upsertTodo(total.toEntity())
             val before = todoProgress(total, h.transactions.observeAll().first(), emptyList(), day, zone).doneMinor
-            h.transactions.split(original, 2_000)
+            h.split(original, 2_000)
             assertEquals(before, todoProgress(total, h.transactions.observeAll().first(), emptyList(), day, zone).doneMinor)
             val count = total.copy(id = 2, kind = TodoKind.SPEND_COUNT, targetMinor = null, targetCount = 3)
             h.db.plannerDao().upsertTodo(count.toEntity())
-            val remainder = h.transactions.byId(original.id)!!
-            assertFailsWith<IllegalArgumentException> { h.transactions.split(remainder, 1) }
+            assertFailsWith<IllegalArgumentException> { h.resplit(original.id, 7_000, 2_000, 1_000) }
             assertEquals(2, h.db.transactionDao().all().size)
         } finally { h.close() }
+    }
+
+    private fun line(of: Transaction, amount: Long) = SplitLine(amount, of.category, of.categoryId, of.note)
+
+    private suspend fun LedgerHarness.split(original: Transaction, minor: Long): Long =
+        transactions.allocate(listOf(original), listOf(line(original, original.amountMinor - minor), line(original, minor))).last()
+
+    private suspend fun LedgerHarness.resplit(id: Long, vararg amounts: Long): List<Long> {
+        val group = transactions.splitGroup(id)
+        return transactions.allocate(group, amounts.map { line(group.first(), it) })
     }
 
     private fun harness() = LedgerHarness(Room.inMemoryDatabaseBuilder<AppDatabase>(ApplicationProvider.getApplicationContext())
@@ -109,13 +118,13 @@ class SplitTransactionTest {
                 val net = h.transactions.observeConfirmedNetMinor().first()
                 if (status == TransactionStatus.DUPLICATE) {
                     val queue = h.db.transactionDao().pendingChanges()
-                    assertFailsWith<IllegalArgumentException> { h.transactions.split(original, 1) }
+                    assertFailsWith<IllegalArgumentException> { h.split(original, 1) }
                     assertEquals(listOf(original), h.transactions.observeAll().first())
                     assertEquals(net, h.transactions.observeConfirmedNetMinor().first())
                     assertEquals(queue, h.db.transactionDao().pendingChanges())
                     continue
                 }
-                val childId = h.transactions.split(original, 1)
+                val childId = h.split(original, 1)
                 val remainder = h.transactions.byId(original.id)!!
                 val child = h.transactions.byId(childId)!!
                 assertEquals(Long.MAX_VALUE - 1, remainder.amountMinor)
@@ -141,13 +150,13 @@ class SplitTransactionTest {
             val original = source(h)
             val queue = h.db.transactionDao().pendingChanges()
             h.db.useWriterConnection { it.usePrepared("CREATE TRIGGER fail_split BEFORE INSERT ON transactions WHEN NEW.captureId IS NULL BEGIN SELECT RAISE(ABORT, 'test failure'); END") { s -> s.step() } }
-            assertFails { h.transactions.split(original, 1_000) }
+            assertFails { h.split(original, 1_000) }
             assertEquals(original, h.transactions.byId(original.id))
             assertEquals(1, h.db.transactionDao().all().size)
             assertEquals(queue, h.db.transactionDao().pendingChanges())
             h.db.useWriterConnection { it.usePrepared("DROP TRIGGER fail_split") { s -> s.step() } }
-            h.transactions.split(original, 1_000)
-            assertFailsWith<IllegalArgumentException> { h.transactions.split(original, 1_000) }
+            h.split(original, 1_000)
+            assertFailsWith<IllegalArgumentException> { h.split(original, 1_000) }
             assertEquals(2, h.db.transactionDao().all().size)
         } finally { h.close() }
     }
@@ -158,9 +167,9 @@ class SplitTransactionTest {
             h.seed()
             val original = source(h)
             for (minor in listOf(Long.MIN_VALUE, -1, 0, original.amountMinor, Long.MAX_VALUE))
-                assertFailsWith<IllegalArgumentException> { h.transactions.split(original, minor) }
+                assertFailsWith<IllegalArgumentException> { h.split(original, minor) }
             h.transactions.upsert(original.copy(title = "[TEST] changed"))
-            assertFailsWith<IllegalArgumentException> { h.transactions.split(original, 1) }
+            assertFailsWith<IllegalArgumentException> { h.split(original, 1) }
             assertEquals(1, h.db.transactionDao().all().size)
             assertEquals(original.amountMinor, h.transactions.byId(original.id)!!.amountMinor)
         } finally { h.close() }
@@ -172,14 +181,114 @@ class SplitTransactionTest {
             h.seed()
             val payment = source(h)
             h.debts.link(h.debt("[TEST] Debt"), payment.id, null)
-            assertFailsWith<IllegalArgumentException> { h.transactions.split(payment, 1) }
+            assertFailsWith<IllegalArgumentException> { h.split(payment, 1) }
             val billPayment = source(h)
             val day = LocalDate(2026, 11, 1)
             val bill = h.bills.save(Bill(name = "[TEST] Bill", amountMinor = 10_000, accountId = 1,
                 startsOn = day, repeat = BillRepeat.MONTHLY, status = TransactionStatus.CONFIRMED, createdAt = Clock.System.now()))
             h.bills.settle(bill, day, billPayment.id)
-            assertFailsWith<IllegalArgumentException> { h.transactions.split(billPayment, 1) }
+            assertFailsWith<IllegalArgumentException> { h.split(billPayment, 1) }
             assertEquals(2, h.db.transactionDao().all().size)
+        } finally { h.close() }
+    }
+
+    private val reference = listOf(NotificationIdentifier(IdentifierType.REFERENCE, "[TEST] reference"))
+
+    @Test fun multiLineSplitKeepsCaptureIdentityOnTheAnchorAndTheTotalExact() = runTest {
+        val h = harness()
+        try {
+            h.seed()
+            val original = h.transactions.byId(h.transactions.upsert(source(h).copy(identifiers = reference)))!!.let { it }
+            val net = h.transactions.observeConfirmedNetMinor().first()
+            val ids = h.resplit(original.id, 6_000, 3_000, 1_000)
+            assertEquals(3, ids.size)
+            assertEquals(original.id, ids.first())
+            val rows = ids.map { h.transactions.byId(it)!! }
+            assertEquals(10_000L, rows.sumOf { it.amountMinor })
+            assertEquals(net, h.transactions.observeConfirmedNetMinor().first())
+            assertEquals(25L, rows.first().captureId)
+            assertEquals(reference, rows.first().identifiers)
+            rows.drop(1).forEach { assertNull(it.captureId); assertNull(it.identifiers) }
+            assertEquals(ids, h.transactions.splitGroup(rows.last().id).map { it.id })
+            assertEquals(ids.toSet(), h.db.transactionDao().pendingChanges().map { it.transactionId }.toSet())
+        } finally { h.close() }
+    }
+
+    @Test fun recapturingTheOriginalTotalStillMatchesTheSplitPurchase() = runTest {
+        val h = harness()
+        try {
+            h.seed()
+            val original = h.transactions.byId(h.transactions.upsert(source(h, status = TransactionStatus.NEEDS_REVIEW).copy(identifiers = reference)))!!
+            h.resplit(original.id, 6_000, 4_000)
+            val again = h.transactions.upsert(original.copy(id = 0, captureId = 26, amountMinor = 10_000))
+            assertEquals(TransactionStatus.DUPLICATE, h.transactions.byId(again)!!.status)
+        } finally { h.close() }
+    }
+
+    @Test fun reallocatingResizesRemovesAndCollapsesExactly() = runTest {
+        val h = harness()
+        try {
+            h.seed()
+            val original = source(h)
+            val ids = h.resplit(original.id, 5_000, 3_000, 2_000)
+            assertEquals(ids, h.resplit(original.id, 4_000, 4_000, 2_000))
+            assertEquals(listOf(4_000L, 4_000L, 2_000L), h.transactions.splitGroup(original.id).map { it.amountMinor })
+            h.resplit(original.id, 4_000, 6_000)
+            assertNull(h.transactions.byId(ids.last()))
+            assertEquals(listOf(4_000L, 6_000L), h.transactions.splitGroup(original.id).map { it.amountMinor })
+            assertTrue(h.db.transactionDao().pendingChanges().any { it.transactionId == ids.last() && it.operation == "DELETE" })
+            h.resplit(original.id, 10_000)
+            assertEquals(1, h.transactions.splitGroup(original.id).size)
+            assertEquals(1, h.db.transactionDao().all().size)
+            assertFailsWith<IllegalArgumentException> { h.resplit(original.id, 4_000, 5_999) }
+            assertEquals(10_000L, h.transactions.byId(original.id)!!.amountMinor)
+        } finally { h.close() }
+    }
+
+    @Test fun linesShareStatusAndDeletionAndKeepTheirAmountsOutsideTheSplitEditor() = runTest {
+        val h = harness()
+        try {
+            h.seed()
+            val original = source(h, status = TransactionStatus.NEEDS_REVIEW)
+            val ids = h.resplit(original.id, 6_000, 4_000)
+            assertEquals(0L, h.transactions.observeConfirmedNetMinor().first())
+            val anchor = h.transactions.byId(original.id)!!
+            assertFailsWith<IllegalArgumentException> { h.transactions.upsert(anchor.copy(amountMinor = 6_001)) }
+            h.transactions.upsert(anchor.copy(status = TransactionStatus.CONFIRMED))
+            assertEquals(listOf(TransactionStatus.CONFIRMED), ids.map { h.transactions.byId(it)!!.status }.distinct())
+            assertEquals(-10_000L, h.transactions.observeConfirmedNetMinor().first())
+            h.transactions.delete(ids.last())
+            assertTrue(ids.all { h.transactions.byId(it) == null })
+            assertEquals(0L, h.transactions.observeConfirmedNetMinor().first())
+        } finally { h.close() }
+    }
+
+    @Test fun deletingAndUndoingRestoresTheWholePurchase() = runTest {
+        val h = harness()
+        try {
+            h.seed()
+            val original = source(h)
+            val ids = h.resplit(original.id, 6_000, 4_000)
+            val group = h.transactions.splitGroup(original.id)
+            val undo = h.transactions.deleteRecoverably(listOf(group.last()))
+            assertTrue(ids.all { h.transactions.byId(it) == null })
+            undo()
+            assertEquals(group, h.transactions.splitGroup(original.id).map { it.copy(revision = group.first { row -> row.id == it.id }.revision) })
+        } finally { h.close() }
+    }
+
+    @Test fun keepingTheAnchorOfARecapturedSplitConfirmsEveryLineAndLinesRefuseMissionTags() = runTest {
+        val h = harness()
+        try {
+            h.seed()
+            val original = h.transactions.byId(h.transactions.upsert(source(h, status = TransactionStatus.NEEDS_REVIEW).copy(identifiers = reference)))!!
+            val ids = h.resplit(original.id, 6_000, 4_000)
+            val again = h.transactions.upsert(original.copy(id = 0, captureId = 26, amountMinor = 10_000))
+            assertEquals(TransactionStatus.DUPLICATE, h.transactions.byId(again)!!.status)
+            h.transactions.resolveDuplicates(original.id, setOf(original.id, again))
+            assertEquals(listOf(TransactionStatus.CONFIRMED), ids.map { h.transactions.byId(it)!!.status }.distinct())
+            assertNull(h.transactions.byId(again))
+            assertFailsWith<IllegalArgumentException> { h.transactions.upsert(h.transactions.byId(ids.last())!!.copy(todoId = 1)) }
         } finally { h.close() }
     }
 }

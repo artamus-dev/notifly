@@ -11,6 +11,8 @@ import ph.notifly.data.local.AppDatabase
 import ph.notifly.domain.repository.LedgerRepository
 import ph.notifly.data.local.PurchaseShareEntity
 import ph.notifly.data.local.PendingChangeEntity
+import ph.notifly.data.local.PurchaseLineEntity
+import ph.notifly.domain.model.SplitLine
 import ph.notifly.data.local.TransactionDao
 import ph.notifly.data.local.BillDao
 import ph.notifly.data.local.toDomain
@@ -104,9 +106,11 @@ class TransactionRepositoryImpl(
         return dao.saveLocally(transaction.toEntity())
     }
 
-    override suspend fun split(expected: Transaction, minor: Long): Long {
+    override suspend fun splitGroup(id: Long): List<Transaction> { ledger?.initialize(); return dao.purchaseGroup(id).map { it.toDomain() } }
+
+    override suspend fun allocate(expected: List<Transaction>, lines: List<SplitLine>): List<Long> {
         ledger?.initialize()
-        return dao.splitLocally(expected, minor)
+        return dao.allocateLocally(expected, lines)
     }
 
     /**
@@ -140,11 +144,14 @@ class TransactionRepositoryImpl(
         }
         if (selection.isEmpty()) return {}
         return atomically {
-            val rows = selection.map { item ->
+            val picked = selection.map { item ->
                 val row = requireNotNull(dao.byId(item.id)) { "The selection changed. Select the transactions again." }
                 require(row.toDomain() == item) { "The selection changed. Select the transactions again." }
                 row
             }
+            // Deleting one line of a split purchase deletes them all; Undo restores the whole purchase.
+            val rows = picked.flatMap { dao.purchaseGroup(it.id) }.distinctBy { it.id }
+            val memberships = rows.mapNotNull { row -> dao.anchorOf(row.id)?.let { PurchaseLineEntity(row.id, it) } }
             val exclusions = rows.flatMap { dao.exclusionsForTransaction(it.id) }
             val billPayments = rows.flatMap { billDao.paymentsForTransaction(it.id) }
             val debtPayments = rows.flatMap { debtDao.paymentsForTransaction(it.id) }
@@ -194,6 +201,7 @@ class TransactionRepositoryImpl(
                         dao.insertExact(row)
                         if (row.status == "CONFIRMED") dao.enqueue(PendingChangeEntity(transactionId = row.id, operation = "UPSERT"))
                     }
+                    dao.insertPurchaseLines(memberships)
                     exclusions.forEach { dao.insertExclusion(it) }
                     billPayments.forEach { billDao.insertPayment(it) }
                     billsBefore.values.forEach { billDao.upsert(it) }

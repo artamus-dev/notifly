@@ -1021,7 +1021,9 @@ class TransactionsModel(private val repository: TransactionRepository, private v
                 val adjusted = repository.observePersonalSpending(debts).first()
                 val progress = todoProgress(todo, adjusted, ledger.observeCategories().first(), today, zone,
                     repository.observeMissionExclusions().first())
-                val eligible = current.filter { row -> adjusted.find { it.id == row.id }?.let { progress.canAttach(it, zone) } == true }
+                // A split purchase can't be tagged line by line, so its lines stay unchanged.
+                val eligible = current.filter { row -> repository.splitGroup(row.id).size == 1 &&
+                    adjusted.find { it.id == row.id }?.let { progress.canAttach(it, zone) } == true }
                 require(eligible.isNotEmpty()) { "None of the selected transactions can be added to this mission." }
                 eligible.forEach { repository.upsert(it.copy(todoId = todo.id)) }
                 Triple(todo, eligible, current.size - eligible.size)
@@ -1144,6 +1146,10 @@ data class EditorState(
     val refundForPurchase: Transaction? = null,
     val manualEntryFavorites: List<ManualEntryFavorite> = emptyList(),
     val recentManualEntries: List<RecentManualEntry> = emptyList(),
+    /** Lines in this purchase; above one, it is a split purchase. */
+    val splitSize: Int = 1,
+    /** The purchase as stored while the split editor is open; empty otherwise. */
+    val splitRows: List<Transaction> = emptyList(), val splitError: String? = null,
 ) {
     private fun fields() = listOf(title, amount, category, type, date, time, accountId, toAccountId, sourceApp, fee, debtId, todoId)
     private val confirmedMember get() = original?.status == TransactionStatus.CONFIRMED
@@ -1376,6 +1382,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     }
                     mutableState.value = state.value.withBaseline()
                     found = if (duplicateId != null) t != null else id == 0L || t != null
+                    if (found && id != 0L && duplicateId == null) mutableState.value = state.value.copy(splitSize = repository.splitGroup(id).size)
                     // Fields typed before the process died go back over the freshly loaded row; the loaded values stay the dirty baseline.
                     if (found && state.value.error == null) savedState?.loadEditorDraft(savedKey)?.let { mutableState.value = state.value.withDraft(it); explicitCategory = it.explicitCategory }
                     if (savedState != null) viewModelScope.launch {
@@ -1531,23 +1538,40 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         }
     }
 
-    fun splitTransaction(minor: Long) {
+    /** Opens the split editor on the purchase as currently stored. */
+    fun openSplit() {
         val s = state.value
         val original = s.original ?: return
         if (!s.ready || s.saving || s.dirty) return
-        mutableState.value = s.copy(saving = true)
+        work { mutableState.value = state.value.copy(splitRows = repository.splitGroup(original.id), splitError = null) }
+    }
+
+    fun closeSplit() { mutableState.value = state.value.copy(splitRows = emptyList(), splitError = null) }
+
+    /** Saves the allocation atomically; on failure the editor stays open with the reason and nothing is written. */
+    fun allocatePurchase(lines: List<SplitLine>) {
+        val s = state.value
+        val original = s.original ?: return
+        if (!s.ready || s.saving || s.dirty || s.splitRows.isEmpty()) return
+        mutableState.value = s.copy(saving = true, splitError = null)
         work {
             try {
                 require(s.debtId == null) { "Linked debt transactions cannot be split." }
                 val zone = TimeZone.currentSystemDefault()
-                val day = original.occurredAt.toLocalDateTime(zone).date
-                require(s.todos.filter { it.kind == TodoKind.SPEND_COUNT }.none {
-                    val progress = todoProgress(it, listOf(original), s.categories, day, zone)
-                    progress.counted.isNotEmpty() || progress.pending.isNotEmpty()
+                require(s.splitRows.none { row ->
+                    val day = row.occurredAt.toLocalDateTime(zone).date
+                    s.todos.filter { it.kind == TodoKind.SPEND_COUNT }.any {
+                        val progress = todoProgress(it, listOf(row), s.categories, day, zone)
+                        progress.counted.isNotEmpty() || progress.pending.isNotEmpty()
+                    }
                 }) { "This purchase contributes to a count-based mission and cannot be split." }
-                val id = repository.split(original, minor)
-                discardSavedDraft()
-                mutableEvents.emit(UiEvent.Navigate("edit/$id"))
+                val ids = repository.allocate(s.splitRows, lines)
+                val fresh = requireNotNull(repository.byId(original.id)) { "Transaction no longer exists." }
+                mutableState.value = state.value.copy(original = fresh, amount = amountText(fresh.amountMinor), category = fresh.category,
+                    categoryId = fresh.categoryId, splitSize = ids.size, splitRows = emptyList(), splitError = null).withBaseline()
+                mutableEvents.emit(UiEvent.Message(if (ids.size > 1) "Split into ${ids.size} lines" else "Split removed"))
+            } catch (e: IllegalArgumentException) {
+                mutableState.value = state.value.copy(splitError = e.message ?: "Couldn’t split this purchase.")
             } finally { mutableState.value = state.value.copy(saving = false) }
         }
     }

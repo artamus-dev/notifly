@@ -9,9 +9,15 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import ph.notifly.domain.model.TransactionStatus
+import ph.notifly.domain.model.Transaction
+import ph.notifly.domain.model.SplitLine
+import ph.notifly.domain.repository.TransactionRepository
 import ph.notifly.domain.model.TransactionType
 
 class DemoRowsTest {
+    private suspend fun TransactionRepository.splitOff(row: Transaction, minor: Long) = allocate(listOf(row),
+        listOf(SplitLine(row.amountMinor - minor, row.category, row.categoryId, row.note), SplitLine(minor, row.category, row.categoryId, row.note)))
+
     @Test fun demoSplitRejectsLiveBillAndDebtLinksWithoutChangingRows() = runTest {
         val rows = demoRows(Random(7))
         val bills = DemoBills(rows)
@@ -21,14 +27,14 @@ class DemoRowsTest {
             bills.observePayments().first().mapNotNull { it.transactionId }
         assertTrue(linked.isNotEmpty())
         for (row in rows.filter { it.id in linked }) {
-            assertFailsWith<IllegalArgumentException> { transactions.split(row, 1) }
+            assertFailsWith<IllegalArgumentException> { transactions.splitOff(row, 1) }
             assertEquals(rows, transactions.observeAll().first())
         }
         val payment = bills.observePayments().first().first { it.transactionId != null }
         bills.unsettle(payment.id)
         val row = rows.first { it.id == payment.transactionId }
         if (row.id !in linkedToDebts(debts.observeDebts().first(), debts.observePayments().first())) {
-            transactions.split(row, 1)
+            transactions.splitOff(row, 1)
             assertEquals(rows.size + 1, transactions.observeAll().first().size)
         }
     }

@@ -206,19 +206,38 @@ class DemoTransactions(initial: List<Transaction> = listOf(
             .take(limit)
     }
     override suspend fun byId(id: Long) = rows.value.find { it.id == id }
-    override suspend fun split(expected: Transaction, minor: Long): Long {
-        requireUnlinked(expected.id)
-        require(rows.value.firstOrNull { it.id == expected.id } == expected) { "Transaction changed. Reopen it before splitting." }
-        require(bills?.observePayments()?.first().orEmpty().none { it.transactionId == expected.id } &&
-            debts?.observePayments()?.first().orEmpty().none { it.transactionId == expected.id } &&
-            debts?.observeDebts()?.first().orEmpty().none { it.disbursementTransactionId == expected.id }) {
+    private var anchors = mapOf<Long, Long>()
+    override suspend fun splitGroup(id: Long): List<Transaction> {
+        val anchor = anchors[id] ?: return listOfNotNull(byId(id))
+        return rows.value.filter { anchors[it.id] == anchor }.sortedBy { if (it.id == anchor) -1L else it.id }
+    }
+    override suspend fun allocate(expected: List<Transaction>, lines: List<SplitLine>): List<Long> {
+        val anchor = requireNotNull(expected.firstOrNull()) { "Nothing to split." }
+        require(splitGroup(anchor.id) == expected) { "Transaction changed. Reopen it before splitting." }
+        expected.forEach { row -> row.splitBlocker()?.let { throw IllegalArgumentException(it) } }
+        splitLineError(expected.sumOf { it.amountMinor }, lines, if (expected.size > 1) 1 else 2)?.let { throw IllegalArgumentException(it) }
+        expected.forEach { requireUnlinked(it.id) }
+        require(bills?.observePayments()?.first().orEmpty().none { p -> expected.any { it.id == p.transactionId } } &&
+            debts?.observePayments()?.first().orEmpty().none { p -> expected.any { it.id == p.transactionId } } &&
+            debts?.observeDebts()?.first().orEmpty().none { d -> expected.any { it.id == d.disbursementTransactionId } }) {
             "Linked bill or debt transactions cannot be split."
         }
-        val part = expected.splitPart(minor)
-        val id = maxOf(nextId, (rows.value.maxOfOrNull { it.id } ?: 0) + 1)
-        nextId = id + 1
-        rows.value = rows.value.map { if (it.id == expected.id) it.copy(amountMinor = it.amountMinor - minor) else it } + part.copy(id = id)
-        return id
+        val ids = mutableListOf<Long>()
+        val removed = expected.drop(lines.size).map { it.id }.toSet()
+        val edited = expected.zip(lines).associate { (row, line) ->
+            ids += row.id
+            row.id to row.copy(amountMinor = line.amountMinor, category = line.category, categoryId = line.categoryId, note = line.note)
+        }
+        val added = lines.drop(expected.size).map { line ->
+            val id = maxOf(nextId, (rows.value.maxOfOrNull { it.id } ?: 0) + 1)
+            nextId = id + 1
+            ids += id
+            anchor.copy(id = id, amountMinor = line.amountMinor, category = line.category, categoryId = line.categoryId, note = line.note,
+                captureId = null, identifiers = null, sourceApp = null, fromApp = null, toApp = null, createdAt = Clock.System.now())
+        }
+        rows.value = rows.value.filterNot { it.id in removed }.map { edited[it.id] ?: it } + added
+        anchors = anchors.filterValues { it != anchor.id } + if (ids.size > 1) ids.associateWith { anchor.id } else emptyMap()
+        return ids
     }
     override suspend fun resolveDuplicates(keepId: Long, candidateIds: Set<Long>): Long {
         val kept = requireNotNull(byId(keepId)) { "This group changed. Reopen it and choose again." }

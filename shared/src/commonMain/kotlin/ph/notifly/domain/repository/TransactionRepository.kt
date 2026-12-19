@@ -7,6 +7,7 @@ import ph.notifly.domain.model.Debt
 import ph.notifly.domain.model.NotificationIdentifier
 import ph.notifly.domain.model.PurchaseRefund
 import ph.notifly.domain.model.PurchaseShare
+import ph.notifly.domain.model.SplitLine
 import ph.notifly.domain.model.MissionTransactionExclusion
 import kotlin.time.Instant
 import ph.notifly.domain.model.Transaction
@@ -38,8 +39,13 @@ interface TransactionRepository {
     /** Reverts only the unchanged confirmed snapshot. A stale or repeated undo returns false. */
     suspend fun undoCapture(expectedConfirmed: Transaction): Boolean = false
     suspend fun upsert(transaction: Transaction): Long
-    /** Atomically splits the unchanged source; stale/retried requests fail without writing. */
-    suspend fun split(expected: Transaction, minor: Long): Long =
+    /** The rows of the purchase holding [id], anchor first; just that row when it isn't split. */
+    suspend fun splitGroup(id: Long): List<Transaction> = listOfNotNull(byId(id))
+    /**
+     * Atomically reallocates the unchanged purchase [expected] (from [splitGroup]) into [lines]; the anchor keeps its
+     * capture identity and the total never changes. Returns the row IDs in line order. Stale or invalid requests fail without writing.
+     */
+    suspend fun allocate(expected: List<Transaction>, lines: List<SplitLine>): List<Long> =
         throw IllegalArgumentException("Splitting is unavailable in this transaction store.")
     /** Atomically appends drafts, skipping exact duplicates. Progress counts processed rows, starting at zero; only return means committed. */
     suspend fun importTransactions(transactions: List<Transaction>, onProgress: suspend (Int) -> Unit = {}): Int
