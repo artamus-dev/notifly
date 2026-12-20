@@ -260,7 +260,7 @@ One line of a split purchase, with its own amount, category and note.
 The line of a split purchase that keeps the original capture identity; it is the transaction that was split.
 
 **Spendable estimate**:
-An estimate of what the person can spend before their next payday: the confirmed balances of their spending accounts, less the due payments before that payday and any goal reserves they chose. Pending captures never count. It is an estimate, never a promise, and moves no money.
+An estimate of what the person can spend before their next payday: the confirmed balances of their spending accounts, less the due payments before that payday and any goal reserves they chose. A goal reserve is the current pay period's planned set-aside not yet recorded. Pending captures never count. It is an estimate, never a promise, and moves no money.
 _Avoid_: Safe to spend, available balance
 
 **Spending account**:

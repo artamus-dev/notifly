@@ -41,6 +41,7 @@ data class GoalsState(
         .sortedWith(compareBy<GoalStatus>({ it.goal.plan != GoalPlan.BY_DATE }, { it.goal.deadline }, { it.goal.name }))
     val reached = statuses.filter { it.state == GoalState.REACHED && it.goal.archivedAt == null }
     val archived = statuses.filter { it.goal.archivedAt != null }
+    val byAccount = setAsideByAccount(statuses, accounts.keys)
 }
 
 class GoalsModel(private val goals: GoalRepository, ledger: LedgerRepository, preferences: AppPreferences) : ScreenModel() {
