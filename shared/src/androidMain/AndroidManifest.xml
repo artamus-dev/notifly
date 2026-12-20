@@ -3,7 +3,7 @@
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <application>
+    <application android:allowBackup="false">
         <service
             android:name="ph.notifly.data.local.ServerSyncJob"
             android:exported="true"

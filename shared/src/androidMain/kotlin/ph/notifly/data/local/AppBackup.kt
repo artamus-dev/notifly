@@ -176,12 +176,12 @@ object AppBackup {
         val driver = EncryptedDatabase.driver(context)
         val sequences = if (target.exists()) driver.open(target.path).use { connection ->
             // Eliminate old WAL sidecars before the atomic file swap.
-            connection.execSQL("PRAGMA journal_mode = DELETE")
+            connection.execSQL("PRAGMA journal_mode = DELETE") // mobsf-ignore: android_kotlin_sql_raw_query
             syncSequences.associateWith { sequence(connection, it) }
         } else emptyMap()
         driver.open(staged.database.path).use { connection ->
-            connection.execSQL("PRAGMA journal_mode = DELETE")
-            connection.execSQL("BEGIN IMMEDIATE")
+            connection.execSQL("PRAGMA journal_mode = DELETE") // mobsf-ignore: android_kotlin_sql_raw_query
+            connection.execSQL("BEGIN IMMEDIATE") // mobsf-ignore: android_kotlin_sql_raw_query
             try {
                 sequences.forEach { (table, floor) ->
                     val sequence = maxOf(sequence(connection, table), floor)
@@ -203,7 +203,7 @@ object AppBackup {
                         while (query.step()) add(query.getLong(0))
                     }
                 } else emptyList()
-                connection.execSQL("DELETE FROM pending_changes")
+                connection.execSQL("DELETE FROM pending_changes") // mobsf-ignore: android_kotlin_sql_raw_query
                 if (resume) {
                     pendingDeletes.forEach { transactionId ->
                         connection.prepare("INSERT INTO pending_changes(transactionId, operation) VALUES (?, 'DELETE')").use {
@@ -212,11 +212,11 @@ object AppBackup {
                         }
                     }
                     connection.execSQL("INSERT INTO pending_changes(transactionId, operation) " +
-                        "SELECT id, 'UPSERT' FROM transactions WHERE status = 'CONFIRMED' AND currency = 'PHP'")
+                        "SELECT id, 'UPSERT' FROM transactions WHERE status = 'CONFIRMED' AND currency = 'PHP'") // mobsf-ignore: android_kotlin_sql_raw_query
                 }
-                connection.execSQL("COMMIT")
+                connection.execSQL("COMMIT") // mobsf-ignore: android_kotlin_sql_raw_query
             } catch (error: Throwable) {
-                connection.execSQL("ROLLBACK")
+                connection.execSQL("ROLLBACK") // mobsf-ignore: android_kotlin_sql_raw_query
                 throw error
             }
         }
