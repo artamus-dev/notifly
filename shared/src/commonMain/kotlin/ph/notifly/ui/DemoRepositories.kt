@@ -576,7 +576,8 @@ class DemoBills(rows: List<Transaction> = emptyList()) : BillRepository {
         bill.validate()
         val id = bill.id.takeIf { it > 0 } ?: nextBillId++
         val previous = byId(id)
-        val changed = previous != null && (previous.startsOn != bill.startsOn || previous.repeat != bill.repeat)
+        val changed = previous != null && previous.scheduleDiffers(bill)
+        if (previous != null) requireScheduleAfterHistory(previous, bill, payments.value.filter { it.billId == id }.maxOfOrNull { it.dueOn })
         val saved = bill.copy(id = id, settled = if (changed) {
             val days = payments.value.filter { it.billId == id }.map { it.dueOn }.toSet()
             if (bill.repeat == BillRepeat.ONCE) if (bill.startsOn in days) 1 else 0

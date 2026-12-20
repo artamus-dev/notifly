@@ -56,6 +56,45 @@ class MigrationTest {
         } finally { db.close(); context.deleteDatabase(name) }
     }
 
+    @Test fun upgradeFrom45KeepsBillsOnFixedDatesWithPaymentsAndRejectsReschedulingIntoHistory() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-45-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/45.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            val jan5 = kotlinx.datetime.LocalDate.parse("2026-01-05").toEpochDays()
+            sqlite.execSQL("INSERT INTO bills(id,name,amountMinor,category,startsOnDay,repeats,settled,status,detected,createdAtMillis) VALUES (3,'[TEST] Water',85000,'Bills',$jan5,'MONTHLY',1,'CONFIRMED',0,0)")
+            sqlite.execSQL("INSERT INTO bill_payments(id,billId,dueOnDay,transactionId,settledAtMillis) VALUES (1,3,$jan5,NULL,0)")
+            sqlite.version = 45
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val bill = db.billDao().byId(3)!!.toDomain()
+            assertEquals(ph.notifly.domain.model.BillRepeat.MONTHLY, bill.repeat)
+            assertEquals(0, bill.windowDays)
+            assertNull(bill.statementDay)
+            assertEquals(kotlinx.datetime.LocalDate.parse("2026-02-05"), bill.nextDue)
+            assertEquals(1, db.billDao().paymentsFor(3).size)
+            kotlin.test.assertFailsWith<IllegalArgumentException> {
+                db.billDao().save(bill.copy(startsOn = kotlinx.datetime.LocalDate.parse("2026-01-05"), repeat = ph.notifly.domain.model.BillRepeat.BIWEEKLY).toEntity())
+            }
+            val moved = bill.copy(startsOn = kotlinx.datetime.LocalDate.parse("2026-01-31"), repeat = ph.notifly.domain.model.BillRepeat.STATEMENT,
+                statementDay = 10, daysAfterStatement = 21, windowDays = 7)
+            db.billDao().save(moved.toEntity())
+            val saved = db.billDao().byId(3)!!.toDomain()
+            assertEquals(moved.copy(settled = 0), saved)
+            assertEquals(kotlinx.datetime.LocalDate.parse("2026-01-31"), saved.nextDue)
+            assertEquals(1, db.billDao().paymentsFor(3).size)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
     @Test fun upgradeFrom44KeepsAllowedAppsUnmarkedAndAddsEmptySenderBlocks() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-44-${System.nanoTime()}.db"

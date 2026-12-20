@@ -35,6 +35,7 @@ import ph.notifly.domain.repository.TransactionRepository
 import ph.notifly.domain.repository.LedgerRepository
 import ph.notifly.domain.repository.AllowListRepository
 import ph.notifly.domain.source.TransactionSource
+import ph.notifly.ui.billWindowText
 import ph.notifly.ui.RoutineNotificationKind
 import ph.notifly.ui.BACKUP_STALE_DAYS
 import ph.notifly.ui.backupStatus
@@ -123,9 +124,11 @@ class BillReminderService : JobService() {
         if (!reminderSlotPassed(now, zone) || !notificationChannelEnabled(this, NotificationChannelType.DUE)) return
         bills.observeBills().first().filter { it.status == TransactionStatus.CONFIRMED && it.replacedByDebtId == null }.forEach { bill ->
             val due = bill.nextDue ?: return@forEach
+            // A billing window reminds from its first day and names the range, not one made-up date.
+            val opens = bill.windowStart(due)
             val days = due.toEpochDays() - today.toEpochDays()
-            if (days > lead || days < 0 || bill.remindedFor == due) return@forEach
-            val whenText = when (days) { 0L -> "today"; 1L -> "tomorrow"; else -> "in $days days" }
+            if (opens.toEpochDays() - today.toEpochDays() > lead || days < 0 || bill.remindedFor == due) return@forEach
+            val whenText = if (opens < due) billWindowText(opens, due) else when (days) { 0L -> "today"; 1L -> "tomorrow"; else -> "in $days days" }
             if (postReminder(this, bill.id.toInt(), "${bill.name} due $whenText",
                 if (quiet) "Tap to mark it paid" else "${money(bill.amountMinor)} · Tap to mark it paid",
                 "A bill is due $whenText", "bills")) bills.markReminded(bill.id, due)

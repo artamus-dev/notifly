@@ -2076,7 +2076,11 @@ data class BillEditorState(
     val original: Bill? = null, val name: String = "", val amount: String = "",
     val due: LocalDate = today(), val repeat: BillRepeat = BillRepeat.MONTHLY,
     val category: String = "Bills", val accountId: Long? = null,
-    val nameError: String? = null, val amountError: String? = null, val error: String? = null,
+    /** Schedule text exactly as typed; [scheduled] parses and checks it. */
+    val statementDay: String = "", val daysAfter: String = "", val windowDays: String = "",
+    /** The latest paid or skipped due date of [original]; a changed schedule must start after it. */
+    val lastRecorded: LocalDate? = null,
+    val nameError: String? = null, val amountError: String? = null, val error: String? = null, val scheduleError: String? = null,
     val ready: Boolean = false, val saving: Boolean = false,
     val categories: List<String> = emptyList(), val accounts: List<Account> = emptyList(),
     val categoryIds: Map<String, Long> = emptyMap(),
@@ -2085,6 +2089,33 @@ data class BillEditorState(
     val sourceText: String? = null,
 ) {
     val reviewing get() = original?.status == TransactionStatus.NEEDS_REVIEW
+
+    /**
+     * The schedule fields as a bill whose start is its first due date on or after [due]; name and amount are
+     * placeholders. Fails with a person-readable message when a schedule field is out of range.
+     */
+    fun scheduled(): Result<Bill> = runCatching {
+        val statement = repeat == BillRepeat.STATEMENT
+        val bill = Bill(name = "-", amountMinor = 1, startsOn = due, repeat = repeat, status = TransactionStatus.CONFIRMED,
+            createdAt = Instant.fromEpochMilliseconds(0),
+            statementDay = if (statement) statementDay.trim().toIntOrNull() else null,
+            daysAfterStatement = if (statement) daysAfter.trim().toIntOrNull() ?: 0 else 0,
+            windowDays = windowDays.trim().ifEmpty { "0" }.toIntOrNull() ?: -1)
+        bill.validate()
+        bill.copy(startsOn = bill.occurrence(0))
+    }
+
+    /** True when [plan] leaves [original]'s due dates alone, so saving keeps its anchor and month-end days. */
+    fun keepsOriginalSchedule(plan: Bill): Boolean = original?.let { o ->
+        plan.startsOn == (o.nextDue ?: o.startsOn) && !o.copy(startsOn = plan.startsOn).scheduleDiffers(plan)
+    } ?: false
+
+    /** The due dates saving would produce next: the original series when its schedule is untouched. */
+    fun previewDates(): List<Pair<LocalDate, LocalDate>>? = scheduled().getOrNull()?.let { plan ->
+        val o = original
+        val (series, from) = if (o != null && keepsOriginalSchedule(plan)) o.copy(windowDays = plan.windowDays) to o.settled else plan to 0
+        series.preview(from = from).map { series.windowStart(it) to it }
+    }
 }
 
 class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepository, id: Long, prefillDue: LocalDate? = null,
@@ -2152,7 +2183,12 @@ class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepositor
                     if (id != 0L && bill == null) { mutableState.value = BillEditorState(error = "Bill no longer exists."); emit(Unit); return@flow }
                     mutableState.value = BillEditorState(bill, bill?.name.orEmpty(), bill?.let { amountText(it.amountMinor) }.orEmpty(),
                         due = bill?.let { it.nextDue ?: it.startsOn } ?: prefillDue ?: today(), repeat = bill?.repeat ?: BillRepeat.MONTHLY,
-                        category = bill?.category ?: "Bills", accountId = bill?.accountId, ready = true)
+                        category = bill?.category ?: "Bills", accountId = bill?.accountId,
+                        statementDay = bill?.statementDay?.toString().orEmpty(),
+                        daysAfter = bill?.takeIf { it.repeat == BillRepeat.STATEMENT }?.daysAfterStatement?.toString().orEmpty(),
+                        windowDays = bill?.windowDays?.takeIf { it > 0 }?.toString().orEmpty(),
+                        lastRecorded = bill?.let { b -> bills.observePayments().first().filter { it.billId == b.id }.maxOfOrNull { it.dueOn } },
+                        ready = true)
                     savedState?.get<SavedState>(savedKey)?.let { draft ->
                         val loaded = state.value
                         mutableState.value = loaded.withSavedDraft(draft)
@@ -2183,30 +2219,41 @@ class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepositor
     }
     /** Updates bill editor fields and clears inline errors without saving. */
     fun edit(name: String = state.value.name, amount: String = state.value.amount, due: LocalDate = state.value.due,
-             repeat: BillRepeat = state.value.repeat, category: String = state.value.category, accountId: Long? = state.value.accountId) {
+             repeat: BillRepeat = state.value.repeat, category: String = state.value.category, accountId: Long? = state.value.accountId,
+             statementDay: String = state.value.statementDay, daysAfter: String = state.value.daysAfter, windowDays: String = state.value.windowDays) {
         mutableState.value = state.value.copy(name = name, amount = amount, due = due, repeat = repeat, category = category,
-            accountId = accountId, nameError = null, amountError = null, error = null)
+            accountId = accountId, statementDay = statementDay, daysAfter = daysAfter, windowDays = windowDays,
+            nameError = null, amountError = null, error = null, scheduleError = null)
     }
     /**
      * Builds a bill from the editor, setting inline errors and returning null for a blank name or an
      * invalid amount (including nonpositive, overflowing, or more than two decimal places).
-     * Changing the due date or repeat schedule resets the anchor, settled count, and reminder marker.
+     * Changing the due date or schedule re-anchors the series at its first due date on or after the chosen date,
+     * which must come after [BillEditorState.lastRecorded]; that and changing the window reset the reminder marker.
      */
     private fun build(): Bill? {
         val s = state.value
         val amount = parseAmountMinor(s.amount)
-        if (s.name.isBlank() || amount == null) {
+        val plan = s.scheduled()
+        if (s.name.isBlank() || amount == null || plan.isFailure) {
             mutableState.value = s.copy(nameError = if (s.name.isBlank()) "Add a bill name." else null,
-                amountError = if (amount == null) "Enter an amount above zero, with at most two decimal places." else null)
+                amountError = if (amount == null) "Enter an amount above zero, with at most two decimal places." else null,
+                scheduleError = plan.exceptionOrNull()?.message)
             return null
         }
-        val original = s.original ?: return Bill(name = s.name.trim(), amountMinor = amount, category = s.category, accountId = s.accountId,
-            startsOn = s.due, repeat = s.repeat, status = TransactionStatus.CONFIRMED, createdAt = Clock.System.now())
-        // Moving the due date or the schedule re-anchors the series at the chosen date.
-        val moved = s.due != (original.nextDue ?: original.startsOn) || s.repeat != original.repeat
-        return original.copy(name = s.name.trim(), amountMinor = amount, category = s.category, accountId = s.accountId, repeat = s.repeat,
-            startsOn = if (moved) s.due else original.startsOn,
-            remindedFor = if (moved) null else original.remindedFor)
+        val schedule = plan.getOrThrow()
+        val original = s.original ?: return schedule.copy(name = s.name.trim(), amountMinor = amount, category = s.category,
+            accountId = s.accountId, createdAt = Clock.System.now())
+        val moved = !s.keepsOriginalSchedule(schedule)
+        val next = original.copy(name = s.name.trim(), amountMinor = amount, category = s.category, accountId = s.accountId,
+            repeat = schedule.repeat, statementDay = schedule.statementDay, daysAfterStatement = schedule.daysAfterStatement,
+            windowDays = schedule.windowDays, startsOn = if (moved) schedule.startsOn else original.startsOn,
+            remindedFor = if (moved || schedule.windowDays != original.windowDays) null else original.remindedFor)
+        runCatching { requireScheduleAfterHistory(original, next, s.lastRecorded) }.onFailure {
+            mutableState.value = s.copy(scheduleError = it.message)
+            return null
+        }
+        return next
     }
     /**
      * Validates fields, then runs [action] asynchronously if loaded and idle. On success, navigates to

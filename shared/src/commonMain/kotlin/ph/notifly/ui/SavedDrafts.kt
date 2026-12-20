@@ -122,12 +122,16 @@ internal fun BillEditorState.toSavedDraft(explicitCategory: String? = null): Sav
     putString("amount", amount)
     putString("due", due.toString())
     putString("repeat", repeat.name)
+    putString("statementDay", statementDay)
+    putString("daysAfter", daysAfter)
+    putString("windowDays", windowDays)
     putString("category", category)
     explicitCategory?.let { putString(EXPLICIT_CATEGORY, it) }
     accountId?.let { putLong("accountId", it) }
     nameError?.let { putString("e:name", it) }
     amountError?.let { putString("e:amount", it) }
     error?.let { putString("e:error", it) }
+    scheduleError?.let { putString("e:schedule", it) }
 }
 
 /** The explicit category choice saved by [toSavedDraft]; null for older drafts. */
@@ -141,7 +145,10 @@ internal fun BillEditorState.withSavedDraft(draft: SavedState): BillEditorState 
     val category = getStringOrNull("category") ?: return@read this@withSavedDraft
     val accountId = if (contains("accountId")) getLong("accountId") else null
     copy(name = name, amount = amount, due = due, repeat = repeat, category = category, accountId = accountId,
-        nameError = getStringOrNull("e:name"), amountError = getStringOrNull("e:amount"), error = getStringOrNull("e:error"))
+        statementDay = getStringOrNull("statementDay").orEmpty(), daysAfter = getStringOrNull("daysAfter").orEmpty(),
+        windowDays = getStringOrNull("windowDays").orEmpty(),
+        nameError = getStringOrNull("e:name"), amountError = getStringOrNull("e:amount"), error = getStringOrNull("e:error"),
+        scheduleError = getStringOrNull("e:schedule"))
 }
 
 /** Only editable draft fields and validation messages; original records and lookup data reload. */

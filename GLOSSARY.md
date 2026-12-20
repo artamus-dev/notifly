@@ -196,6 +196,14 @@ A debt with a fixed payment schedule. When it is billed to a credit card, each i
 What a credit card's bank asks the person to pay for one billing cycle: its closing date, closing balance, minimum due and due date, entered by the person from the bank's statement. Only the latest card statement can still be due, and only until the card's next statement day; an older one's unpaid part is carried into the next.
 _Avoid_: Bill (a recurring charge), statement balance (alone)
 
+**Bill schedule**:
+The rule that gives a bill its due dates: once, weekly, biweekly, monthly on a date, the last given weekday or the last business day of each month, a number of days after the biller's monthly statement day, or yearly. A day that a short month lacks becomes that month's last day. Changing a schedule starts it after the last paid or skipped due date, so recorded history is never shown as due again.
+_Avoid_: Recurrence, frequency, fortnightly
+
+**Billing window**:
+The days before a bill's due date in which the biller accepts payment. The bill is shown as due across the range and becomes overdue only after the due date.
+_Avoid_: Grace period, due range
+
 **Recurring suggestion**:
 A repeating charge Notifly notices in confirmed expenses and offers to turn into a recurring bill. It is only a suggestion until the person adds it; dismissing one hides it without touching the ledger. Refunds, own-account transfers and duplicates never form one.
 _Avoid_: Detected bill (that comes from a notification, not from ledger history), subscription
