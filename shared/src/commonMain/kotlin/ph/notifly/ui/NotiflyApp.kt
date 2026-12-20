@@ -147,12 +147,12 @@ class DemoDataModel : ViewModel() {
     fun clear() { data = null }
 }
 
-/** The activity's demo data while [demo] is on; waits for [initialAppearance] so restored demos keep the saved look. */
+/** The activity's demo data while [demo] is on; the seed is saved so the same rows come back after process death. */
 @Composable
 internal fun rememberDemoData(demo: Boolean, initialAppearance: Appearance? = null): DemoDataModel.Data? {
     val seed = rememberSaveable { kotlin.random.Random.nextInt() }
     val model = viewModel { DemoDataModel() }
-    return if (demo && initialAppearance != null) model.data(seed, initialAppearance) else null
+    return if (demo) model.data(seed, initialAppearance) else null
 }
 
 /**
@@ -216,7 +216,7 @@ fun NotiflyApp(
     val demoModel = viewModel { DemoDataModel() }
     val session = viewModel { AppSessionModel() }
     val realAppearance by realPreferences.appearance.collectAsState(session.appearance)
-    val demoData = rememberDemoData(demo, realAppearance)
+    val demoData = rememberDemoData(demo && realAppearance != null, realAppearance)
     val preferences = demoData?.preferences ?: realPreferences
     val captures = demoData?.captures ?: realCaptures
     val transactions = demoData?.transactions ?: realTransactions
