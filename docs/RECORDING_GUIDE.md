@@ -70,7 +70,7 @@ Before an account is archived, Notifly lists what still uses it:
 
 - transactions in review and captured drafts, with links to resolve them;
 - a balance or card debt that is not zero;
-- installment plans that keep adding to the card's debt by date;
+- installment plans that keep reaching the card's bill by date;
 - savings goals that show the account;
 - merchant rules that will stop assigning it;
 - linked apps whose alerts will stop coming to it.

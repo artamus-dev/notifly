@@ -274,7 +274,7 @@ class AccountsTest {
             type = if (to == null) TransactionType.EXPENSE else TransactionType.TRANSFER, status = status, category = "Other",
             occurredAt = at, sourceApp = null, captureId = null, accountId = account, toAccountId = to)
         val rows = listOf(row(1, TransactionStatus.NEEDS_REVIEW, 2), row(2, TransactionStatus.NEEDS_REVIEW, 9, to = 2),
-            row(3, TransactionStatus.NEEDS_REVIEW, 9), row(4, TransactionStatus.CONFIRMED, 2))
+            row(3, TransactionStatus.NEEDS_REVIEW, 9), row(4, TransactionStatus.CONFIRMED, 2), row(5, TransactionStatus.DUPLICATE, 2))
         val drafts = listOf(CapturedDraft(1, title = "[TEST]", amountMinor = 1, type = TransactionType.EXPENSE, inbound = false,
             occurredAt = at, sourceApp = "bank.app", accountId = 2), CapturedDraft(2, title = "[TEST]", amountMinor = 1,
             type = TransactionType.EXPENSE, inbound = false, occurredAt = at, sourceApp = "bank.app"))
@@ -286,7 +286,7 @@ class AccountsTest {
             MerchantRuleSource.MANUAL, enabled = enabled, accountId = account)
         val closure = accountClosure(card, rows, drafts, listOf(plan(1, 2), plan(2, 2, paidOff = at), plan(3, 9)),
             listOf(goal(1, 2), goal(2, 2, archivedAt = at), goal(3, null)), listOf(rule(1, 2), rule(2, 2, enabled = false), rule(3, null)))
-        assertEquals(AccountClosure(reviews = 2, drafts = 1, balanceMinor = 1500, cardPlans = 1, goals = 1, rules = 1, linkedApps = 1), closure)
+        assertEquals(AccountClosure(reviews = 3, drafts = 1, balanceMinor = 1500, cardPlans = 1, goals = 1, rules = 1, linkedApps = 1), closure)
         assertFalse(closure.clear)
         val archived = card.copy(archived = true)
         assertEquals(accountBalances(listOf(card), rows).single().estimate, accountBalances(listOf(archived), rows).single().estimate)

@@ -94,22 +94,22 @@ class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListR
         work { try { ledger.saveCategory(category); navigate("categories") } finally { mutableBusy.value = false } }
     }
     /** [closure] is null while loading; [failed] still lets the person archive, since archiving is reversible. */
-    data class ClosureCheck(val closure: AccountClosure? = null, val failed: Boolean = false)
+    data class ClosureCheck(val account: Account? = null, val closure: AccountClosure? = null, val failed: Boolean = false)
     private val mutableClosureCheck = MutableStateFlow<ClosureCheck?>(null)
     val closureCheck = mutableClosureCheck.asStateFlow()
     private var closureJob: kotlinx.coroutines.Job? = null
     fun checkClosure(account: Account) {
         closureJob?.cancel()
-        mutableClosureCheck.value = ClosureCheck()
+        mutableClosureCheck.value = ClosureCheck(account)
         closureJob = work {
             try {
                 val rows = transactions?.observeAll()?.first().orEmpty()
                 val today = Clock.System.todayIn(kotlinx.datetime.TimeZone.currentSystemDefault())
                 val plans = debts?.let { debtStatuses(it.observeDebts().first(), it.observePayments().first(), rows, today) }.orEmpty()
-                mutableClosureCheck.value = ClosureCheck(accountClosure(account, rows, ledger.observeDrafts().first(), plans,
+                mutableClosureCheck.value = ClosureCheck(account, accountClosure(account, rows, ledger.observeDrafts().first(), plans,
                     goals?.observeGoals()?.first().orEmpty(), rules?.observe()?.first().orEmpty()))
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { mutableClosureCheck.value = ClosureCheck(failed = true); throw e } // work() reports it
+            catch (e: Exception) { mutableClosureCheck.value = ClosureCheck(account, failed = true); throw e } // work() reports it
         }
     }
     fun dismissClosureCheck() { closureJob?.cancel(); mutableClosureCheck.value = null }
@@ -502,6 +502,18 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
     var balanceError by rememberSaveable(id) { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var saveAttempt by rememberSaveable(id) { mutableIntStateOf(0) }
+    /** The account Save would write, or null while the balance or credit limit cannot be read. */
+    fun formAccount(): Account? {
+        val balance = balanceInput(amount) ?: return null
+        val limit = creditLimit.takeIf { type == AccountType.CARD && it.isNotBlank() }?.let { parseAmountMinor(it) ?: return null }
+        return Account(id, name, type, cardType.trim().takeIf { type == AccountType.CARD && it.isNotEmpty() },
+            lastFour.trim().takeIf { it.isNotEmpty() }, free, balance,
+            if (reconcile) Clock.System.now() else original?.balanceAsOf ?: Clock.System.now(),
+            due.takeIf { it.isNotBlank() }?.toIntOrNull().takeIf { type == AccountType.CARD },
+            statement.takeIf { it.isNotBlank() }?.toIntOrNull().takeIf { type == AccountType.CARD },
+            archived, links, primaryApps = primary.intersect(links), creditLimitMinor = limit,
+            excludedFromBalance = lockFunds && type != AccountType.CARD, pinned = pinned)
+    }
     val save: () -> Unit = {
         saveAttempt++
         val balance = balanceInput(amount)
@@ -519,12 +531,7 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
             else -> null
         }
         if (error == null && !nameError && !lastFourError && !balanceError && !dueError && !statementError && !creditLimitError && balance != null) {
-            val account = Account(id, name, type, cardType.trim().takeIf { type == AccountType.CARD && it.isNotEmpty() },
-                lastFour.trim().takeIf { it.isNotEmpty() }, free, balance,
-                if (reconcile) Clock.System.now() else original?.balanceAsOf ?: Clock.System.now(),
-                dueDay.takeIf { type == AccountType.CARD }, statementDay.takeIf { type == AccountType.CARD }, archived, links,
-                primaryApps = primary.intersect(links), creditLimitMinor = limit,
-                excludedFromBalance = lockFunds && type != AccountType.CARD, pinned = pinned)
+            val account = requireNotNull(formAccount())
             try { account.validate(); model.save(account) } catch (e: IllegalArgumentException) { error = e.message }
         }
     }
@@ -622,7 +629,7 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
                 }
             } }
             if (original != null) item { SettingsGroup { SettingsRow("Archived", "Keep history; hide from new transactions", checked = archived,
-                onCheckedChange = { if (it && !original.archived) model.checkClosure(original) else archived = it }) } }
+                onCheckedChange = { if (it && !original.archived) model.checkClosure(formAccount() ?: original) else archived = it }) } }
             error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
             if (original != null) item { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { deleting = true }, enabled = !busy) { Text("Delete unused account") } }
         }
@@ -630,7 +637,7 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
     closureCheck?.let { check ->
         val closure = check.closure
         LaunchedEffect(closure) { if (closure?.clear == true) { archived = true; model.dismissClosureCheck() } }
-        if (original != null && closure?.clear != true) ArchiveAccountDialog(original, check, s.hideAmounts,
+        if (original != null && closure?.clear != true) ArchiveAccountDialog(check.account ?: original, check, s.hideAmounts,
             open = { route -> model.dismissClosureCheck(); model.navigate(route) },
             archive = { archived = true; model.dismissClosureCheck() }, dismiss = model::dismissClosureCheck)
     }
@@ -674,7 +681,7 @@ private fun ArchiveAccountDialog(account: Account, check: LedgerSettingsModel.Cl
                     if (c.drafts > 0) ClosureItem(plural(c.drafts, "captured draft", "captured drafts") + " not assigned", "Assign" to { open("account-review") })
                     if (c.balanceMinor != 0L) ClosureItem((if (account.type == AccountType.CARD) "Debt owed" else "Balance") +
                         if (hideAmounts) " isn't zero" else ": ${money(c.balanceMinor)}")
-                    if (c.cardPlans > 0) ClosureItem(plural(c.cardPlans, "installment plan", "installment plans") + " will keep adding to this card's debt")
+                    if (c.cardPlans > 0) ClosureItem(plural(c.cardPlans, "installment plan", "installment plans") + " will keep reaching this card's bill")
                     if (c.goals > 0) ClosureItem(plural(c.goals, "savings goal", "savings goals") + " will keep showing this account")
                     if (c.rules > 0) ClosureItem(plural(c.rules, "merchant rule", "merchant rules") + " will stop assigning this account")
                     if (c.linkedApps > 0) ClosureItem("Alerts from " + plural(c.linkedApps, "linked app", "linked apps") + " will stop coming here")

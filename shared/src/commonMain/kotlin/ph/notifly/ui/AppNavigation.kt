@@ -119,6 +119,11 @@ internal class AppNavigation(
             if (controller.popBackStack(target, inclusive = false)) return
             if (target == "accounts" && controller.popBackStack()) return
         }
+        // The archive checklist opens an account's review list over its editor, so Back returns to the unsaved form.
+        if (route == "account/{id}" && target.startsWith("transactions?filter=review:")) {
+            controller.navigate(target)
+            return
+        }
         // Saving an existing transaction returns to wherever it was opened (a filtered list, an account sheet on Home).
         if (target == "transactions" && route == "edit/{id}" &&
             (controller.currentBackStackEntry?.arguments?.read { getLong("id") } ?: 0L) != 0L && controller.popBackStack()) return

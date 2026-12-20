@@ -77,7 +77,7 @@ fun accountClosure(account: Account, rows: List<Transaction>, drafts: List<Captu
                    goals: List<Goal>, rules: List<MerchantRule>): AccountClosure {
     val id = account.id
     return AccountClosure(
-        reviews = rows.count { it.status == TransactionStatus.NEEDS_REVIEW && (it.accountId == id || it.toAccountId == id) },
+        reviews = rows.count { it.status != TransactionStatus.CONFIRMED && (it.accountId == id || it.toAccountId == id) },
         drafts = drafts.count { it.accountId == id || it.toAccountId == id },
         balanceMinor = accountBalances(listOf(account), rows).single().estimate,
         cardPlans = plans.count { it.debt.cardAccountId == id && !it.paidOff },
