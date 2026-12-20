@@ -324,7 +324,7 @@ fun NotiflyApp(
             "bug-report" to { onBack ->
                 val reporter = koinInject<ph.notifly.domain.diagnostics.ErrorReporter>()
                 val m = viewModel(key = "settings-pane-bug-report") { BugReportModel(reporter, createSavedStateHandle()) }
-                val enabled by preferences.crashReporting.collectAsState(false)
+                val enabled by realPreferences.crashReporting.collectAsState(false)
                 val leave = { m.finish(); onBack() }
                 AppDestination(stringResource(Res.string.bug_title), snackbar, onBack = leave, sticky = true, maxWidth = FormWidth) {
                     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None),
@@ -658,7 +658,7 @@ fun NotiflyApp(
                     val listHolder = rememberSaveableStateHolder()
                     val settingsList: @Composable () -> Unit = {
                         SettingsScreen(m, permissionAvailable, requestPermission, versionName, isDebugBuild, biometricAvailable, authenticateBiometric,
-                            crashReportingAvailable = crashReportingAvailable, ledger = ledger, demo = demo, onDemo = { if (!it) demoModel.clear(); demo = it }, transactions = transactions, allowDataTransfer = !demo, notificationsAllowed = notificationsAllowed, requestNotifications = requestNotifications,
+                            crashReportingAvailable = crashReportingAvailable, ledger = ledger, demo = demo, onDemo = { if (!it) demoModel.clear(); demo = it }, transactions = transactions, allowDataTransfer = !demo, notificationsAllowed = notificationsAllowed, requestNotifications = if (demo) ({}) else requestNotifications,
                             onDataMessage = { snackbar.showSnackbar(it) }, setupSummary = if (guide.loaded) setupSummary(setupProgress) else null,
                             onEditSyncTransaction = { id -> navigation.navigate("edit/$id?editing=true") })
                     }

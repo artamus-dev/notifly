@@ -1956,11 +1956,19 @@ fun SettingsScreen(
                 val listening = permissionAvailable && connection == "Connected"
                 SettingsRow(
                     "Permissions",
-                    if (permissionAvailable) "On · Listener ${connection.lowercase()}" else "Off · Manual entry still works",
-                    subtitleColor = if (listening) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    onClick = requestPermission,
+                    when {
+                        demo -> "Switch off demo mode to change notification access"
+                        permissionAvailable -> "On · Listener ${connection.lowercase()}"
+                        else -> "Off · Manual entry still works"
+                    },
+                    subtitleColor = if (!demo && listening) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    onClick = if (demo) null else requestPermission,
                 )
-                if (!notificationsAllowed) SettingsRow("Notifications blocked", "Allow notifications in Android settings", onClick = requestNotifications)
+                if (!notificationsAllowed) SettingsRow(
+                    "Notifications blocked",
+                    if (demo) "Switch off demo mode to change notification settings" else "Allow notifications in Android settings",
+                    onClick = if (demo) null else requestNotifications,
+                )
             }
         }
 

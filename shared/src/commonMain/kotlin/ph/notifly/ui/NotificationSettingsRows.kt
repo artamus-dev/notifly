@@ -54,7 +54,11 @@ internal fun NotificationSettingsScreen(
     ) {
         item {
             SettingsGroup {
-                if (!allowed) SettingsRow("Notifications blocked", "Allow notifications in Android settings", onClick = requestPermission)
+                if (!allowed) SettingsRow(
+                    "Notifications blocked",
+                    if (demo) "Switch off demo mode to change notification settings" else "Allow notifications in Android settings",
+                    onClick = if (demo) null else requestPermission,
+                )
                 BillReminderRow(s.billReminderDays, allowed, requestPermission, model::billReminders)
                 NotificationSettingsRows(s.notifications, allowed, requestPermission,
                     model::reviewReminders, model::goalReminders, model::captureAlerts, model::captureActions, model::budgetAlerts, model::weeklySummary, model::backupReminders,
@@ -63,7 +67,11 @@ internal fun NotificationSettingsScreen(
         }
         item {
             SettingsGroup {
-                SettingsRow("Android notification settings", "Control sound, vibration and each notification channel", onClick = requestPermission)
+                SettingsRow(
+                    "Android notification settings",
+                    if (demo) "Switch off demo mode to open Android notification settings" else "Control sound, vibration and each notification channel",
+                    onClick = if (demo) null else requestPermission,
+                )
                 SettingsRow(
                     "Send test reminder",
                     if (demo) "Switch off demo mode to send a test reminder"
