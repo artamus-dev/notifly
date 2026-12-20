@@ -102,14 +102,14 @@ class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListR
         closureJob?.cancel()
         mutableClosureCheck.value = ClosureCheck()
         closureJob = work {
-            mutableClosureCheck.value = try {
+            try {
                 val rows = transactions?.observeAll()?.first().orEmpty()
                 val today = Clock.System.todayIn(kotlinx.datetime.TimeZone.currentSystemDefault())
                 val plans = debts?.let { debtStatuses(it.observeDebts().first(), it.observePayments().first(), rows, today) }.orEmpty()
-                ClosureCheck(accountClosure(account, rows, ledger.observeDrafts().first(), plans,
+                mutableClosureCheck.value = ClosureCheck(accountClosure(account, rows, ledger.observeDrafts().first(), plans,
                     goals?.observeGoals()?.first().orEmpty(), rules?.observe()?.first().orEmpty()))
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { ClosureCheck(failed = true) }
+            catch (e: Exception) { mutableClosureCheck.value = ClosureCheck(failed = true); throw e } // work() reports it
         }
     }
     fun dismissClosureCheck() { closureJob?.cancel(); mutableClosureCheck.value = null }
