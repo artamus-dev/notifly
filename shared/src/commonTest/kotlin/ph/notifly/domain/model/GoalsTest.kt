@@ -122,6 +122,13 @@ class GoalsTest {
         assertEquals(day("2026-03-30"), status(goal(), early, today = day("2026-03-15")).nextSetAside?.on)
     }
 
+    @Test fun `finish date and next set-aside agree after recording on payday`() {
+        val byAmount = goal(plan = GoalPlan.BY_CONTRIBUTION, deadline = null, perCadence = 500_000)
+        val s = status(byAmount, entry(GoalEntryKind.SET_ASIDE, 500_000, "2026-03-15"), today = day("2026-03-15"))
+        assertEquals(day("2026-03-30"), s.nextSetAside?.on)
+        assertEquals(day("2026-03-30"), s.finishOn)
+    }
+
     @Test fun `next set-aside caps a per-payday plan at what is left and is absent when not active`() {
         val byAmount = goal(plan = GoalPlan.BY_CONTRIBUTION, deadline = null, perCadence = 200_000)
         assertEquals(50_000, status(byAmount, entry(GoalEntryKind.SET_ASIDE, 950_000, "2026-03-01")).nextSetAside?.amountMinor)

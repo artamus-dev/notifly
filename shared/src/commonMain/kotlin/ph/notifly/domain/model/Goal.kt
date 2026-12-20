@@ -138,7 +138,7 @@ data class GoalStatus(val goal: Goal, val entries: List<GoalEntry>, val schedule
             state != GoalState.ACTIVE || schedule == null || per == null -> null
             else -> {
                 val n = ceilDiv(remainingMinor, per)
-                val dates = schedule.goalDays(goal.cadence, today, today.plus(GOAL_MAX_YEARS, DateTimeUnit.YEAR))
+                val dates = schedule.goalDays(goal.cadence, today, today.plus(GOAL_MAX_YEARS, DateTimeUnit.YEAR)).open()
                 if (n > dates.size) null else dates[(n - 1).toInt()]
             }
         }

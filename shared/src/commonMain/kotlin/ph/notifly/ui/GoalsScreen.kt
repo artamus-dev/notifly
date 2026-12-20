@@ -141,7 +141,7 @@ private fun SetAsideByAccountCard(totals: List<SetAsideByAccount>, accounts: Map
             Column(Modifier.padding(top = 4.dp)) {
                 totals.forEach { t ->
                     val name = t.accountId?.let { accounts[it] } ?: "No account named"
-                    Fact("$name · ${goalCount(t.goals)}", money(t.setAsideMinor), true, hidden)
+                    Fact("$name · ${goalCount(t.goals)}", money(t.setAsideMinor), true, hidden, stackValue = true)
                 }
             }
             Text("Account names are labels. These amounts aren't account balances, and setting aside moves no money.",
