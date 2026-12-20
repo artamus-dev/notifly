@@ -104,21 +104,6 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 
 **Workaround:** Type the server's `https://host:port` address as the server shows it.
 
-### KI-031: Preference changes made in demo mode apply to your own app
-
-- **Status:** Open
-- **Severity:** Low
-- **Area:** ui
-- **Affects:** Demo mode, including the setup guide's "Look around with sample data" tour
-- **Found:** 2026-10-22
-- **Tracking:** none
-
-**Symptoms:** In demo mode, sample accounts, bills, debts, goals and transactions are discarded when the demo ends, but a palette, theme, PIN, pay schedule or reminder chosen during the demo stays set afterwards. When budgets follow pay periods, a pay schedule edited during the demo keeps your own budgets on the new schedule without freezing their carry-over; only the discarded demo budgets are frozen.
-
-**Cause:** Demo mode swaps only the ledger repositories; `AppPreferences` is shared (`shared/src/commonMain/kotlin/ph/notifly/ui/NotiflyApp.kt`, `NotiflyApp` KDoc). The setup guide's tour avoids linking to preference screens for this reason (`SetupGuide.kt`, `demoRoute`).
-
-**Workaround:** Change those settings back after leaving demo mode.
-
 ### KI-029: Ambiguous alerts from a multi-account app go to its primary account
 
 - **Status:** Open
@@ -138,6 +123,21 @@ transaction stays editable so the user can correct the account before confirming
 **Workaround:** Review the account on the transaction. The account editor can change the primary account per linked app; catalog setup also offers an explicit Link existing choice. These controls reduce repeated corrections, but an alert with no account evidence still needs review.
 
 ## Resolved
+
+### KI-031: Preference changes made in demo mode apply to your own app
+
+- **Status:** Resolved in development (issue #216)
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Demo mode, including the setup guide's "Look around with sample data" tour
+- **Found:** 2026-10-22
+- **Tracking:** #216
+
+**Symptoms:** In demo mode, sample accounts, bills, debts, goals and transactions are discarded when the demo ends, but a palette, theme, PIN, pay schedule or reminder chosen during the demo stays set afterwards. When budgets follow pay periods, a pay schedule edited during the demo keeps your own budgets on the new schedule without freezing their carry-over; only the discarded demo budgets are frozen.
+
+**Cause:** Demo mode swaps only the ledger repositories; `AppPreferences` was shared (`shared/src/commonMain/kotlin/ph/notifly/ui/NotiflyApp.kt`, `NotiflyApp` KDoc).
+
+**Resolution:** Demo mode now uses an isolated in-memory `AppPreferences` (`AppPreferences.inMemory`) seeded with the current appearance, while lock, onboarding, and setup-guide state remain backed by real preferences. Security, telemetry, accurate OCR download/deletion, test reminders, and onboarding replay are disabled in demo mode.
 
 ### KI-043: Restoring a backup disconnects the self-hosted server
 

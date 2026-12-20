@@ -39,7 +39,13 @@ internal fun notificationSummary(billReminderDays: Int?, settings: NotificationS
 
 /** Reminder and alert controls, opened from the single Notifications row in Settings. */
 @Composable
-internal fun NotificationSettingsScreen(model: SettingsModel, allowed: Boolean, requestPermission: () -> Unit, sendTestReminder: () -> Unit) {
+internal fun NotificationSettingsScreen(
+    model: SettingsModel,
+    allowed: Boolean,
+    requestPermission: () -> Unit,
+    sendTestReminder: () -> Unit,
+    demo: Boolean = false,
+) {
     val s by model.state.collectAsState()
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = Space.lg),
@@ -58,8 +64,12 @@ internal fun NotificationSettingsScreen(model: SettingsModel, allowed: Boolean, 
         item {
             SettingsGroup {
                 SettingsRow("Android notification settings", "Control sound, vibration and each notification channel", onClick = requestPermission)
-                SettingsRow("Send test reminder", "Posts a sample bill reminder. Do Not Disturb or a silent ringer can still mute it.",
-                    onClick = sendTestReminder)
+                SettingsRow(
+                    "Send test reminder",
+                    if (demo) "Switch off demo mode to send a test reminder"
+                    else "Posts a sample bill reminder. Do Not Disturb or a silent ringer can still mute it.",
+                    onClick = if (demo) null else sendTestReminder,
+                )
             }
         }
     }

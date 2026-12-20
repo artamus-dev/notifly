@@ -11,11 +11,15 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import androidx.datastore.preferences.core.mutablePreferencesOf
 import kotlinx.datetime.LocalDate
 import okio.IOException
 import ph.notifly.domain.model.PaySchedule
@@ -180,7 +184,38 @@ internal fun decodePaySchedule(text: String): PaySchedule? = runCatching {
     }
 }.getOrNull()
 
+private val PALETTE_KEY = stringPreferencesKey("palette")
+private val THEME_MODE_KEY = stringPreferencesKey("theme_mode")
+
+/**
+ * Thread-safe in-memory [DataStore] for demo mode so preference edits stay isolated from real settings
+ * and are discarded when the demo ends.
+ */
+internal class InMemoryPreferencesDataStore(initial: Preferences = emptyPreferences()) : DataStore<Preferences> {
+    private val mutex = Mutex()
+    private val state = MutableStateFlow(initial)
+    override val data: Flow<Preferences> = state
+    override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences = mutex.withLock {
+        val next = transform(state.value)
+        state.value = next
+        next
+    }
+}
+
 class AppPreferences(private val store: DataStore<Preferences>) {
+    companion object {
+        /**
+         * Creates an isolated in-memory [AppPreferences] for demo mode, optionally seeded with [appearance]
+         * so entering demo mode keeps the current palette and theme without mutating persisted settings.
+         */
+        fun inMemory(appearance: Appearance? = null): AppPreferences {
+            val initial = if (appearance == null) emptyPreferences() else mutablePreferencesOf(
+                PALETTE_KEY to appearance.palette.name,
+                THEME_MODE_KEY to appearance.themeMode.name,
+            )
+            return AppPreferences(InMemoryPreferencesDataStore(initial))
+        }
+    }
     private val data = store.data.catch { exception ->
         if (exception is CancellationException) throw exception else if (exception is IOException) emit(emptyPreferences()) else throw exception
     }
@@ -276,8 +311,8 @@ class AppPreferences(private val store: DataStore<Preferences>) {
                 .joinToString(",") { Base64.encode(it.encodeToByteArray()) }
         }
     }
-    private val paletteKey = stringPreferencesKey("palette")
-    private val themeModeKey = stringPreferencesKey("theme_mode")
+    private val paletteKey = PALETTE_KEY
+    private val themeModeKey = THEME_MODE_KEY
     private val onboardingKey = booleanPreferencesKey("onboarding_complete")
     private val hideAmountsKey = booleanPreferencesKey("hide_amounts")
     private val hideRewardsKey = booleanPreferencesKey("hide_rewards")

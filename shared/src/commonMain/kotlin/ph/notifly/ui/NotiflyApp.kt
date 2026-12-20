@@ -127,7 +127,8 @@ class AppSessionModel : ViewModel() {
 
 /** Demo repositories outlive Activity recreation (theme switch, fold, resize), so confirms aren't reseeded away. */
 class DemoDataModel : ViewModel() {
-    class Data(val seed: Int) {
+    class Data(val seed: Int, initialAppearance: Appearance? = null) {
+        val preferences = AppPreferences.inMemory(initialAppearance)
         val captures = DemoCaptures()
         val bills = DemoBills(demoRows(kotlin.random.Random(seed)))
         val debts = DemoDebts(demoRows(kotlin.random.Random(seed)))
@@ -141,21 +142,23 @@ class DemoDataModel : ViewModel() {
         val apps = DemoAllowList()
     }
     private var data: Data? = null
-    fun data(seed: Int): Data = data?.takeIf { it.seed == seed } ?: Data(seed).also { data = it }
+    fun data(seed: Int, initialAppearance: Appearance? = null): Data =
+        data?.takeIf { it.seed == seed } ?: Data(seed, initialAppearance).also { data = it }
     fun clear() { data = null }
 }
 
 /** The activity's demo data while [demo] is on; the seed is saved so the same rows come back after process death. */
 @Composable
-internal fun rememberDemoData(demo: Boolean): DemoDataModel.Data? {
+internal fun rememberDemoData(demo: Boolean, initialAppearance: Appearance? = null): DemoDataModel.Data? {
     val seed = rememberSaveable { kotlin.random.Random.nextInt() }
     val model = viewModel { DemoDataModel() }
-    return if (demo) model.data(seed) else null
+    return if (demo) model.data(seed, initialAppearance) else null
 }
 
 /**
  * Hosts themed navigation, onboarding, adaptive detail panes, and the lock and launch overlays.
- * [demo] selects the initial data mode; demo repositories replace ledger data while preferences remain shared.
+ * [demo] selects the initial data mode; demo repositories and an isolated in-memory [AppPreferences] replace real data
+ * while lock, onboarding, and setup-guide state stay backed by real preferences.
  * [permissionAvailable] reports notification-listener access; [notificationsAllowed] reports permission to post reminders.
  * A non-null [launchRoute] requests navigation only after onboarding; [launchRouteKey] can repeat the request.
  * [messages] are held while the app is locked; [onDemoChanged] reports the current data mode.
@@ -193,7 +196,7 @@ fun NotiflyApp(
     onUnlockedChanged: (Boolean) -> Unit = {},
     contentOverlay: @Composable () -> Unit = {},
 ) {
-    val preferences = koinInject<AppPreferences>()
+    val realPreferences = koinInject<AppPreferences>()
     val realTransactions = koinInject<TransactionRepository>()
     val realApps = koinInject<AllowListRepository>()
     val realLedger = koinInject<LedgerRepository>()
@@ -211,7 +214,10 @@ fun NotiflyApp(
     var barsDarkOverride by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(demo) { onDemoChanged(demo) }
     val demoModel = viewModel { DemoDataModel() }
-    val demoData = rememberDemoData(demo)
+    val session = viewModel { AppSessionModel() }
+    val realAppearance by realPreferences.appearance.collectAsState(session.appearance)
+    val demoData = rememberDemoData(demo, realAppearance)
+    val preferences = demoData?.preferences ?: realPreferences
     val captures = demoData?.captures ?: realCaptures
     val transactions = demoData?.transactions ?: realTransactions
     val ledger = demoData?.ledger ?: realLedger
@@ -230,14 +236,13 @@ fun NotiflyApp(
     val appLabels = remember(allowed) { allowed.associate { it.packageName to it.label } }
     val unverifiedMessagingPackages = remember(allowed) { allowed.filter { it.unverifiedMessagingSource }.map { it.packageName }.toSet() }
     val categoryChoices by preferences.categoryChoices.collectAsState(emptyMap())
-    val session = viewModel { AppSessionModel() }
-    val appearance by preferences.appearance.collectAsState(session.appearance)
-    val onboarded by preferences.onboardingComplete.collectAsState(session.onboarded)
+    val appearance by preferences.appearance.collectAsState(if (demo) realAppearance else session.appearance)
+    val onboarded by realPreferences.onboardingComplete.collectAsState(session.onboarded)
     var lockRetry by remember { mutableIntStateOf(0) }
     // A fresh Flow per retry: collectAsState only restarts for a different instance, and a failed read completes the old one.
-    val pinState by remember(preferences, lockRetry) { preferences.pinState.map { it } }.collectAsState(session.pinState)
-    val biometricUnlock by preferences.biometricUnlock.collectAsState(false)
-    SideEffect { appearance?.let { session.appearance = it }; onboarded?.let { session.onboarded = it }; pinState?.let { session.pinState = it } }
+    val pinState by remember(realPreferences, lockRetry) { realPreferences.pinState.map { it } }.collectAsState(session.pinState)
+    val biometricUnlock by realPreferences.biometricUnlock.collectAsState(false)
+    SideEffect { if (!demo) appearance?.let { session.appearance = it }; onboarded?.let { session.onboarded = it }; pinState?.let { session.pinState = it } }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (shouldLockOnStop()) session.unlocked = false }
     val wide = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo()).maxHorizontalPartitions > 1
     val navigation = rememberAppNavigation(demo, wide)
@@ -262,7 +267,7 @@ fun NotiflyApp(
             snackbar.showMessage(event) { transactions.upsert(it) }
         }; Unit }
     } }
-    val celebrationFlow = remember(goals, debts, transactions) {
+    val celebrationFlow = remember(goals, debts, transactions, preferences) {
         combine(
             combine(goals.observeGoals(), goals.observeEntries(), preferences.paySchedule, localToday()) { goalList, entries, schedule, today ->
                 goalList.map { GoalStatus(it, entries, schedule, today) }
@@ -281,13 +286,13 @@ fun NotiflyApp(
     val queue = remember(goals, debts) { mutableStateListOf<Celebration>() }
     LaunchedEffect(celebrationFlow) { celebrationFlow.collect { queue.add(it) } }
     val hideAmounts by preferences.hideAmounts.collectAsState(true)
-    val goalStatuses by remember(goals) {
+    val goalStatuses by remember(goals, preferences) {
         combine(goals.observeGoals(), goals.observeEntries(), preferences.paySchedule, localToday()) { g, e, s, day ->
             g.filter { it.archivedAt == null }.map { GoalStatus(it, e, s, day) }.filter { it.state != GoalState.REACHED }
                 .sortedWith(compareBy({ it.goal.plan != GoalPlan.BY_DATE }, { it.goal.deadline }, { it.goal.name }))
         }
     }.retryOnReadFailure().collectAsState(emptyList())
-    val setupGuide = viewModel { SetupGuideModel(preferences, realLedger, realApps, realBills, realDebts, realGoals) }
+    val setupGuide = viewModel { SetupGuideModel(realPreferences, realLedger, realApps, realBills, realDebts, realGoals) }
     Events(setupGuide, handle)
     val guide by setupGuide.state.collectAsState()
     // Optional so hosts that never show Settings need not bind a capture source; without one, permission alone counts.
@@ -328,7 +333,7 @@ fun NotiflyApp(
                 }
             },
             "appearance" to { onBack ->
-                val m = viewModel(key = "settings-pane-appearance") { SettingsModel(preferences) }; Events(m, handle)
+                val m = viewModel(key = "settings-pane-appearance-$demo") { SettingsModel(preferences, demo = demo) }; Events(m, handle)
                 AppDestination("Look & feel", snackbar, onBack = onBack, maxWidth = FormWidth) {
                     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None),
                         isBackEnabled = true, onBackCompleted = onBack)
@@ -336,17 +341,17 @@ fun NotiflyApp(
                 }
             },
             "notifications" to { onBack ->
-                val m = viewModel(key = "settings-pane-notifications") { SettingsModel(preferences) }; Events(m, handle)
+                val m = viewModel(key = "settings-pane-notifications-$demo") { SettingsModel(preferences, demo = demo) }; Events(m, handle)
                 AppDestination("Notifications", snackbar, onBack = onBack, maxWidth = FormWidth) {
-                    NotificationSettingsScreen(m, notificationsAllowed, requestNotifications, sendTestReminder)
+                    NotificationSettingsScreen(m, notificationsAllowed, if (demo) ({}) else requestNotifications, sendTestReminder, demo = demo)
                 }
             },
             "accounts" to { onBack ->
-                val m = viewModel(key = "settings-pane-accounts") { LedgerSettingsModel(ledger, apps, preferences = preferences, statements = cardStatements) }; Events(m, handle)
+                val m = viewModel(key = "settings-pane-accounts-$demo") { LedgerSettingsModel(ledger, apps, preferences = preferences, statements = cardStatements) }; Events(m, handle)
                 AppDestination("Accounts", snackbar, onBack = onBack, maxWidth = FormWidth) { AccountsScreen(m) }
             },
             "categories" to { onBack ->
-                val m = viewModel(key = "settings-pane-categories") { LedgerSettingsModel(ledger, apps, preferences = preferences, statements = cardStatements) }; Events(m, handle)
+                val m = viewModel(key = "settings-pane-categories-$demo") { LedgerSettingsModel(ledger, apps, preferences = preferences, statements = cardStatements) }; Events(m, handle)
                 AppDestination("Categories", snackbar, onBack = onBack, maxWidth = FormWidth) { CategoriesScreen(m) }
             },
             "tags" to { onBack ->
@@ -362,27 +367,27 @@ fun NotiflyApp(
                 AppDestination("Notification templates", snackbar, onBack = onBack, maxWidth = FormWidth) { NotificationTemplatesScreen(m, allowed) }
             },
             "budgets" to { onBack ->
-                val m = viewModel(key = "settings-pane-budgets") { BudgetsModel(ledger, createSavedStateHandle(), transactions, debts, preferences) }; Events(m, handle)
+                val m = viewModel(key = "settings-pane-budgets-$demo") { BudgetsModel(ledger, createSavedStateHandle(), transactions, debts, preferences) }; Events(m, handle)
                 AppDestination("Budgets", snackbar, onBack = { m.discardDrafts(); onBack() }, sticky = true, maxWidth = FormWidth) { BudgetsScreen(m) }
             },
             "pay-schedule" to { onBack ->
-                val m = viewModel(key = "settings-pane-pay-schedule") { PayScheduleModel(preferences, ledger, transactions, debts) }; Events(m, handle)
+                val m = viewModel(key = "settings-pane-pay-schedule-$demo") { PayScheduleModel(preferences, ledger, transactions, debts) }; Events(m, handle)
                 AppDestination("Pay schedule", snackbar, onBack = onBack, sticky = true, maxWidth = FormWidth) { PayScheduleScreen(m) }
             },
             "account-review" to { onBack ->
-                val m = viewModel(key = "settings-pane-account-review") { LedgerSettingsModel(ledger, apps, transactions, preferences) }; Events(m, handle)
+                val m = viewModel(key = "settings-pane-account-review-$demo") { LedgerSettingsModel(ledger, apps, transactions, preferences) }; Events(m, handle)
                 AppDestination("Assign accounts", snackbar, onBack = onBack, maxWidth = FormWidth) { AccountReviewScreen(m) }
             },
             "allow-list" to { onBack ->
-                val m = viewModel(key = "settings-pane-allow-list") { AllowListModel(apps, catalog, ledger = ledger, categoryPreferences = if (demo) null else preferences) }; Events(m, handle)
+                val m = viewModel(key = "settings-pane-allow-list-$demo") { AllowListModel(apps, catalog, ledger = ledger, categoryPreferences = if (demo) null else preferences) }; Events(m, handle)
                 AppDestination("Allowed apps", snackbar, onBack = onBack, maxWidth = FormWidth) { AllowListScreen(m) }
             },
             "finance-apps" to { onBack ->
-                val m = viewModel(key = "settings-pane-finance-apps") { AllowListModel(apps, catalog, finance = true, ledger = ledger, categoryPreferences = if (demo) null else preferences) }; Events(m, handle)
+                val m = viewModel(key = "settings-pane-finance-apps-$demo") { AllowListModel(apps, catalog, finance = true, ledger = ledger, categoryPreferences = if (demo) null else preferences) }; Events(m, handle)
                 AppDestination("Finance apps", snackbar, onBack = onBack, maxWidth = FormWidth) { AllowListScreen(m) }
             },
             "log" to { onBack ->
-                val m = viewModel(key = "settings-pane-log") { LogModel(captures, preferences) }; Events(m, handle)
+                val m = viewModel(key = "settings-pane-log-$demo") { LogModel(captures, preferences) }; Events(m, handle)
                 val logWide = route == "log" && wide
                 AppDestination("Notification log", snackbar, onBack = onBack, maxWidth = if (logWide) Dp.Infinity else FormWidth) {
                     LogScreen(m, appLabels, isDebugBuild, twoPane = logWide, onMessage = { handle(UiEvent.Message(it)) })
@@ -420,7 +425,7 @@ fun NotiflyApp(
             ) {
                 // One route per page, so system and predictive Back step back through the flow.
                 composable("onboarding/{page}", arguments = listOf(navArgument("page") { type = NavType.IntType })) {
-                    val m = viewModel { OnboardingModel(preferences) }; Events(m, handle)
+                    val m = viewModel { OnboardingModel(realPreferences) }; Events(m, handle)
                     FoldableRegion(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.TopCenter) {
                         Box(Modifier.widthIn(max = FormWidth).fillMaxSize()) {
                             OnboardingScreen(m, it.arguments?.read { getInt("page") } ?: 0, requestPermission, permissionAvailable, batteryExempt, requestBatteryExemption)
@@ -541,7 +546,7 @@ fun NotiflyApp(
                     val m = viewModel { GoalEditorModel(goals, ledger, preferences, id, savedState = createSavedStateHandle()) }; Events(m, handle)
                     LaunchedEffect(m) { m.requestNotifications.collect {
                         scope.launch { preferences.setGoalReminders(true) }
-                        if (!notificationsAllowed) requestNotifications()
+                        if (!demo && !notificationsAllowed) requestNotifications()
                     } }
                     AppDestination(if (id == 0L) "New goal" else "Edit goal", snackbar, maxWidth = FormWidth, sticky = true,
                         onBack = { if (!nav.popBackStack()) navigation.navigate("goals") }) { GoalEditorScreen(m) } }
@@ -601,7 +606,7 @@ fun NotiflyApp(
                     ListDetailPaneScaffold(directive,
                         calculateThreePaneScaffoldValue(directive.maxHorizontalPartitions, ListDetailPaneScaffoldDefaults.adaptStrategies(),
                             ThreePaneScaffoldDestinationItem(if (billPane == null) ListDetailPaneScaffoldRole.List else ListDetailPaneScaffoldRole.Detail, billPane)),
-                        listPane = { TouchSafePane { listHolder.SaveableStateProvider("list") { BillsScreen(m, appLabels, if (billPane == null) snackbar else null, demo, notificationsAllowed, requestNotifications) } } },
+                        listPane = { TouchSafePane { listHolder.SaveableStateProvider("list") { BillsScreen(m, appLabels, if (billPane == null) snackbar else null, demo, notificationsAllowed, if (demo) ({}) else requestNotifications) } } },
                         detailPane = { TouchSafePane {
                             val selectedBill = billPane
                             if (selectedBill != null) paneEditor(selectedBill) else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -645,9 +650,9 @@ fun NotiflyApp(
                             }
                         } })
                 }
-                composable("settings") { val m = viewModel { SettingsModel(preferences, accurateOcr) }; Events(m, handle)
+                composable("settings") { val m = viewModel(key = "settings-$demo") { SettingsModel(preferences, accurateOcr, demo = demo) }; Events(m, handle)
                     // Drafts live in the retained model, so any way of leaving Budgets (system Back included) must discard them.
-                    val budgets = viewModel(key = "settings-pane-budgets") { BudgetsModel(ledger, createSavedStateHandle(), transactions, debts, preferences) }
+                    val budgets = viewModel(key = "settings-pane-budgets-$demo") { BudgetsModel(ledger, createSavedStateHandle(), transactions, debts, preferences) }
                     LaunchedEffect(settingsPane) { if (settingsPane != "budgets") budgets.discardDrafts() }
                     val leave = { if (!nav.popBackStack()) navigation.navigate("home") }
                     val listHolder = rememberSaveableStateHolder()
@@ -675,7 +680,7 @@ fun NotiflyApp(
                 composable("pay-schedule") { settingsPaneBodies.getValue("pay-schedule").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
                 composable("allow-list") { settingsPaneBodies.getValue("allow-list").invoke { if (!nav.popBackStack()) navigation.navigate("home") } }
                 composable("choose-apps") { val m = viewModel { AllowListModel(apps, catalog, ledger = ledger, categoryPreferences = if (demo) null else preferences) }; Events(m, handle)
-                    val finish = viewModel { OnboardingModel(preferences) }; Events(finish, handle)
+                    val finish = viewModel { OnboardingModel(realPreferences) }; Events(finish, handle)
                     val setup = viewModel(key = "choose-apps-setup") { AccountSetupModel(catalog, ledger, apps, null) }
                     val setupState by setup.state.collectAsState()
                     FoldableRegion(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
@@ -689,7 +694,7 @@ fun NotiflyApp(
                     val targets = entry.arguments?.read { if (contains("apps")) getStringOrNull("apps") else null }?.split(',')?.toSet()
                     val onboarding = entry.arguments?.read { getBoolean("onboarding") } ?: false
                     val m = viewModel { AccountSetupModel(catalog, ledger, apps, targets, createSavedStateHandle()) }; Events(m, handle)
-                    val finish = viewModel { OnboardingModel(preferences) }; Events(finish, handle)
+                    val finish = viewModel { OnboardingModel(realPreferences) }; Events(finish, handle)
                     val done: () -> Unit = { if (onboarding) finish.finish() else if (!nav.popBackStack()) navigation.navigate("home") }
                     if (onboarding) FoldableRegion(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
                         Box(Modifier.widthIn(max = FormWidth).fillMaxSize()) { AccountSetupScreen(m, done) }
@@ -869,9 +874,9 @@ fun NotiflyApp(
           } }
             // Overlay rather than replace, so the NavHost and its back stack survive a lock.
             if (locked && pinState == PinState.Unreadable) LockUnavailableScreen { lockRetry++ }
-            else if (locked) LockScreen({ preferences.verifyPin(it) }, { preferences.lockoutSeconds() }, onUnlock = {
+            else if (locked) LockScreen({ realPreferences.verifyPin(it) }, { realPreferences.lockoutSeconds() }, onUnlock = {
                 session.unlocked = true
-                scope.launch { try { preferences.resetPinFailures() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) {} }
+                scope.launch { try { realPreferences.resetPinFailures() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) {} }
             },
                 biometric = biometricAvailable && biometricUnlock, authenticateBiometric = authenticateBiometric)
             if (!locked && launchAnimation?.complete != false) contentOverlay()
