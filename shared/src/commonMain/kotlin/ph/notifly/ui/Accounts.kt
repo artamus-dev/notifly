@@ -66,6 +66,26 @@ fun pendingNet(rows: List<Transaction>, accounts: List<AccountBalance>): Long {
     }
 }
 
+/** What still points at an account the person is about to archive; archiving changes none of it. */
+data class AccountClosure(val reviews: Int = 0, val drafts: Int = 0, val balanceMinor: Long = 0, val cardPlans: Int = 0,
+                          val goals: Int = 0, val rules: Int = 0, val linkedApps: Int = 0) {
+    val clear get() = this == AccountClosure()
+}
+
+/** [plans] are debt statuses; only unpaid plans billed to [account] count. Goals and rules count while active. */
+fun accountClosure(account: Account, rows: List<Transaction>, drafts: List<CapturedDraft>, plans: List<DebtStatus>,
+                   goals: List<Goal>, rules: List<MerchantRule>): AccountClosure {
+    val id = account.id
+    return AccountClosure(
+        reviews = rows.count { it.status != TransactionStatus.CONFIRMED && (it.accountId == id || it.toAccountId == id) },
+        drafts = drafts.count { it.accountId == id || it.toAccountId == id },
+        balanceMinor = accountBalances(listOf(account), rows).single().estimate,
+        cardPlans = plans.count { it.debt.cardAccountId == id && !it.paidOff },
+        goals = goals.count { it.accountId == id && it.archivedAt == null },
+        rules = rules.count { it.accountId == id && it.enabled },
+        linkedApps = account.linkedApps.size)
+}
+
 /** Default Home order: cards first, then other accounts, locked accounts last; by name within each group. */
 internal val autoAccountOrder: Comparator<AccountBalance> = compareBy<AccountBalance>(
     { it.account.excludedFromBalance }, { it.account.type != AccountType.CARD }, { it.account.name.lowercase() }, { it.account.id })

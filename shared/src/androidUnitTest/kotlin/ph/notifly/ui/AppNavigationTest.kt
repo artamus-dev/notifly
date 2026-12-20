@@ -177,6 +177,18 @@ class AppNavigationTest {
         assertEquals("transactions", nav.route)
     }
 
+    @Test fun archiveChecklistReviewOpensOverTheAccountEditor() {
+        val nav = navigation()
+        nav.navigate("accounts")
+        nav.navigate("account/7")
+        val editor = nav.controller.currentBackStackEntry
+        nav.navigate("transactions?filter=review:7")
+        assertEquals("transactions", nav.route)
+        assertSame(editor, nav.controller.previousBackStackEntry)
+        assertTrue(nav.controller.popBackStack())
+        assertSame(editor, nav.controller.currentBackStackEntry)
+    }
+
     @Test fun accountSaveReturnsToSettingsOrItsOriginalScreen() {
         val nav = navigation()
         nav.navigate("settings"); nav.navigate("account/4"); nav.navigate("accounts")

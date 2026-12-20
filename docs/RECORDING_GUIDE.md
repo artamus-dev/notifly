@@ -81,6 +81,25 @@ redraws the past from the ledger. An adjustment shows as a step on its date, and
 setting a new balance moves that account's start forward. Open an account to see
 its own balance at the same month-ends.
 
+## Closing an account
+
+Archive an account you no longer use. Do not delete it. Archiving keeps every transaction, the
+balance and statement comparisons as they are, so past reports stay correct. Archived accounts
+are left out of account pickers, capture routing and merchant rules. They still count toward the
+headline balance; lock the funds instead to leave them out.
+
+Before an account is archived, Notifly lists what still uses it:
+
+- transactions in review and captured drafts, with links to resolve them;
+- a balance or card debt that is not zero;
+- installment plans that keep reaching the card's bill by date;
+- savings goals that show the account;
+- merchant rules that will stop assigning it;
+- linked apps whose alerts will stop coming to it.
+
+None of these block archiving. Archived accounts move into a collapsed **Archived** section on
+the Accounts screen. Turning **Archived** off restores the account with its links.
+
 ## Reusing transactions and changing categories
 
 When a captured transaction has the same explicit Reference ID, exact amount and

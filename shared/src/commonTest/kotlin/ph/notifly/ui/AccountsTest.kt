@@ -266,4 +266,35 @@ class AccountsTest {
         assertEquals(0L, balanceInput("0.00"))
         assertNull(balanceInput("1.001"))
     }
+
+    @Test fun closureListsOnlyWhatStillPointsAtTheAccountAndArchivingKeepsItsBalance() {
+        val at = Instant.fromEpochMilliseconds(1000)
+        val card = Account(2, "[TEST] Card", AccountType.CARD, balanceMinor = 1000, linkedApps = setOf("bank.app"))
+        fun row(id: Long, status: TransactionStatus, account: Long, to: Long? = null) = Transaction(id = id, title = "[TEST]", amountMinor = 500,
+            type = if (to == null) TransactionType.EXPENSE else TransactionType.TRANSFER, status = status, category = "Other",
+            occurredAt = at, sourceApp = null, captureId = null, accountId = account, toAccountId = to)
+        val rows = listOf(row(1, TransactionStatus.NEEDS_REVIEW, 2), row(2, TransactionStatus.NEEDS_REVIEW, 9, to = 2),
+            row(3, TransactionStatus.NEEDS_REVIEW, 9), row(4, TransactionStatus.CONFIRMED, 2), row(5, TransactionStatus.DUPLICATE, 2))
+        val drafts = listOf(CapturedDraft(1, title = "[TEST]", amountMinor = 1, type = TransactionType.EXPENSE, inbound = false,
+            occurredAt = at, sourceApp = "bank.app", accountId = 2), CapturedDraft(2, title = "[TEST]", amountMinor = 1,
+            type = TransactionType.EXPENSE, inbound = false, occurredAt = at, sourceApp = "bank.app"))
+        fun plan(id: Long, cardId: Long?, paidOff: Instant? = null) = DebtStatus(Debt(id, "[TEST] Plan", direction = DebtDirection.I_OWE,
+            kind = DebtKind.OPEN, principalMinor = 100, totalPayableMinor = 100, paidOffAt = paidOff, createdAt = at, cardAccountId = cardId), emptyList())
+        fun goal(id: Long, account: Long?, archivedAt: Instant? = null) = Goal(id, "[TEST]", 100, GoalPlan.BY_CONTRIBUTION,
+            perCadenceMinor = 10, accountId = account, archivedAt = archivedAt, createdAt = at, startedOn = kotlinx.datetime.LocalDate(2026, 1, 1))
+        fun rule(id: Long, account: Long?, enabled: Boolean = true) = MerchantRule(id, "[TEST]", MerchantMatch.EXACT, TransactionType.EXPENSE, 1,
+            MerchantRuleSource.MANUAL, enabled = enabled, accountId = account)
+        val closure = accountClosure(card, rows, drafts, listOf(plan(1, 2), plan(2, 2, paidOff = at), plan(3, 9)),
+            listOf(goal(1, 2), goal(2, 2, archivedAt = at), goal(3, null)), listOf(rule(1, 2), rule(2, 2, enabled = false), rule(3, null)))
+        assertEquals(AccountClosure(reviews = 3, drafts = 1, balanceMinor = 1500, cardPlans = 1, goals = 1, rules = 1, linkedApps = 1), closure)
+        assertFalse(closure.clear)
+        val archived = card.copy(archived = true)
+        assertEquals(accountBalances(listOf(card), rows).single().estimate, accountBalances(listOf(archived), rows).single().estimate)
+        assertTrue(accountClosure(Account(3, "[TEST] Empty", AccountType.WALLET), rows, drafts, emptyList(), emptyList(), emptyList()).clear)
+    }
+
+    @Test fun reviewLinkFiltersToOneAccount() {
+        assertEquals(TransactionFilters(needsReview = true, accountIds = setOf(7)), ledgerLinkFilters("review:7"))
+        assertEquals(TransactionFilters(), ledgerLinkFilters("review:x"))
+    }
 }
