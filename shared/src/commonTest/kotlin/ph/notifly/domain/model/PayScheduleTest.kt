@@ -86,4 +86,19 @@ class PayScheduleTest {
         val newDays = (holidayMove as PaySchedule.MonthDays).copy(days = listOf(15, 31))
         assertEquals(emptyMap(), newDays.withValidExceptions().exceptions)
     }
+
+    @Test fun droppedPaydayExceptionNeverVouchesForAnother() {
+        // Nov 10 cannot move onto Oct 25's payday, so Nov 25 moving to Nov 9 would put it before Nov 10.
+        val stored = PaySchedule.MonthDays(listOf(10, 25), WeekendRule.AS_SCHEDULED,
+            mapOf(d("2026-11-10") to d("2026-10-25"), d("2026-11-25") to d("2026-11-09")))
+        assertEquals(emptyMap(), stored.withValidExceptions().exceptions)
+    }
+
+    @Test fun weekendMergedPaydayCannotBeSplit() {
+        // Saturday 14 and Sunday 15 November 2026 are both paid on Friday the 13th: one payday, not two.
+        val schedule = PaySchedule.MonthDays(listOf(14, 15), WeekendRule.FRIDAY_BEFORE)
+        assertNull(schedule.exceptionRange(d("2026-11-14")))
+        assertNull(schedule.exceptionRange(d("2026-11-15")))
+        assertEquals(emptyMap(), schedule.withExceptions(mapOf(d("2026-11-15") to d("2026-11-16"))).withValidExceptions().exceptions)
+    }
 }

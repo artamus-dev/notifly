@@ -95,12 +95,15 @@ fun PaySchedule.paydays(from: LocalDate, to: LocalDate): List<LocalDate> = sched
 
 /**
  * Dates [scheduled]'s payday may move to: strictly between the paydays around it, so a payday exception never
- * reorders or merges pay periods. Null when [scheduled] is not a scheduled date or no other day fits.
+ * reorders, merges or splits pay periods. Null when [scheduled] is not a scheduled date, shares its usual date with
+ * another scheduled date (two weekend days moved to one Friday), or no other day fits.
  */
 fun PaySchedule.exceptionRange(scheduled: LocalDate): ClosedRange<LocalDate>? {
     val around = scheduledAround(scheduled, scheduled)
     val index = around.indexOfFirst { it.first == scheduled }
     if (index <= 0 || index == around.lastIndex) return null
+    val usual = usualPayday(scheduled)
+    if (around[index - 1].second == usual || around[index + 1].second == usual) return null
     val first = around[index - 1].second.plus(1, DateTimeUnit.DAY)
     val last = around[index + 1].second.minus(1, DateTimeUnit.DAY)
     return if (first <= last) first..last else null
@@ -109,10 +112,15 @@ fun PaySchedule.exceptionRange(scheduled: LocalDate): ClosedRange<LocalDate>? {
 /** The date [scheduled]'s payday arrives without a payday exception: the weekend rule applied. */
 fun PaySchedule.usualPayday(scheduled: LocalDate): LocalDate = scheduled.shifted(weekend)
 
-/** This schedule keeping only payday exceptions that still fit it; a stored or restored exception may not. */
-fun PaySchedule.withValidExceptions(): PaySchedule = withExceptions(exceptions.filter { (scheduled, date) ->
-    date != scheduled.shifted(weekend) && exceptionRange(scheduled)?.contains(date) == true
-})
+/**
+ * This schedule keeping only payday exceptions that still fit it; a stored or restored exception may not. Each is
+ * checked in date order against the ones already kept, so a dropped exception never vouches for another.
+ */
+fun PaySchedule.withValidExceptions(): PaySchedule =
+    exceptions.entries.sortedBy { it.key }.fold(withExceptions(emptyMap())) { kept, (scheduled, date) ->
+        val next = kept.withExceptions(kept.exceptions + (scheduled to date))
+        if (date != kept.usualPayday(scheduled) && next.exceptionRange(scheduled)?.contains(date) == true) next else kept
+    }
 
 /** The pay period [today] falls in: it starts on the last payday on or before [today]. */
 fun PaySchedule.periodOn(today: LocalDate): PayPeriod {
