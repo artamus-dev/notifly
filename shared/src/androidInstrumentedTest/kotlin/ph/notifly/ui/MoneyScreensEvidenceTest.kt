@@ -75,7 +75,11 @@ class MoneyScreensEvidenceTest {
                     check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
                 }
                 when (index) {
-                    1 -> compose.onNodeWithText("Japan trip").assertIsDisplayed()
+                    1 -> {
+                        compose.onNodeWithText("Set aside by account").assertIsDisplayed()
+                        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Japan trip"))
+                        compose.onNodeWithText("Japan trip").assertIsDisplayed()
+                    }
                     2 -> compose.onAllNodesWithText("Set aside").onFirst().assertExists()
                     3 -> compose.onNodeWithText("All").assertIsDisplayed()
                     4 -> compose.onNodeWithText("Record payment").assertExists()

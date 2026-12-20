@@ -257,7 +257,17 @@ Rules that follow from the code:
   **Pay from account** is a card is **charged to card**: it's listed, but left out of
   "Due in the next 30 days", because paying the card pays it.
 - Planned set-asides for savings goals show on the Bills tab and calendar as
-  optional. They are never totaled or overdue.
+  optional. They are never totaled or overdue. A goal's detail shows its next
+  set-aside: the next payday its plan asks for one, moving on once you record it.
+- **Set aside by account** on Goals totals what you set aside across goals by the
+  account each names. It reads no balance and moves no money, so it can differ from
+  what those accounts hold.
+- **Reserve goal set-asides** on the spendable estimate holds back only this pay
+  period's planned set-asides you haven't recorded yet, for goals that name no
+  account or a spending account you counted. Once you record the set-aside it is no
+  longer held back, because a set-aside moves no money; if you also moved the money
+  out of a spending account, record that transfer and the balance drops instead.
+  Nothing is counted twice and no transfer is created.
 
 ### Confirming detected bills
 
