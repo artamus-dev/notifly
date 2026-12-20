@@ -57,8 +57,10 @@ class InsightsCurrencyTest {
             assertEquals(2_500L, s.selected!!.current.spent)
             assertEquals(80_000L, s.selected!!.current.income)
             assertNull(s.month)
-            assertEquals(listOf(dollarId), s.accounts.map { it.account.id })
-            assertEquals(77_500L, s.accounts.single().estimate)
+            // The demo ledger already holds a dollar account, so this one is listed beside it.
+            assertTrue(dollarId in s.accounts.map { it.account.id })
+            assertTrue(s.accounts.all { it.account.currency == "USD" })
+            assertEquals(77_500L, s.accounts.single { it.account.id == dollarId }.estimate)
 
             insights.selectCurrency("EUR")
             runCurrent()

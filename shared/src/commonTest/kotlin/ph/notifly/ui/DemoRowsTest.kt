@@ -72,6 +72,20 @@ class DemoRowsTest {
         }
     }
 
+    @Test fun demoDollarAccountAddsConfirmedDollarRowsWithoutTouchingPesoRows() = runTest {
+        val rows = demoRows(Random(7))
+        val dollars = rows.filter { it.currency == "USD" }
+        val pesos = rows.filter { it.currency == "PHP" }
+        assertEquals(3, dollars.size)
+        assertTrue(dollars.all { it.status == TransactionStatus.CONFIRMED && it.accountId == 5L })
+        assertEquals((1L..pesos.size).toList(), pesos.map { it.id })
+        assertTrue(dollars.all { it.id > pesos.size })
+        val account = DemoLedger(DemoTransactions(rows)).observeAccounts().first().single { it.id == 5L }
+        assertEquals("USD", account.currency)
+        assertTrue(account.linkedApps.isEmpty())
+        account.validate()
+    }
+
     @Test fun demoHistoryReachesBackPastAYear() {
         repeat(20) { seed ->
             val rows = demoRows(Random(seed))

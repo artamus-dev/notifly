@@ -78,6 +78,10 @@ class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListR
     }.combine(ledger.observeFinancialConfiguration()) { state, config ->
         state.copy(budgetCadence = config.period.cadence)
     }.guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), State())
+    /** Accounts that any transaction touches; their currency is locked. The DAO enforces the same rule on save. */
+    val accountsWithTransactions: StateFlow<Set<Long>> = (transactions?.observeAll() ?: flowOf(emptyList()))
+        .map { rows -> rows.flatMapTo(mutableSetOf()) { listOfNotNull(it.accountId, it.toAccountId) } as Set<Long> }
+        .guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
     private val mutableBusy = MutableStateFlow(false)
     val busy = mutableBusy.asStateFlow()
     data class CategoryDeletion(val usage: LedgerRepository.CategoryUsage? = null, val error: String? = null)
@@ -428,10 +432,10 @@ private fun AccountsRow(model: LedgerSettingsModel, account: Account) =
                 contentDescription = if (account.pinned) "Unpin ${account.name}" else "Pin ${account.name}")
         } })
 
-internal fun balanceInput(text: String): Long? {
+internal fun balanceInput(text: String, currency: String = Currencies.DEFAULT): Long? {
     val clean = text.trim()
     val magnitude = clean.removePrefix("-")
-    val minor = parseAmountMinor(magnitude) ?: 0L.takeIf { Regex("0+(\\.0{1,2})?").matches(magnitude) } ?: return null
+    val minor = parseFeeMinor(magnitude, currency) ?: return null
     return if (clean.startsWith("-")) -minor else minor
 }
 
@@ -442,9 +446,13 @@ internal val AccountTypeSaver = Saver<AccountType, String>(
 )
 internal val StringSetSaver = Saver<Set<String>, List<String>>(save = { it.toList() }, restore = { it.toSet() })
 
+/** Cards stay in pesos; every other type keeps the chosen currency. */
+internal fun accountCurrency(type: AccountType, picked: String): String =
+    if (type == AccountType.CARD || !Currencies.isSupported(picked)) Currencies.DEFAULT else picked
+
 /**
  * Edits an account, or creates one when [id] is zero; a missing nonzero ID shows an unavailable message.
- * Balances accept signed PHP amounts. Card credit limits must be positive, or blank to remove the limit.
+ * Balances accept signed amounts in the account currency. Card credit limits must be positive, or blank to remove the limit.
  * Invalid input stays in the form; an invalid credit limit scrolls into view. Valid saves go through [model].
  */
 @Composable
@@ -455,6 +463,7 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
     val statementCounts by model.statementCounts.collectAsState()
     val read by model.readState.collectAsState()
     val closureCheck by model.closureCheck.collectAsState()
+    val usedAccounts by model.accountsWithTransactions.collectAsState()
     if (!s.loaded && read.failed) { ReadErrorState(model::retryRead, Modifier.fillMaxSize()); return }
     if (!s.loaded) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -472,8 +481,11 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
     }
     var name by rememberSaveable(id) { mutableStateOf(original?.name.orEmpty()) }
     var type by rememberSaveable(id, stateSaver = AccountTypeSaver) { mutableStateOf(original?.type ?: AccountType.WALLET) }
+    var pickedCurrency by rememberSaveable(id) { mutableStateOf(original?.currency ?: Currencies.DEFAULT) }
+    val currency = accountCurrency(type, pickedCurrency)
+    val currencyLocked = id != 0L && id in usedAccounts
     var cardType by rememberSaveable(id) { mutableStateOf(original?.cardType.orEmpty()) }
-    var creditLimit by rememberSaveable(id) { mutableStateOf(original?.creditLimitMinor?.let(::amountText).orEmpty()) }
+    var creditLimit by rememberSaveable(id) { mutableStateOf(original?.creditLimitMinor?.let { amountText(it) }.orEmpty()) }
     var creditLimitError by rememberSaveable(id) { mutableStateOf(false) }
     val formState = rememberLazyListState()
     val nameFocus = remember { FocusRequester() }
@@ -485,7 +497,7 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
     var lastFour by rememberSaveable(id) { mutableStateOf(original?.lastFour.orEmpty()) }
     var free by rememberSaveable(id) { mutableStateOf(original?.freeTransfer ?: false) }
     var pinned by rememberSaveable(id) { mutableStateOf(original?.pinned ?: false) }
-    var amount by rememberSaveable(id) { mutableStateOf(amountText(original?.balanceMinor ?: 0)) }
+    var amount by rememberSaveable(id) { mutableStateOf(amountText(original?.balanceMinor ?: 0, original?.currency ?: Currencies.DEFAULT)) }
     var due by rememberSaveable(id) { mutableStateOf(original?.dueDate?.toString().orEmpty()) }
     var statement by rememberSaveable(id) { mutableStateOf(original?.statementDate?.toString().orEmpty()) }
     var archived by rememberSaveable(id) { mutableStateOf(original?.archived ?: false) }
@@ -504,19 +516,20 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
     var saveAttempt by rememberSaveable(id) { mutableIntStateOf(0) }
     /** The account Save would write, or null while the balance or credit limit cannot be read. */
     fun formAccount(): Account? {
-        val balance = balanceInput(amount) ?: return null
+        val balance = balanceInput(amount, currency) ?: return null
         val limit = creditLimit.takeIf { type == AccountType.CARD && it.isNotBlank() }?.let { parseAmountMinor(it) ?: return null }
         return Account(id, name, type, cardType.trim().takeIf { type == AccountType.CARD && it.isNotEmpty() },
             lastFour.trim().takeIf { it.isNotEmpty() }, free, balance,
             if (reconcile) Clock.System.now() else original?.balanceAsOf ?: Clock.System.now(),
             due.takeIf { it.isNotBlank() }?.toIntOrNull().takeIf { type == AccountType.CARD },
             statement.takeIf { it.isNotBlank() }?.toIntOrNull().takeIf { type == AccountType.CARD },
-            archived, links, primaryApps = primary.intersect(links), creditLimitMinor = limit,
-            excludedFromBalance = lockFunds && type != AccountType.CARD, pinned = pinned)
+            archived, if (currency == Currencies.DEFAULT) links else emptySet(),
+            primaryApps = if (currency == Currencies.DEFAULT) primary.intersect(links) else emptySet(), creditLimitMinor = limit,
+            excludedFromBalance = lockFunds && type != AccountType.CARD, pinned = pinned, currency = currency)
     }
     val save: () -> Unit = {
         saveAttempt++
-        val balance = balanceInput(amount)
+        val balance = balanceInput(amount, currency)
         val limit = creditLimit.takeIf { type == AccountType.CARD && it.isNotBlank() }?.let(::parseAmountMinor)
         creditLimitError = type == AccountType.CARD && creditLimit.isNotBlank() && limit == null
         val dueDay = due.takeIf { it.isNotBlank() }?.toIntOrNull()
@@ -542,7 +555,7 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
             creditLimitError -> 4 to limitFocus
             dueError -> 6 to dueFocus
             statementError -> 7 to statementFocus
-            balanceError -> (if (type == AccountType.CARD) 8 else 4) to balanceFocus
+            balanceError -> (if (type == AccountType.CARD) 8 else 5) to balanceFocus
             else -> null
         }
         if (firstInvalid != null) {
@@ -559,7 +572,7 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
             item { OutlinedTextField(name, { name = it; nameError = false }, label = { Text("Name") }, modifier = Modifier.fillMaxWidth().focusRequester(nameFocus), singleLine = true,
                 isError = nameError, supportingText = if (nameError) ({ Text(if (name.isBlank()) "Enter an account name." else "Choose a unique account name.") }) else null) }
             item { ChoiceField("Type", type.name.lowercase().replaceFirstChar { it.uppercase() }, AccountType.entries,
-                label = { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } }) { type = it } }
+                label = { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } }) { type = it; pickedCurrency = accountCurrency(it, pickedCurrency) } }
             item { OutlinedTextField(lastFour, { lastFour = it; lastFourError = false }, label = { Text("Last four digits (optional)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth().focusRequester(lastFourFocus), singleLine = true,
                 isError = lastFourError, supportingText = if (lastFourError) ({ Text("Enter exactly four digits.") }) else null) }
@@ -586,12 +599,24 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth().focusRequester(statementFocus), singleLine = true,
                     isError = statementError) }
             }
-            item { MoneyField(amount, { amount = it; reconcile = true },
-                label = { Text(if (type == AccountType.CARD) "Debt owed (PHP)" else "Balance (PHP)") },
-                isError = balanceError, supportingText = { Text(if (balanceError) "Enter a balance with at most two decimal places." else if (type == AccountType.CARD) "Negative debt represents credit." else "Enter the balance at your last reconciliation.") },
+            if (type != AccountType.CARD) item {
+                val label = { c: Currency -> "${c.code} · ${c.name}" }
+                val current = Currencies.all.first { it.code == currency }
+                if (currencyLocked) OutlinedTextField(label(current), {}, enabled = false, readOnly = true, singleLine = true,
+                    label = { Text("Currency") }, supportingText = { Text("Currency can't change once the account has transactions.") },
+                    modifier = Modifier.fillMaxWidth())
+                else ChoiceField("Currency", label(current), Currencies.all, label = label,
+                    supporting = "Amounts in this account use this currency. Other currencies are never added to your peso totals.") {
+                    pickedCurrency = it.code
+                    if (it.code != Currencies.DEFAULT) { links = emptySet(); primary = emptySet() }
+                }
+            }
+            item { MoneyField(amount, { amount = it; reconcile = true }, currency = currency,
+                label = { Text(if (type == AccountType.CARD) "Debt owed ($currency)" else "Balance ($currency)") },
+                isError = balanceError, supportingText = { Text(if (balanceError) Currencies.digits(currency).let { if (it == 0) "Enter a whole-number balance." else "Enter a balance with at most $it decimal places." } else if (type == AccountType.CARD) "Negative debt represents credit." else "Enter the balance at your last reconciliation.") },
                 signed = true, modifier = Modifier.fillMaxWidth().focusRequester(balanceFocus)) }
             item { SettingsGroup {
-                if (id != 0L) SettingsRow("Compare with statement", "Match transactions and save a dated comparison",
+                if (id != 0L && currency == "PHP") SettingsRow("Compare with statement", "Match transactions and save a dated comparison",
                     onClick = { model.navigate("reconcile/$id") })
                 SettingsRow("Set balance as of now", "Only later confirmed transactions will change this balance",
                     checked = reconcile, onCheckedChange = { reconcile = it })
@@ -602,6 +627,10 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
                 SettingsRow("Pin to top of account lists", "Show this account first in lists and pickers", checked = pinned, onCheckedChange = { pinned = it })
             } }
             val linkable = s.apps.filter { it.packageName in links || (it.finance && it.packageName in s.installedPackages) }
+            if (currency != Currencies.DEFAULT) item {
+                Text("Alerts are read in pesos only, so accounts in other currencies don't link apps.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
             item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Linked finance apps", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 if (linkable.isNotEmpty()) TextButton(onClick = { changeLinks = !changeLinks }) { Text(if (changeLinks) "Done" else "Change") }
@@ -628,6 +657,7 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
                         checked = app.packageName in primary, onCheckedChange = { checked -> primary = if (checked) primary + app.packageName else primary - app.packageName })
                 }
             } }
+            }
             if (original != null) item { SettingsGroup { SettingsRow("Archived", "Keep history; hide from new transactions", checked = archived,
                 onCheckedChange = { if (it && !original.archived) model.checkClosure(formAccount() ?: original) else archived = it }) } }
             error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }

@@ -1229,6 +1229,18 @@ class TransactionsModel(private val repository: TransactionRepository, private v
     private fun kotlinx.coroutines.Job.releasingBatch() = apply { invokeOnCompletion { mutableBatchBusy.value = false } }
 }
 
+/** The fee-field hint for [currency]; peso and other two-decimal currencies keep the familiar wording. */
+internal fun decimalLimit(currency: String) = when (val d = Currencies.digits(currency)) {
+    0 -> "Use a whole number."
+    2 -> "Use at most two decimal places."
+    else -> "Use at most $d decimal places."
+}
+internal fun amountProblem(currency: String) = when (val d = Currencies.digits(currency)) {
+    0 -> "Enter an amount above zero, as a whole number."
+    2 -> "Enter an amount above zero, with at most two decimal places."
+    else -> "Enter an amount above zero, with at most $d decimal places."
+}
+
 data class EditorState(
     val original: Transaction? = null, val title: String = "", val amount: String = "",
     val category: String = "Other", val type: TransactionType = TransactionType.EXPENSE,
@@ -1281,6 +1293,8 @@ data class EditorState(
     /** An unconfirmed member can only be resolved, so its group review replaces the editor. */
     val showsDuplicateReview get() = duplicateCandidates.isNotEmpty() && (reviewingDuplicates || !confirmedMember)
     val duplicateReviewBack get() = showsDuplicateReview && confirmedMember
+    /** The chosen account's currency (the stored row's before one is chosen); amount and fee text are read at its scale. */
+    val currency: String get() = accounts.find { it.id == accountId }?.currency ?: original?.currency ?: Currencies.DEFAULT
     val loaded get() = baseline != null
     val dirty get() = loaded && baseline != fields()
     internal fun withBaseline() = copy(baseline = fields())
@@ -1410,11 +1424,11 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     else {
                         val now = Clock.System.now()
                         val local = (t?.occurredAt ?: now).toLocalDateTime(TimeZone.currentSystemDefault())
-                        EditorState(t, t?.title.orEmpty(), t?.let { amountText(it.amountMinor) }.orEmpty(),
+                        EditorState(t, t?.title.orEmpty(), t?.let { amountText(it.amountMinor, it.currency) }.orEmpty(),
                             t?.category ?: "Other", t?.type ?: TransactionType.EXPENSE,
                             accountId = t?.accountId, toAccountId = t?.toAccountId, categoryId = t?.categoryId, sourceApp = t?.sourceApp,
                             todoId = t?.todoId,
-                            fee = t?.takeIf { it.type == TransactionType.TRANSFER }?.let { amountText(it.feeMinor) }.orEmpty(),
+                            fee = t?.takeIf { it.type == TransactionType.TRANSFER }?.let { amountText(it.feeMinor, it.currency) }.orEmpty(),
                             date = local.date.toString(),
                             opened = now.takeIf { t == null }, viewing = t?.status == TransactionStatus.CONFIRMED && !startInEditMode,
                             frequentAccountIds = frequentAccountIds(transactions, now),
@@ -1567,14 +1581,18 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         val chosen = state.value.categories.find { it.name == category && it.type == type }
         val suggestion = if (sourceApp != state.value.sourceApp && accountId == null)
             sourceApp?.let { state.value.accounts.defaultFor(it) }?.id else accountId
+        val sourceCurrency = state.value.accounts.find { it.id == suggestion }?.currency
+        val destinationCurrency = state.value.accounts.find { it.id == toAccountId }?.currency
+        val mismatch = sourceCurrency != null && destinationCurrency != null && sourceCurrency != destinationCurrency
         mutableState.value = state.value.copy(title = title, amount = amount,
             category = if (type == TransactionType.TRANSFER) "Transfer" else if (type != state.value.type && chosen == null) "Other" else category,
             categoryId = if (type == TransactionType.TRANSFER) null else chosen?.id, type = type, date = date,
             time = if (date != state.value.date) "00:00" else time,
-            accountId = suggestion, toAccountId = toAccountId.takeIf { type == TransactionType.TRANSFER }, sourceApp = sourceApp,
+            accountId = suggestion, toAccountId = toAccountId.takeIf { type == TransactionType.TRANSFER && !mismatch }, sourceApp = sourceApp,
             fee = if (type != TransactionType.TRANSFER) "" else if (suggestion != state.value.accountId) "" else fee,
             feeError = null, debtId = keptDebt, todoId = todoId.takeIf { type != TransactionType.INCOME },
-            accountError = null, toAccountError = null, error = null, titleError = null, amountError = null, dateError = null, timeError = null)
+            accountError = null, toAccountError = null, error = null, titleError = null, dateError = null, timeError = null,
+            amountError = sourceCurrency?.takeIf { amount.substringAfter('.', "").length > Currencies.digits(it) }?.let(::amountProblem))
     }
 
     fun applyFavorite(favorite: ManualEntryFavorite) {
@@ -1585,7 +1603,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         val category = s.categories.firstOrNull { it.type == favorite.type && it.id == favorite.categoryId && !it.archived }
             ?: s.categories.firstOrNull { it.type == favorite.type && it.name == favorite.category && !it.archived }
         val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date.toString()
-        edit(title = favorite.title, amount = amountText(favorite.amountMinor), type = favorite.type,
+        edit(title = favorite.title, amount = amountText(favorite.amountMinor, s.accounts.find { it.id == origin }?.currency ?: Currencies.DEFAULT), type = favorite.type,
             date = today, category = category?.name ?: "Other", accountId = origin, toAccountId = destination,
             sourceApp = null, fee = "", debtId = null, todoId = null)
         mutableState.value = state.value.copy(categoryId = category?.id, time = s.time, accountError = null, toAccountError = null)
@@ -1593,7 +1611,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
 
     fun saveManualFavorite(name: String) {
         val s = state.value
-        val amount = parseAmountMinor(s.amount)
+        val amount = parseAmountMinor(s.amount, s.currency)
         val account = s.accounts.firstOrNull { it.id == s.accountId && !it.archived }
         val destination = s.accounts.firstOrNull { it.id == s.toAccountId && !it.archived && it.id != account?.id }
         if (categoryPreferences == null || s.original != null || s.captureId != null || s.fromDraft ||
@@ -1713,7 +1731,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     mutableEvents.emit(UiEvent.Navigate("edit/${ids.first()}"))
                     return@work
                 }
-                mutableState.value = state.value.copy(original = fresh, amount = amountText(fresh.amountMinor), category = fresh.category,
+                mutableState.value = state.value.copy(original = fresh, amount = amountText(fresh.amountMinor, fresh.currency), category = fresh.category,
                     categoryId = fresh.categoryId, splitSize = ids.size, splitRows = emptyList(), splitError = null).withBaseline()
                 mutableEvents.emit(UiEvent.Message(if (ids.size > 1) "Split into ${ids.size} lines" else "Split removed"))
             } catch (e: IllegalArgumentException) {
@@ -1739,7 +1757,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
             mutableState.value = s.copy(error = "Choose which duplicate transaction to keep before confirming.")
             return
         }
-        val amount = parseAmountMinor(s.amount)
+        val amount = parseAmountMinor(s.amount, s.currency)
         val date = runCatching { LocalDate.parse(s.date) }.getOrNull()
         val time = runCatching { LocalTime.parse(s.time) }.getOrNull()
         val titleMissing = s.title.isBlank() && s.titleRequired
@@ -1747,7 +1765,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
             mutableState.value = s.copy(
                 error = "Correct the highlighted fields.",
                 titleError = if (titleMissing) "Add a description." else null,
-                amountError = if (amount == null) "Enter an amount above zero, with at most two decimal places." else null,
+                amountError = if (amount == null) amountProblem(s.currency) else null,
                 dateError = if (date == null) "Enter a valid date as YYYY-MM-DD." else null,
                 timeError = if (time == null) "Enter a valid time as HH:MM." else null,
             )
@@ -1760,10 +1778,10 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                 toAccountError = if (s.type == TransactionType.TRANSFER) "Choose a different destination account." else null)
             return
         }
-        val fee = if (!s.feeRequired) 0L else parseFeeMinor(s.fee)
+        val fee = if (!s.feeRequired) 0L else parseFeeMinor(s.fee, s.currency)
         if (fee == null || amount > Long.MAX_VALUE - fee) {
             mutableState.value = s.copy(feeError = if (fee == null)
-                "Enter the fee, or 0 if this transfer was free. Use at most two decimal places."
+                "Enter the fee, or 0 if this transfer was free. ${decimalLimit(s.currency)}"
                 else "The transfer amount and fee are too large.")
             return
         }

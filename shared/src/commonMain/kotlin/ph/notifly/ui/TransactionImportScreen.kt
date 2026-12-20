@@ -169,6 +169,12 @@ internal fun TransactionImportScreen(model: TransactionImportModel, demo: Boolea
                 val matched = rows.count { it.match.kind == ImportMatchKind.MATCHED }
                 val possible = rows.count { it.match.kind == ImportMatchKind.POSSIBLE_DUPLICATE }
                 Text("Preview", style = MaterialTheme.typography.titleLarge)
+                if (model.currencyRejected.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    Text("${model.currencyRejected.size} ${if (model.currencyRejected.size == 1) "row" else "rows"} won't be imported: the currency doesn't match the account.",
+                        color = MaterialTheme.colorScheme.error)
+                    model.currencyRejected.take(5).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    if (model.currencyRejected.size > 5) Text("and ${model.currencyRejected.size - 5} more", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 TextButton(onClick = model::backToAccounts) { Text("Change accounts") }
                 Spacer(Modifier.height(Space.sm))
                 Text("$new new · $matched already in Notifly · $possible possible ${if (possible == 1) "duplicate" else "duplicates"}")

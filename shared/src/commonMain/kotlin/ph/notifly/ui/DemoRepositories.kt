@@ -29,6 +29,7 @@ private const val DEMO_FAMILY_PAYMENT = "GCash to Mama"
 private const val DEMO_LENT = "Sent to Jun"
 
 private const val DEMO_CARD_ID = 3L
+private const val DEMO_DOLLAR_ID = 5L
 private const val DEMO_STATEMENT_DAY = 5
 private const val DEMO_DUE_DAY = 25
 
@@ -88,9 +89,20 @@ fun demoRows(random: Random = Random.Default): List<Transaction> {
         debtRow(DEMO_FAMILY_PAYMENT, 50_000, TransactionType.EXPENSE, TransactionStatus.CONFIRMED, DEBT_PAYMENTS_CATEGORY, now - 9.days),
         debtRow(DEMO_LENT, 350_000, TransactionType.EXPENSE, TransactionStatus.CONFIRMED, LOAN_CATEGORY, now - 12.days),
     )
-    return (expenses + pending + cashIns + salary + freelance + refund + transfer + cardPayment + debtRows + demoHistory(now, random, ::pesos))
+    val pesoRows = (expenses + pending + cashIns + salary + freelance + refund + transfer + cardPayment + debtRows + demoHistory(now, random, ::pesos))
         .sortedByDescending { it.occurredAt }
         .mapIndexed { index, row -> row.copy(id = index + 1L) }
+    return pesoRows + demoDollarRows(now, pesoRows.size + 1L)
+}
+
+/** Fixed, synthetic dollar activity on [DEMO_DOLLAR_ID]; it takes no random draws, so the peso rows of a seed never change. */
+private fun demoDollarRows(now: Instant, firstId: Long): List<Transaction> = listOf(
+    Triple("Client invoice", 120_000L to TransactionType.INCOME, "Income" to 20),
+    Triple("Figma", 1_500L to TransactionType.EXPENSE, "Bills" to 12),
+    Triple("Amazon", 4_299L to TransactionType.EXPENSE, "Shopping" to 4),
+).mapIndexed { i, (title, amount, rest) ->
+    Transaction(id = firstId + i, title = title, amountMinor = amount.first, type = amount.second, status = TransactionStatus.CONFIRMED,
+        category = rest.first, occurredAt = now - rest.second.days, sourceApp = null, captureId = null, accountId = DEMO_DOLLAR_ID, currency = "USD")
 }
 
 /** About a year of confirmed history, all dated before the randomized block so the top of every screen is unchanged. */
@@ -464,7 +476,8 @@ class DemoLedger(private val transactions: TransactionRepository, private val bi
         Account(2, "Maya wallet", AccountType.WALLET, linkedApps = setOf(MAYA)),
         Account(3, "Everyday rewards credit card", AccountType.CARD, cardType = "Visa", balanceMinor = 1750000, creditLimitMinor = 5000000,
             statementDate = DEMO_STATEMENT_DAY, dueDate = DEMO_DUE_DAY),
-        Account(4, "Emergency savings", AccountType.BANK, balanceMinor = 2500000, excludedFromBalance = true)))
+        Account(4, "Emergency savings", AccountType.BANK, balanceMinor = 2500000, excludedFromBalance = true),
+        Account(DEMO_DOLLAR_ID, "Dollar savings", AccountType.BANK, currency = "USD")))
     private val categories = MutableStateFlow((DEFAULT_EXPENSE_CATEGORIES.map { it to TransactionType.EXPENSE } +
         (DEFAULT_INCOME_CATEGORIES + "Income").map { it to TransactionType.INCOME }).mapIndexed { i, (name, type) -> Category(i + 1L, name, type) })
     private val budgetGroups = MutableStateFlow(emptyList<BudgetGroup>())

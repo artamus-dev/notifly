@@ -90,7 +90,7 @@ fun weeklySummary(rows: List<Transaction>, activity: List<Transaction>, accounts
         .filter { it.occurredAt.toLocalDateTime(zone).date in start..end }
         .flatMap { listOfNotNull(it.accountId, it.toAccountId) }.toSet()
     val staleBefore = end.minus(RECONCILE_STALE_DAYS, DateTimeUnit.DAY)
-    val reminders = accounts.filter { !it.archived }.mapNotNull { account ->
+    val reminders = accounts.filter { !it.archived && it.currency == "PHP" }.mapNotNull { account ->
         val latest = records.filter { it.accountId == account.id }.maxWithOrNull(compareBy({ it.endMillis }, { it.id }))
         val day = latest?.day?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         val reason = when {

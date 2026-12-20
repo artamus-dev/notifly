@@ -367,7 +367,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             details = { openAccountId = null; model.navigate("account/$id") },
             batchBusy = batchBusy, deleteReview = { ids, done -> model.deleteAccountReview(id, ids, done) },
             adjust = { target, record -> model.adjustBalance(id, target, record) }, reset = { model.setBalance(id, null) },
-            reconcile = { model.navigate("reconcile/$id") })
+            reconcile = if (account.account.currency == "PHP") ({ model.navigate("reconcile/$id"); Unit }) else null)
     }
     Box(Modifier.fillMaxSize()) {
     Scaffold(
@@ -1627,14 +1627,16 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
             RecentValueChips("Recent descriptions", recentTitles) { model.edit(title = recentTitles[it]) }
         }
         item {
-            MoneyField(s.amount, { model.edit(amount = it) }, label = { Text(if (s.type == TransactionType.TRANSFER) "Amount to transfer (PHP)" else "Amount (PHP)") },
+            MoneyField(s.amount, { model.edit(amount = it) }, currency = s.currency,
+                label = { Text(if (s.type == TransactionType.TRANSFER) "Amount to transfer (${s.currency})" else "Amount (${s.currency})") },
                 isError = s.amountError != null, supportingText = s.amountError?.let { { Text(it) } },
                 placeholder = { Text("0.00") },
                 modifier = Modifier.fillMaxWidth().focusRequester(amountFocus),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (s.ready && !s.saving) model.save() }))
-            val recentAmounts = s.recentManualEntries.map { it.amountMinor }.distinct().take(4)
-            RecentValueChips("Recent amounts", recentAmounts.map(::money)) { model.edit(amount = amountText(recentAmounts[it])) }
+            val recentAmounts = s.recentManualEntries.filter { e -> s.accounts.find { it.id == e.accountId }?.currency == s.currency }
+                .map { it.amountMinor }.distinct().take(4)
+            RecentValueChips("Recent amounts", recentAmounts.map { money(it, s.currency) }) { model.edit(amount = amountText(recentAmounts[it], s.currency)) }
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1647,7 +1649,7 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 AccountPicker(if (s.type == TransactionType.TRANSFER) "From account" else "Account",
-                    s.accountId, s.accounts.filter { !it.archived || it.id == s.original?.accountId }, s.accountError,
+                    s.accountId, s.accounts.filter { (!it.archived || it.id == s.original?.accountId) && (s.original == null || it.currency == s.original?.currency) }, s.accountError,
                     suggested = s.suggestedAccountIds, frequent = s.frequentAccountIds, note = guessNote(s, s.accountId)) { model.edit(accountId = it) }
                 val recentAccountIds = s.recentManualEntries.mapNotNull { it.accountId }.distinct().filter { id -> s.accounts.any { it.id == id && !it.archived && it.id != s.accountId } }.take(4)
                 RecentValueChips("Recent accounts", recentAccountIds.mapNotNull { id -> s.accounts.find { it.id == id }?.name }) {
@@ -1657,9 +1659,9 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                     Icon(painterResource(Res.drawable.symbol_arrow_downward), null,
                         Modifier.align(Alignment.CenterHorizontally), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     AccountPicker("To account", s.toAccountId,
-                        s.accounts.filter { (!it.archived || it.id == s.original?.toAccountId) && it.id != s.accountId }, s.toAccountError,
+                        s.accounts.filter { (!it.archived || it.id == s.original?.toAccountId) && it.id != s.accountId && it.currency == s.currency }, s.toAccountError,
                         suggested = s.suggestedAccountIds, frequent = s.frequentAccountIds, note = guessNote(s, s.toAccountId, inbound = true)) { model.edit(toAccountId = it) }
-                    val recentDestinationIds = s.recentManualEntries.mapNotNull { it.toAccountId }.distinct().filter { id -> s.accounts.any { it.id == id && !it.archived && it.id != s.toAccountId && it.id != s.accountId } }.take(4)
+                    val recentDestinationIds = s.recentManualEntries.mapNotNull { it.toAccountId }.distinct().filter { id -> s.accounts.any { it.id == id && !it.archived && it.id != s.toAccountId && it.id != s.accountId && it.currency == s.currency } }.take(4)
                     RecentValueChips("Recent destinations", recentDestinationIds.mapNotNull { id -> s.accounts.find { it.id == id }?.name }) {
                         model.edit(toAccountId = recentDestinationIds[it])
                     }
@@ -1675,16 +1677,16 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                 if (s.type == TransactionType.TRANSFER) {
                     val origin = s.accounts.find { it.id == s.accountId }
                     if (s.feeRequired) {
-                        MoneyField(s.fee, { model.edit(fee = it) }, label = { Text("Transfer fee (PHP) · Required") },
+                        MoneyField(s.fee, { model.edit(fee = it) }, currency = s.currency, label = { Text("Transfer fee (${s.currency}) · Required") },
                             supportingText = { Text(s.feeError ?: "Charged to ${origin?.name}. Enter 0 if this transfer was free.") },
                             isError = s.feeError != null, placeholder = { Text("0.00") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth().focusRequester(feeFocus))
                     } else Text(if (origin?.freeTransfer == true) "Free transfer · No fee" else "Choose a From account to set the fee.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    val amount = parseAmountMinor(s.amount)
-                    val fee = if (!s.feeRequired) 0L else parseFeeMinor(s.fee)
+                    val amount = parseAmountMinor(s.amount, s.currency)
+                    val fee = if (!s.feeRequired) 0L else parseFeeMinor(s.fee, s.currency)
                     if (origin != null && amount != null && fee != null && amount <= Long.MAX_VALUE - fee) {
-                        Text("Total from ${origin.name}: ${money(amount + fee)}\nTo account receives: ${money(amount)}",
+                        Text("Total from ${origin.name}: ${money(amount + fee, s.currency)}\nTo account receives: ${money(amount, s.currency)}",
                             style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
                     }
                 } else {
