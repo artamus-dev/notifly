@@ -23,6 +23,7 @@ import androidx.datastore.preferences.core.mutablePreferencesOf
 import kotlinx.datetime.LocalDate
 import okio.IOException
 import ph.notifly.domain.model.PaySchedule
+import ph.notifly.domain.model.withValidExceptions
 import ph.notifly.domain.model.TransactionType
 import ph.notifly.domain.model.NotificationSettings
 import ph.notifly.domain.model.WeekendRule
@@ -174,14 +175,24 @@ internal fun PaySchedule.encode(): String = when (this) {
     is PaySchedule.MonthDays -> "days:${days.joinToString(",")}:${weekend.name}"
 }
 
-internal fun decodePaySchedule(text: String): PaySchedule? = runCatching {
+/**
+ * Payday exceptions as `2026-12-25>2026-12-24,…`, kept under their own key so builds without them still read the schedule.
+ * A malformed entry is dropped on its own, and the rest must still fit the schedule.
+ */
+internal fun PaySchedule.encodeExceptions(): String? =
+    exceptions.entries.sortedBy { it.key }.joinToString(",") { "${it.key}>${it.value}" }.ifEmpty { null }
+
+internal fun decodePaySchedule(text: String, exceptions: String? = null): PaySchedule? = runCatching {
     val parts = text.split(':')
     val weekend = WeekendRule.valueOf(parts.last())
+    val moved = exceptions?.split(',')?.mapNotNull { entry ->
+        runCatching { entry.split('>').let { (scheduled, actual) -> LocalDate.parse(scheduled) to LocalDate.parse(actual) } }.getOrNull()
+    }?.toMap().orEmpty()
     when (parts.first()) {
-        "weeks" -> PaySchedule.EveryWeeks(LocalDate.parse(parts[2]), parts[1].toInt(), weekend)
-        "days" -> PaySchedule.MonthDays(parts[1].split(',').map { it.toInt() }, weekend)
+        "weeks" -> PaySchedule.EveryWeeks(LocalDate.parse(parts[2]), parts[1].toInt(), weekend, moved)
+        "days" -> PaySchedule.MonthDays(parts[1].split(',').map { it.toInt() }, weekend, moved)
         else -> null
-    }
+    }?.withValidExceptions()
 }.getOrNull()
 
 private val PALETTE_KEY = stringPreferencesKey("palette")
@@ -350,6 +361,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     private val backupReminderSentKey = booleanPreferencesKey("notification_backup_reminder_sent")
     private val lastBackupKey = longPreferencesKey("last_verified_backup_ms")
     private val payScheduleKey = stringPreferencesKey("pay_schedule")
+    private val payScheduleExceptionsKey = stringPreferencesKey("pay_schedule_exceptions")
     private val setupGuideDismissedKey = booleanPreferencesKey("setup_guide_dismissed")
     private val setupGuideSkippedKey = stringPreferencesKey("setup_guide_skipped")
     private val setupGuideReadKey = stringPreferencesKey("setup_guide_read")
@@ -423,7 +435,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     /** When this installation last saved a backup file it then read back. Not backed up, so a restore never changes it. */
     val lastBackup = data.map { prefs -> prefs[lastBackupKey]?.let(Instant::fromEpochMilliseconds) }.distinctUntilChanged()
     /** Null until the user sets a pay schedule, or when the stored value cannot be read. */
-    val paySchedule = data.map { prefs -> prefs[payScheduleKey]?.let(::decodePaySchedule) }
+    val paySchedule = data.map { prefs -> prefs[payScheduleKey]?.let { decodePaySchedule(it, prefs[payScheduleExceptionsKey]) } }
     // Setup guide progress is per device and deliberately left out of backups: a restored phone re-derives it from real state.
     val setupGuideDismissed = data.map { it[setupGuideDismissedKey] ?: false }.distinctUntilChanged()
     val setupGuideSkipped = data.map { it[setupGuideSkippedKey].idSet() }.distinctUntilChanged()
@@ -454,7 +466,8 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     suspend fun setPalette(value: NotiflyPalette) { store.edit { it[paletteKey] = value.name } }
 
     // App lock state stays on this device: a backup must never set or clear the PIN.
-    private val backupStrings = listOf(recentSearchesKey, savedViewsKey, paletteKey, themeModeKey, homeAccountOrderKey, payScheduleKey)
+    private val backupStrings = listOf(recentSearchesKey, savedViewsKey, paletteKey, themeModeKey, homeAccountOrderKey, payScheduleKey,
+        payScheduleExceptionsKey)
     private val backupBooleans = listOf(onboardingKey, hideAmountsKey, hideRewardsKey, retentionKey, crashReportingKey, billPromptDismissedKey,
         reviewRemindersKey, captureAlertsKey, budgetAlertsKey, weeklySummaryKey, goalRemindersKey, backupRemindersKey)
     private val backupLongs = listOf(monthlyBudgetKey)
@@ -564,7 +577,12 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     suspend fun markSetupStepRead(id: String) { store.edit { it[setupGuideReadKey] = (it[setupGuideReadKey].idSet() + id).joinToString("|") } }
     suspend fun setSetupGuideTour(value: Boolean) { store.edit { it[setupGuideTourKey] = value } }
     private fun String?.idSet() = this?.split('|')?.filter(String::isNotEmpty)?.toSet().orEmpty()
-    suspend fun setPaySchedule(value: PaySchedule?) { store.edit { if (value == null) it.remove(payScheduleKey) else it[payScheduleKey] = value.encode() } }
+    suspend fun setPaySchedule(value: PaySchedule?) {
+        store.edit {
+            if (value == null) it.remove(payScheduleKey) else it[payScheduleKey] = value.encode()
+            value?.encodeExceptions()?.let { exceptions -> it[payScheduleExceptionsKey] = exceptions } ?: it.remove(payScheduleExceptionsKey)
+        }
+    }
     /** Stores the monthly limit in minor units, or removes it when [minor] is null. */
     suspend fun setMonthlyBudget(minor: Long?) { store.edit { if (minor == null) it.remove(monthlyBudgetKey) else it[monthlyBudgetKey] = minor } }
     /** Stores a balance in minor units and its cutoff time for [packageName], or removes it when null. */

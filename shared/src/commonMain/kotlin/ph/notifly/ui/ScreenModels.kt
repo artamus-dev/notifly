@@ -483,17 +483,21 @@ data class PayScheduleDraft(
     val firstDay: Int = 15,
     val secondDay: Int? = 31,
     val weekend: WeekendRule = WeekendRule.FRIDAY_BEFORE,
+    val exceptions: Map<LocalDate, LocalDate> = emptyMap(),
 ) {
+    /** The schedule to save; payday exceptions that no longer fit the chosen days are left out. */
     fun toSchedule(): PaySchedule? = when (cadence) {
-        PayCadence.WEEKLY -> anchor?.let { PaySchedule.EveryWeeks(it, 1, weekend) }
-        PayCadence.BIWEEKLY -> anchor?.let { PaySchedule.EveryWeeks(it, 2, weekend) }
-        PayCadence.MONTHLY -> PaySchedule.MonthDays(listOfNotNull(firstDay, secondDay).distinct(), weekend)
-    }
+        PayCadence.WEEKLY -> anchor?.let { PaySchedule.EveryWeeks(it, 1, weekend, exceptions) }
+        PayCadence.BIWEEKLY -> anchor?.let { PaySchedule.EveryWeeks(it, 2, weekend, exceptions) }
+        PayCadence.MONTHLY -> PaySchedule.MonthDays(listOfNotNull(firstDay, secondDay).distinct(), weekend, exceptions)
+    }?.withValidExceptions()
 }
 
 private fun PaySchedule.toDraft() = when (this) {
-    is PaySchedule.EveryWeeks -> PayScheduleDraft(if (weeks == 1) PayCadence.WEEKLY else PayCadence.BIWEEKLY, anchor, weekend = weekend)
-    is PaySchedule.MonthDays -> PayScheduleDraft(PayCadence.MONTHLY, firstDay = days.first(), secondDay = days.getOrNull(1), weekend = weekend)
+    is PaySchedule.EveryWeeks -> PayScheduleDraft(if (weeks == 1) PayCadence.WEEKLY else PayCadence.BIWEEKLY, anchor,
+        weekend = weekend, exceptions = exceptions)
+    is PaySchedule.MonthDays -> PayScheduleDraft(PayCadence.MONTHLY, firstDay = days.first(), secondDay = days.getOrNull(1),
+        weekend = weekend, exceptions = exceptions)
 }
 
 class PayScheduleModel(private val preferences: AppPreferences, private val ledger: LedgerRepository? = null,

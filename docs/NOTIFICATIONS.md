@@ -23,7 +23,7 @@ The page also links to Android's notification settings, offers "Send test remind
   history and snoozes stay on-device and out of backups.
 - Review reminders count transactions needing review and captures needing an account.
   Tapping opens the review list, or Assign accounts when unassigned captures exist.
-- Goal reminders post on each payday from the pay schedule (weekend rule applied), at
+- Goal reminders post on each payday from the pay schedule (weekend rule and payday exceptions applied), at
   the 09:00 check, one notification per savings goal, grouped. A goal set to "once a
   month" asks on the month's first payday. The amount is the goal's current ask: by-date
   goals recompute it from what is left and the paydays remaining. Reached, paused and
