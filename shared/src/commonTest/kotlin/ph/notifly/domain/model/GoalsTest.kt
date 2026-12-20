@@ -117,6 +117,7 @@ class GoalsTest {
         val s = status(goal(), entry(GoalEntryKind.SET_ASIDE, 300_000, "2026-03-15"), today = day("2026-03-15"))
         // Mar 30 and Apr 15 remain for the 700,000 left.
         assertEquals(PlannedSetAside(goal(), day("2026-03-30"), 350_000), s.nextSetAside)
+        assertEquals(350_000, s.askMinor)
         val early = entry(GoalEntryKind.SET_ASIDE, 300_000, "2026-03-14").copy(reminderOn = day("2026-03-15"))
         assertEquals(day("2026-03-30"), status(goal(), early, today = day("2026-03-15")).nextSetAside?.on)
     }

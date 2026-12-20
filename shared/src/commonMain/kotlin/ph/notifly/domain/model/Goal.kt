@@ -107,7 +107,10 @@ data class GoalStatus(val goal: Goal, val entries: List<GoalEntry>, val schedule
     val askMinor: Long? by lazy {
         if (state != GoalState.ACTIVE) null
         else when (goal.plan) {
-            GoalPlan.BY_DATE -> wholePesoUp(ceilDiv(remainingMinor, daysLeft.size.toLong())).coerceAtMost(remainingMinor)
+            GoalPlan.BY_DATE -> {
+                val days = daysLeft.open().ifEmpty { daysLeft }
+                wholePesoUp(ceilDiv(remainingMinor, days.size.toLong())).coerceAtMost(remainingMinor)
+            }
             GoalPlan.BY_CONTRIBUTION -> goal.perCadenceMinor?.let { minOf(it, remainingMinor) }
         }
     }
@@ -169,17 +172,17 @@ data class GoalStatus(val goal: Goal, val entries: List<GoalEntry>, val schedule
 
     private fun nextPlanned(): PlannedSetAside? {
         val s = schedule ?: return null
-        if (state != GoalState.ACTIVE || goal.archivedAt != null) return null
+        val ask = askMinor ?: return null
+        if (goal.archivedAt != null) return null
         val end = if (goal.plan == GoalPlan.BY_DATE) goal.deadline ?: return null else today.plus(1, DateTimeUnit.YEAR)
+        val on = s.goalDays(goal.cadence, maxOf(today, goal.startedOn), end).open().firstOrNull() ?: return null
+        return PlannedSetAside(goal, on, ask)
+    }
+
+    /** Drops leading paydays already covered by a set-aside recorded for them or on or after them. */
+    private fun List<LocalDate>.open(): List<LocalDate> {
         val setAsides = entries.filter { it.goalId == goal.id && it.kind == GoalEntryKind.SET_ASIDE }
-        val open = s.goalDays(goal.cadence, maxOf(today, goal.startedOn), end)
-            .dropWhile { day -> setAsides.any { it.reminderOn == day || it.on >= day } }
-        val on = open.firstOrNull() ?: return null
-        val amount = when (goal.plan) {
-            GoalPlan.BY_DATE -> wholePesoUp(ceilDiv(remainingMinor, open.size.toLong())).coerceAtMost(remainingMinor)
-            GoalPlan.BY_CONTRIBUTION -> minOf(goal.perCadenceMinor ?: return null, remainingMinor)
-        }
-        return PlannedSetAside(goal, on, amount)
+        return dropWhile { day -> setAsides.any { it.reminderOn == day || it.on >= day } }
     }
 }
 
