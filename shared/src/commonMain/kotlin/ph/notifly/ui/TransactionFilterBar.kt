@@ -178,7 +178,7 @@ internal fun TransactionFiltersBar(s: TransactionsState, appLabels: Map<String, 
                 item { FilterOption("Date", f.dates?.let(::dateRangeLabel), Res.drawable.symbol_calendar_today) { sheet = FilterSheet.DATE } }
                 item { FilterOption("Account", summary(f.accountIds, "Any account", "accounts", accountName), Res.drawable.symbol_account_balance_wallet) { sheet = FilterSheet.ACCOUNT } }
                 item { FilterOption("Category", summary(f.categories, "Any category", "categories") { it }, Res.drawable.symbol_pie_chart) { sheet = FilterSheet.CATEGORY } }
-                item { FilterOption("Tag", summary(f.tagIds, "Any tag", "tags", tagName), Res.drawable.symbol_label) { sheet = FilterSheet.TAG } }
+                item { FilterOption("Tag", summary(f.tagIds, "Any tag", "tags", tagName), Res.drawable.symbol_sell) { sheet = FilterSheet.TAG } }
                 item { FilterOption("App", summary(f.sourceApps, "Any app", "apps") { appLabel(it, appLabels) }, Res.drawable.symbol_notifications) { sheet = FilterSheet.APP } }
             }
         }

@@ -1,6 +1,8 @@
 package ph.notifly.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
@@ -178,7 +180,7 @@ internal fun BulkTagDialog(attach: Boolean, tags: List<Tag>, count: Int, busy: B
     val error = if (attach && existing == null) tagNameError(name, tags) else null
     val ready = name.isNotBlank() && error == null && (attach || existing != null)
     AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text(if (attach) "Add tag" else "Remove tag") },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             Text(if (attach) "Adds the tag to ${tagCount(count)}. Amounts, categories, review status and missions stay unchanged."
                 else "Removes the tag from the selected transactions that have it. Nothing else changes.")
             if (attach) TagNameField(name, { name = it }, error)
