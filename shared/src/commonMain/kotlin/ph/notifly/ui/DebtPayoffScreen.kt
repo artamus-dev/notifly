@@ -97,6 +97,7 @@ fun DebtPayoffScreen(model: DebtsModel) {
                 item { SectionHeader("Not included") }
                 items(s.payoff.excluded, key = { "excluded:" + it.first.debt.id }) { (status, reason) ->
                     ListItem(
+                        leadingContent = { AppIcon(null, status.debt.counterparty.ifBlank { status.debt.name }) },
                         content = { Text(status.debt.name, style = MaterialTheme.typography.titleMedium) },
                         supportingContent = { Text(reason.words(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) },
                     )
