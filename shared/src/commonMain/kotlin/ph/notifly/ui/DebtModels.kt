@@ -67,6 +67,8 @@ data class DebtsState(
     /** The next payment to make; card plans are paid with the card, so they never lead here. */
     val nextDue = active.filter { !it.debt.billedToCard }.mapNotNull { s -> s.nextDue?.let { s to it } }.minByOrNull { it.second.dueOn }
     val linked = linkedToDebts(statuses.map { it.debt }, links)
+    val payoff = payoffCandidates(statuses)
+    val canComparePayoff = payoff.eligible.isNotEmpty()
 }
 
 class DebtsModel(private val debts: DebtRepository, private val transactions: TransactionRepository,

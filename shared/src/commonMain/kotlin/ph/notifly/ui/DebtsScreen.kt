@@ -101,7 +101,11 @@ fun DebtsScreen(model: DebtsModel, snackbar: SnackbarHostState? = null, demo: Bo
                         }
                     }
                     sections.filter { filter == DebtDirection.entries.size || filter == it.first.ordinal }.forEach { (direction, rows) ->
-                        item(key = "header:$direction") { SectionHeader(direction.sectionTitle()) }
+                        item(key = "header:$direction") {
+                            SectionHeader(direction.sectionTitle(), action = if (direction == DebtDirection.I_OWE && s.canComparePayoff) { {
+                                TextButton(onClick = { model.navigate("debt-payoff") }) { Text("Compare payoff") }
+                            } } else null)
+                        }
                         items(rows.sortedWith(compareBy({ it.nextDue == null }, { it.nextDue?.dueOn }, { it.debt.name.lowercase() })), key = { "debt:" + it.debt.id }) {
                             DebtRow(it, s.today, s.hideAmounts, animated, if (animated) Modifier.animateItem() else Modifier) { model.navigate("debt/${it.debt.id}") }
                         }
@@ -358,16 +362,30 @@ private fun DebtFacts(model: DebtsModel, s: DebtsState, status: DebtStatus) {
             Fact("Billed to", s.accountNames[card] ?: "A removed card", false, hidden,
                 onClick = if (card in s.accountNames) { { model.navigate("account/$card") } } else null)
         }
+        // Borrowed + fee + interest add up to the total cost exactly; interest is never estimated.
         Fact(if (owe) "Borrowed" else "Lent", money(debt.principalMinor), true, hidden)
+        if (debt.feeMinor > 0 && !debt.feeUpfront) Fact("Fee", money(debt.feeMinor), true, hidden)
+        val interestLabel = if (debt.feeMinor > 0) "Interest" else "Interest and fees"
+        if (debt.interestMinor > 0) Fact(interestLabel, money(debt.interestMinor), true, hidden)
+        else if (!status.sharedPurchase) Fact(interestLabel, "None entered", false, hidden)
         Fact("Total to repay", money(debt.totalPayableMinor), true, hidden)
-        if (debt.interestMinor > 0) Fact(if (debt.feeMinor > 0) "Interest" else "Interest and fees", money(debt.interestMinor), true, hidden)
-        if (debt.feeMinor > 0) Fact(if (debt.feeUpfront) "Fee · paid upfront" else "Fee", money(debt.feeMinor), true, hidden)
+        // An upfront fee sits outside the total to repay, so it follows it and leads to the total cost.
+        if (debt.feeUpfront && debt.feeMinor > 0) {
+            Fact("Fee · paid upfront", money(debt.feeMinor), true, hidden)
+            debt.totalCostMinor?.let { Fact("Total cost · with fee", money(it), true, hidden) }
+        }
         val count = debt.installmentCount
         val each = debt.installmentMinor
         if (debt.kind == DebtKind.INSTALLMENT && count != null && each != null) {
             val every = if (debt.repeat == BillRepeat.WEEKLY) "weekly" else "monthly"
             Fact("Schedule", if (hidden) "$count payments, $every" else "$count × ${money(each)} $every", false, hidden)
             status.nextDue?.let { Fact(if (debt.billedToCard) "Next billed" else "Next due", "${shortDate(it.dueOn)} · ${it.index + 1} of $count", false, hidden) }
+            val left = status.remainingInstallments()
+            if (left.isNotEmpty()) {
+                val runs = left.amountRuns()
+                Fact("${if (debt.billedToCard) "Left to bill" else "Payments left"} · ${left.size}",
+                    runs.joinToString(" + ") { (n, amount) -> if (n == 1) money(amount) else "$n × ${money(amount)}" }, true, hidden, stackValue = runs.size > 1)
+            }
             debt.extraCostPerPaymentMinor?.takeIf { it > 0 }?.let { Fact("Extra cost per payment", money(it), true, hidden) }
         }
         if (debt.paidBeforeMinor > 0) Fact("Paid before tracking", money(debt.paidBeforeMinor), true, hidden)

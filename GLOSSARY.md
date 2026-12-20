@@ -224,6 +224,14 @@ _Avoid_: Owed, outstanding balance
 A debt with nothing left to pay, either through recorded payments or because the person closed it early.
 _Avoid_: Cleared debt, settled debt
 
+**Total cost**:
+What a debt costs as the person entered it: the amount borrowed, plus any fee, plus interest. Interest is only what the total to repay holds beyond the amount borrowed and a fee inside it; when the total holds nothing more, interest is "none entered", never an assumed zero rate.
+_Avoid_: APR, effective rate
+
+**Payoff scenario**:
+A what-if that puts an extra amount each month toward debts the person owes, in a chosen order, and compares when each would be paid off with the current schedule. It is never saved and never changes a debt, a payment or the ledger. Only debts with a full payment schedule take part.
+_Avoid_: Payoff plan, debt plan
+
 **Onboarding**:
 The first-run flow that gets capture working: notification access, background use, allowed apps and their financial accounts.
 _Avoid_: Setup guide, tutorial
