@@ -465,6 +465,15 @@ fun NotiflyApp(
                     val m = viewModel { InsightsModel(transactions, preferences, ledger, debts) }; Events(m, handle)
                     LaunchedEffect(start, end) { if (start != null && end != null && start <= end) m.select(InsightRange.Custom(start, end)) }
                     AppDestination("Stats", snackbar, actions = { SettingsAction() }, flexible = true, subtitle = if (demo) "Demo" else null) { InsightsScreen(m, appLabels) } }
+                composable("weekly-summary?week={week}", arguments = listOf(
+                    navArgument("week") { type = NavType.StringType; nullable = true; defaultValue = null })) { entry ->
+                    val week = entry.arguments?.read { getStringOrNull("week") }?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                    val records = if (demo) null else koinInject<ph.notifly.domain.repository.ReconciliationRepository>()
+                    val m = viewModel(key = "weekly-summary-$week") { WeeklySummaryModel(transactions, preferences, ledger, debts, records, week) }; Events(m, handle)
+                    AppDestination("Weekly summary", snackbar, maxWidth = FormWidth, onBack = { if (!nav.popBackStack()) navigation.navigate("insights") }) {
+                        WeeklySummaryScreen(m)
+                    }
+                }
                 composable("insights/category/{id}?start={start}&end={end}&prev={prev}", arguments = listOf(
                     navArgument("id") { type = NavType.LongType },
                     navArgument("start") { type = NavType.IntType; defaultValue = -1 },
