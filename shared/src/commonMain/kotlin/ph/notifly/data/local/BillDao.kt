@@ -37,14 +37,16 @@ interface BillDao {
     /**
      * Confirms the bill or merges its amount into a matching confirmed bill, clearing the reminder marker.
      * A merge preserves the existing schedule and deletes the draft; a missing ID does nothing. Storage failures propagate.
+     * @throws IllegalArgumentException when a changed schedule starts on or before a recorded payment or skip.
      */
     @androidx.room.Transaction
     suspend fun save(bill: BillEntity): Long {
         val previous = if (bill.id != 0L) byId(bill.id) else null
+        val rescheduled = previous != null && previous.toDomain().scheduleDiffers(bill.toDomain())
+        if (rescheduled) ph.notifly.domain.model.requireScheduleAfterHistory(previous!!.toDomain(), bill.toDomain(),
+            paymentsFor(bill.id).maxOfOrNull { it.dueOnDay }?.let(LocalDate::fromEpochDays))
         val id = upsert(bill)
-        if (previous != null && (previous.startsOnDay != bill.startsOnDay || previous.repeats != bill.repeats)) {
-            setSettled(bill.id, contiguousSettled(bill.id, bill.toDomain()))
-        }
+        if (rescheduled) setSettled(bill.id, contiguousSettled(bill.id, bill.toDomain()))
         return id
     }
 

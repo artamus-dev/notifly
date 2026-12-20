@@ -65,7 +65,49 @@ private fun longMonth(month: Month) = month.name.lowercase().replaceFirstChar { 
 private fun weekday(date: LocalDate) = date.dayOfWeek.name.take(3).lowercase().replaceFirstChar { it.uppercase() }
 private fun BillRepeat.label() = when (this) {
     BillRepeat.ONCE -> "One-time"; BillRepeat.WEEKLY -> "Weekly"; BillRepeat.MONTHLY -> "Monthly"; BillRepeat.YEARLY -> "Yearly"
+    BillRepeat.BIWEEKLY -> "Biweekly"; BillRepeat.LAST_WEEKDAY -> "Last weekday of the month"
+    BillRepeat.LAST_BUSINESS_DAY -> "Last business day"; BillRepeat.STATEMENT -> "After each statement"
 }
+private fun longWeekday(date: LocalDate) = date.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }
+
+/** The repeat choice as the editor names it; the last-weekday rule takes its weekday from [due]. */
+private fun BillRepeat.choiceLabel(due: LocalDate) = when (this) {
+    BillRepeat.ONCE -> "Once"
+    BillRepeat.LAST_WEEKDAY -> "Last ${longWeekday(due)} of the month"
+    else -> label()
+}
+
+/** How a bill repeats, in a row's supporting line. */
+internal fun Bill.scheduleLabel() = when (repeat) {
+    BillRepeat.LAST_WEEKDAY -> "Last ${longWeekday(startsOn)} monthly"
+    BillRepeat.STATEMENT -> "$daysAfterStatement ${if (daysAfterStatement == 1) "day" else "days"} after statement"
+    else -> repeat.label()
+}
+
+/** A billing window as "Mar 1–10", or "Feb 25–Mar 6" across months; a single date when [start] is [end]. */
+fun billWindowText(start: LocalDate, end: LocalDate): String = when {
+    start == end -> shortDate(end)
+    start.month == end.month && start.year == end.year -> "${shortDate(start)}–${end.day}"
+    else -> "${shortDate(start)}–${shortDate(end)}"
+}
+
+private data class ScheduleFieldErrors(val date: String?, val statementDay: String?, val daysAfter: String?, val window: String?)
+
+/** Puts [BillEditorState.scheduleError] on the field it is about; an error no field explains belongs to the date. */
+private fun BillEditorState.scheduleFieldErrors(): ScheduleFieldErrors {
+    val error = scheduleError ?: return ScheduleFieldErrors(null, null, null, null)
+    val statement = repeat == BillRepeat.STATEMENT
+    return when {
+        statement && (statementDay.trim().toIntOrNull() ?: 0) !in 1..31 -> ScheduleFieldErrors(null, error, null, null)
+        statement && (daysAfter.trim().toIntOrNull() ?: 0) !in 1..MAX_DAYS_AFTER_STATEMENT -> ScheduleFieldErrors(null, null, error, null)
+        (windowDays.trim().ifEmpty { "0" }.toIntOrNull() ?: -1) !in 0..maxWindowDays(repeat) -> ScheduleFieldErrors(null, null, null, error)
+        else -> ScheduleFieldErrors(error, null, null, null)
+    }
+}
+
+/** The editor's repeat choices, shortest cycle first. */
+private val repeatChoices = listOf(BillRepeat.ONCE, BillRepeat.WEEKLY, BillRepeat.BIWEEKLY, BillRepeat.MONTHLY,
+    BillRepeat.LAST_WEEKDAY, BillRepeat.LAST_BUSINESS_DAY, BillRepeat.STATEMENT, BillRepeat.YEARLY)
 internal fun daysBetween(from: LocalDate, to: LocalDate) = (to.toEpochDays() - from.toEpochDays()).toInt()
 
 /** Describes the due date relative to [today] in calendar days, including overdue dates. */
@@ -206,7 +248,8 @@ private fun DuePaymentRow(p: DuePayment, s: BillsState, model: BillsModel, pay: 
     when (p) {
         is BillDuePayment -> BillRow(p.name, p.amountMinor, p.dueOn, s.today, p.bill.repeat, s.hideAmounts,
             open = { model.navigate("bill/${p.bill.id}") }, pay = { pay(BillDue(p.bill, p.dueOn)) },
-            detail = (if (p.chargedToCard) "Charged to card · " else "") + p.bill.repeat.label(), late = late, uncounted = p.chargedToCard)
+            detail = (if (p.chargedToCard) "Charged to card · " else "") + p.bill.scheduleLabel(), late = late, uncounted = p.chargedToCard,
+            windowStart = p.bill.windowStart(p.dueOn))
         is InstallmentDuePayment -> {
             val count = p.status.debt.installmentCount
             BillRow(p.name, p.amountMinor, p.dueOn, s.today, BillRepeat.MONTHLY, s.hideAmounts,
@@ -259,9 +302,11 @@ private fun DateStamp(date: LocalDate) {
 @Composable
 private fun BillRow(name: String, amountMinor: Long, due: LocalDate, today: LocalDate, repeat: BillRepeat, hidden: Boolean,
                     open: () -> Unit, pay: (() -> Unit)? = null, paidText: String? = null, payLabel: String = "Mark $name paid",
-                    detail: String = repeat.label(), late: Boolean = due < today, uncounted: Boolean = false, carried: Boolean = false) {
+                    detail: String = repeat.label(), late: Boolean = due < today, uncounted: Boolean = false, carried: Boolean = false,
+                    windowStart: LocalDate = due) {
     val overdue = paidText == null && late
-    val words = paidText ?: dueWords(due, today)
+    // A billing window names its range rather than a single made-up date until it has passed.
+    val words = paidText ?: if (windowStart < due && !late) "Due ${billWindowText(windowStart, due)}" else dueWords(due, today)
     ListItem(
         onClick = open,
         modifier = Modifier.semantics {
@@ -456,7 +501,8 @@ private fun CalendarDueRow(due: CalendarDue, s: BillsState, appLabels: Map<Strin
             BillRow(p.name, p.amountMinor, p.dueOn, s.today, p.bill.repeat, s.hideAmounts,
                 open = { model.navigate("bill/${p.bill.id}") },
                 pay = if (due.paid) null else { { pay(BillDue(p.bill, p.dueOn)) } }, paidText = paidText,
-                detail = (if (p.chargedToCard) "Charged to card · " else "") + p.bill.repeat.label(), late = late, uncounted = p.chargedToCard)
+                detail = (if (p.chargedToCard) "Charged to card · " else "") + p.bill.scheduleLabel(), late = late, uncounted = p.chargedToCard,
+            windowStart = p.bill.windowStart(p.dueOn))
         }
         is InstallmentDuePayment -> {
             val debt = p.status.debt
@@ -651,15 +697,40 @@ private fun BillEditorScreenContent(model: BillEditorModel, appLabels: Map<Strin
             item { MoneyField(s.amount, { model.edit(amount = it) }, label = { Text("Amount") },
                 isError = s.amountError != null, supportingText = s.amountError?.let { { Text(it) } }, placeholder = { Text("0.00") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth()) }
+            val bad = s.scheduleFieldErrors()
             item {
-                OutlinedTextField(dateWithYear(s.due), {}, readOnly = true, label = { Text("Due date") }, modifier = Modifier.fillMaxWidth(),
+                val ruled = s.repeat in setOf(BillRepeat.LAST_WEEKDAY, BillRepeat.LAST_BUSINESS_DAY, BillRepeat.STATEMENT)
+                OutlinedTextField(dateWithYear(s.due), {}, readOnly = true, label = { Text(if (ruled) "Starting from" else "Due date") },
+                    modifier = Modifier.fillMaxWidth(), isError = bad.date != null, supportingText = bad.date?.let { { Text(it) } },
                     trailingIcon = { IconTooltip("Choose date") { IconButton(onClick = { showDate = true }) {
                         Icon(painterResource(Res.drawable.symbol_calendar_today), "Choose date") } } })
             }
             item {
-                Text("Repeats", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(bottom = 4.dp))
-                Segments(BillRepeat.entries.map { if (it == BillRepeat.ONCE) "Once" else it.label() },
-                    BillRepeat.entries.indexOf(s.repeat)) { model.edit(repeat = BillRepeat.entries[it]) }
+                ChoiceField("Repeats", s.repeat.choiceLabel(s.due), repeatChoices, label = { it.choiceLabel(s.due) },
+                    supporting = if (s.repeat == BillRepeat.LAST_WEEKDAY) "Uses the weekday of the date above." else null) { model.edit(repeat = it) }
+            }
+            if (s.repeat == BillRepeat.STATEMENT) item {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(s.statementDay, { model.edit(statementDay = it.filter(Char::isDigit).take(2)) },
+                        label = { Text("Statement day") }, singleLine = true, modifier = Modifier.weight(1f), isError = bad.statementDay != null,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), supportingText = { Text(bad.statementDay ?: "1 to 31") })
+                    OutlinedTextField(s.daysAfter, { model.edit(daysAfter = it.filter(Char::isDigit).take(2)) },
+                        label = { Text("Days after statement") }, singleLine = true, modifier = Modifier.weight(1f), isError = bad.daysAfter != null,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), supportingText = { Text(bad.daysAfter ?: "Due this many days later") })
+                }
+            }
+            item {
+                OutlinedTextField(s.windowDays, { model.edit(windowDays = it.filter(Char::isDigit).take(2)) },
+                    label = { Text("Billing window (days)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), isError = bad.window != null,
+                    supportingText = { Text(bad.window ?: "Days before the due date you can pay. Leave empty for a fixed date.") })
+            }
+            s.scheduled().getOrNull()?.let { plan ->
+                item {
+                    val dates = plan.preview().joinToString(", ") { billWindowText(plan.windowStart(it), it) }
+                    Text((if (plan.repeat == BillRepeat.ONCE) "Due " else "Next due: ") + dates,
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             item { CategoryField(s.category, s.categories, parentOf = s.categoryParents, categoryIds = s.categoryIds) { model.chooseCategory(it) } }
             item {

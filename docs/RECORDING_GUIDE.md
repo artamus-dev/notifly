@@ -227,6 +227,13 @@ savings goals keep a ledger of their own.
 | **Card account** | Revolving debt, tracked as a balance | Yes, through its transactions | **Transfers** into it |
 | **Savings goal** | A target amount and plan, with the set-asides and withdrawals you record | Never | Reached when its set-asides meet the target |
 
+A bill repeats once, weekly, biweekly, monthly on a date, on the last chosen weekday
+or last business day of each month, a set number of days after the biller's statement
+day, or yearly. A **billing window** shows a bill as due across a range ("Due Mar 1–10");
+its due date is the window's last day, which drives overdue, totals and the calendar.
+Changing a bill's schedule must start after its last paid or skipped due date, so
+recorded payments stay as history and are never projected again.
+
 Rules that follow from the code:
 
 - A debt payment is always an **expense** when you owe and **income** when you're

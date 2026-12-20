@@ -8,7 +8,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 
-const val DATABASE_VERSION = 45
+const val DATABASE_VERSION = 46
 
 @Database(
     entities = [PurchaseLineEntity::class, ExpectedIncomeEntity::class, SpendableChoiceEntity::class, RecurringDismissalEntity::class, PurchaseRefundEntity::class, PurchaseShareEntity::class, MissionTransactionExclusionEntity::class, ReconciliationEvidenceEntity::class, ReconciliationEntity::class, TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, BlockedSenderEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class, BudgetGroupEntity::class, BudgetGroupCategoryEntity::class, FinancialConfigEntity::class, RecordIdentityAliasEntity::class, DebtEntity::class, DebtPaymentEntity::class, GoalEntity::class, GoalEntryEntity::class, GoalImageEntity::class, TodoEntity::class, NoteEntity::class, MerchantRuleEntity::class, NotificationTemplateEntity::class, CardStatementEntity::class, ImportBatchEntity::class, ImportBatchRowEntity::class, CsvColumnMappingEntity::class],
@@ -38,6 +38,14 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
 }
 
 val databaseMigrations = arrayOf(
+    object : androidx.room.migration.Migration(45, 46) {
+        /** Adds statement-relative and billing-window schedule fields; existing bills keep fixed dates. */
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            connection.prepare("ALTER TABLE bills ADD COLUMN statementDay INTEGER").use { it.step() }
+            connection.prepare("ALTER TABLE bills ADD COLUMN daysAfterStatement INTEGER NOT NULL DEFAULT 0").use { it.step() }
+            connection.prepare("ALTER TABLE bills ADD COLUMN windowDays INTEGER NOT NULL DEFAULT 0").use { it.step() }
+        }
+    },
     object : androidx.room.migration.Migration(44, 45) {
         /** Saves per-app unverified messaging choices and exact sender block labels. */
         override fun migrate(connection: androidx.sqlite.SQLiteConnection) {

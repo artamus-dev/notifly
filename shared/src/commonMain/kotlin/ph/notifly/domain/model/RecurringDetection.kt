@@ -48,7 +48,7 @@ private fun BillRepeat.step(on: LocalDate, n: Int) = when (this) {
     BillRepeat.WEEKLY -> on.plus(n, DateTimeUnit.WEEK)
     BillRepeat.MONTHLY -> on.plus(n, DateTimeUnit.MONTH)
     BillRepeat.YEARLY -> on.plus(n, DateTimeUnit.YEAR)
-    BillRepeat.ONCE -> on
+    else -> on
 }
 
 /** Days the next charge may land from its calendar date and still count as the same schedule. */

@@ -133,6 +133,45 @@ class SavedDraftRestoreTest {
         } finally { models.forEach { it.viewModelScope.cancel() }; Dispatchers.resetMain() }
     }
 
+    @Test fun aStatementBillScheduleSurvivesProcessDeathAndCannotRescheduleIntoHistory() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val transactions = DemoTransactions()
+        val bills = DemoBills()
+        val ledger = DemoLedger(transactions, bills)
+        val models = mutableListOf<BillEditorModel>()
+        val jan5 = kotlinx.datetime.LocalDate.parse("2026-01-05")
+        try {
+            val handle = SavedStateHandle()
+            val source = BillEditorModel(bills, ledger, 0, savedState = handle).also { models += it }
+            runCurrent()
+            source.edit(name = "[TEST] statement bill", amount = "850.00", due = kotlinx.datetime.LocalDate.parse("2026-03-10"),
+                repeat = ph.notifly.domain.model.BillRepeat.STATEMENT, statementDay = "25", daysAfter = "21", windowDays = "5")
+            runCurrent()
+            val restored = BillEditorModel(bills, ledger, 0, savedState = handle.afterProcessDeath()).also { models += it }
+            runCurrent()
+            assertEquals(Triple("25", "21", "5"), restored.state.value.let { Triple(it.statementDay, it.daysAfter, it.windowDays) })
+            restored.save()
+            runCurrent()
+            val saved = bills.observeBills().first().single { it.name == "[TEST] statement bill" }
+            // The Feb 25 statement falls due Mar 18, the first due date on or after the chosen Mar 10.
+            assertEquals(kotlinx.datetime.LocalDate.parse("2026-03-18"), saved.startsOn)
+            assertEquals(Triple(25, 21, 5), Triple(saved.statementDay, saved.daysAfterStatement, saved.windowDays))
+
+            val paidId = bills.save(ph.notifly.domain.model.Bill(name = "[TEST] paid bill", amountMinor = 100, startsOn = jan5,
+                repeat = ph.notifly.domain.model.BillRepeat.MONTHLY, status = ph.notifly.domain.model.TransactionStatus.CONFIRMED,
+                createdAt = kotlin.time.Instant.fromEpochMilliseconds(0)))
+            bills.settle(paidId, jan5, null)
+            val editor = BillEditorModel(bills, ledger, paidId).also { models += it }
+            runCurrent()
+            assertEquals(jan5, editor.state.value.lastRecorded)
+            editor.edit(due = jan5, repeat = ph.notifly.domain.model.BillRepeat.BIWEEKLY)
+            editor.save()
+            runCurrent()
+            assertEquals("Start the new schedule after the last recorded payment on Jan 5, 2026.", editor.state.value.scheduleError)
+            assertEquals(ph.notifly.domain.model.BillRepeat.MONTHLY, bills.byId(paidId)!!.repeat)
+        } finally { models.forEach { it.viewModelScope.cancel() }; Dispatchers.resetMain() }
+    }
+
     @Test fun anExplicitBillCategoryChoiceSurvivesProcessDeathAndCountsOnce() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val transactions = DemoTransactions()
