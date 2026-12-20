@@ -194,7 +194,7 @@ A payment the person expects to make by a date: a bill occurrence, a debt instal
 _Avoid_: Bill (for all three), obligation
 
 **Due reminder**:
-A notification that a due payment's date is near. It is posted once when the due date enters the person's reminder lead time, and once more on the due date itself when the first one came earlier. Reminders due sooner are shown first.
+A notification that a due payment's date is near. It is posted once when the due date enters the person's reminder lead time, and once more on the due date itself when the first one came earlier. Reminders due sooner take precedence.
 
 **Snooze**:
 Asking for a due reminder to come back later: in an hour, or at tomorrow's reminder time when the payment is not due today. A snooze never marks a payment paid and lapses when the payment is paid, edited, deleted or overdue.

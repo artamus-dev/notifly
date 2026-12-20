@@ -20,6 +20,8 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
+private const val SUMMARY_ID = -13
+
 @RunWith(AndroidJUnit4::class)
 class DueReminderNotificationTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
@@ -35,13 +37,16 @@ class DueReminderNotificationTest {
         lead = preferences.billReminderDays.first()
         preferences.setBillReminderDays(3)
         Thread.sleep(1_000)
-        manager.cancelAll()
+        clearTestNotifications()
     }
+
+    // Only this test's IDs, so a real-data device keeps its own notifications.
+    private fun clearTestNotifications() = (testIds + SUMMARY_ID).forEach { manager.cancel(it) }
 
     // Pass -e keepNotifications true to leave them posted for a shade screenshot.
     @After fun clear() = runBlocking {
         if (InstrumentationRegistry.getArguments().getString("keepNotifications") == "true") return@runBlocking
-        manager.cancelAll()
+        clearTestNotifications()
         preferences.setBillReminderDays(lead)
     }
 
@@ -49,7 +54,10 @@ class DueReminderNotificationTest {
         days.toLong(), false, 900_000 + id.toInt(), "[TEST] $name due ${if (days == 0) "today" else "in $days days"}",
         "Tap to mark it paid", "A bill is due", "bills")
 
-    private fun active(): List<StatusBarNotification> = manager.activeNotifications.toList()
+    private val testIds = listOf(900_001, 900_002, 900_000 + 987_654)
+
+    private fun active(): List<StatusBarNotification> =
+        manager.activeNotifications.filter { it.tag == null && it.id in testIds + SUMMARY_ID }
 
     private fun waitFor(condition: () -> Boolean) {
         repeat(50) { if (condition()) return; Thread.sleep(100) }
@@ -90,6 +98,6 @@ class DueReminderNotificationTest {
         active().single { it.id == gone.notificationId }.notification.actions.first().actionIntent.send()
         waitFor { active().none { it.id == gone.notificationId } }
         Thread.sleep(500)
-        assertEquals(emptyMap<String, Long>(), preferences.dueReminderSnoozes.first())
+        assertTrue(gone.key !in preferences.dueReminderSnoozes.first())
     }
 }
