@@ -298,7 +298,7 @@ fun NotiflyApp(
         guide.progress(permissionAvailable && captureConnection == "Connected", batteryExempt)
     }
     val endTour = { demoModel.clear(); demo = false }
-    val railSecondary = listOf("setup-guide", "appearance", "notifications", "settings", "debt/{id}", "goals", "goal/{id}", "planner", "accounts", "categories", "merchant-rules", "notification-templates", "budgets", "pay-schedule", "spendable", "allow-list", "finance-apps", "licenses", "log", "capture-health")
+    val railSecondary = listOf("setup-guide", "appearance", "notifications", "settings", "debt/{id}", "goals", "goal/{id}", "planner", "accounts", "categories", "tags", "merchant-rules", "notification-templates", "budgets", "pay-schedule", "spendable", "allow-list", "finance-apps", "licenses", "log", "capture-health")
     // No default-palette frame while the persisted theme or security state is still loading.
     val loadedAppearance = appearance ?: return
     if (onboarded == null || pinState == null) return
@@ -348,6 +348,10 @@ fun NotiflyApp(
             "categories" to { onBack ->
                 val m = viewModel(key = "settings-pane-categories") { LedgerSettingsModel(ledger, apps, preferences = preferences, statements = cardStatements) }; Events(m, handle)
                 AppDestination("Categories", snackbar, onBack = onBack, maxWidth = FormWidth) { CategoriesScreen(m) }
+            },
+            "tags" to { onBack ->
+                val m = viewModel(key = "settings-pane-tags-$demo") { TagsModel(transactions) }; Events(m, handle)
+                AppDestination("Tags", snackbar, onBack = onBack, maxWidth = FormWidth) { TagsScreen(m) }
             },
             "merchant-rules" to { onBack ->
                 val m = viewModel(key = "settings-pane-merchant-rules-$demo") { MerchantRulesModel(rules, ledger, transactions) }; Events(m, handle)
@@ -619,7 +623,7 @@ fun NotiflyApp(
                     val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, bills = bills, billId = id, billDueOn = due, debts = debts, planner = planner, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules) }; Events(m, handle)
                     EditorDestination("Record payment", snackbar, m, appLabels) { if (!nav.popBackStack()) navigation.navigate("bills") } }
                 composable("transactions?filter={filter}", arguments = listOf(navArgument("filter") { type = NavType.StringType; nullable = true; defaultValue = null })) {
-                    val filter = if (it.arguments?.read { if (contains("filter")) getStringOrNull("filter") else null } == "review") TransactionFilters(needsReview = true) else TransactionFilters()
+                    val filter = ledgerLinkFilters(it.arguments?.read { if (contains("filter")) getStringOrNull("filter") else null })
                     val m = viewModel { TransactionsModel(transactions, ledger, bills, filter, debts, preferences = if (demo) null else preferences, planner = planner, savedState = createSavedStateHandle()) }; Events(m, handle)
                     val editors = viewModel(key = "transaction-editors") { PaneEditors(createSavedStateHandle()) }
                     // One composition and provider key across widths preserve scroll, selection and search.
@@ -730,6 +734,7 @@ fun NotiflyApp(
                     AppDestination("Category details", snackbar, maxWidth = FormWidth, sticky = true, onBack = { nav.popBackStack() }) {
                         CategoryEditorScreen(m, it.arguments?.read { getLong("id") } ?: 0L,
                             ph.notifly.domain.model.TransactionType.valueOf(it.arguments?.read { getString("type") } ?: "EXPENSE")) } }
+                composable("tags") { settingsPaneBodies.getValue("tags").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
                 composable("merchant-rules") { settingsPaneBodies.getValue("merchant-rules").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
                 composable("merchant-rule/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val m = viewModel { MerchantRulesModel(rules, ledger, transactions) }; Events(m, handle)

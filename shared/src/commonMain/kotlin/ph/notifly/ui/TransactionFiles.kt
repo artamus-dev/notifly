@@ -25,7 +25,11 @@ internal fun TransactionDataControls(repository: TransactionRepository, demo: Bo
     val accounts by (ledger?.observeAccounts() ?: kotlinx.coroutines.flow.flowOf(emptyList<Account>())).collectAsState(emptyList())
     val files = rememberTransactionFiles(
         onImport = {},
-        exportCsv = { withContext(Dispatchers.Default) { TransactionCsv.encode(repository.observeAll().first(), accounts) } },
+        exportCsv = {
+            val names = repository.observeTags().first().associate { it.id to it.name }
+            val tags = repository.observeTransactionTags().first().mapValues { (_, ids) -> ids.mapNotNull(names::get) }
+            withContext(Dispatchers.Default) { TransactionCsv.encode(repository.observeAll().first(), accounts, tags) }
+        },
         onMessage = onMessage,
     )
     val enabled = files.available && !files.busy && !demo

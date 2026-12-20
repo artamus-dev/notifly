@@ -830,11 +830,13 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
     val bulkPayments by model.bulkPayments.collectAsState()
     val zone = TimeZone.currentSystemDefault()
     var missionDialog by rememberSaveable { mutableStateOf(false) }
+    // True adds a tag, false removes one.
+    var tagDialog by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var assignmentMenu by remember { mutableStateOf(false) }
     var accountDialog by rememberSaveable { mutableStateOf(false) }
     var billDialog by rememberSaveable { mutableStateOf(false) }
     val assignmentLocked = LocalAppLocked.current
-    LaunchedEffect(assignmentLocked) { if (assignmentLocked) { assignmentMenu = false; accountDialog = false; billDialog = false; missionDialog = false } }
+    LaunchedEffect(assignmentLocked) { if (assignmentLocked) { assignmentMenu = false; accountDialog = false; billDialog = false; missionDialog = false; tagDialog = null } }
     val read by model.readState.collectAsState()
     val ordinaryListState = rememberLazyListState()
     val reviewAllState = rememberLazyListState()
@@ -868,7 +870,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
     val selectableRows = s.rows.filter { it.id > 0 }
     // The lazy provider must receive the same snapshot as its scroll state when an exception filter changes.
     val visibleRows = if (selectionMode) selectableRows else s.rows
-    LaunchedEffect(selectedIds) { if (selectedIds.isEmpty()) { assignmentMenu = false; accountDialog = false; billDialog = false; missionDialog = false } }
+    LaunchedEffect(selectedIds) { if (selectedIds.isEmpty()) { assignmentMenu = false; accountDialog = false; billDialog = false; missionDialog = false; tagDialog = null } }
     LaunchedEffect(s.rows) { selectedIds = selectedIds.intersect(s.rows.map { it.id }.toSet()) }
     LaunchedEffect(appLabels) { model.appLabels(appLabels) }
     // Seeded from the model, which outlives a fold that recreates this screen in the other pane layout.
@@ -937,6 +939,10 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                             DropdownMenuItem(text = { Text("Remove from mission") }, enabled = selectedRows.any { it.todoId != null },
                                 colors = MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error),
                                 onClick = { assignmentMenu = false; model.removeFromMission(selectedRows) { selectedIds = emptySet() } })
+                            DropdownMenuItem(text = { Text("Add tag") }, onClick = { assignmentMenu = false; tagDialog = true })
+                            DropdownMenuItem(text = { Text("Remove tag") }, enabled = selectedRows.any { s.rowTags[it.id].orEmpty().isNotEmpty() },
+                                colors = MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error),
+                                onClick = { assignmentMenu = false; tagDialog = false })
                         }
                     }
                     IconTooltip("Delete selected transactions") { IconButton(onClick = { confirmBulkDelete = true }, enabled = !batchBusy) {
@@ -1155,6 +1161,13 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                 chosen?.let { model.addToMission(selectedRows, it.todo.id) { missionDialog = false; selectedIds = emptySet() } }
             }) { Text(if (batchBusy) "Adding…" else "Add to mission") } },
             dismissButton = { TextButton(enabled = !batchBusy, onClick = { missionDialog = false }) { Text("Cancel") } })
+    }
+    tagDialog?.let { attach ->
+        val onSelection = selectedRows.flatMap { s.rowTags[it.id].orEmpty() }.toSet()
+        val tags = s.tagNames.filterKeys { attach || it in onSelection }.map { (id, name) -> Tag(id, name) }
+        BulkTagDialog(attach, tags, selectedRows.size, batchBusy, { tagDialog = null }) { name ->
+            model.changeTag(selectedRows, name, attach) { tagDialog = null; selectedIds = emptySet() }
+        }
     }
     if (categoryDialog) {
         val types = selectedRows.map { it.type }.distinct().filter { it != TransactionType.TRANSFER }
@@ -1399,6 +1412,8 @@ private fun TransactionDetails(s: EditorState, model: EditorModel, appLabels: Ma
                 s.debts.find { it.id == s.debtId }?.let { Fact("Debt", it.name, false, false) }
             }
             s.todos.find { it.id == s.todoId }?.takeIf { t.type != TransactionType.INCOME }?.let { Fact("Mission", it.title, false, false) }
+            val (tags, links) = model.tagging.collectAsState(emptyList<Tag>() to emptyMap()).value
+            TransactionTags(tags, links[t.id].orEmpty(), model::setTags, model::createTag)
             Fact("Date", "${shortDate(local.date)}, ${local.date.year}", false, false)
             Fact("Time", formatTime(s.time, is24HourClock()), false, false)
             Fact("Source", t.sourceApp?.let { appLabels[it] ?: it } ?: "Manual", false, false)
@@ -1738,6 +1753,11 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                 }
             }
         }
+        // Only a saved transaction carries tags; they save immediately, apart from the form's Save.
+        s.original?.id?.takeIf { it > 0 }?.let { id -> item {
+            val (tags, links) = model.tagging.collectAsState(emptyList<Tag>() to emptyMap()).value
+            TransactionTags(tags, links[id].orEmpty(), model::setTags, model::createTag)
+        } }
         item {
             AnimatedVisibility(s.error != null && listOf(s.titleError, s.amountError, s.feeError, s.dateError, s.timeError).all { it == null }) {
                 s.error?.let { error -> Text(error, color = MaterialTheme.colorScheme.error,
@@ -1949,6 +1969,7 @@ fun SettingsScreen(
             SettingsGroup {
                 SettingsRow("Accounts", "Bank, card and wallet balances and app links", onClick = { model.navigate("accounts") })
                 SettingsRow("Categories", "Customize income and expense categories", onClick = { model.navigate("categories") })
+                SettingsRow("Tags", "Group transactions across categories, such as a trip or a project", onClick = { model.navigate("tags") })
             SettingsRow("Merchant rules", "Categories Notifly fills in for merchants you choose or confirm", onClick = { model.navigate("merchant-rules") })
                 SettingsRow("Budgets", "Set a spending limit and split it across categories", onClick = { model.navigate("budgets") })
                 SettingsRow("Pay schedule", paySummary(s.paySchedule), onClick = { model.navigate("pay-schedule") })

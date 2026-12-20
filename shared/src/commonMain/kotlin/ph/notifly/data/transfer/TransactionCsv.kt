@@ -7,7 +7,7 @@ import ph.notifly.domain.model.*
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 
-/** Ledger CSV v3 includes transfer fees; v1/v2 and Budge imports remain supported. Raw notification content is excluded. */
+/** Ledger CSV v4 adds tags after v3 transfer fees; v1–v3 and Budge imports remain supported. Raw notification content is excluded. */
 object TransactionCsv {
     const val MAX_CHARS = 5_000_000
     const val MAX_ROWS = 10_000
@@ -15,11 +15,13 @@ object TransactionCsv {
         "occurred_at", "created_at", "source_app", "note", "from_app", "to_app")
 
     private val accountColumns = listOf("account_name", "account_type", "to_account_name", "to_account_type")
+    private val v3 = columns + accountColumns + "fee_minor"
     data class Entry(val transaction: Transaction, val accountName: String? = null, val accountType: AccountType? = null,
-        val toAccountName: String? = null, val toAccountType: AccountType? = null)
+        val toAccountName: String? = null, val toAccountType: AccountType? = null, val tags: List<String> = emptyList())
 
-    fun encode(rows: List<Transaction>, accounts: List<Account> = emptyList()): String = buildString {
-        appendLine((columns + accountColumns + "fee_minor").joinToString(","))
+    /** [tags] lists tag names by transaction ID. */
+    fun encode(rows: List<Transaction>, accounts: List<Account> = emptyList(), tags: Map<Long, List<String>> = emptyMap()): String = buildString {
+        appendLine((v3 + "tags").joinToString(","))
         rows.forEach { t ->
             val account = accounts.find { it.id == t.accountId }
             val to = accounts.find { it.id == t.toAccountId }
@@ -27,7 +29,8 @@ object TransactionCsv {
                 t.category, Instant.fromEpochMilliseconds(t.occurredAt.toEpochMilliseconds()).toString(),
                 Instant.fromEpochMilliseconds(t.createdAt.toEpochMilliseconds()).toString(), t.sourceApp.orEmpty(),
                 t.note, t.fromApp.orEmpty(), t.toApp.orEmpty(), account?.name.orEmpty(), account?.type?.name.orEmpty(),
-                to?.name.orEmpty(), to?.type?.name.orEmpty(), t.feeMinor.toString()).joinToString(",") { value ->
+                to?.name.orEmpty(), to?.type?.name.orEmpty(), t.feeMinor.toString(),
+                tags[t.id].orEmpty().sortedBy { it.lowercase() }.joinToString(TAG_SEPARATOR.toString())).joinToString(",") { value ->
                 // Prevent spreadsheet formulas; doubling an existing apostrophe keeps this reversible.
                 val safe = if (value.needsSpreadsheetEscape()) "'$value" else value
                 "\"${safe.replace("\"", "\"\"")}\""
@@ -43,7 +46,7 @@ object TransactionCsv {
         val records = records(csv.removePrefix("\uFEFF"))
         val headers = records.firstOrNull()
         if (headers == budgeMeta) return decodeBudge(records, zone)
-        require(headers == columns || headers == columns + accountColumns || headers == columns + accountColumns + "fee_minor") { HEADER_ERROR }
+        require(headers == columns || headers == columns + accountColumns || headers == v3 || headers == v3 + "tags") { HEADER_ERROR }
         require(records.size <= MAX_ROWS + 1) { TOO_MANY_ROWS }
         return records.drop(1).mapIndexed { index, fields ->
             val message = "Invalid transaction at CSV row ${index + 2}. Check its fields and try again."
@@ -53,7 +56,8 @@ object TransactionCsv {
             }
             try {
                 val amount = f[1].toLongOrNull()
-                val fee = if (f.size == 17) requireNotNull(f[16].toLongOrNull()) else 0L
+                val fee = if (f.size >= 17) requireNotNull(f[16].toLongOrNull()) else 0L
+                val tags = f.getOrNull(17).orEmpty().split(TAG_SEPARATOR).filter { it.isNotBlank() }.map(::validTagName).distinctBy(::tagKey)
                 require(f[0].isNotBlank() && amount != null && amount > 0 && f[2] == "PHP" && f[5].isNotBlank())
                 require(fee >= 0 && amount <= Long.MAX_VALUE - fee && (f[3] == "TRANSFER" || fee == 0L))
                 TransactionStatus.valueOf(f[4])
@@ -66,14 +70,14 @@ object TransactionCsv {
                     status = if (f[3] == "TRANSFER") TransactionStatus.CONFIRMED else TransactionStatus.NEEDS_REVIEW, category = f[5], occurredAt = occurred, createdAt = created,
                     sourceApp = f[8].ifEmpty { null }, captureId = null, note = f[9],
                     fromApp = f[10].ifEmpty { null }, toApp = f[11].ifEmpty { null }, accountId = 0, feeMinor = fee)
-                if (f.size == columns.size) Entry(transaction) else {
+                if (f.size == columns.size) Entry(transaction, tags = tags) else {
                     val accountName = f[12].takeIf { it.isNotBlank() }
                     val accountType = f[13].takeIf { it.isNotBlank() }?.let(AccountType::valueOf)
                     val toName = f[14].takeIf { it.isNotBlank() }
                     val toType = f[15].takeIf { it.isNotBlank() }?.let(AccountType::valueOf)
                     require((accountName == null) == (accountType == null))
                     require((toName == null) == (toType == null))
-                    Entry(transaction, accountName, accountType, toName, toType)
+                    Entry(transaction, accountName, accountType, toName, toType, tags)
                 }
             } catch (_: IllegalArgumentException) { throw IllegalArgumentException(message) }
         }
@@ -195,7 +199,7 @@ object TransactionCsv {
 
     internal const val MAX_MAPPED_COLUMNS = 40
 
-    internal fun records(csv: String, maxColumns: Int = columns.size + accountColumns.size + 1): List<List<String>> {
+    internal fun records(csv: String, maxColumns: Int = columns.size + accountColumns.size + 2): List<List<String>> {
         val rows = mutableListOf<List<String>>()
         val fields = mutableListOf<String>()
         val field = StringBuilder()

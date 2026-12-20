@@ -40,7 +40,7 @@ import ph.notifly.ui.theme.Space
 import kotlin.time.Clock
 import kotlin.time.Instant
 
-private enum class FilterSheet { MAIN, DATE, ACCOUNT, CATEGORY, APP, VIEWS }
+private enum class FilterSheet { MAIN, DATE, ACCOUNT, CATEGORY, TAG, APP, VIEWS }
 
 internal fun TransactionType.filterLabel() = when (this) {
     TransactionType.INCOME -> "Income"
@@ -89,7 +89,7 @@ internal fun datePresets(today: LocalDate): List<DatePreset> {
  */
 internal fun TransactionFilters.toSavedView(id: String, name: String, query: String, today: LocalDate) = SavedLedgerView(
     id = id, name = name, needsReview = needsReview, types = types, accountIds = accountIds,
-    categories = categories, sourceApps = sourceApps, query = query.trim(),
+    categories = categories, sourceApps = sourceApps, query = query.trim(), tagIds = tagIds,
     date = dates?.let { range -> datePreset?.let { "preset:$it" } ?: "range:${range.start}..${range.endInclusive}" }.orEmpty())
 
 /**
@@ -104,12 +104,25 @@ internal fun SavedLedgerView.toFilters(today: LocalDate, hideRewards: Boolean): 
     }
     val range = preset?.range ?: date.takeIf { it.startsWith("range:") }?.removePrefix("range:")?.split("..")
         ?.let { LocalDate.parse(it[0])..LocalDate.parse(it[1]) }
-    return TransactionFilters(needsReview, types, accountIds, categories, sourceApps, range, hideRewards, preset?.key)
+    return TransactionFilters(needsReview, types, accountIds, categories, sourceApps, range, hideRewards, preset?.key, tagIds)
 }
 
-/** Choices that no longer have any transaction (deleted account, unused category) so the user can see why a view is empty. */
+/** Choices that no longer have any transaction (deleted account, unused category, deleted tag) so the user can see why a view is empty. */
 internal fun SavedLedgerView.unmatchedChoices(s: TransactionsState) =
-    accountIds.count { it !in s.accountOptions } + categories.count { it !in s.categoryOptions } + sourceApps.count { it !in s.appOptions }
+    accountIds.count { it !in s.accountOptions } + categories.count { it !in s.categoryOptions } + sourceApps.count { it !in s.appOptions } +
+        tagIds.count { it !in s.tagNames }
+
+/** Filters for a `transactions?filter=` link: `review`, or `tag:ID:START:END` (inclusive ISO dates) from Stats. */
+internal fun ledgerLinkFilters(link: String?): TransactionFilters {
+    if (link == "review") return TransactionFilters(needsReview = true)
+    val parts = link?.split(':')?.takeIf { it.size == 4 && it[0] == "tag" } ?: return TransactionFilters()
+    return runCatching {
+        val start = LocalDate.parse(parts[2])
+        val end = LocalDate.parse(parts[3])
+        require(start <= end)
+        TransactionFilters(tagIds = setOf(parts[1].toLong()), dates = start..end)
+    }.getOrDefault(TransactionFilters())
+}
 
 internal class SavedViewActions(val views: List<SavedLedgerView>, val open: (SavedLedgerView) -> Unit,
                                 val save: (String) -> Unit, val rename: (String, String) -> Unit, val delete: (String) -> Unit)
@@ -125,6 +138,7 @@ internal fun TransactionFiltersBar(s: TransactionsState, appLabels: Map<String, 
     var sheet by rememberSaveable { mutableStateOf<FilterSheet?>(null) }
     val focus = LocalFocusManager.current
     val accountName = { id: Long -> s.accountNames[id] ?: "Deleted account" }
+    val tagName = { id: Long -> s.tagNames[id] ?: "Deleted tag" }
     var naming by rememberSaveable { mutableStateOf<String?>(null) }
     var draft by rememberSaveable { mutableStateOf("") }
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
@@ -164,6 +178,7 @@ internal fun TransactionFiltersBar(s: TransactionsState, appLabels: Map<String, 
                 item { FilterOption("Date", f.dates?.let(::dateRangeLabel), Res.drawable.symbol_calendar_today) { sheet = FilterSheet.DATE } }
                 item { FilterOption("Account", summary(f.accountIds, "Any account", "accounts", accountName), Res.drawable.symbol_account_balance_wallet) { sheet = FilterSheet.ACCOUNT } }
                 item { FilterOption("Category", summary(f.categories, "Any category", "categories") { it }, Res.drawable.symbol_pie_chart) { sheet = FilterSheet.CATEGORY } }
+                item { FilterOption("Tag", summary(f.tagIds, "Any tag", "tags", tagName), Res.drawable.symbol_label) { sheet = FilterSheet.TAG } }
                 item { FilterOption("App", summary(f.sourceApps, "Any app", "apps") { appLabel(it, appLabels) }, Res.drawable.symbol_notifications) { sheet = FilterSheet.APP } }
             }
         }
@@ -192,6 +207,7 @@ internal fun TransactionFiltersBar(s: TransactionsState, appLabels: Map<String, 
                         if (restored == null) "Date unavailable" else restored.dates?.let { dateRangeLabel(it, today) },
                         summary(view.accountIds, "", "accounts", accountName).takeIf(String::isNotEmpty),
                         summary(view.categories, "", "categories") { it }.takeIf(String::isNotEmpty),
+                        summary(view.tagIds, "", "tags", tagName).takeIf(String::isNotEmpty),
                         summary(view.sourceApps, "", "apps") { appLabel(it, appLabels) }.takeIf(String::isNotEmpty),
                     )
                     // The open target and the row actions are siblings so each stays separately focusable for TalkBack.
@@ -217,6 +233,8 @@ internal fun TransactionFiltersBar(s: TransactionsState, appLabels: Map<String, 
             { onChange(f.copy(accountIds = it)) }, dismiss)
         FilterSheet.CATEGORY -> MultiSelectSheet("Categories", s.categoryOptions, f.categories, { it },
             { onChange(f.copy(categories = it)) }, dismiss)
+        FilterSheet.TAG -> MultiSelectSheet("Tags", s.tagOptions, f.tagIds, tagName,
+            { onChange(f.copy(tagIds = it)) }, dismiss)
         FilterSheet.APP -> MultiSelectSheet("Apps", s.appOptions, f.sourceApps, { appLabel(it, appLabels) },
             { onChange(f.copy(sourceApps = it)) }, dismiss)
         null -> Unit

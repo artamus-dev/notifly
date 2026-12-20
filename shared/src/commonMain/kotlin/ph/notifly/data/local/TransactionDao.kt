@@ -25,6 +25,8 @@ import ph.notifly.domain.model.duplicateGroup
 import ph.notifly.domain.model.hasDuplicateReference
 import ph.notifly.domain.model.requiresDuplicateResolution
 import ph.notifly.domain.model.duplicateReferences
+import ph.notifly.domain.model.tagKey
+import ph.notifly.domain.model.validTagName
 
 private object MathSafeRevision {
     fun next(revision: Long): Long {
@@ -80,6 +82,69 @@ interface TransactionDao : ReconciliationQueries {
             require(missionExists(todoId) > 0 && byId(transactionId) != null) { "Mission or transaction no longer exists." }
             insertExclusion(MissionTransactionExclusionEntity(todoId, transactionId))
         } else removeExclusion(todoId, transactionId)
+    }
+
+    @Query("SELECT * FROM tags ORDER BY name COLLATE NOCASE") fun observeTags(): Flow<List<TagEntity>>
+    @Query("SELECT * FROM transaction_tags") fun observeTransactionTags(): Flow<List<TransactionTagEntity>>
+    @Query("SELECT * FROM tags WHERE id = :id") suspend fun tagById(id: Long): TagEntity?
+    @Query("SELECT * FROM tags WHERE nameKey = :key") suspend fun tagByKey(key: String): TagEntity?
+    @Query("SELECT tagId FROM transaction_tags WHERE transactionId = :id") suspend fun tagIdsFor(id: Long): List<Long>
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insertTag(tag: TagEntity): Long
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertTransactionTags(rows: List<TransactionTagEntity>)
+    @Query("UPDATE tags SET name = :name, nameKey = :key WHERE id = :id") suspend fun renameTagRow(id: Long, name: String, key: String)
+    @Query("DELETE FROM tags WHERE id = :id") suspend fun deleteTagRow(id: Long)
+    @Query("DELETE FROM transaction_tags WHERE transactionId = :transactionId AND tagId = :tagId") suspend fun removeTransactionTag(transactionId: Long, tagId: Long)
+    @Query("DELETE FROM transaction_tags WHERE transactionId = :id") suspend fun removeTagsForTransaction(id: Long)
+    @Query("DELETE FROM transaction_tags WHERE tagId = :id") suspend fun removeTagLinks(id: Long)
+
+    @androidx.room.Transaction
+    suspend fun createTag(name: String): Long {
+        val clean = validTagName(name)
+        require(tagByKey(tagKey(clean)) == null) { "A tag with this name already exists." }
+        return insertTag(TagEntity(name = clean, nameKey = tagKey(clean)))
+    }
+
+    /** The existing tag with this name ignoring case, or a new one. */
+    suspend fun tagNamed(name: String): Long {
+        val clean = validTagName(name)
+        return tagByKey(tagKey(clean))?.id ?: insertTag(TagEntity(name = clean, nameKey = tagKey(clean)))
+    }
+
+    @androidx.room.Transaction
+    suspend fun renameTag(id: Long, name: String) {
+        requireNotNull(tagById(id)) { "This tag no longer exists." }
+        val clean = validTagName(name)
+        require(tagByKey(tagKey(clean))?.id.let { it == null || it == id }) { "A tag with this name already exists." }
+        renameTagRow(id, clean, tagKey(clean))
+    }
+
+    /** Removes the tag and its links; the transactions themselves are untouched. */
+    @androidx.room.Transaction
+    suspend fun deleteTag(id: Long) { removeTagLinks(id); deleteTagRow(id) }
+
+    /** Tag links live beside the row, so the transaction's revision, status and sync queue never change. */
+    @androidx.room.Transaction
+    suspend fun setTransactionTags(transactionId: Long, tagIds: Set<Long>) {
+        requireNotNull(byId(transactionId)) { "This transaction no longer exists." }
+        require(tagIds.all { tagById(it) != null }) { "A chosen tag no longer exists. Choose again." }
+        val current = tagIdsFor(transactionId).toSet()
+        (current - tagIds).forEach { removeTransactionTag(transactionId, it) }
+        insertTransactionTags((tagIds - current).map { TransactionTagEntity(transactionId, it) })
+    }
+
+    /** Adds or removes one tag on every transaction in [transactionIds]; returns how many changed. */
+    @androidx.room.Transaction
+    suspend fun changeTag(transactionIds: Collection<Long>, tagId: Long, attach: Boolean): Int {
+        requireNotNull(tagById(tagId)) { "This tag no longer exists." }
+        return transactionIds.distinct().count { id ->
+            requireNotNull(byId(id)) { "A selected transaction no longer exists. Select again." }
+            val has = tagId in tagIdsFor(id)
+            when {
+                attach && !has -> { insertTransactionTags(listOf(TransactionTagEntity(id, tagId))); true }
+                !attach && has -> { removeTransactionTag(id, tagId); true }
+                else -> false
+            }
+        }
     }
 
     suspend fun requireUnlinked(id: Long) {
@@ -175,7 +240,8 @@ interface TransactionDao : ReconciliationQueries {
         importDraftIds(entities, onProgress).size
 
     @androidx.room.Transaction
-    suspend fun importDraftIds(entities: List<TransactionEntity>, onProgress: suspend (Int) -> Unit = {}): List<Long> {
+    suspend fun importDraftIds(entities: List<TransactionEntity>, onProgress: suspend (Int) -> Unit = {},
+                               onInserted: suspend (index: Int, id: Long) -> Unit = { _, _ -> }): List<Long> {
         onProgress(0)
         fun TransactionEntity.draft() = copy(id = 0, captureId = null, status = "NEEDS_REVIEW", revision = 0)
         // ponytail: dedupe loads the ledger into memory; persist import fingerprints if large ledgers make this costly.
@@ -196,7 +262,7 @@ interface TransactionDao : ReconciliationQueries {
             val fresh = if (decodeIdentifiers(draft.identifiers).duplicateReferences().isEmpty())
                 withoutIdentifiers.add(fingerprint.copy(identifiers = null)) else known.add(fingerprint)
             if (fresh) {
-                insertedIds += saveLocally(draft, importing = true)
+                insertedIds += saveLocally(draft, importing = true).also { onInserted(index, it) }
                 known.add(fingerprint)
                 withoutIdentifiers.add(fingerprint.copy(identifiers = null))
             }
@@ -218,8 +284,14 @@ interface TransactionDao : ReconciliationQueries {
     /** Adds the drafts as one batch, then fills missing references on existing rows. Existing amounts, status, account and title never change. */
     @androidx.room.Transaction
     suspend fun importBatch(entities: List<TransactionEntity>, enrich: Map<Long, List<NotificationIdentifier>>, nowMillis: Long,
-        onProgress: suspend (Int) -> Unit = {}): Triple<Long, Int, Int> {
-        val ids = importDraftIds(entities, onProgress)
+        onProgress: suspend (Int) -> Unit = {}, tags: List<List<String>> = emptyList()): Triple<Long, Int, Int> {
+        val ids = importDraftIds(entities, onProgress) { index, id ->
+            val names = tags.getOrNull(index).orEmpty()
+            val tagIds = try { names.map { tagNamed(it) } } catch (e: IllegalArgumentException) {
+                throw IllegalArgumentException("Transaction ${index + 1} of ${entities.size} can't be imported. ${e.message}", e)
+            }
+            insertTransactionTags(tagIds.distinct().map { TransactionTagEntity(id, it) })
+        }
         // A file whose rows were all skipped leaves no empty batch behind to undo.
         val batchId = if (ids.isEmpty()) 0L else insertImportBatch(ImportBatchEntity(importedAtMillis = nowMillis, insertedCount = ids.size))
             .also { insertImportBatchRows(ids.map { id -> ImportBatchRowEntity(id, it) }) }
@@ -529,6 +601,7 @@ interface TransactionDao : ReconciliationQueries {
         requireUnlinked(id)
         require(sharedPaymentLinks(id) == 0) { "Unlink this shared payment before deleting it." }
         removeExclusionsForTransaction(id)
+        removeTagsForTransaction(id)
         delete(id)
         if (previous.status == "CONFIRMED") enqueue(PendingChangeEntity(transactionId = id, operation = "DELETE"))
     }

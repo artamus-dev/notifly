@@ -111,6 +111,10 @@ A daily, weekly, or monthly task completed by hand or through qualifying recorde
 **Mission link**:
 An explicit association between a recorded transaction and a mission it helps fulfill. Linking a transfer does not turn it into spending.
 
+**Tag**:
+A name the person attaches to any transactions to group them across categories, such as a trip, an event or a project. A transaction can carry several tags. Tagging never changes an amount, a category, a review status or a mission link.
+_Avoid_: Label, mission, category
+
 **Review reminder**:
 A reminder that transactions are waiting for the person's review, including captures still needing a financial account.
 

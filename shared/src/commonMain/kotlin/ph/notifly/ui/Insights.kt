@@ -10,6 +10,7 @@ import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import ph.notifly.domain.model.Category
+import ph.notifly.domain.model.Tag
 import ph.notifly.domain.model.Transaction
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.TransactionType
@@ -119,6 +120,21 @@ private fun cashFlow(rows: List<Transaction>) = CashFlow(
 )
 
 /** NEEDS_REVIEW rows never count: insights describe the same money as the headline balance. */
+data class TagSpend(val tag: Tag, val spent: Long)
+
+/**
+ * Confirmed spending per tag from [start] to [end], counted like Spending by category: expenses at their personal share and
+ * transfer fees. A transaction with several tags counts under each, so the totals can overlap. Tags with no spending are left out.
+ */
+internal fun tagSpending(rows: List<Transaction>, tags: List<Tag>, links: Map<Long, Set<Long>>, start: LocalDate, end: LocalDate,
+                         zone: TimeZone): List<TagSpend> {
+    val totals = HashMap<Long, Long>()
+    rows.confirmedByDate(zone).forEach { (date, t) ->
+        if (date in start..end && t.type == TransactionType.EXPENSE) links[t.id].orEmpty().forEach { totals[it] = (totals[it] ?: 0L) + t.amountMinor }
+    }
+    return tags.mapNotNull { tag -> totals[tag.id]?.let { TagSpend(tag, it) } }.sortedByDescending { it.spent }
+}
+
 internal fun List<Transaction>.confirmedByDate(zone: TimeZone) = filter { it.status == TransactionStatus.CONFIRMED }
     .map { if (it.type == TransactionType.TRANSFER) it.copy(type = TransactionType.EXPENSE,
         amountMinor = it.feeMinor, feeMinor = 0, title = "Transfer fee · ${it.title}", category = "Transfer fees") else it }
