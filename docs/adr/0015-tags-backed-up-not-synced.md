@@ -7,5 +7,5 @@ Tags are kept beside the transaction rather than on it. Tagging never bumps a tr
 ## Consequences
 
 - A second approved device starts with no tags until tag sync is designed.
-- The transaction CSV export carries tag names, so moving a ledger by file keeps them; import reuses a tag whose name matches ignoring case and creates the rest.
-- Deleting a tag removes only its links. Undoing a transaction deletion restores its tags, except any tag deleted in between.
+- The transaction CSV export carries tag names, so moving a ledger by file into an empty ledger keeps them; a row skipped as a duplicate gains no tags; import reuses a tag whose name matches ignoring case and creates the rest.
+- Deleting a tag removes only its links. Undoing a transaction deletion restores its tags, except any tag deleted in between. Resolving duplicates moves the discarded copies' tags to the kept transaction.

@@ -1413,7 +1413,7 @@ private fun TransactionDetails(s: EditorState, model: EditorModel, appLabels: Ma
             }
             s.todos.find { it.id == s.todoId }?.takeIf { t.type != TransactionType.INCOME }?.let { Fact("Mission", it.title, false, false) }
             val (tags, links) = model.tagging.collectAsState(emptyList<Tag>() to emptyMap()).value
-            TransactionTags(tags, links[t.id].orEmpty(), model::setTags, model::createTag)
+            TransactionTags(tags, links[t.id].orEmpty(), model::toggleTag, model::createTag)
             Fact("Date", "${shortDate(local.date)}, ${local.date.year}", false, false)
             Fact("Time", formatTime(s.time, is24HourClock()), false, false)
             Fact("Source", t.sourceApp?.let { appLabels[it] ?: it } ?: "Manual", false, false)
@@ -1756,7 +1756,7 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
         // Only a saved transaction carries tags; they save immediately, apart from the form's Save.
         s.original?.id?.takeIf { it > 0 }?.let { id -> item {
             val (tags, links) = model.tagging.collectAsState(emptyList<Tag>() to emptyMap()).value
-            TransactionTags(tags, links[id].orEmpty(), model::setTags, model::createTag)
+            TransactionTags(tags, links[id].orEmpty(), model::toggleTag, model::createTag)
         } }
         item {
             AnimatedVisibility(s.error != null && listOf(s.titleError, s.amountError, s.feeError, s.dateError, s.timeError).all { it == null }) {

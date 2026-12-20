@@ -95,6 +95,20 @@ class TagsTest {
         } finally { h.close() }
     }
 
+    @Test fun resolvingDuplicatesMovesTagsToTheKeptTransaction() = runTest {
+        val h = harness()
+        try {
+            h.seed()
+            val repo = h.transactions
+            val ref = listOf(ph.notifly.domain.model.NotificationIdentifier(ph.notifly.domain.model.IdentifierType.REFERENCE, "TEST/TAG"))
+            val ids = (1..2).map { repo.upsert(row(status = TransactionStatus.NEEDS_REVIEW).copy(identifiers = ref)) }
+            val tag = repo.createTag("[TEST] Trip")
+            repo.setTransactionTags(ids.first(), setOf(tag))
+            assertEquals(ids.last(), repo.resolveDuplicates(ids.last(), ids.toSet()))
+            assertEquals(mapOf(ids.last() to setOf(tag)), repo.observeTransactionTags().first())
+        } finally { h.close() }
+    }
+
     @Test fun bulkTaggingCreatesFiltersAndUndoes() = runTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         val h = harness()

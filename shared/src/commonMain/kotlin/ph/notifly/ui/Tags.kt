@@ -127,7 +127,7 @@ fun TagsScreen(model: TagsModel) {
 /** Tags of one saved transaction. Changes save immediately and never touch the transaction itself. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun TransactionTags(tags: List<Tag>, selected: Set<Long>, onChange: (Set<Long>) -> Unit, onCreate: (String) -> Unit,
+internal fun TransactionTags(tags: List<Tag>, selected: Set<Long>, onToggle: (Long, Boolean) -> Unit, onCreate: (String) -> Unit,
                              modifier: Modifier = Modifier) {
     var picking by rememberSaveable { mutableStateOf(false) }
     val chosen = tags.filter { it.id in selected }
@@ -143,12 +143,12 @@ internal fun TransactionTags(tags: List<Tag>, selected: Set<Long>, onChange: (Se
         }
         TextButton(onClick = { picking = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (chosen.isEmpty()) "Add tags" else "Edit tags") }
     }
-    if (picking) TagPickerSheet(tags, selected, onChange, onCreate) { picking = false }
+    if (picking) TagPickerSheet(tags, selected, onToggle, onCreate) { picking = false }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TagPickerSheet(tags: List<Tag>, selected: Set<Long>, onChange: (Set<Long>) -> Unit, onCreate: (String) -> Unit, onDismiss: () -> Unit) {
+private fun TagPickerSheet(tags: List<Tag>, selected: Set<Long>, onToggle: (Long, Boolean) -> Unit, onCreate: (String) -> Unit, onDismiss: () -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
     val error = tagNameError(name, tags)
     FoldAwareBottomSheet(onDismissRequest = onDismiss) {
@@ -165,7 +165,7 @@ private fun TagPickerSheet(tags: List<Tag>, selected: Set<Long>, onChange: (Set<
                 val checked = tag.id in selected
                 ListItem(headlineContent = { Text(tag.name) }, leadingContent = { Checkbox(checked, onCheckedChange = null) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.toggleable(checked, role = Role.Checkbox) { onChange(if (it) selected + tag.id else selected - tag.id) })
+                    modifier = Modifier.toggleable(checked, role = Role.Checkbox) { onToggle(tag.id, it) })
             }
         }
     }

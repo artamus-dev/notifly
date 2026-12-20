@@ -1150,7 +1150,11 @@ class TransactionsModel(private val repository: TransactionRepository, private v
                 else -> "Removed “${tag.name}” from $count"
             }
             mutableEvents.emit(UiEvent.Message(text, onUndo = if (changed.isEmpty()) null else ({
-                repository.changeTag(changed, tag.id, !attach)
+                // Rows or the tag deleted since stay deleted; Undo reverts the rest.
+                repository.atomically {
+                    if (repository.observeTags().first().any { it.id == tag.id })
+                        repository.changeTag(changed.filter { repository.byId(it) != null }, tag.id, !attach)
+                }
             })))
         }.releasingBatch()
     }
@@ -1293,12 +1297,11 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
     val tagging: Flow<Pair<List<Tag>, Map<Long, Set<Long>>>> = combine(repository.observeTags(), repository.observeTransactionTags(), ::Pair).guarded()
     private fun savedId() = requireNotNull(state.value.original?.id?.takeIf { it > 0 }) { "Save the transaction before tagging it." }
     /** Tag edits apply at once and leave the transaction, its review status and any unsaved fields alone. */
-    fun setTags(tagIds: Set<Long>) = work { repository.setTransactionTags(savedId(), tagIds) }
+    fun toggleTag(tagId: Long, attach: Boolean) = work { repository.changeTag(listOf(savedId()), tagId, attach) }
     fun createTag(name: String) = work {
         val id = savedId()
         repository.atomically {
-            val tag = repository.createTag(name)
-            repository.setTransactionTags(id, repository.observeTransactionTags().first()[id].orEmpty() + tag)
+            repository.changeTag(listOf(id), repository.createTag(name), attach = true)
         }
     }
     private suspend fun ruleFor(title: String, type: TransactionType, categories: List<Category>): MerchantRule? {

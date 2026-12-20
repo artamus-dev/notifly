@@ -255,8 +255,11 @@ class TransactionRepositoryImpl(
             }
             // Validate the retained record before removing anything; deletion still uses the normal repository path.
             dao.validated(kept.copy(status = "CONFIRMED"))
+            // Tags on the discarded copies move to the kept one, so resolving never loses a tag.
+            val tagIds = group.flatMap { dao.tagIdsFor(it.id) }.toSet()
             group.filter { it.id != keepId }.forEach { delete(it.id) }
             dao.retainDuplicate(kept.copy(identifiers = encodeIdentifiers(group.flatMap { it.toDomain().identifiers.orEmpty() }.distinct())))
+                .also { dao.insertTransactionTags(tagIds.map { tagId -> TransactionTagEntity(keepId, tagId) }) }
         }
     }
 
