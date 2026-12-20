@@ -12,7 +12,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import ph.notifly.domain.model.BudgetPeriod
+import ph.notifly.domain.model.NotificationTemplate
 import ph.notifly.domain.model.Rollover
+import ph.notifly.domain.model.TransactionType
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -20,7 +22,7 @@ import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 class MigrationTest {
-    @Test fun upgradeFrom43KeepsAllowedAppsUnmarkedAndAddsEmptySenderBlocks() = runTest {
+    @Test fun upgradeFrom43AddsEmptyLocalNotificationTemplatesAndKeepsTransactions() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-43-${System.nanoTime()}.db"
         val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/43.json").readText()).getJSONObject("database")
@@ -32,8 +34,42 @@ class MigrationTest {
                 val indices = entity.optJSONArray("indices") ?: continue
                 for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
             }
-            sqlite.execSQL("INSERT INTO allowed_apps(packageName,label,kind,listening,capturedCount,finance) VALUES ('com.test.chat','[TEST] Chat','Messaging',1,4,0)")
+            sqlite.execSQL("INSERT INTO accounts(id,name,nameKey,type,freeTransfer,balanceMinor,balanceAsOfMillis,archived,preferencesImported,excludedFromBalance) VALUES (1,'[TEST] Wallet','[test] wallet','WALLET',0,0,0,0,0,0)")
+            sqlite.execSQL("INSERT INTO transactions(id,title,amountMinor,currency,type,status,category,occurredAtMillis,createdAtMillis,note,accountId,revision) VALUES (7,'[TEST] Purchase',500,'PHP','EXPENSE','NEEDS_REVIEW','Food',100,100,'',1,1)")
             sqlite.version = 43
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            assertEquals(500L, db.transactionDao().byId(7)!!.amountMinor)
+            val dao = db.notificationTemplateDao()
+            assertTrue(dao.observe().first().isEmpty())
+            val template = NotificationTemplate(
+                sourceApp = "ph.test.bank",
+                pattern = "[TEST] Paid PHP {amount}",
+                type = TransactionType.EXPENSE,
+            )
+            val id = dao.put(template.toEntity())
+            val saved = dao.enabledFor(template.sourceApp).single().toDomain()
+            assertEquals(template, saved.copy(id = 0))
+            assertEquals(id, saved.id)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
+    @Test fun upgradeFrom44KeepsAllowedAppsUnmarkedAndAddsEmptySenderBlocks() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-44-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/44.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO allowed_apps(packageName,label,kind,listening,capturedCount,finance) VALUES ('com.test.chat','[TEST] Chat','Messaging',1,4,0)")
+            sqlite.version = 44
         }
         val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
             .addMigrations(*databaseMigrations).build()

@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 44,
-    "identityHash": "35181da41aa950455ee46f0235bc8ac6",
+    "identityHash": "8d086d40b0fd6381988f89f38b7e7abe",
     "entities": [
       {
         "tableName": "purchase_lines",
@@ -810,7 +810,7 @@
       },
       {
         "tableName": "allowed_apps",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`packageName` TEXT NOT NULL, `label` TEXT NOT NULL, `kind` TEXT NOT NULL, `listening` INTEGER NOT NULL, `capturedCount` INTEGER NOT NULL, `finance` INTEGER NOT NULL DEFAULT 0, `categoryId` INTEGER, `unverifiedMessagingSource` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`packageName`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`packageName` TEXT NOT NULL, `label` TEXT NOT NULL, `kind` TEXT NOT NULL, `listening` INTEGER NOT NULL, `capturedCount` INTEGER NOT NULL, `finance` INTEGER NOT NULL DEFAULT 0, `categoryId` INTEGER, PRIMARY KEY(`packageName`))",
         "fields": [
           {
             "fieldPath": "packageName",
@@ -853,13 +853,6 @@
             "fieldPath": "categoryId",
             "columnName": "categoryId",
             "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "unverifiedMessagingSource",
-            "columnName": "unverifiedMessagingSource",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -868,61 +861,6 @@
             "packageName"
           ]
         }
-      },
-      {
-        "tableName": "blocked_senders",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`packageName` TEXT NOT NULL, `normalizedLabel` TEXT NOT NULL, `senderLabel` TEXT NOT NULL, PRIMARY KEY(`packageName`, `normalizedLabel`), FOREIGN KEY(`packageName`) REFERENCES `allowed_apps`(`packageName`) ON UPDATE NO ACTION ON DELETE CASCADE )",
-        "fields": [
-          {
-            "fieldPath": "packageName",
-            "columnName": "packageName",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "normalizedLabel",
-            "columnName": "normalizedLabel",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "senderLabel",
-            "columnName": "senderLabel",
-            "affinity": "TEXT",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "packageName",
-            "normalizedLabel"
-          ]
-        },
-        "indices": [
-          {
-            "name": "index_blocked_senders_packageName",
-            "unique": false,
-            "columnNames": [
-              "packageName"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_blocked_senders_packageName` ON `${TABLE_NAME}` (`packageName`)"
-          }
-        ],
-        "foreignKeys": [
-          {
-            "table": "allowed_apps",
-            "onDelete": "CASCADE",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "packageName"
-            ],
-            "referencedColumns": [
-              "packageName"
-            ]
-          }
-        ]
       },
       {
         "tableName": "pending_changes",
@@ -2385,6 +2323,65 @@
         ]
       },
       {
+        "tableName": "notification_templates",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `sourceApp` TEXT NOT NULL, `pattern` TEXT NOT NULL, `type` TEXT NOT NULL, `merchant` TEXT, `enabled` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceApp",
+            "columnName": "sourceApp",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pattern",
+            "columnName": "pattern",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "type",
+            "columnName": "type",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "merchant",
+            "columnName": "merchant",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "enabled",
+            "columnName": "enabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_notification_templates_sourceApp_pattern",
+            "unique": true,
+            "columnNames": [
+              "sourceApp",
+              "pattern"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_notification_templates_sourceApp_pattern` ON `${TABLE_NAME}` (`sourceApp`, `pattern`)"
+          }
+        ]
+      },
+      {
         "tableName": "card_statements",
         "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `cardAccountId` INTEGER NOT NULL, `closingDay` INTEGER NOT NULL, `closingBalanceMinor` INTEGER NOT NULL, `minimumDueMinor` INTEGER NOT NULL, `dueDay` INTEGER NOT NULL)",
         "fields": [
@@ -2592,7 +2589,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '35181da41aa950455ee46f0235bc8ac6')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '8d086d40b0fd6381988f89f38b7e7abe')"
     ]
   }
 }

@@ -13,8 +13,12 @@ import ph.notifly.domain.model.TransactionType
  */
 class NotificationParser {
 
-    private val selfTransferHints = listOf("your own", "to your account", "own account", "savings ending", "between your")
+    internal val selfTransferHints = listOf("your own", "to your account", "own account", "savings ending", "between your")
     private val genericNameWords = setOf("bank", "app", "mobile", "online", "digital", "pay", "wallet", "savings")
+
+    /** The label itself plus each word that identifies it: "BDO Digital" is recognized by "BDO". */
+    internal fun appNames(label: String): List<String> =
+        label.split(Regex("[^A-Za-z0-9]+")).filter { it.length >= 3 && it.lowercase() !in genericNameWords } + label.trim()
 
     /**
      * Parses a PHP amount with nearby whole-word evidence into minor units. Empty text, a missing amount, or
@@ -171,7 +175,7 @@ class NotificationParser {
      * but "JOLLIBEE at BDO Mall" does not.
      */
     internal fun mentionedApp(counterparty: String, financeApps: Collection<String>): String? = financeApps.firstOrNull { label ->
-        (label.split(Regex("[^A-Za-z0-9]+")).filter { it.length >= 3 && it.lowercase() !in genericNameWords } + label.trim())
+        appNames(label)
             .any { Regex("""^(?:(?:my|your|own)\s+)*${Regex.escape(it)}\b""", RegexOption.IGNORE_CASE).containsMatchIn(counterparty) }
     }
 

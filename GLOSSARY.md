@@ -56,6 +56,9 @@ _Avoid_: Verified sender
 **Capture**:
 A notification from an allowed app, or a shared image, that Notifly read on-device, with what it recognized: a transaction draft, a bill, or nothing.
 
+**Notification template**:
+A person-authored instruction for reading one kind of notification from an allowed app. It can suggest an income or expense, but it never creates a confirmed transaction.
+
 **App category**:
 A spending category the person assigns to an allowed app that has no financial account, such as a shopping or food app. Expense captures from that app take it; Notifly suggests one for apps it knows.
 

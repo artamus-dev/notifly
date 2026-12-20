@@ -12,7 +12,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.savedstate.read
 
 internal val topLevelRoutes = setOf("home", "transactions", "bills", "insights", "debts")
-internal val settingsPaneRoutes = setOf("appearance", "notifications", "accounts", "categories", "merchant-rules", "budgets", "pay-schedule", "account-review", "allow-list", "finance-apps", "log", "capture-health", "licenses", "bug-report")
+internal val settingsPaneRoutes = setOf("appearance", "notifications", "accounts", "categories", "merchant-rules", "notification-templates", "budgets", "pay-schedule", "account-review", "allow-list", "finance-apps", "log", "capture-health", "licenses", "bug-report")
 
 /** Owns route-return rules and adaptive pane selection; destination construction stays with the app. */
 internal class AppNavigation(
@@ -70,6 +70,12 @@ internal class AppNavigation(
                 if (controller.popBackStack()) return
             } else if (route != null) return
             navigate("planner")
+            return
+        }
+        // A finished template editor returns to the list it was opened from instead of stacking another list.
+        if (target == "notification-templates" && route == "notification-template/{id}") {
+            if (controller.popBackStack("notification-templates", inclusive = false)) return
+            controller.navigate(target) { launchSingleTop = true; popUpTo("notification-template/{id}?sourceApp={sourceApp}") { inclusive = true } }
             return
         }
         if (route == target) return
