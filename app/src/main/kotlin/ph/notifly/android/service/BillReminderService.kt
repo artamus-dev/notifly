@@ -19,14 +19,8 @@ import ph.notifly.android.MainActivity
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.diagnostics.ErrorReporter
 import ph.notifly.domain.diagnostics.ErrorSite
-import ph.notifly.domain.model.AccountType
-import ph.notifly.domain.model.CardDuePayment
-import ph.notifly.domain.model.CardOwed
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.GoalStatus
-import ph.notifly.domain.model.currentStatements
-import ph.notifly.domain.model.debtStatuses
-import ph.notifly.domain.model.duePayments
 import ph.notifly.domain.repository.BillRepository
 import ph.notifly.domain.repository.CardStatementRepository
 import ph.notifly.domain.repository.DebtRepository
@@ -35,14 +29,11 @@ import ph.notifly.domain.repository.TransactionRepository
 import ph.notifly.domain.repository.LedgerRepository
 import ph.notifly.domain.repository.AllowListRepository
 import ph.notifly.domain.source.TransactionSource
-import ph.notifly.ui.billWindowText
 import ph.notifly.ui.RoutineNotificationKind
 import ph.notifly.ui.BACKUP_STALE_DAYS
 import ph.notifly.ui.backupStatus
 import ph.notifly.ui.observePersonalSpending
 import ph.notifly.ui.routineNotification
-import ph.notifly.ui.accountBalances
-import ph.notifly.ui.money
 import kotlin.time.Clock
 
 /**
@@ -120,48 +111,32 @@ class BillReminderService : JobService() {
                 if (status.reminderDue() && ask != null && postGoalReminder(this, goal, ask, today, quiet, locked)) goals.markReminded(goal.id, today)
             }
         }
-        val lead = preferences.billReminderDays.first() ?: return
+        val lead = preferences.billReminderDays.first()
+        if (lead == null) {
+            preferences.retainDueReminderState(emptySet())
+            return armDueSnoozeAlarm(this, emptyList(), now.toEpochMilliseconds())
+        }
+        armDueSnoozeAlarm(this, preferences.dueReminderSnoozes.first().values, now.toEpochMilliseconds())
         if (!reminderSlotPassed(now, zone) || !notificationChannelEnabled(this, NotificationChannelType.DUE)) return
-        bills.observeBills().first().filter { it.status == TransactionStatus.CONFIRMED && it.replacedByDebtId == null }.forEach { bill ->
-            val due = bill.nextDue ?: return@forEach
-            // A billing window reminds from its first day and names the range, not one made-up date.
-            val opens = bill.windowStart(due)
-            val days = due.toEpochDays() - today.toEpochDays()
-            if (opens.toEpochDays() - today.toEpochDays() > lead || days < 0 || bill.remindedFor == due) return@forEach
-            val whenText = if (opens < due) billWindowText(opens, due) else when (days) { 0L -> "today"; 1L -> "tomorrow"; else -> "in $days days" }
-            if (postReminder(this, bill.id.toInt(), "${bill.name} due $whenText",
-                if (quiet) "Tap to mark it paid" else "${money(bill.amountMinor)} · Tap to mark it paid",
-                "A bill is due $whenText", "bills")) bills.markReminded(bill.id, due)
-        }
-        val statuses = debtStatuses(debts.observeDebts().first(), debts.observePayments().first(), transactions.observeAll().first(), today)
-        statuses.forEach { status ->
-            val debt = status.debt
-            // Paying the card pays a card plan's installment, so the card's own due date is the reminder.
-            if (debt.billedToCard) return@forEach
-            val due = status.nextDue ?: return@forEach
-            val days = due.dueOn.toEpochDays() - today.toEpochDays()
-            if (days > lead || days < 0 || debt.remindedFor == due.dueOn) return@forEach
-            val whenText = when (days) { 0L -> "today"; 1L -> "tomorrow"; else -> "in $days days" }
-            val id = DEBT_NOTIFICATION_OFFSET + debt.id.toInt()
-            if (postReminder(this, id, "${debt.name} payment due $whenText",
-                if (quiet) "Tap to record it" else "${money(due.amountMinor)} · Tap to record it",
-                "A payment is due $whenText", "debt/${debt.id}")) debts.markReminded(debt.id, due.dueOn)
-        }
-        val rows = transactions.observeAll().first()
-        val accounts = ledger.observeAccounts().first()
-        val cards = accountBalances(accounts, rows).filter { it.account.type == AccountType.CARD }.map { CardOwed(it.account, it.estimate) }
-        val statements = currentStatements(accounts, statementRepo.observeStatements().first(), rows, today, zone).values
-        val reminded = preferences.cardRemindersSent.first()
-        duePayments(emptyList(), statuses, cards, statements, today).filterIsInstance<CardDuePayment>().forEach { card ->
-            val account = card.account
-            val days = card.dueOn.toEpochDays() - today.toEpochDays()
-            if (days > lead || days < 0 || reminded[account.id] == card.dueOn) return@forEach
-            val whenText = when (days) { 0L -> "today"; 1L -> "tomorrow"; else -> "in $days days" }
-            val id = CARD_NOTIFICATION_OFFSET + account.id.toInt()
-            if (postReminder(this, id, "${account.name} payment due $whenText",
-                if (quiet) "Tap to pay it" else "${money(card.amountMinor)} ${if (card.owed) "owed" else "still due"} · Tap to pay it",
-                "A card payment is due $whenText", "bills")) preferences.markCardReminded(account.id, card.dueOn)
-        }
+        val candidates = loadDueReminders(bills, debts, transactions, ledger, statementRepo, preferences, today, zone, lead, quiet)
+        val current = candidates.map { it.key }.toSet()
+        preferences.retainDueReminderState(current)
+        val gone = cancelStaleDueReminders(this, current)
+        val snoozes = preferences.dueReminderSnoozes.first()
+        val posted = dueRemindersToPost(candidates, snoozes, preferences.dueDayRemindersSent.first(), now.toEpochMilliseconds())
+            .filter { reminder ->
+                if (!postDueReminder(this, reminder)) return@filter false
+                if (!reminder.reminded) when (reminder.kind) {
+                    DueKind.BILL -> bills.markReminded(reminder.itemId, reminder.dueOn)
+                    DueKind.DEBT -> debts.markReminded(reminder.itemId, reminder.dueOn)
+                    DueKind.CARD -> preferences.markCardReminded(reminder.itemId, reminder.dueOn)
+                }
+                if (reminder.days == 0L) preferences.markDueDayReminded(reminder.key)
+                if (reminder.key in snoozes) preferences.setDueReminderSnooze(reminder.key, null)
+                true
+            }.map { it.key }.toSet()
+        refreshDueSummary(this, posted, gone)
+        armDueSnoozeAlarm(this, preferences.dueReminderSnoozes.first().values, now.toEpochMilliseconds())
     }
 
     internal suspend fun checkCaptureAlert() {
@@ -203,7 +178,7 @@ class BillReminderService : JobService() {
         const val CHANNEL = "reminders_v2"
         /** Keeps debt notification IDs clear of bill IDs, which share this channel. */
         const val DEBT_NOTIFICATION_OFFSET = 1 shl 30
-        /** Offsets keep bill, debt, goal and card IDs apart. */
+        /** Offsets keep bill, debt, goal and card IDs apart. Due reminder summary uses -13. */
         const val CARD_NOTIFICATION_OFFSET = 1 shl 28
         const val TEST_NOTIFICATION_ID = Int.MAX_VALUE
         private const val ROUTINE_NOTIFICATION_ID = -10
@@ -226,7 +201,7 @@ class BillReminderService : JobService() {
          * Tapping opens [route] in the app, or just the app when null.
          */
         fun postReminder(context: Context, id: Int, title: String, text: String, publicTitle: String, route: String?,
-            channel: NotificationChannelType = NotificationChannelType.DUE): Boolean {
+            channel: NotificationChannelType = NotificationChannelType.DUE, customize: (Notification.Builder) -> Unit = {}): Boolean {
             createNotificationChannels(context)
             if (!notificationChannelEnabled(context, channel)) return false
             val manager = context.getSystemService(NotificationManager::class.java)
@@ -241,7 +216,7 @@ class BillReminderService : JobService() {
                 .setContentTitle(title).setContentText(text)
                 .setCategory(Notification.CATEGORY_REMINDER)
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public)
-                .setContentIntent(open).setAutoCancel(true).build())
+                .setContentIntent(open).setAutoCancel(true).also(customize).build())
             return true
         }
 

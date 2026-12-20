@@ -343,6 +343,8 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     private val summarySentKey = stringPreferencesKey("notification_summary_sent")
     private val budgetSentKey = stringPreferencesKey("notification_budgets_sent")
     private val cardRemindersKey = stringPreferencesKey("notification_cards_reminded")
+    private val dueSnoozesKey = stringPreferencesKey("notification_due_snoozes")
+    private val dueDaySentKey = stringPreferencesKey("notification_due_day_sent")
     private val captureAlertSentKey = booleanPreferencesKey("notification_capture_alert_sent")
     private val backupRemindersKey = booleanPreferencesKey("backup_reminders")
     private val backupReminderSentKey = booleanPreferencesKey("notification_backup_reminder_sent")
@@ -412,6 +414,10 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     val budgetAlertsSent = data.map { it[budgetSentKey]?.split('|')?.filter(String::isNotEmpty)?.toSet().orEmpty() }
     /** Card account id to the due date already reminded, one entry per card. */
     val cardRemindersSent: Flow<Map<Long, LocalDate>> = data.map { it[cardRemindersKey].decodeCardReminders() }
+    /** Due reminder key to the epoch millisecond its snooze ends. */
+    val dueReminderSnoozes: Flow<Map<String, Long>> = data.map { it[dueSnoozesKey].decodeDueSnoozes() }
+    /** Due reminder keys already reminded on their due date. */
+    val dueDayRemindersSent: Flow<Set<String>> = data.map { it[dueDaySentKey].decodeDueKeys() }
     val captureAlertSent = data.map { it[captureAlertSentKey] ?: false }
     val backupReminderSent = data.map { it[backupReminderSentKey] ?: false }
     /** When this installation last saved a backup file it then read back. Not backed up, so a restore never changes it. */
@@ -528,6 +534,23 @@ class AppPreferences(private val store: DataStore<Preferences>) {
             it[cardRemindersKey] = (kept + (accountId to dueOn)).entries.joinToString("|") { (id, on) -> "$id:${on.toEpochDays()}" }
         }
     }
+    /** Snoozes [key] until [untilMillis]; null clears it. */
+    suspend fun setDueReminderSnooze(key: String, untilMillis: Long?) {
+        store.edit {
+            val kept = it[dueSnoozesKey].decodeDueSnoozes() - key
+            it[dueSnoozesKey] = (if (untilMillis == null) kept else kept + (key to untilMillis)).encodeDueSnoozes()
+        }
+    }
+    suspend fun markDueDayReminded(key: String) {
+        store.edit { it[dueDaySentKey] = (it[dueDaySentKey].decodeDueKeys() + key).joinToString("|") }
+    }
+    /** Drops snoozes and due-day marks whose keys are not in [current], so paid, edited and deleted payments lapse. */
+    suspend fun retainDueReminderState(current: Set<String>) {
+        store.edit {
+            it[dueSnoozesKey] = it[dueSnoozesKey].decodeDueSnoozes().filterKeys(current::contains).encodeDueSnoozes()
+            it[dueDaySentKey] = it[dueDaySentKey].decodeDueKeys().filter(current::contains).joinToString("|")
+        }
+    }
     suspend fun setCaptureAlertSent(value: Boolean) { store.edit { it[captureAlertSentKey] = value } }
     suspend fun setBackupReminders(value: Boolean) { store.edit { it[backupRemindersKey] = value } }
     /** Marks the reminder sent only if [checked] is still the last backup, so a backup saved meanwhile stays re-armed. */
@@ -632,6 +655,13 @@ class AppPreferences(private val store: DataStore<Preferences>) {
         }
     }
 }
+
+private fun String?.decodeDueKeys(): Set<String> = this?.split('|')?.filter(String::isNotEmpty)?.toSet().orEmpty()
+private fun String?.decodeDueSnoozes(): Map<String, Long> = this?.split('|').orEmpty().mapNotNull { entry ->
+    val (key, until) = entry.split('=').takeIf { it.size == 2 } ?: return@mapNotNull null
+    until.toLongOrNull()?.let { key to it }
+}.toMap()
+private fun Map<String, Long>.encodeDueSnoozes() = entries.joinToString("|") { (key, until) -> "$key=$until" }
 
 private fun String?.decodeCardReminders(): Map<Long, LocalDate> = this?.split('|').orEmpty().mapNotNull { entry ->
     val (id, day) = entry.split(':').takeIf { it.size == 2 } ?: return@mapNotNull null

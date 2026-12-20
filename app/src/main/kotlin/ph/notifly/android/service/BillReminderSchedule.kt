@@ -17,9 +17,11 @@ import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
 import kotlin.time.Instant
 
-private const val REMINDER_HOUR = 9
+internal const val REMINDER_HOUR = 9
 private const val LEGACY_PERIODIC_JOB_ID = 2
 private const val CHECK_JOB_ID = 3
+/** Request codes 0 and 1 are the daily reminder alarms. */
+private const val SNOOZE_ALARM_REQUEST = 2
 
 /** The next chosen local time strictly after [now]; recomputed daily so DST cannot drift it. */
 internal fun nextReminderAt(now: Instant, zone: TimeZone, hour: Int = REMINDER_HOUR, minute: Int = 0): Instant {
@@ -38,6 +40,18 @@ fun scheduleBillReminders(context: Context, routineMinuteOfDay: Int = 18 * 60) {
         context.getSystemService(AlarmManager::class.java).set(AlarmManager.RTC_WAKEUP, at.toEpochMilliseconds(),
             PendingIntent.getBroadcast(context, request, Intent(context, BillReminderReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
     }
+}
+
+/**
+ * Arms one inexact alarm for the earliest snooze ending after [nowMillis], or cancels it when none is left.
+ * Ended snoozes wait for the daily check, so a snooze ending before the reminder slot cannot re-fire in a loop.
+ */
+internal fun armDueSnoozeAlarm(context: Context, snoozeEnds: Collection<Long>, nowMillis: Long) {
+    val alarms = context.getSystemService(AlarmManager::class.java)
+    val pending = PendingIntent.getBroadcast(context, SNOOZE_ALARM_REQUEST, Intent(context, BillReminderReceiver::class.java),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    val next = snoozeEnds.filter { it > nowMillis }.minOrNull()
+    if (next == null) alarms.cancel(pending) else alarms.set(AlarmManager.RTC_WAKEUP, next, pending)
 }
 
 /** True once local time reaches the chosen reminder slot. */

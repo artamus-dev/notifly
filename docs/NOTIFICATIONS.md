@@ -9,6 +9,18 @@ enabling one requests notification permission if needed. Android's app and chann
 settings remain authoritative. Turning a type off removes its posted notifications.
 The page also links to Android's notification settings, offers "Send test reminder" (a sample bill reminder), and shows a "Notifications blocked" row while Android blocks them.
 
+- Due reminders (bills, debt installments, card dues) post once when the due date
+  enters the lead time, and once more on the due date if the first came earlier.
+  When several are posted they are grouped under a silent "Payments due" summary and
+  posted and sort-keyed soonest due first; Android's shade decides the final order. "Snooze 1 hour" and "Remind tomorrow" (the next 09:00 check;
+  not offered on the due date) hide the reminder until then. Snoozing never marks
+  a payment paid and stays available with app lock, since it writes nothing to the
+  ledger. A snooze lapses when the payment is paid, edited to another date, deleted
+  or becomes overdue; tapping a stale snooze only clears it, and stale posted due
+  reminders are removed at the next check. Snoozes use one inexact alarm, and a snooze
+  ending before 09:00 waits for that day's check. On the due date, a one-hour snooze
+  that ends after midnight lapses because the payment is overdue by then. Delivery
+  history and snoozes stay on-device and out of backups.
 - Review reminders count transactions needing review and captures needing an account.
   Tapping opens the review list, or Assign accounts when unassigned captures exist.
 - Goal reminders post on each payday from the pay schedule (weekend rule applied), at
