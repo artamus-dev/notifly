@@ -1857,7 +1857,11 @@ data class SettingsState(val palette: NotiflyPalette = NotiflyPalette.Ube, val t
     val ocrProgress: Int? = null, val ocrFailed: Boolean = false, val accurateOcr: Boolean = false,
     val pinSet: Boolean = false, val biometric: Boolean = false, val billReminderDays: Int? = null, val paySchedule: PaySchedule? = null,
     val notifications: ph.notifly.domain.model.NotificationSettings = ph.notifly.domain.model.NotificationSettings())
-class SettingsModel(private val preferences: AppPreferences, private val accurateModel: AccurateOcrModel? = null) : ScreenModel() {
+class SettingsModel(
+    private val preferences: AppPreferences,
+    private val accurateModel: AccurateOcrModel? = null,
+    private val demo: Boolean = false,
+) : ScreenModel() {
     val accurateOcrAvailable = accurateModel != null
     private val ocrProgress = MutableStateFlow<Int?>(null)
     private val ocrFailed = MutableStateFlow(false)
@@ -1891,10 +1895,17 @@ class SettingsModel(private val preferences: AppPreferences, private val accurat
     fun summaryDay(value: Int) = work { preferences.setSummaryDay(value) }
     fun palette(value: NotiflyPalette) = work { preferences.setPalette(value) }
     fun themeMode(value: ThemeMode) = work { preferences.setThemeMode(value) }
-    fun crashReporting(value: Boolean) = work { preferences.setCrashReporting(value) }
-    fun usageStatistics(value: Boolean) = work { preferences.setUsageStatistics(value) }
+    fun crashReporting(value: Boolean) {
+        if (demo) return
+        work { preferences.setCrashReporting(value) }
+    }
+    fun usageStatistics(value: Boolean) {
+        if (demo) return
+        work { preferences.setUsageStatistics(value) }
+    }
     /** Turning on downloads the model and stores the choice only once it is verified; off removes it. Never retries by itself. */
     fun accurateOcr(value: Boolean) {
+        if (demo) return
         val model = accurateModel ?: return
         val requestId = ++ocrRequestId
         ocrJob?.cancel()
@@ -1922,20 +1933,32 @@ class SettingsModel(private val preferences: AppPreferences, private val accurat
             }
         }
     }
-    fun setPin(pin: String) = work { preferences.setPin(pin); mutableEvents.emit(UiEvent.Message("App PIN set.")) }
+    fun setPin(pin: String) {
+        if (demo) return
+        work { preferences.setPin(pin); mutableEvents.emit(UiEvent.Message("App PIN set.")) }
+    }
     /** Verifies [current] before removing the PIN; wrong attempts and lockout are reported as UI messages. */
-    fun clearPin(current: String) = work {
+    fun clearPin(current: String) {
+        if (demo) return
+        work {
         when (val result = preferences.verifyPin(current)) {
             PinResult.Ok -> { preferences.clearPin(); mutableEvents.emit(UiEvent.Message("App PIN removed.")) }
             PinResult.Wrong -> mutableEvents.emit(UiEvent.Message("Wrong PIN."))
             is PinResult.LockedFor -> mutableEvents.emit(UiEvent.Message(tooManyAttempts(result.seconds)))
             PinResult.Unavailable -> mutableEvents.emit(UiEvent.Message("Couldn't check your PIN. Try again."))
         }
+        }
     }
-    fun biometric(value: Boolean) = work { preferences.setBiometricUnlock(value) }
-    fun restartOnboarding() = work {
-        preferences.resetOnboarding()
-        navigate("onboarding/0")
+    fun biometric(value: Boolean) {
+        if (demo) return
+        work { preferences.setBiometricUnlock(value) }
+    }
+    fun restartOnboarding() {
+        if (demo) return
+        work {
+            preferences.resetOnboarding()
+            navigate("onboarding/0")
+        }
     }
 }
 private fun today() = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date

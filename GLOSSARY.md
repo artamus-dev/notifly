@@ -144,7 +144,7 @@ A budget's limit for the current budget period plus its carry-over. Budget progr
 An alert that confirmed spending has reached the person's chosen share of a budget's effective limit in the current budget period.
 
 **Weekly summary**:
-A digest of the previous completed week's confirmed spending and the transactions currently waiting for review.
+A digest of a completed Monday-to-Sunday week's confirmed spending compared with the week before: the categories whose spending changed most, transfer fees, the transactions currently waiting for review, and reminders to compare financial accounts with their statements. Its comparisons are always named against the week before and never claim that spending is unusual.
 
 **Backup file**:
 A password-encrypted copy of the person's records and settings that they save outside Notifly and can restore on any installation.
@@ -268,7 +268,7 @@ One line of a split purchase, with its own amount, category and note.
 The line of a split purchase that keeps the original capture identity; it is the transaction that was split.
 
 **Spendable estimate**:
-An estimate of what the person can spend before their next payday: the confirmed balances of their spending accounts, less the due payments before that payday and any goal reserves they chose. Pending captures never count. It is an estimate, never a promise, and moves no money.
+An estimate of what the person can spend before their next payday: the confirmed balances of their spending accounts, less the due payments before that payday and any goal reserves they chose. A goal reserve is the current pay period's planned set-aside not yet recorded. Pending captures never count. It is an estimate, never a promise, and moves no money.
 _Avoid_: Safe to spend, available balance
 
 **Spending account**:

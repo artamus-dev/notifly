@@ -109,4 +109,40 @@ class GoalsTest {
         assertFailsWith<IllegalArgumentException> { goal(name = "  ").validate() }
         assertFailsWith<IllegalArgumentException> { goal(deadline = null).validate() }
     }
+    @Test fun `next set-aside is the next payday with the amount it asks`() {
+        assertEquals(PlannedSetAside(goal(), day("2026-03-15"), 333_400), status(goal()).nextSetAside)
+    }
+
+    @Test fun `recording today's set-aside moves next set-aside to the following payday`() {
+        val s = status(goal(), entry(GoalEntryKind.SET_ASIDE, 300_000, "2026-03-15"), today = day("2026-03-15"))
+        // Mar 30 and Apr 15 remain for the 700,000 left.
+        assertEquals(PlannedSetAside(goal(), day("2026-03-30"), 350_000), s.nextSetAside)
+        assertEquals(350_000, s.askMinor)
+        val early = entry(GoalEntryKind.SET_ASIDE, 300_000, "2026-03-14").copy(reminderOn = day("2026-03-15"))
+        assertEquals(day("2026-03-30"), status(goal(), early, today = day("2026-03-15")).nextSetAside?.on)
+    }
+
+    @Test fun `finish date and next set-aside agree after recording on payday`() {
+        val byAmount = goal(plan = GoalPlan.BY_CONTRIBUTION, deadline = null, perCadence = 500_000)
+        val s = status(byAmount, entry(GoalEntryKind.SET_ASIDE, 500_000, "2026-03-15"), today = day("2026-03-15"))
+        assertEquals(day("2026-03-30"), s.nextSetAside?.on)
+        assertEquals(day("2026-03-30"), s.finishOn)
+    }
+
+    @Test fun `next set-aside caps a per-payday plan at what is left and is absent when not active`() {
+        val byAmount = goal(plan = GoalPlan.BY_CONTRIBUTION, deadline = null, perCadence = 200_000)
+        assertEquals(50_000, status(byAmount, entry(GoalEntryKind.SET_ASIDE, 950_000, "2026-03-01")).nextSetAside?.amountMinor)
+        assertNull(status(goal(paused = true)).nextSetAside)
+        assertNull(status(goal(), schedule = null).nextSetAside)
+        assertNull(status(goal(), entry(GoalEntryKind.SET_ASIDE, 1_000_000, "2026-03-01")).nextSetAside)
+    }
+
+    @Test fun `set-asides total by account label, unknown labels counting as none`() {
+        fun kept(id: Long, accountId: Long?, amount: Long) = goal().copy(id = id, accountId = accountId).let { g ->
+            GoalStatus(g, if (amount > 0) listOf(entry(GoalEntryKind.SET_ASIDE, amount, "2026-03-01").copy(goalId = id)) else emptyList(), MONTH_DAYS, day("2026-03-01"))
+        }
+        val totals = setAsideByAccount(listOf(kept(1, 7, 100_000), kept(2, 7, 50_000), kept(3, 8, 400_000), kept(4, null, 30_000),
+            kept(5, 99, 20_000), kept(6, 7, 0)), known = setOf(7L, 8L))
+        assertEquals(listOf(SetAsideByAccount(8, 400_000, 1), SetAsideByAccount(7, 150_000, 2), SetAsideByAccount(null, 50_000, 2)), totals)
+    }
 }

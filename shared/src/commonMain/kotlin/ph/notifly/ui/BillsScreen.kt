@@ -100,7 +100,7 @@ private fun BillEditorState.scheduleFieldErrors(): ScheduleFieldErrors {
     return when {
         statement && (statementDay.trim().toIntOrNull() ?: 0) !in 1..31 -> ScheduleFieldErrors(null, error, null, null)
         statement && (daysAfter.trim().toIntOrNull() ?: 0) !in 1..MAX_DAYS_AFTER_STATEMENT -> ScheduleFieldErrors(null, null, error, null)
-        (windowDays.trim().ifEmpty { "0" }.toIntOrNull() ?: -1) !in 0..maxWindowDays(repeat) -> ScheduleFieldErrors(null, null, null, error)
+        (windowDays.trim().ifEmpty { "0" }.toIntOrNull() ?: -1) !in (0..maxWindowDays(repeat)) -> ScheduleFieldErrors(null, null, null, error)
         else -> ScheduleFieldErrors(error, null, null, null)
     }
 }

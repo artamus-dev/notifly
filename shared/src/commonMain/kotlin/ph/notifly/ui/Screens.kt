@@ -1956,11 +1956,19 @@ fun SettingsScreen(
                 val listening = permissionAvailable && connection == "Connected"
                 SettingsRow(
                     "Permissions",
-                    if (permissionAvailable) "On · Listener ${connection.lowercase()}" else "Off · Manual entry still works",
-                    subtitleColor = if (listening) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    onClick = requestPermission,
+                    when {
+                        demo -> "Switch off demo mode to change notification access"
+                        permissionAvailable -> "On · Listener ${connection.lowercase()}"
+                        else -> "Off · Manual entry still works"
+                    },
+                    subtitleColor = if (!demo && listening) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    onClick = if (demo) null else requestPermission,
                 )
-                if (!notificationsAllowed) SettingsRow("Notifications blocked", "Allow notifications in Android settings", onClick = requestNotifications)
+                if (!notificationsAllowed) SettingsRow(
+                    "Notifications blocked",
+                    if (demo) "Switch off demo mode to change notification settings" else "Allow notifications in Android settings",
+                    onClick = if (demo) null else requestNotifications,
+                )
             }
         }
 
@@ -1988,14 +1996,15 @@ fun SettingsScreen(
                 if (model.accurateOcrAvailable) SettingsRow(
                     "Accurate text recognition",
                     when {
+                        demo -> "Switch off demo mode to download or remove the model"
                         s.ocrProgress != null -> "Downloading… ${s.ocrProgress}%"
                         s.ocrFailed -> "Download failed · try again"
                         s.accurateOcr -> "On · uses the accurate model"
                         else -> "Downloads a 15 MB model from GitHub for shared images"
                     },
-                    subtitleColor = if (s.accurateOcr && s.ocrProgress == null && !s.ocrFailed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    subtitleColor = if (!demo && s.accurateOcr && s.ocrProgress == null && !s.ocrFailed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     checked = s.accurateOcr || s.ocrProgress != null,
-                    onCheckedChange = model::accurateOcr,
+                    onCheckedChange = if (demo) null else model::accurateOcr,
                 )
             }
         }
@@ -2015,22 +2024,32 @@ fun SettingsScreen(
             var pinDialog by remember { mutableStateOf(false) }
             SettingsGroup {
                 SettingsRow("App PIN",
-                    if (s.pinSet) "Asked every time you open Notifly" else "Lock Notifly with a 6-digit PIN",
-                    checked = s.pinSet, onCheckedChange = { pinDialog = true })
+                    when {
+                        demo -> "Switch off demo mode to change your PIN"
+                        s.pinSet -> "Asked every time you open Notifly"
+                        else -> "Lock Notifly with a 6-digit PIN"
+                    },
+                    checked = s.pinSet, onCheckedChange = if (demo) null else { _ -> pinDialog = true })
                 if (biometricAvailable) SettingsRow("Unlock with biometrics",
-                    if (s.pinSet) "Use your fingerprint or face instead of the PIN" else "Set a PIN first",
-                    checked = s.biometric, onCheckedChange = if (s.pinSet) { value -> if (value) authenticateBiometric { model.biometric(true) } else model.biometric(false) } else null)
+                    when {
+                        demo -> "Switch off demo mode to change biometric lock"
+                        s.pinSet -> "Use your fingerprint or face instead of the PIN"
+                        else -> "Set a PIN first"
+                    },
+                    checked = s.biometric, onCheckedChange = if (!demo && s.pinSet) { value -> if (value) authenticateBiometric { model.biometric(true) } else model.biometric(false) } else null)
                 if (crashReportingAvailable) {
                     TelemetryRow(
                         "Send crash reports",
                         "Sends error types, stack traces, device model and OS/app versions to Sentry. No error messages, notification text, images or transaction details. Disabling may not cancel reports already queued for delivery.",
                         checked = s.crashReporting,
+                        enabled = !demo,
                         onCheckedChange = model::crashReporting,
                     )
                     TelemetryRow(
                         "Send usage statistics",
                         "Sends capture and review counts, reason categories, income/expense/transfer direction, source app identifiers and fixed diagnostic logs to Sentry. No amounts, merchants, accounts, notification text or images. Disabling may not cancel data already queued for delivery.",
                         checked = s.usageStatistics,
+                        enabled = !demo,
                         onCheckedChange = model::usageStatistics,
                     )
                 } else {
@@ -2068,7 +2087,7 @@ fun SettingsScreen(
             }
         }
 
-        if (isDebugBuild) {
+        if (isDebugBuild && !demo) {
             item { SettingsSection("Developer") }
             item {
                 SettingsGroup {
@@ -2086,13 +2105,15 @@ private const val AMOUNT_ERROR = "Enter an amount above zero, with at most two d
  * Split row: the text side opens [details] in a dialog; only the switch toggles.
  */
 @Composable
-private fun TelemetryRow(title: String, details: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+private fun TelemetryRow(title: String, details: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true) {
     var open by remember { mutableStateOf(false) }
-    SettingsRow(title, "Tap to learn more", onClick = { open = true }, trailingContent = {
+    SettingsRow(title, if (enabled) "Tap to learn more" else "Switch off demo mode to change diagnostic settings",
+        onClick = { open = true }, trailingContent = {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
             Icon(painterResource(Res.drawable.symbol_info), contentDescription = null)
             VerticalDivider(Modifier.height(32.dp))
-            Switch(checked = checked, onCheckedChange = onCheckedChange, modifier = Modifier.semantics { contentDescription = title })
+            Switch(checked = checked, enabled = enabled, onCheckedChange = if (enabled) onCheckedChange else null,
+                modifier = Modifier.semantics { contentDescription = title })
         }
     })
     if (open) AlertDialog(onDismissRequest = { open = false },

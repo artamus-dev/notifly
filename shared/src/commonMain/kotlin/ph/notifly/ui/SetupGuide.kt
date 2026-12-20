@@ -216,7 +216,7 @@ private fun SetupStepId.route(facts: SetupFacts): String? = when (this) {
     ACCESS, BACKGROUND, SHARE, PIN -> null
 }
 
-/** Screens worth seeing filled with sample data. Preference screens are left out: their changes would outlive the demo. */
+/** Screens worth seeing filled with sample data. */
 private val SetupStepId.demoRoute get() = when (this) {
     APPS -> "allow-list"; ACCOUNTS -> "accounts"; REVIEW -> "transactions?filter=review"; LOG -> "log"
     BUDGET -> "budgets"; BILL -> "bills"; GOAL -> "goals"; DEBT -> "debts"

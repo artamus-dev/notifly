@@ -107,7 +107,10 @@ data class GoalStatus(val goal: Goal, val entries: List<GoalEntry>, val schedule
     val askMinor: Long? by lazy {
         if (state != GoalState.ACTIVE) null
         else when (goal.plan) {
-            GoalPlan.BY_DATE -> wholePesoUp(ceilDiv(remainingMinor, daysLeft.size.toLong())).coerceAtMost(remainingMinor)
+            GoalPlan.BY_DATE -> {
+                val days = daysLeft.open().ifEmpty { daysLeft }
+                wholePesoUp(ceilDiv(remainingMinor, days.size.toLong())).coerceAtMost(remainingMinor)
+            }
             GoalPlan.BY_CONTRIBUTION -> goal.perCadenceMinor?.let { minOf(it, remainingMinor) }
         }
     }
@@ -135,7 +138,7 @@ data class GoalStatus(val goal: Goal, val entries: List<GoalEntry>, val schedule
             state != GoalState.ACTIVE || schedule == null || per == null -> null
             else -> {
                 val n = ceilDiv(remainingMinor, per)
-                val dates = schedule.goalDays(goal.cadence, today, today.plus(GOAL_MAX_YEARS, DateTimeUnit.YEAR))
+                val dates = schedule.goalDays(goal.cadence, today, today.plus(GOAL_MAX_YEARS, DateTimeUnit.YEAR)).open()
                 if (n > dates.size) null else dates[(n - 1).toInt()]
             }
         }
@@ -160,7 +163,42 @@ data class GoalStatus(val goal: Goal, val entries: List<GoalEntry>, val schedule
     fun reminderDue(): Boolean =
         goal.remind && state == GoalState.ACTIVE && goal.archivedAt == null && goal.remindedFor != today &&
             schedule?.goalDays(goal.cadence, today, today)?.isNotEmpty() == true
+
+    /**
+     * The next payday the plan asks for a set-aside on, with the amount it asks there. A payday counts as done once a
+     * set-aside is recorded for it or on it, so recording today's moves this on to the following payday.
+     */
+    val nextSetAside: PlannedSetAside? by lazy { nextPlanned() }
+
+    private fun nextPlanned(): PlannedSetAside? {
+        val s = schedule ?: return null
+        val ask = askMinor ?: return null
+        if (goal.archivedAt != null) return null
+        val end = if (goal.plan == GoalPlan.BY_DATE) goal.deadline ?: return null else today.plus(1, DateTimeUnit.YEAR)
+        val on = s.goalDays(goal.cadence, maxOf(today, goal.startedOn), end).open().firstOrNull() ?: return null
+        return PlannedSetAside(goal, on, ask)
+    }
+
+    /** Drops leading paydays already covered by a set-aside recorded for them or on or after them. */
+    private fun List<LocalDate>.open(): List<LocalDate> {
+        val setAsides = entries.filter { it.goalId == goal.id && it.kind == GoalEntryKind.SET_ASIDE }
+        return dropWhile { day -> setAsides.any { it.reminderOn == day || it.on >= day } }
+    }
 }
+
+/** What is set aside toward goals kept under one account label; a null [accountId] means no account is named. */
+data class SetAsideByAccount(val accountId: Long?, val setAsideMinor: Long, val goals: Int)
+
+/**
+ * Totals what is set aside across goals by the account each one names, named accounts first and largest first.
+ * A label is not a balance: these totals never come from, or move, any account. Labels naming an account not in
+ * [known] count as no account named.
+ */
+fun setAsideByAccount(statuses: List<GoalStatus>, known: Set<Long>): List<SetAsideByAccount> =
+    statuses.filter { it.savedMinor > 0 }
+        .groupBy { it.goal.accountId?.takeIf { id -> id in known } }
+        .map { (id, group) -> SetAsideByAccount(id, group.sumOf { it.savedMinor }, group.size) }
+        .sortedWith(compareBy<SetAsideByAccount>({ it.accountId == null }, { -it.setAsideMinor }, { it.accountId }))
 
 private fun netOf(entries: List<GoalEntry>): Long =
     entries.sumOf { if (it.kind == GoalEntryKind.SET_ASIDE) it.amountMinor else -it.amountMinor }

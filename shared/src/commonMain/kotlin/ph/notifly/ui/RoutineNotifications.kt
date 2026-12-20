@@ -40,7 +40,7 @@ fun routineNotification(
             val spending = if (quiet) "Your recorded spending is ready to review." else "${money(spent)} recorded spending last week."
             return RoutineNotification(RoutineNotificationKind.SUMMARY, "Your weekly summary",
                 "$spending $pending transaction${if (pending == 1) "" else "s"} need${if (pending == 1) "s" else ""} review.",
-                "insights?start=$previousMonday&end=${monday.minus(1, DateTimeUnit.DAY)}", summaryWeek = previousMonday.toString())
+                "weekly-summary?week=$previousMonday", summaryWeek = previousMonday.toString())
         }
     }
     if (settings.budgetAlerts && RoutineNotificationKind.BUDGET in availableKinds) {

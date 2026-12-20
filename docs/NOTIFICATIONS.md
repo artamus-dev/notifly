@@ -33,8 +33,17 @@ The page also links to Android's notification settings, offers "Send test remind
   are batched.
 - Weekly summaries describe the previous completed Monday–Sunday week in local time,
   plus current outstanding reviews. Choose a delivery weekday; a missed day can catch
-  up later that week. Tapping opens Stats for the summarized dates. Empty ledgers
-  with no reviews produce no summary.
+  up later that week. Tapping opens the in-app weekly summary for that week; Stats also
+  links to it. Empty ledgers with no reviews produce no summary.
+
+The in-app weekly summary uses confirmed transactions counted like Stats. It shows
+spending and money in against the week before, up to three categories whose spending
+changed most (labelled "more", "less", "new this week" or "none this week" against the
+week before; nothing is called unusual), transfer fees for both weeks, the current
+review queue, and statement-comparison reminders: accounts whose latest comparison is
+unresolved or changed, and accounts used that week that were never compared or last
+compared more than 30 days before the week ended. Each row opens Stats, the filtered
+ledger, Review or the account's comparison. Amounts follow the hide-amounts setting.
 
 Choose a local daily time for reviews, budgets and summaries (default 18:00). They
 share a maximum of one notification per local day: weekly summary first, then budget

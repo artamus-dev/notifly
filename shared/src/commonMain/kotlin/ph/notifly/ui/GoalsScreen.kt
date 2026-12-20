@@ -77,6 +77,7 @@ fun GoalsScreen(model: GoalsModel, animated: Boolean) {
                 } else if (s.loaded) LazyColumn(Modifier.widthIn(max = WideWidth).fillMaxSize().padding(horizontal = 16.dp), state = listState,
                     contentPadding = PaddingValues(top = 12.dp, bottom = FAB_CLEARANCE)) {
                     if (s.schedule == null) item { ScheduleBanner(model) }
+                    if (s.byAccount.isNotEmpty()) item(key = "set-aside-by-account") { SetAsideByAccountCard(s.byAccount, s.accounts, s.hideAmounts) }
                     if (s.active.isNotEmpty()) {
                         item(key = "header:active") { SectionHeader("In progress") }
                         items(s.active, key = { "goal:${it.goal.id}" }) { st ->
@@ -127,6 +128,30 @@ private fun ScheduleBanner(model: GoalsModel) {
         }
     }
 }
+
+/** What is set aside across goals, by the account each names. Labels only: no balance is read or compared. */
+@Composable
+private fun SetAsideByAccountCard(totals: List<SetAsideByAccount>, accounts: Map<Long, String>, hidden: Boolean) {
+    val goals = totals.sumOf { it.goals }
+    Card(Modifier.fillMaxWidth().padding(top = 12.dp), shape = MaterialTheme.shapes.medium, colors = brandCardColors()) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp)) {
+            Text("Set aside by account", style = MaterialTheme.typography.titleMedium)
+            Text(if (hidden) "Across ${goalCount(goals)}" else "${money(totals.sumOf { it.setAsideMinor })} across ${goalCount(goals)}",
+                style = MaterialTheme.typography.bodyMedium.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.padding(top = 4.dp)) {
+                totals.forEach { t ->
+                    val name = t.accountId?.let { accounts[it] } ?: "No account named"
+                    Fact("$name · ${goalCount(t.goals)}", money(t.setAsideMinor), true, hidden, stackValue = true)
+                }
+            }
+            Text("Account names are labels. These amounts aren't account balances, and setting aside moves no money.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
+        }
+    }
+}
+
+private fun goalCount(n: Int) = if (n == 1) "1 goal" else "$n goals"
 
 @Composable
 private fun GoalRow(model: GoalsModel, status: GoalStatus, hidden: Boolean, animated: Boolean, modifier: Modifier, open: () -> Unit) {
@@ -247,7 +272,8 @@ private fun GoalDetailContent(model: GoalsModel, s: GoalsState, id: Long, animat
 private fun GoalMoneyDialogs(model: GoalsModel, status: GoalStatus, hidden: Boolean, adding: Boolean, taking: Boolean, close: () -> Unit) {
     val id = status.goal.id
     if (adding) AmountDialog(title = "Set aside", initial = if (hidden) "" else status.askMinor?.let { amountText(it) }.orEmpty(),
-        supporting = null, confirmLabel = "Set aside", onDismiss = close) { minor ->
+        supporting = "Counts toward this goal only. No money moves; if you moved it between accounts, record a transfer too.",
+        confirmLabel = "Set aside", onDismiss = close) { minor ->
         model.setAside(id, minor); close()
     }
     if (taking) AmountDialog(title = "Take out", initial = "", supporting = if (hidden) "Up to the amount set aside" else "Up to ${money(status.savedMinor)}",
@@ -364,10 +390,24 @@ private fun GoalFacts(s: GoalsState, status: GoalStatus) {
     val hidden = s.hideAmounts
     Column(Modifier.padding(top = 16.dp)) {
         Fact("Target", money(goal.targetMinor), true, hidden)
+        status.nextSetAside?.let { next ->
+            val day = goalDateWords(next.on, s.today)
+            Fact("Next set-aside", if (hidden) day else "${money(next.amountMinor)} on $day", false, hidden)
+        }
         Fact("Plan", if (goal.plan == GoalPlan.BY_DATE) "By date" else "By amount", false, hidden)
         Fact("Cadence", if (goal.cadence == GoalCadence.EVERY_PAYDAY) "Every payday" else "First payday of the month", false, hidden)
-        goal.accountId?.let { s.accounts[it] }?.let { Fact("Kept in", it, false, hidden) }
         Fact("Remind on payday", if (goal.remind) "Yes" else "No", false, hidden)
+        val history = s.history(goal.id)
+        if (history.any { it.kind == GoalEntryKind.WITHDRAWAL }) {
+            Fact("Total set aside", money(history.filter { it.kind == GoalEntryKind.SET_ASIDE }.sumOf { it.amountMinor }), true, hidden)
+            Fact("Total taken out", money(history.filter { it.kind == GoalEntryKind.WITHDRAWAL }.sumOf { it.amountMinor }), true, hidden)
+        }
+        goal.accountId?.let { s.accounts[it] }?.let {
+            Fact("Kept in", it, false, hidden)
+            Text("A label only. This account's balance doesn't change this goal, and this goal doesn't change the balance.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp))
+        }
     }
 }
 

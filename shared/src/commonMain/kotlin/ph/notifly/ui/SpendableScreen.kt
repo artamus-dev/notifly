@@ -127,7 +127,7 @@ fun SpendableScreen(model: SpendableModel, openPaySchedule: () -> Unit) {
                 }
             }
         }
-        if (s.hasGoalReserves) ToggleRow("Reserve goal set-asides", "Subtracts planned set-asides due before payday.", SpendableKeys.GOAL_RESERVES in s.choices) {
+        if (s.hasGoalReserves) ToggleRow("Reserve goal set-asides", "Holds back this period's planned set-asides you haven't recorded yet. Moves no money and adds no transfer.", SpendableKeys.GOAL_RESERVES in s.choices) {
             model.setChoice(SpendableKeys.GOAL_RESERVES, it)
         }
         Text("Expected income", style = MaterialTheme.typography.titleMedium)
