@@ -171,7 +171,6 @@ class TransactionRepositoryImpl(
             val memberships = rows.mapNotNull { row -> dao.anchorOf(row.id)?.let { PurchaseLineEntity(row.id, it) } }
             val exclusions = rows.flatMap { dao.exclusionsForTransaction(it.id) }
             val tagLinks = rows.flatMap { row -> dao.tagIdsFor(row.id).map { TransactionTagEntity(row.id, it) } }
-            val tags = tagLinks.map { it.tagId }.distinct().associateWith { requireNotNull(dao.tagById(it)) }
             val billPayments = rows.flatMap { billDao.paymentsForTransaction(it.id) }
             val debtPayments = rows.flatMap { debtDao.paymentsForTransaction(it.id) }
             val disbursements = rows.flatMap { debtDao.disbursementsFor(it.id) }
@@ -207,7 +206,6 @@ class TransactionRepositoryImpl(
                     require(missions.all { (id, mission) -> planner.todo(id) == mission }) { conflict }
                     require(accounts.all { (id, account) -> dao.accountById(id) == account } &&
                         categories.all { (id, category) -> dao.categoryById(id) == category }) { conflict }
-                    require(tags.all { (id, tag) -> dao.tagById(id) == tag }) { conflict }
                     require(rows.all { billDao.paymentsForTransaction(it.id).isEmpty() &&
                         debtDao.paymentsForTransaction(it.id).isEmpty() && debtDao.disbursementsFor(it.id).isEmpty() }) { conflict }
                     require(billPayments.all { billDao.paymentById(it.id) == null } && debtPayments.all { debtDao.paymentById(it.id) == null }) { conflict }
@@ -223,7 +221,8 @@ class TransactionRepositoryImpl(
                     }
                     dao.insertPurchaseLines(memberships)
                     exclusions.forEach { dao.insertExclusion(it) }
-                    dao.insertTransactionTags(tagLinks)
+                    // A tag deleted since stays deleted; a renamed one keeps its links.
+                    dao.insertTransactionTags(tagLinks.filter { dao.tagById(it.tagId) != null })
                     billPayments.forEach { billDao.insertPayment(it) }
                     billsBefore.values.forEach { billDao.upsert(it) }
                     debtPayments.forEach { debtDao.insertPayment(it) }

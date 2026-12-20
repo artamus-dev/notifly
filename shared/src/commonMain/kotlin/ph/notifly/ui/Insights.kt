@@ -132,7 +132,7 @@ internal fun tagSpending(rows: List<Transaction>, tags: List<Tag>, links: Map<Lo
     rows.confirmedByDate(zone).forEach { (date, t) ->
         if (date in start..end && t.type == TransactionType.EXPENSE) links[t.id].orEmpty().forEach { totals[it] = (totals[it] ?: 0L) + t.amountMinor }
     }
-    return tags.mapNotNull { tag -> totals[tag.id]?.let { TagSpend(tag, it) } }.sortedByDescending { it.spent }
+    return tags.mapNotNull { tag -> totals[tag.id]?.takeIf { it > 0 }?.let { TagSpend(tag, it) } }.sortedByDescending { it.spent }
 }
 
 internal fun List<Transaction>.confirmedByDate(zone: TimeZone) = filter { it.status == TransactionStatus.CONFIRMED }

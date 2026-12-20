@@ -75,7 +75,7 @@ class TagsTest {
         } finally { h.close() }
     }
 
-    @Test fun deleteUndoRestoresTagsOrRefusesWhenATagIsGone() = runTest {
+    @Test fun deleteUndoRestoresTagsAndSkipsDeletedOnes() = runTest {
         val h = harness()
         try {
             h.seed()
@@ -89,8 +89,9 @@ class TagsTest {
             assertEquals(mapOf(id to setOf(tag)), repo.observeTransactionTags().first())
             val again = repo.atomically { repo.deleteRecoverably(listOf(repo.byId(id)!!)) }
             repo.deleteTag(tag)
-            assertFailsWith<IllegalArgumentException> { again() }
-            assertNull(repo.byId(id))
+            again()
+            assertNotNull(repo.byId(id))
+            assertTrue(repo.observeTransactionTags().first().isEmpty())
         } finally { h.close() }
     }
 

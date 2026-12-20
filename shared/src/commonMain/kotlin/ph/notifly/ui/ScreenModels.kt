@@ -1835,10 +1835,16 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
             return@work
         }
         val restoreDebt = debtLinkRestorer(debts, t.id)
+        val tagIds = repository.observeTransactionTags().first()[t.id].orEmpty()
         repository.delete(t.id)
         discardSavedDraft()
         if (t.status == TransactionStatus.NEEDS_REVIEW) recordDiscard(t.sourceApp, t.type)
-        mutableEvents.emit(UiEvent.Message("Transaction deleted", t, onUndo = restoreDebt))
+        val onUndo: (suspend () -> Unit)? = if (restoreDebt == null && tagIds.isEmpty()) null else ({
+            if (tagIds.isNotEmpty()) repository.observeTags().first().map { it.id }.filter { it in tagIds }.toSet()
+                .takeIf { it.isNotEmpty() }?.let { repository.setTransactionTags(t.id, it) }
+            restoreDebt?.invoke()
+        })
+        mutableEvents.emit(UiEvent.Message("Transaction deleted", t, onUndo = onUndo))
     }
 }
 
