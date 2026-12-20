@@ -23,6 +23,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import ph.notifly.data.local.AppPreferences
+import ph.notifly.data.local.SavedLedgerView
+import ph.notifly.data.local.withRenamedView
+import ph.notifly.data.local.withSavedView
 import ph.notifly.data.local.ManualEntryFavorite
 import ph.notifly.data.local.RecentManualEntry
 import ph.notifly.data.local.PinResult
@@ -770,10 +773,12 @@ data class TransactionFilters(
     val sourceApps: Set<String?> = emptySet(), val dates: ClosedRange<LocalDate>? = null,
     /** Hides income categorized as interest or cashback; pending rows stay visible while [needsReview] is on. */
     val hideRewards: Boolean = false,
+    /** Key of the date preset the user picked, so a saved view keeps that choice; null for custom ranges and links. */
+    val datePreset: String? = null,
 ) {
     /** Counts the date, account, category and source-app filter dimensions. */
     val searchCount get() = listOf(accountIds.isNotEmpty(), categories.isNotEmpty(), sourceApps.isNotEmpty(), dates != null).count { it }
-    fun clearSearch() = copy(accountIds = emptySet(), categories = emptySet(), sourceApps = emptySet(), dates = null)
+    fun clearSearch() = copy(accountIds = emptySet(), categories = emptySet(), sourceApps = emptySet(), dates = null, datePreset = null)
     fun matches(t: Transaction, zone: TimeZone) =
         (!needsReview || t.status != TransactionStatus.CONFIRMED) && (types.isEmpty() || t.type in types) &&
             (!hideRewards || needsReview || !t.isReward()) &&
@@ -851,6 +856,38 @@ class TransactionsModel(private val repository: TransactionRepository, private v
     fun clearRecentSearch(value: String? = null) = work {
         if (preferences != null) preferences.clearRecentSearch(value)
         else sessionSearches.value = if (value == null) emptyList() else sessionSearches.value - value
+    }
+    private val sessionViews = MutableStateFlow<List<SavedLedgerView>>(emptyList())
+    val savedViews = preferences?.savedLedgerViews?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()) ?: sessionViews
+    private fun today() = Clock.System.now().toLocalDateTime(zone).date
+    fun saveView(name: String) = work {
+        val s = state.value
+        require(s.filters.copy(hideRewards = false) != TransactionFilters() || s.query.isNotBlank()) { "Set a filter or search before saving a view." }
+        val view = s.filters.toSavedView("${Clock.System.now().toEpochMilliseconds()}-${kotlin.random.Random.nextLong().toULong()}",
+            name.trim(), s.query, today())
+        if (preferences != null) preferences.saveLedgerView(view) else sessionViews.value = sessionViews.value.withSavedView(view)
+        mutableEvents.emit(UiEvent.Message("View saved"))
+    }
+    fun renameView(id: String, name: String) = work {
+        if (preferences != null) preferences.renameLedgerView(id, name) else sessionViews.value = sessionViews.value.withRenamedView(id, name)
+    }
+    fun deleteView(id: String) = work {
+        if (preferences != null) preferences.deleteLedgerView(id) else sessionViews.value = sessionViews.value.filterNot { it.id == id }
+    }
+    /** Restores the view's filters and search exactly as saved; choices that no longer match anything are reported, never dropped. */
+    fun openView(view: SavedLedgerView): Boolean {
+        val restored = try { view.toFilters(today(), state.value.filters.hideRewards) } catch (e: IllegalArgumentException) {
+            work { mutableEvents.emit(UiEvent.Message(e.message ?: "This view can't be opened.")) }
+            return false
+        }
+        val unmatched = view.unmatchedChoices(state.value)
+        filter(restored)
+        search(view.query)
+        reviewFilter(ReviewFilter.ALL)
+        if (unmatched > 0) work {
+            mutableEvents.emit(UiEvent.Message("“${view.name}” opened. ${if (unmatched == 1) "1 saved choice matches" else "$unmatched saved choices match"} no transactions."))
+        }
+        return true
     }
     private val filters = MutableStateFlow(initialFilters.copy(needsReview = initialFilters.needsReview || correction != null))
     // Hide interest & cashback outlives the screen; the other filters reset with it.

@@ -20,6 +20,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 import org.junit.Test
 import ph.notifly.domain.model.PaySchedule
+import ph.notifly.domain.model.TransactionType
 import ph.notifly.domain.model.WeekendRule
 import ph.notifly.ui.theme.NotiflyPalette
 import ph.notifly.ui.theme.ThemeMode
@@ -91,6 +92,50 @@ class AppPreferencesTest {
         preferences.clearRecentSearch()
         assertEquals(emptyList(), AppPreferences(store).recentSearches.first())
     }
+    @Test fun savedViewsKeepExactChoicesValidateNamesAndSurviveBackup() = runBlocking {
+        val store = memoryStore()
+        val preferences = AppPreferences(store)
+        val view = SavedLedgerView("a", "  Coffee: ₱ runs, 2026  ", needsReview = true, types = setOf(TransactionType.EXPENSE),
+            accountIds = setOf(3L, 99L), categories = setOf("Food, drink:", "Café"), sourceApps = setOf("ph.bank", null),
+            date = "range:2026-01-01..2026-01-31", query = "latte|oat:milk")
+        preferences.saveLedgerView(view)
+        assertEquals(listOf(view.copy(name = "Coffee: ₱ runs, 2026")), AppPreferences(store).savedLedgerViews.first())
+        assertFailsWith<IllegalArgumentException> { preferences.saveLedgerView(view.copy(id = "b", name = "coffee: ₱ RUNS, 2026")) }
+        assertFailsWith<IllegalArgumentException> { preferences.saveLedgerView(view.copy(id = "b", name = " ")) }
+        assertFailsWith<IllegalArgumentException> { preferences.saveLedgerView(view.copy(id = "b", name = "x".repeat(MAX_SAVED_VIEW_NAME + 1))) }
+        preferences.saveLedgerView(view.copy(id = "b", name = "Other", date = "preset:last30"))
+        assertFailsWith<IllegalArgumentException> { preferences.renameLedgerView("b", "COFFEE: ₱ runs, 2026") }
+        assertFailsWith<IllegalArgumentException> { preferences.renameLedgerView("missing", "Anything") }
+        preferences.renameLedgerView("b", " Renamed ")
+        val backup = preferences.backup()
+        preferences.deleteLedgerView("a")
+        assertEquals(listOf("Renamed"), preferences.savedLedgerViews.first().map { it.name })
+        preferences.restore(backup)
+        assertEquals(listOf("Coffee: ₱ runs, 2026", "Renamed"), preferences.savedLedgerViews.first().map { it.name })
+        repeat(MAX_SAVED_VIEWS - 2) { preferences.saveLedgerView(SavedLedgerView("n$it", "View $it")) }
+        assertFailsWith<IllegalArgumentException> { preferences.saveLedgerView(SavedLedgerView("over", "One too many")) }
+        preferences.saveLedgerView(SavedLedgerView("a", "Edited in place"))
+        assertEquals(MAX_SAVED_VIEWS, preferences.savedLedgerViews.first().size)
+    }
+
+    @Test fun malformedSavedViewsAreSkippedWithoutLosingTheRest() = runBlocking {
+        val store = memoryStore()
+        val preferences = AppPreferences(store)
+        preferences.saveLedgerView(SavedLedgerView("ok", "Good", categories = setOf("", "Food"), sourceApps = setOf("", null), date = "preset:last7"))
+        assertEquals(setOf("", "Food"), preferences.savedLedgerViews.first().single().categories)
+        assertEquals(setOf("", null), preferences.savedLedgerViews.first().single().sourceApps)
+        store.updateData { prefs -> prefs.toMutablePreferences().also {
+            val key = stringPreferencesKey("saved_ledger_views")
+            it[key] = "bad:row|" + it[key] + "|x:Zm9v:0:0:NOPE::::::"
+        } }
+        assertEquals(listOf("Good"), preferences.savedLedgerViews.first().map { it.name })
+        preferences.saveLedgerView(SavedLedgerView("two", "Second"))
+        val kept = store.data.first()[stringPreferencesKey("saved_ledger_views")]!!.split('|')
+        assertEquals(true, "bad:row" in kept)
+        assertEquals(true, "x:Zm9v:0:0:NOPE::::::" in kept)
+        assertEquals(listOf("Good", "Second"), preferences.savedLedgerViews.first().map { it.name })
+    }
+
     private fun failingStore(error: Throwable) = object : DataStore<Preferences> {
         override val data = flow<Preferences> { throw error }
         override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences) =
