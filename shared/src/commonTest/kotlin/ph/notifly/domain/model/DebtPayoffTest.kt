@@ -77,6 +77,14 @@ class DebtPayoffTest {
         assertEquals(day("2026-12-01"), plan.paidOffIn[2])
     }
 
+    @Test fun `no debt-free month while a debt runs past the limit`() {
+        val short = status(debt(1, "Short", 100_000, 100_000, 100_000, 1, "2026-08-01"))
+        val far = status(debt(2, "Far", 100_000, 100_000, 100_000, 1, "2130-01-01"))
+        val result = simulatePayoff(listOf(short, far), TODAY)
+        assertEquals(day("2026-08-01"), result.paidOffIn[1])
+        assertEquals(null, result.debtFreeIn)
+    }
+
     @Test fun `costliest first ranks by stated cost per peso per day`() {
         // Same cost and term; the smaller principal costs more per peso.
         val a = status(debt(1, "A", 1_000_000, 1_100_000, 100_000, 11, "2026-08-01"))

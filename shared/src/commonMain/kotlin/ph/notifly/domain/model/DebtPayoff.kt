@@ -67,9 +67,9 @@ fun payoffCandidates(statuses: List<DebtStatus>): PayoffCandidates {
     return PayoffCandidates(owing.filter { reasons[it] == null }, owing.mapNotNull { s -> reasons[s]?.let { s to it } })
 }
 
-/** [paidOffIn] maps debt ID to the first day of the month its balance reaches zero. */
+/** [paidOffIn] maps debt ID to the first day of the month its balance reaches zero; a debt past the limit has none. */
 data class PayoffResult(val order: List<Long>, val paidOffIn: Map<Long, LocalDate>) {
-    val debtFreeIn: LocalDate? get() = paidOffIn.values.maxOrNull()
+    val debtFreeIn: LocalDate? get() = if (order.all { it in paidOffIn }) paidOffIn.values.maxOrNull() else null
 }
 
 /**
