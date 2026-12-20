@@ -190,9 +190,9 @@ private fun PreviewCard(draft: PayScheduleDraft, schedule: PaySchedule?, today: 
             if (schedule == null) {
                 Text("Pick a payday to see the next few here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                // A payday moved earlier than today stays listed while its scheduled date is still ahead, so it can be moved back.
+                // A payday exception moved before today stays listed while its scheduled date is still ahead, so it can be moved back.
                 schedule.scheduledPaydays(today.minus(31, DateTimeUnit.DAY), today.plus(120, DateTimeUnit.DAY))
-                    .filter { (scheduled, day) -> scheduled >= today || day >= today }
+                    .filter { (scheduled, day) -> day >= today || (scheduled >= today && scheduled in schedule.exceptions) }
                     .take(4)
                     .forEach { (scheduled, day) ->
                         val note = when {
