@@ -112,15 +112,22 @@ internal fun SavedLedgerView.unmatchedChoices(s: TransactionsState) =
     accountIds.count { it !in s.accountOptions } + categories.count { it !in s.categoryOptions } + sourceApps.count { it !in s.appOptions } +
         tagIds.count { it !in s.tagNames }
 
-/** Filters for a `transactions?filter=` link: `review`, or `tag:ID:START:END` (inclusive ISO dates) from Stats. */
+/**
+ * Filters for a `transactions?filter=` link: `review`, `tag:ID:START:END` from Stats, or from the weekly summary
+ * `transfers:START:END` and `category:START:END:NAME` (expenses only; the name may itself contain colons). Dates are inclusive ISO dates.
+ */
 internal fun ledgerLinkFilters(link: String?): TransactionFilters {
     if (link == "review") return TransactionFilters(needsReview = true)
-    val parts = link?.split(':')?.takeIf { it.size == 4 && it[0] == "tag" } ?: return TransactionFilters()
+    val parts = link?.split(':', limit = 4) ?: return TransactionFilters()
     return runCatching {
-        val start = LocalDate.parse(parts[2])
-        val end = LocalDate.parse(parts[3])
-        require(start <= end)
-        TransactionFilters(tagIds = setOf(parts[1].toLong()), dates = start..end)
+        fun dates(from: String, to: String) = (LocalDate.parse(from)..LocalDate.parse(to)).also { require(it.start <= it.endInclusive) }
+        when {
+            parts.size == 4 && parts[0] == "tag" -> TransactionFilters(tagIds = setOf(parts[1].toLong()), dates = dates(parts[2], parts[3]))
+            parts.size == 3 && parts[0] == "transfers" -> TransactionFilters(types = setOf(TransactionType.TRANSFER), dates = dates(parts[1], parts[2]))
+            parts.size == 4 && parts[0] == "category" && parts[3].isNotEmpty() ->
+                TransactionFilters(types = setOf(TransactionType.EXPENSE), categories = setOf(parts[3]), dates = dates(parts[1], parts[2]))
+            else -> TransactionFilters()
+        }
     }.getOrDefault(TransactionFilters())
 }
 

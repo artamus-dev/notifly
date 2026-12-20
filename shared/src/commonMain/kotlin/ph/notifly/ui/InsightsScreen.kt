@@ -197,8 +197,15 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
             item(span = full) { SectionHeader("Largest income · $span", topPadding = 12.dp) }
             items(w.largestIncome, key = { it.id }, span = { full }) { t -> TransactionRow(t, appLabels, { model.navigate("edit/${t.id}") }, hideAmount = hidden) }
         }
-        if (w.current.income > 0L || w.current.spent > 0L || s.accounts.isNotEmpty() || s.years.isNotEmpty()) {
-            item(span = full) { SectionHeader("More stats", topPadding = Space.md) }
+        item(span = full) { SectionHeader("More stats", topPadding = Space.md) }
+        item(span = full) {
+            ListItem(
+                onClick = { model.navigate("weekly-summary") },
+                modifier = Modifier.clip(MaterialTheme.shapes.large),
+                content = { Text("Weekly summary") },
+                supportingContent = { Text("Last week's changes, fees, reviews and statement reminders") },
+                trailingContent = { Icon(painterResource(Res.drawable.symbol_chevron_right), null) },
+            )
         }
         if (w.current.income > 0L || w.current.spent > 0L) item(span = full) {
             IncomeExpenseFlowCard(w, span, hidden)

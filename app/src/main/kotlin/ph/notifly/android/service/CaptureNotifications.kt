@@ -151,8 +151,9 @@ internal object CaptureNotifications {
         val public = Notification.Builder(context, NotificationChannelType.CAPTURED.id)
             .setSmallIcon(android.R.drawable.ic_popup_reminder).setContentTitle("Notifly has an update").build()
         val captureTime = row?.let { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(it.occurredAt.toEpochMilliseconds())) }
+        // Title and amount appear only after the capture opt-in and never while the PIN lock is on (see security.md); the lock screen shows publicVersion.
         val builder = Notification.Builder(context, NotificationChannelType.CAPTURED.id)
-            .setSmallIcon(android.R.drawable.ic_popup_reminder).setContentTitle(if (row != null && !pin) row.title else if (undo && row != null) "Transaction confirmed" else "Transaction needs review")
+            .setSmallIcon(android.R.drawable.ic_popup_reminder).setContentTitle(if (row != null && !pin) row.title else if (undo && row != null) "Transaction confirmed" else "Transaction needs review") // mobsf-ignore: android_kotlin_sensitive_notification
             .setContentText(if (row == null) "Open Notifly to review it." else if (pin) "${sourceLabel ?: "Finance app"} · $captureTime" else "${ph.notifly.ui.money(row.amountMinor)} · ${if (undo) "Confirmed" else "Needs review"}")
             .addExtras(android.os.Bundle().apply { putInt(PRIVACY_LEVEL, privacyLevel(hidden, pin)) })
             .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public).setContentIntent(open)

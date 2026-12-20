@@ -41,7 +41,7 @@ class RoutineNotificationsTest {
         val result = assertNotNull(notice(rows))
         assertEquals(RoutineNotificationKind.SUMMARY, result.kind)
         assertEquals("2026-10-12", result.summaryWeek)
-        assertEquals("insights?start=2026-10-12&end=2026-10-18", result.route)
+        assertEquals("weekly-summary?week=2026-10-12", result.route)
         assertTrue(result.text.contains(money(10000)))
         assertTrue(result.text.contains("1 transaction needs review"))
         assertFalse(assertNotNull(notice(rows, quiet = true)).text.contains(money(10000)))

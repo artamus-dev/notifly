@@ -144,7 +144,7 @@ A budget's limit for the current budget period plus its carry-over. Budget progr
 An alert that confirmed spending has reached the person's chosen share of a budget's effective limit in the current budget period.
 
 **Weekly summary**:
-A digest of the previous completed week's confirmed spending and the transactions currently waiting for review.
+A digest of a completed Monday-to-Sunday week's confirmed spending compared with the week before: the categories whose spending changed most, transfer fees, the transactions currently waiting for review, and reminders to compare financial accounts with their statements. Its comparisons are always named against the week before and never claim that spending is unusual.
 
 **Backup file**:
 A password-encrypted copy of the person's records and settings that they save outside Notifly and can restore on any installation.
