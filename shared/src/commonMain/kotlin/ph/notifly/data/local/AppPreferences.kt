@@ -23,6 +23,7 @@ import androidx.datastore.preferences.core.mutablePreferencesOf
 import kotlinx.datetime.LocalDate
 import okio.IOException
 import ph.notifly.domain.model.PaySchedule
+import ph.notifly.domain.model.withValidExceptions
 import ph.notifly.domain.model.TransactionType
 import ph.notifly.domain.model.NotificationSettings
 import ph.notifly.domain.model.WeekendRule
@@ -168,20 +169,32 @@ fun List<SavedLedgerView>.withRenamedView(id: String, name: String): List<SavedL
     return map { if (it.id == id) it.copy(name = trimmed) else it }
 }
 
-/** `weeks:2:2026-10-05:FRIDAY_BEFORE` or `days:15,31:FRIDAY_BEFORE`; anything else reads back as no schedule. */
-internal fun PaySchedule.encode(): String = when (this) {
-    is PaySchedule.EveryWeeks -> "weeks:$weeks:$anchor:${weekend.name}"
-    is PaySchedule.MonthDays -> "days:${days.joinToString(",")}:${weekend.name}"
+/**
+ * `weeks:2:2026-10-05:FRIDAY_BEFORE` or `days:15,31:FRIDAY_BEFORE`, then `|2026-12-25>2026-12-24,…` when there are
+ * payday exceptions; anything else reads back as no schedule.
+ */
+internal fun PaySchedule.encode(): String {
+    val base = when (this) {
+        is PaySchedule.EveryWeeks -> "weeks:$weeks:$anchor:${weekend.name}"
+        is PaySchedule.MonthDays -> "days:${days.joinToString(",")}:${weekend.name}"
+    }
+    if (exceptions.isEmpty()) return base
+    return base + "|" + exceptions.entries.sortedBy { it.key }.joinToString(",") { "${it.key}>${it.value}" }
 }
 
 internal fun decodePaySchedule(text: String): PaySchedule? = runCatching {
-    val parts = text.split(':')
+    val (head, tail) = text.split('|', limit = 2).let { it[0] to it.getOrNull(1) }
+    val parts = head.split(':')
     val weekend = WeekendRule.valueOf(parts.last())
+    // A malformed exception is dropped on its own so the schedule itself survives.
+    val exceptions = tail?.split(',')?.mapNotNull { entry ->
+        runCatching { entry.split('>').let { (scheduled, actual) -> LocalDate.parse(scheduled) to LocalDate.parse(actual) } }.getOrNull()
+    }?.toMap().orEmpty()
     when (parts.first()) {
-        "weeks" -> PaySchedule.EveryWeeks(LocalDate.parse(parts[2]), parts[1].toInt(), weekend)
-        "days" -> PaySchedule.MonthDays(parts[1].split(',').map { it.toInt() }, weekend)
+        "weeks" -> PaySchedule.EveryWeeks(LocalDate.parse(parts[2]), parts[1].toInt(), weekend, exceptions)
+        "days" -> PaySchedule.MonthDays(parts[1].split(',').map { it.toInt() }, weekend, exceptions)
         else -> null
-    }
+    }?.withValidExceptions()
 }.getOrNull()
 
 private val PALETTE_KEY = stringPreferencesKey("palette")

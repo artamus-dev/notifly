@@ -768,20 +768,20 @@ on the statement's due date instead.
 statement). Don't add a monthly bill for the statement amount: it shows beside the
 card's row, so the card appears twice.
 
-### KI-014: Pay schedule moves weekend paydays only, not public holidays
+### KI-014: Public holidays don't move paydays automatically
 
 - **Status:** Accepted
 - **Severity:** Low
 - **Area:** ui
 - **Affects:** Anyone who sets a pay schedule on Insights
 - **Found:** 2026-10-10
-- **Tracking:** none
+- **Tracking:** #222
 
-**Symptoms:** A payday that lands on a public holiday stays on its scheduled date, so the pay period on Insights can start a day or two before the money arrives.
+**Symptoms:** A payday that lands on a public holiday stays on its scheduled date until the person moves it, so the pay period can start a day or two before the money arrives.
 
-**Cause:** Weekend shifts are applied (`shared/src/commonMain/kotlin/ph/notifly/domain/model/PaySchedule.kt`), but holiday calendars aren't known to the app.
+**Cause:** Weekend shifts and payday exceptions are applied (`shared/src/commonMain/kotlin/ph/notifly/domain/model/PaySchedule.kt`), but the app has no holiday calendar, and a holiday alone doesn't say when an employer pays.
 
-**Workaround:** None. The pay period starts on the scheduled date.
+**Workaround:** On the Pay schedule screen, tap the payday under Next paydays and pick the day it actually arrives.
 
 ### KI-001: iOS cannot capture notifications
 

@@ -279,7 +279,7 @@ commit as any Open or Accepted entry.
 | 034 | Accepted | Missions count confirmed expenses and explicitly linked transfers without subtracting refunds. |
 | 021 | Accepted | Widgets use system fonts, and square corners before Android 12. |
 | 022 | Accepted | A card's widget due is its current balance until it reaches zero. |
-| 014 | Accepted | Pay schedule shifts weekend paydays only. |
+| 014 | Accepted | Public holidays don't move paydays; the person sets a payday exception by hand. |
 | 004 | Accepted | A crash before the consent preferences load goes unreported; read `adb logcat`. |
 | 013 | Accepted | Generic-provider images give no source app or account; label-less receipts can log as unrecognized. |
 | 015 | Accepted | Bills-tab debt payments are absent from Calendar, the 30-day total and Paid history. |

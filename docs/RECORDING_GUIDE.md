@@ -632,7 +632,8 @@ unchanged, and **Remove from mission** clears the selected links. Both offer Und
 Every budget (the overall cap, each category budget and each budget group)
 measures confirmed spending over one **budget period**: a month from a chosen
 day (the 1st by default), a week, two weeks, or a pay period from one payday to
-the next. A pay period follows the pay schedule, including its weekend rule.
+the next. A pay period follows the pay schedule, including its weekend rule and
+any payday exceptions (a single payday moved to the day it actually arrives).
 Each limit, and planned income, is an amount per budget period.
 
 - Spending counts the same way as Insights: net personal spending from confirmed

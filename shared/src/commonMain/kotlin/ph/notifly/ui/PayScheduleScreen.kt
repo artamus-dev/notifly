@@ -1,5 +1,6 @@
 package ph.notifly.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -13,21 +14,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import kotlin.math.abs
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
-import kotlinx.datetime.daysUntil
+import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import ph.notifly.domain.model.PaySchedule
 import ph.notifly.domain.model.WeekendRule
-import ph.notifly.domain.model.paydays
-import ph.notifly.domain.model.withWeekend
+import ph.notifly.domain.model.exceptionRange
+import ph.notifly.domain.model.scheduledPaydays
+import ph.notifly.domain.model.usualPayday
 import ph.notifly.ui.theme.Space
 import ph.notifly.ui.theme.tabular
 
@@ -39,8 +39,6 @@ internal fun paySummary(schedule: PaySchedule?): String = when (schedule) {
 }
 
 internal fun weekdayName(date: LocalDate) = date.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }
-
-private fun DayOfWeek.isWeekend() = this == DayOfWeek.SATURDAY || this == DayOfWeek.SUNDAY
 
 /** 31 is the last day of the month, whatever its length. */
 internal fun dayLabel(day: Int): String {
@@ -86,7 +84,7 @@ fun PayScheduleScreen(model: PayScheduleModel) {
         if (draft.cadence == PayCadence.MONTHLY) MonthlyDays(draft) { model.update(it) }
         else WeeklyAnchor(draft, today) { model.update(it) }
         WeekendOptions(draft.weekend) { rule -> model.update { copy(weekend = rule) } }
-        PreviewCard(schedule, today)
+        PreviewCard(draft, schedule, today) { model.update(it) }
         if (saved != null) TextButton(onClick = { model.remove() },
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove schedule") }
     }
@@ -178,24 +176,87 @@ private fun WeekendOptions(selected: WeekendRule, onPick: (WeekendRule) -> Unit)
     }
 }
 
-/** The next four paydays; a payday shifted off a weekend names the weekend date it came from. */
+/**
+ * The next four paydays. A payday moved off a weekend or by a payday exception names the date it was scheduled for;
+ * tapping a payday sets or clears its exception in the draft, which takes effect on save.
+ */
 @Composable
-private fun PreviewCard(schedule: PaySchedule?, today: LocalDate) {
+private fun PreviewCard(draft: PayScheduleDraft, schedule: PaySchedule?, today: LocalDate,
+                        change: (PayScheduleDraft.() -> PayScheduleDraft) -> Unit) {
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
     Card(Modifier.fillMaxWidth(), colors = brandCardColors()) {
         Column(Modifier.padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
             Text("Next paydays", style = MaterialTheme.typography.titleMedium)
             if (schedule == null) {
                 Text("Pick a payday to see the next few here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                val to = today.plus(120, DateTimeUnit.DAY)
-                val all = schedule.paydays(today, to)
-                val raw = schedule.withWeekend(WeekendRule.AS_SCHEDULED).paydays(today, to)
-                all.take(4).forEach { day ->
-                    val origin = raw.firstOrNull { it !in all && it.dayOfWeek.isWeekend() && abs(it.daysUntil(day)) <= 2 }
-                    Text("${weekdayName(day)} ${shortDate(day)}" + (origin?.let { " · moved from ${weekdayName(it)} ${shortDate(it)}" }.orEmpty()),
-                        style = MaterialTheme.typography.bodyMedium.tabular())
+                // A payday moved earlier than today stays listed while its scheduled date is still ahead, so it can be moved back.
+                schedule.scheduledPaydays(today.minus(31, DateTimeUnit.DAY), today.plus(120, DateTimeUnit.DAY))
+                    .filter { (scheduled, day) -> scheduled >= today || day >= today }
+                    .take(4)
+                    .forEach { (scheduled, day) ->
+                        val note = when {
+                            scheduled in schedule.exceptions -> " · changed from ${weekdayName(scheduled)} ${shortDate(scheduled)}"
+                            day != scheduled -> " · moved from ${weekdayName(scheduled)} ${shortDate(scheduled)}"
+                            else -> ""
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .clickable(onClickLabel = "Change payday", role = Role.Button) { editing = scheduled.toString() },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("${weekdayName(day)} ${shortDate(day)}$note", style = MaterialTheme.typography.bodyMedium.tabular())
+                        }
+                    }
+                Text("Paid on another day, like before a holiday? Tap that payday to change it.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val dropped = draft.exceptions.size - schedule.exceptions.size
+                if (dropped > 0) {
+                    Text(if (dropped == 1) "1 changed payday no longer fits this schedule. Saving removes it."
+                        else "$dropped changed paydays no longer fit this schedule. Saving removes them.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
             }
+        }
+    }
+    val scheduled = editing?.let(LocalDate::parse)
+    val range = scheduled?.let { schedule?.exceptionRange(it) }
+    if (schedule != null && scheduled != null && range != null) {
+        PaydayExceptionDialog(schedule, scheduled, range, onDismiss = { editing = null }) { date ->
+            val usual = schedule.usualPayday(scheduled)
+            change { copy(exceptions = if (date == null || date == usual) exceptions - scheduled else exceptions + (scheduled to date)) }
+            editing = null
+        }
+    }
+}
+
+/** Picks the date one payday actually arrives, limited to the days between the paydays around it; null clears the exception. */
+@Composable
+private fun PaydayExceptionDialog(schedule: PaySchedule, scheduled: LocalDate, range: ClosedRange<LocalDate>,
+                                  onDismiss: () -> Unit, onPick: (LocalDate?) -> Unit) {
+    fun LocalDate.millis() = atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds()
+    val current = schedule.exceptions[scheduled] ?: schedule.usualPayday(scheduled)
+    val pickerState = rememberDatePickerState(
+        initialSelectedDateMillis = current.millis(),
+        selectableDates = object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis in range.start.millis()..range.endInclusive.millis()
+            override fun isSelectableYear(year: Int) = year in range.start.year..range.endInclusive.year
+        },
+    )
+    DatePickerDialog(onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = {
+            pickerState.selectedDateMillis?.let { onPick(Instant.fromEpochMilliseconds(it).toLocalDateTime(TimeZone.UTC).date) } ?: onDismiss()
+        }) { Text("Move payday") } },
+        dismissButton = {
+            Row {
+                if (scheduled in schedule.exceptions) TextButton(onClick = { onPick(null) }) { Text("Use scheduled date") }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        }) {
+        PickerTypography {
+            DatePicker(state = pickerState, title = {
+                Text("Paid on a different day", Modifier.padding(start = Space.xxl, end = Space.md, top = Space.lg))
+            })
         }
     }
 }

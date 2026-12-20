@@ -277,6 +277,17 @@ class AppPreferencesTest {
         assertEquals(null, decodePaySchedule("garbage"))
     }
 
+    @Test fun payScheduleKeepsPaydayExceptionsAndDropsUnreadableOnes() = runBlocking {
+        val prefs = AppPreferences(memoryStore())
+        val moved = PaySchedule.MonthDays(listOf(10, 25), WeekendRule.FRIDAY_BEFORE,
+            mapOf(LocalDate(2026, 12, 25) to LocalDate(2026, 12, 24)))
+        prefs.setPaySchedule(moved)
+        assertEquals(moved, prefs.paySchedule.first())
+        assertEquals("days:10,25:FRIDAY_BEFORE|2026-12-25>2026-12-24", moved.encode())
+        assertEquals(moved, decodePaySchedule("days:10,25:FRIDAY_BEFORE|2026-12-25>2026-12-24,bad>2026-01-01,2026-11-26>2026-11-24"))
+        assertEquals(moved.copy(exceptions = emptyMap()), decodePaySchedule("days:10,25:FRIDAY_BEFORE|2026-12-25>2027-02-01"))
+    }
+
     @Test fun pinVerifiesLocksOutAndClearsBiometrics() = runBlocking {
         val prefs = AppPreferences(memoryStore())
         assertEquals(false, prefs.pinSet.first())

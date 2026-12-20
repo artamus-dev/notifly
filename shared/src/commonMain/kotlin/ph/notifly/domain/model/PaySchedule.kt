@@ -11,13 +11,25 @@ enum class WeekendRule { FRIDAY_BEFORE, MONDAY_AFTER, AS_SCHEDULED }
 sealed interface PaySchedule {
     val weekend: WeekendRule
 
+    /** Payday exceptions: a scheduled date, before the weekend rule, to the date that payday actually arrives. */
+    val exceptions: Map<LocalDate, LocalDate>
+
     /** Every [weeks] weeks (1 or 2) on [anchor]'s weekday, phased from [anchor]; a future anchor works too. */
-    data class EveryWeeks(val anchor: LocalDate, val weeks: Int, override val weekend: WeekendRule) : PaySchedule {
+    data class EveryWeeks(
+        val anchor: LocalDate,
+        val weeks: Int,
+        override val weekend: WeekendRule,
+        override val exceptions: Map<LocalDate, LocalDate> = emptyMap(),
+    ) : PaySchedule {
         init { require(weeks == 1 || weeks == 2) { "Pay schedule runs every 1 or 2 weeks" } }
     }
 
     /** Days of month 1..31; a day past the month's length means its last day (30 → Feb 28/29, 31 = last day). */
-    data class MonthDays(val days: List<Int>, override val weekend: WeekendRule) : PaySchedule {
+    data class MonthDays(
+        val days: List<Int>,
+        override val weekend: WeekendRule,
+        override val exceptions: Map<LocalDate, LocalDate> = emptyMap(),
+    ) : PaySchedule {
         init { require(days.isNotEmpty() && days.all { it in 1..31 }) { "Pay days must be between 1 and 31" } }
     }
 }
@@ -27,6 +39,11 @@ data class PayPeriod(val start: LocalDate, val next: LocalDate, val previousStar
 fun PaySchedule.withWeekend(rule: WeekendRule): PaySchedule = when (this) {
     is PaySchedule.EveryWeeks -> copy(weekend = rule)
     is PaySchedule.MonthDays -> copy(weekend = rule)
+}
+
+fun PaySchedule.withExceptions(value: Map<LocalDate, LocalDate>): PaySchedule = when (this) {
+    is PaySchedule.EveryWeeks -> copy(exceptions = value)
+    is PaySchedule.MonthDays -> copy(exceptions = value)
 }
 
 private fun LocalDate.shifted(rule: WeekendRule): LocalDate = when (dayOfWeek) {
@@ -63,12 +80,39 @@ private fun PaySchedule.rawPaydays(lo: LocalDate, hi: LocalDate): List<LocalDate
     }
 }
 
-/** Paydays in [from]..[to] inclusive, with weekend shifts applied, distinct and sorted. */
-fun PaySchedule.paydays(from: LocalDate, to: LocalDate): List<LocalDate> {
-    val lo = from.minus(31, DateTimeUnit.DAY)
-    val hi = to.plus(31, DateTimeUnit.DAY)
-    return rawPaydays(lo, hi).map { it.shifted(weekend) }.filter { it in from..to }.distinct().sorted()
+private fun PaySchedule.actual(scheduled: LocalDate): LocalDate = exceptions[scheduled] ?: scheduled.shifted(weekend)
+
+/** Scheduled dates in [from]..[to] (widened by [margin] days) with the date each is actually paid, sorted by scheduled date. */
+private fun PaySchedule.scheduledAround(from: LocalDate, to: LocalDate, margin: Int = 62): List<Pair<LocalDate, LocalDate>> =
+    rawPaydays(from.minus(margin, DateTimeUnit.DAY), to.plus(margin, DateTimeUnit.DAY)).distinct().sorted().map { it to actual(it) }
+
+/** Paydays in [from]..[to] inclusive as (scheduled date, actual date), sorted by actual date. */
+fun PaySchedule.scheduledPaydays(from: LocalDate, to: LocalDate): List<Pair<LocalDate, LocalDate>> =
+    scheduledAround(from, to).filter { it.second in from..to }.distinctBy { it.second }.sortedBy { it.second }
+
+/** Paydays in [from]..[to] inclusive, with weekend shifts and payday exceptions applied, distinct and sorted. */
+fun PaySchedule.paydays(from: LocalDate, to: LocalDate): List<LocalDate> = scheduledPaydays(from, to).map { it.second }
+
+/**
+ * Dates [scheduled]'s payday may move to: strictly between the paydays around it, so a payday exception never
+ * reorders or merges pay periods. Null when [scheduled] is not a scheduled date or no other day fits.
+ */
+fun PaySchedule.exceptionRange(scheduled: LocalDate): ClosedRange<LocalDate>? {
+    val around = scheduledAround(scheduled, scheduled)
+    val index = around.indexOfFirst { it.first == scheduled }
+    if (index <= 0 || index == around.lastIndex) return null
+    val first = around[index - 1].second.plus(1, DateTimeUnit.DAY)
+    val last = around[index + 1].second.minus(1, DateTimeUnit.DAY)
+    return if (first <= last) first..last else null
 }
+
+/** The date [scheduled]'s payday arrives without a payday exception: the weekend rule applied. */
+fun PaySchedule.usualPayday(scheduled: LocalDate): LocalDate = scheduled.shifted(weekend)
+
+/** This schedule keeping only payday exceptions that still fit it; a stored or restored exception may not. */
+fun PaySchedule.withValidExceptions(): PaySchedule = withExceptions(exceptions.filter { (scheduled, date) ->
+    date != scheduled.shifted(weekend) && exceptionRange(scheduled)?.contains(date) == true
+})
 
 /** The pay period [today] falls in: it starts on the last payday on or before [today]. */
 fun PaySchedule.periodOn(today: LocalDate): PayPeriod {

@@ -179,8 +179,12 @@ A backup file Notifly read back and authenticated after saving it. Only a verifi
 A reminder that the person has gone 30 days without a verified backup.
 
 **Payday**:
-A date the person's pay schedule says they are paid, moved off weekends by their chosen weekend rule.
+A date the person's pay schedule says they are paid, moved off weekends by their chosen weekend rule or by a payday exception.
 _Avoid_: Salary date
+
+**Payday exception**:
+One payday the person says arrives on a different date than their pay schedule gives. It takes the place of the weekend rule for that payday and stays between the paydays around it. A public holiday never creates one by itself.
+_Avoid_: Payday override, moved payday, holiday shift
 
 **Savings goal**:
 A target amount the person is saving toward, with a plan of either a deadline or a set-aside amount per cadence.
