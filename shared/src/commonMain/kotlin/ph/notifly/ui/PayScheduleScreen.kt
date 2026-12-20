@@ -200,9 +200,11 @@ private fun PreviewCard(draft: PayScheduleDraft, schedule: PaySchedule?, today: 
                             day != scheduled -> " · moved from ${weekdayName(scheduled)} ${shortDate(scheduled)}"
                             else -> ""
                         }
+                        // A payday with nowhere to move, such as two weekend dates paid on one Friday, is not tappable.
+                        val movable = schedule.exceptionRange(scheduled) != null
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                .clickable(onClickLabel = "Change payday", role = Role.Button) { editing = scheduled.toString() },
+                                .clickable(enabled = movable, onClickLabel = "Change payday", role = Role.Button) { editing = scheduled.toString() },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text("${weekdayName(day)} ${shortDate(day)}$note", style = MaterialTheme.typography.bodyMedium.tabular())
