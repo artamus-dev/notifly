@@ -107,7 +107,7 @@ class TransactionDataControlsTest {
             val importer = object : TransactionRepository by destination {
                 override suspend fun importTransactions(transactions: List<Transaction>, onProgress: suspend (Int) -> Unit): Int =
                     destination.importTransactions(transactions) { row -> onProgress(row); delay(500) }
-                override suspend fun importBatch(rows: List<Transaction>, enrich: Map<Long, List<ph.notifly.domain.model.NotificationIdentifier>>, onProgress: suspend (Int) -> Unit) =
+                override suspend fun importBatch(rows: List<Transaction>, enrich: Map<Long, List<ph.notifly.domain.model.NotificationIdentifier>>, tags: List<List<String>>, onProgress: suspend (Int) -> Unit) =
                     ph.notifly.domain.repository.ImportOutcome(0, importTransactions(rows, onProgress), 0)
             }
             val initial = runBlocking { destination.observeAll().first() }

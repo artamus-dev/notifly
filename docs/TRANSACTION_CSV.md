@@ -6,16 +6,17 @@ import. Imported income and expense rows await review; they do not change the ba
 the sync queue until confirmed. Transfers between your own accounts are confirmed on import, like
 any transfer you record. Imports append rows,
 skip exact duplicates (ignoring local IDs, capture links, and review status), and never overwrite
-existing transactions. The whole import commits together or rolls back. Unknown category names are added to their income or expense list during import.
+existing transactions. The whole import commits together or rolls back. Unknown category names are added to their income or expense list during import,
+and unknown tag names become new tags; a tag whose name matches ignoring case is reused.
 
 This is a ledger export, not an app backup: notification bodies, capture logs, settings, PINs,
 and local database IDs are excluded. Demo mode disables import/export.
 
-New exports use these v3 headers in this order. Existing v1 files with the first twelve headers
-and v2 files with the first sixteen are still accepted:
+New exports use these v4 headers in this order. Existing v1 files with the first twelve headers,
+v2 files with the first sixteen and v3 files with the first seventeen are still accepted:
 
 ```csv
-title,amount_minor,currency,type,status,category,occurred_at,created_at,source_app,note,from_app,to_app,account_name,account_type,to_account_name,to_account_type,fee_minor
+title,amount_minor,currency,type,status,category,occurred_at,created_at,source_app,note,from_app,to_app,account_name,account_type,to_account_name,to_account_type,fee_minor,tags
 ```
 
 - `amount_minor`: positive integer centavos, e.g. `12345` means ₱123.45. No decimals or separators.
@@ -29,6 +30,8 @@ title,amount_minor,currency,type,status,category,occurred_at,created_at,source_a
 - Dates: ISO 8601 instants, e.g. `2026-10-01T12:00:00Z`, at millisecond precision.
 - Account columns: portable account names and `BANK`, `CARD`, or `WALLET` types. Account IDs and account balances are excluded. Import preview matches unique active accounts or asks you to select them; transfers require distinct From and To accounts.
 - App columns: optional package names. `note` is optional user-entered text.
+- `tags`: optional tag names separated by `|`, e.g. `Japan trip|Work`. Each name is 1–40 characters and cannot
+  contain `|`. A skipped duplicate row adds no tags to the existing transaction.
 
 Quoted commas, quotes, and newlines, CRLF, and a UTF-8 BOM are supported. A leading apostrophe
 protects exported spreadsheet formula cells and is decoded on import. Files are limited to

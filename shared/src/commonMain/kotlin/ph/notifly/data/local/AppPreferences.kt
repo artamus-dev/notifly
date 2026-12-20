@@ -91,6 +91,8 @@ data class SavedLedgerView(
     val sourceApps: Set<String?> = emptySet(),
     val date: String = "",
     val query: String = "",
+    /** Tags by ID, so renaming a tag keeps the view. */
+    val tagIds: Set<Long> = emptySet(),
 )
 
 const val MAX_SAVED_VIEWS = 20
@@ -122,10 +124,11 @@ private fun String.decodeRecentEntry(): RecentManualEntry? = runCatching {
 
 private fun SavedLedgerView.encode() = listOf(id, name.entryEncoded(), if (needsReview) "1" else "0",
     types.joinToString(",") { it.name }, accountIds.joinToString(","), categories.joinToString(",") { it.choiceEncoded() },
-    sourceApps.joinToString(",") { it?.choiceEncoded() ?: NO_APP }, date.entryEncoded(), query.entryEncoded()).joinToString(":")
+    sourceApps.joinToString(",") { it?.choiceEncoded() ?: NO_APP }, date.entryEncoded(), query.entryEncoded(), tagIds.joinToString(",")).joinToString(":")
 private fun String.decodeSavedView(): SavedLedgerView? = runCatching {
     val p = split(':')
-    require(p.size == 9 && p[0].isNotEmpty())
+    // Views saved before tags existed have nine fields.
+    require((p.size == 9 || p.size == 10) && p[0].isNotEmpty())
     fun list(text: String) = text.split(',').filter(String::isNotEmpty)
     val date = decodeEntryString(p[7])!!
     when {
@@ -139,7 +142,7 @@ private fun String.decodeSavedView(): SavedLedgerView? = runCatching {
     SavedLedgerView(p[0], decodeEntryString(p[1])!!.trim().also { require(it.isNotEmpty()) }, p[2] == "1",
         list(p[3]).map(TransactionType::valueOf).toSet(), list(p[4]).map(String::toLong).toSet(),
         list(p[5]).map(::decodeChoice).toSet(), list(p[6]).map { if (it == NO_APP) null else decodeChoice(it) }.toSet(),
-        date, decodeEntryString(p[8])!!)
+        date, decodeEntryString(p[8])!!, p.getOrNull(9)?.let(::list).orEmpty().map(String::toLong).toSet())
 }.getOrNull()
 
 private fun List<SavedLedgerView>.requireUniqueName(name: String, ownId: String?) {

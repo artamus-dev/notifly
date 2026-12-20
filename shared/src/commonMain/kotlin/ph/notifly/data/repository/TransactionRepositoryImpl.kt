@@ -12,6 +12,7 @@ import ph.notifly.domain.repository.LedgerRepository
 import ph.notifly.data.local.PurchaseShareEntity
 import ph.notifly.data.local.PendingChangeEntity
 import ph.notifly.data.local.PurchaseLineEntity
+import ph.notifly.data.local.TransactionTagEntity
 import ph.notifly.domain.model.SplitLine
 import ph.notifly.data.local.TransactionDao
 import ph.notifly.data.local.BillDao
@@ -48,6 +49,14 @@ class TransactionRepositoryImpl(
     override suspend fun linkPurchaseRefund(purchaseId: Long, refundTransactionId: Long, personalMinor: Long, friendMinor: Long) =
         dao.linkPurchaseRefund(purchaseId, refundTransactionId, personalMinor, friendMinor)
     override suspend fun unlinkPurchaseRefund(refundTransactionId: Long) = dao.removeRefund(refundTransactionId)
+    override fun observeTags() = dao.observeTags().map { rows -> rows.map { it.toDomain() } }
+    override fun observeTransactionTags() = dao.observeTransactionTags().map { rows ->
+        rows.groupBy({ it.transactionId }, { it.tagId }).mapValues { it.value.toSet() } }
+    override suspend fun createTag(name: String) = dao.createTag(name)
+    override suspend fun renameTag(id: Long, name: String) = dao.renameTag(id, name)
+    override suspend fun deleteTag(id: Long) = dao.deleteTag(id)
+    override suspend fun setTransactionTags(transactionId: Long, tagIds: Set<Long>) = dao.setTransactionTags(transactionId, tagIds)
+    override suspend fun changeTag(transactionIds: Collection<Long>, tagId: Long, attach: Boolean) = dao.changeTag(transactionIds, tagId, attach)
     override suspend fun setMissionExcluded(todoId: Long, transactionId: Long, excluded: Boolean) = dao.setMissionExcluded(todoId, transactionId, excluded)
     override suspend fun sharePurchase(purchaseId: Long, debt: Debt): Long = atomically {
         debt.validate()
@@ -161,6 +170,7 @@ class TransactionRepositoryImpl(
             val rows = picked.flatMap { dao.purchaseGroup(it.id) }.distinctBy { it.id }
             val memberships = rows.mapNotNull { row -> dao.anchorOf(row.id)?.let { PurchaseLineEntity(row.id, it) } }
             val exclusions = rows.flatMap { dao.exclusionsForTransaction(it.id) }
+            val tagLinks = rows.flatMap { row -> dao.tagIdsFor(row.id).map { TransactionTagEntity(row.id, it) } }
             val billPayments = rows.flatMap { billDao.paymentsForTransaction(it.id) }
             val debtPayments = rows.flatMap { debtDao.paymentsForTransaction(it.id) }
             val disbursements = rows.flatMap { debtDao.disbursementsFor(it.id) }
@@ -211,6 +221,8 @@ class TransactionRepositoryImpl(
                     }
                     dao.insertPurchaseLines(memberships)
                     exclusions.forEach { dao.insertExclusion(it) }
+                    // A tag deleted since stays deleted; a renamed one keeps its links.
+                    dao.insertTransactionTags(tagLinks.filter { dao.tagById(it.tagId) != null })
                     billPayments.forEach { billDao.insertPayment(it) }
                     billsBefore.values.forEach { billDao.upsert(it) }
                     debtPayments.forEach { debtDao.insertPayment(it) }
@@ -243,8 +255,11 @@ class TransactionRepositoryImpl(
             }
             // Validate the retained record before removing anything; deletion still uses the normal repository path.
             dao.validated(kept.copy(status = "CONFIRMED"))
+            // Tags on the discarded copies move to the kept one, so resolving never loses a tag.
+            val tagIds = group.flatMap { dao.tagIdsFor(it.id) }.toSet()
             group.filter { it.id != keepId }.forEach { delete(it.id) }
             dao.retainDuplicate(kept.copy(identifiers = encodeIdentifiers(group.flatMap { it.toDomain().identifiers.orEmpty() }.distinct())))
+                .also { dao.insertTransactionTags(tagIds.map { tagId -> TransactionTagEntity(keepId, tagId) }) }
         }
     }
 
@@ -252,9 +267,10 @@ class TransactionRepositoryImpl(
         ledger?.initialize(); return dao.importDrafts(transactions.map { it.toEntity() }, onProgress)
     }
 
-    override suspend fun importBatch(rows: List<Transaction>, enrich: Map<Long, List<NotificationIdentifier>>, onProgress: suspend (Int) -> Unit): ImportOutcome {
+    override suspend fun importBatch(rows: List<Transaction>, enrich: Map<Long, List<NotificationIdentifier>>, tags: List<List<String>>,
+                                     onProgress: suspend (Int) -> Unit): ImportOutcome {
         ledger?.initialize()
-        val (id, inserted, enriched) = dao.importBatch(rows.map { it.toEntity() }, enrich, kotlin.time.Clock.System.now().toEpochMilliseconds(), onProgress)
+        val (id, inserted, enriched) = dao.importBatch(rows.map { it.toEntity() }, enrich, kotlin.time.Clock.System.now().toEpochMilliseconds(), onProgress, tags)
         return ImportOutcome(id, inserted, enriched)
     }
 

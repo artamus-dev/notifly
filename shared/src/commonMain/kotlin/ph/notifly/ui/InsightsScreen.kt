@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -175,6 +176,9 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
                     MaterialTheme.colorScheme.primary, hidden, grow)
             } }
             if (rolling != null) item { Box(Modifier.padding(top = 12.dp)) { PaceCard(s.windows, rolling.days, model::days, hidden) } }
+            if (s.tagSpending.isNotEmpty()) item { Box(Modifier.padding(top = 12.dp)) {
+                TagSpendCard(s.tagSpending, span, hidden) { model.navigate("transactions?filter=tag:$it:${w.start}:${w.end}") }
+            } }
             if (w.largest.isNotEmpty()) {
                 item(span = full) { SectionHeader("Largest expenses · $span", topPadding = 12.dp) }
                 items(w.largest, key = { it.id }, span = { full }) { t -> TransactionRow(t, appLabels, { model.navigate("edit/${t.id}") }, hideAmount = hidden) }
@@ -796,6 +800,28 @@ private fun CategoryCard(title: String, span: String, compared: String, categori
  * Splits positive balances, largest first, into shares of their total. Card debt and overdrafts
  * can't be a slice, so their sum is noted under the rows instead.
  */
+/** Tags can overlap, so this lists totals without shares of a whole. */
+@Composable
+private fun TagSpendCard(rows: List<TagSpend>, span: String, hidden: Boolean, open: (Long) -> Unit) {
+    Card(Modifier.fillMaxWidth(), colors = brandCardColors()) {
+        Column(Modifier.padding(vertical = Space.xl), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            Column(Modifier.padding(horizontal = Space.xl), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                Text("Spending by tag", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+                Text("$span · A transaction with several tags counts under each, so these totals can overlap.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            rows.forEach { (tag, spent) ->
+                ListItem(headlineContent = { Text(tag.name) },
+                    leadingContent = { Icon(painterResource(Res.drawable.symbol_sell), null) },
+                    trailingContent = { Text(money(spent), style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden)) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.clickable(onClickLabel = "Show ${tag.name} transactions", role = Role.Button) { open(tag.id) }
+                        .padding(horizontal = Space.sm))
+            }
+        }
+    }
+}
+
 @Composable
 private fun AccountsCard(balances: List<AccountBalance>, hidden: Boolean) {
     val funded = balances.filter { it.netValue > 0 }.sortedByDescending { it.netValue }

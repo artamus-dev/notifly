@@ -166,7 +166,7 @@ internal class TransactionImportModel(private val repository: TransactionReposit
             try {
                 val insert = rows.filter { it.match.kind == ImportMatchKind.NEW || (it.match.kind == ImportMatchKind.POSSIBLE_DUPLICATE && it.index !in excluded) }
                 val enrich = rows.filter { it.index !in excluded }.mapNotNull { r -> r.enrichment?.let { r.match.existing!!.id to it } }.toMap()
-                val result = repository.importBatch(insert.map { it.transaction }, enrich) { processed ->
+                val result = repository.importBatch(insert.map { it.transaction }, enrich, insert.map { entries[it.index].tags }) { processed ->
                     withContext(Dispatchers.Main.immediate) { processedRows = processed }
                 }
                 outcome = result

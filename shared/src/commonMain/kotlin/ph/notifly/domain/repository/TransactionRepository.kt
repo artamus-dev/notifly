@@ -11,6 +11,7 @@ import ph.notifly.domain.model.PurchaseShare
 import ph.notifly.domain.model.SplitLine
 import ph.notifly.domain.model.duplicateGroup
 import ph.notifly.domain.model.MissionTransactionExclusion
+import ph.notifly.domain.model.Tag
 import kotlin.time.Instant
 import ph.notifly.domain.model.Transaction
 import ph.notifly.domain.model.TransactionStatus
@@ -23,6 +24,18 @@ interface TransactionRepository {
     suspend fun unlinkPurchaseRefund(refundTransactionId: Long) { throw IllegalArgumentException("Refunds are unavailable.") }
     suspend fun sharePurchase(purchaseId: Long, debt: Debt): Long = throw IllegalArgumentException("Sharing is unavailable.")
     suspend fun setMissionExcluded(todoId: Long, transactionId: Long, excluded: Boolean) { throw IllegalArgumentException("Mission exclusions are unavailable.") }
+
+    fun observeTags(): Flow<List<Tag>> = flowOf(emptyList())
+    /** Tag IDs by transaction ID; untagged transactions are absent. */
+    fun observeTransactionTags(): Flow<Map<Long, Set<Long>>> = flowOf(emptyMap())
+    suspend fun createTag(name: String): Long = throw IllegalArgumentException(TAGS_UNAVAILABLE)
+    suspend fun renameTag(id: Long, name: String): Unit = throw IllegalArgumentException(TAGS_UNAVAILABLE)
+    /** Removes the tag from every transaction; amounts, categories, review status and mission links stay unchanged. */
+    suspend fun deleteTag(id: Long): Unit = throw IllegalArgumentException(TAGS_UNAVAILABLE)
+    /** Replaces the tags of one saved transaction without changing the transaction itself. */
+    suspend fun setTransactionTags(transactionId: Long, tagIds: Set<Long>): Unit = throw IllegalArgumentException(TAGS_UNAVAILABLE)
+    /** Adds ([attach]) or removes one tag on each listed transaction atomically; returns how many changed. */
+    suspend fun changeTag(transactionIds: Collection<Long>, tagId: Long, attach: Boolean): Int = throw IllegalArgumentException(TAGS_UNAVAILABLE)
 
     fun observeAll(): Flow<List<Transaction>>
     fun observeByStatus(status: TransactionStatus): Flow<List<Transaction>>
@@ -51,8 +64,12 @@ interface TransactionRepository {
         throw IllegalArgumentException("Splitting is unavailable in this transaction store.")
     /** Atomically appends drafts, skipping exact duplicates. Progress counts processed rows, starting at zero; only return means committed. */
     suspend fun importTransactions(transactions: List<Transaction>, onProgress: suspend (Int) -> Unit = {}): Int
-    /** Adds [rows] as one undoable batch and fills missing references on the [enrich] rows; nothing else on them changes. */
-    suspend fun importBatch(rows: List<Transaction>, enrich: Map<Long, List<NotificationIdentifier>> = emptyMap(), onProgress: suspend (Int) -> Unit = {}): ImportOutcome =
+    /**
+     * Adds [rows] as one undoable batch and fills missing references on the [enrich] rows; nothing else on them changes.
+     * [tags] holds tag names per row, in row order; unknown names become new tags.
+     */
+    suspend fun importBatch(rows: List<Transaction>, enrich: Map<Long, List<NotificationIdentifier>> = emptyMap(),
+                            tags: List<List<String>> = emptyList(), onProgress: suspend (Int) -> Unit = {}): ImportOutcome =
         throw IllegalArgumentException("Batch import is unavailable in this transaction store.")
     /** Removes the batch's untouched review rows; confirmed, edited or linked rows stay. */
     suspend fun undoImportBatch(batchId: Long): ImportUndo =
@@ -83,6 +100,8 @@ interface TransactionRepository {
     /** Confirmed only. NEEDS_REVIEW must not move the headline balance. */
     fun observeConfirmedNetMinor(): Flow<Long>
 }
+
+private const val TAGS_UNAVAILABLE = "Tags are unavailable here."
 
 data class ImportOutcome(val batchId: Long, val inserted: Int, val enriched: Int)
 data class ImportUndo(val removed: Int, val kept: Int)

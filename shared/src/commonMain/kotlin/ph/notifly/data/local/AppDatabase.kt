@@ -8,10 +8,10 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 
-const val DATABASE_VERSION = 46
+const val DATABASE_VERSION = 47
 
 @Database(
-    entities = [PurchaseLineEntity::class, ExpectedIncomeEntity::class, SpendableChoiceEntity::class, RecurringDismissalEntity::class, PurchaseRefundEntity::class, PurchaseShareEntity::class, MissionTransactionExclusionEntity::class, ReconciliationEvidenceEntity::class, ReconciliationEntity::class, TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, BlockedSenderEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class, BudgetGroupEntity::class, BudgetGroupCategoryEntity::class, FinancialConfigEntity::class, RecordIdentityAliasEntity::class, DebtEntity::class, DebtPaymentEntity::class, GoalEntity::class, GoalEntryEntity::class, GoalImageEntity::class, TodoEntity::class, NoteEntity::class, MerchantRuleEntity::class, NotificationTemplateEntity::class, CardStatementEntity::class, ImportBatchEntity::class, ImportBatchRowEntity::class, CsvColumnMappingEntity::class],
+    entities = [PurchaseLineEntity::class, ExpectedIncomeEntity::class, SpendableChoiceEntity::class, RecurringDismissalEntity::class, PurchaseRefundEntity::class, PurchaseShareEntity::class, MissionTransactionExclusionEntity::class, ReconciliationEvidenceEntity::class, ReconciliationEntity::class, TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, BlockedSenderEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class, BudgetGroupEntity::class, BudgetGroupCategoryEntity::class, FinancialConfigEntity::class, RecordIdentityAliasEntity::class, DebtEntity::class, DebtPaymentEntity::class, GoalEntity::class, GoalEntryEntity::class, GoalImageEntity::class, TodoEntity::class, NoteEntity::class, MerchantRuleEntity::class, NotificationTemplateEntity::class, CardStatementEntity::class, ImportBatchEntity::class, ImportBatchRowEntity::class, CsvColumnMappingEntity::class, TagEntity::class, TransactionTagEntity::class],
     version = DATABASE_VERSION,
     // Reconciliation evidence is local and travels only in encrypted database backups.
 )
@@ -38,6 +38,15 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
 }
 
 val databaseMigrations = arrayOf(
+    object : androidx.room.migration.Migration(46, 47) {
+        /** Adds tags and their transaction links; no existing row changes. Database errors propagate. */
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            connection.prepare("CREATE TABLE IF NOT EXISTS tags (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, nameKey TEXT NOT NULL)").use { it.step() }
+            connection.prepare("CREATE UNIQUE INDEX IF NOT EXISTS index_tags_nameKey ON tags (nameKey)").use { it.step() }
+            connection.prepare("CREATE TABLE IF NOT EXISTS transaction_tags (transactionId INTEGER NOT NULL, tagId INTEGER NOT NULL, PRIMARY KEY(transactionId, tagId), FOREIGN KEY(transactionId) REFERENCES transactions(id) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(tagId) REFERENCES tags(id) ON UPDATE NO ACTION ON DELETE CASCADE)").use { it.step() }
+            connection.prepare("CREATE INDEX IF NOT EXISTS index_transaction_tags_tagId ON transaction_tags (tagId)").use { it.step() }
+        }
+    },
     object : androidx.room.migration.Migration(45, 46) {
         /** Adds statement-relative and billing-window schedule fields; existing bills keep fixed dates. */
         override fun migrate(connection: androidx.sqlite.SQLiteConnection) {

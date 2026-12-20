@@ -9,7 +9,7 @@ class TransactionCsvTest {
         val simple = row.copy(title = "Transfer", note = "", feeMinor = 1500)
         val csv = TransactionCsv.encode(listOf(simple))
         assertEquals(1500L, TransactionCsv.decode(csv).single().feeMinor)
-        val v2 = csv.trimEnd().lines().joinToString("\n") { it.substringBeforeLast(',') }
+        val v2 = csv.trimEnd().lines().joinToString("\n") { it.substringBeforeLast(',').substringBeforeLast(',') }
         assertEquals(0L, TransactionCsv.decode(v2).single().feeMinor)
         val v1 = v2.lines().joinToString("\n") { line -> line.split(',').take(12).joinToString(",") }
         assertEquals(0L, TransactionCsv.decode(v1).single().feeMinor)

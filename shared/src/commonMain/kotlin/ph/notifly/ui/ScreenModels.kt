@@ -179,6 +179,8 @@ data class InsightsState(
     val parentIds: Map<String, Long> = emptyMap(),
     val incomeParentIds: Map<String, Long> = emptyMap(),
     val accounts: List<AccountBalance> = emptyList(),
+    /** Spending by tag over [selected]'s dates. */
+    val tagSpending: List<TagSpend> = emptyList(),
     /** True until the first real emission so the placeholder frame never shows figures. */
     val hideAmounts: Boolean = true,
     val loaded: Boolean = false,
@@ -346,8 +348,8 @@ class InsightsModel(repository: TransactionRepository, private val preferences: 
     private val requested = MutableStateFlow<InsightRange>(InsightRange.CalendarMonth)
     val state = combine(combine(combine(repository.observePersonalSpending(debts), repository.observeAll(), ::Pair), ledger.observeAccounts(), disbursements, ::Triple), requested,
         ledger.observeFinancialConfiguration().combine(preferences.hideAmounts, ::Pair),
-        ledger.observeCategories().combine(ledger.observeBudgetGroups(), ::Pair),
-        localToday().combine(preferences.paySchedule, ::Pair)) { (rowPair, accounts, excluded), request, (config, hide), (categories, groups), (today, schedule) ->
+        combine(ledger.observeCategories(), ledger.observeBudgetGroups(), repository.observeTags().combine(repository.observeTransactionTags(), ::Pair), ::Triple),
+        localToday().combine(preferences.paySchedule, ::Pair)) { (rowPair, accounts, excluded), request, (config, hide), (categories, groups, tagging), (today, schedule) ->
         val (rows, grossRows) = rowPair
         val tree = categoryTree(categories)
         val parentOf = tree.parentOf
@@ -382,6 +384,7 @@ class InsightsModel(repository: TransactionRepository, private val preferences: 
             categoryCarry = categoryStandings.filter { (_, s) -> s.carryMinor != 0L }.associate { (name, s) -> name to s.carryMinor },
             parentIds = tree.parentIds, incomeParentIds = tree.incomeParentIds,
             accounts = accountBalances(accounts, grossRows), hideAmounts = hide, loaded = true,
+            tagSpending = selected?.let { tagSpending(counted, tagging.first, tagging.second, it.start, it.end, zone) }.orEmpty(),
         )
     }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), InsightsState())
     fun select(range: InsightRange) { requested.value = range }
@@ -775,11 +778,14 @@ data class TransactionFilters(
     val hideRewards: Boolean = false,
     /** Key of the date preset the user picked, so a saved view keeps that choice; null for custom ranges and links. */
     val datePreset: String? = null,
+    val tagIds: Set<Long> = emptySet(),
 ) {
-    /** Counts the date, account, category and source-app filter dimensions. */
-    val searchCount get() = listOf(accountIds.isNotEmpty(), categories.isNotEmpty(), sourceApps.isNotEmpty(), dates != null).count { it }
-    fun clearSearch() = copy(accountIds = emptySet(), categories = emptySet(), sourceApps = emptySet(), dates = null, datePreset = null)
-    fun matches(t: Transaction, zone: TimeZone) =
+    /** Counts the date, account, category, tag and source-app filter dimensions. */
+    val searchCount get() = listOf(accountIds.isNotEmpty(), categories.isNotEmpty(), sourceApps.isNotEmpty(), dates != null, tagIds.isNotEmpty()).count { it }
+    fun clearSearch() = copy(accountIds = emptySet(), categories = emptySet(), sourceApps = emptySet(), dates = null, datePreset = null, tagIds = emptySet())
+    /** [tags] are the tag IDs on [t]. */
+    fun matches(t: Transaction, zone: TimeZone, tags: Set<Long> = emptySet()) =
+        (tagIds.isEmpty() || tags.any { it in tagIds }) &&
         (!needsReview || t.status != TransactionStatus.CONFIRMED) && (types.isEmpty() || t.type in types) &&
             (!hideRewards || needsReview || !t.isReward()) &&
             (accountIds.isEmpty() || t.accountId in accountIds || t.toAccountId in accountIds) &&
@@ -809,7 +815,12 @@ data class TransactionsState(val rows: List<Transaction> = emptyList(), val filt
     val accountNames: Map<Long, String> = emptyMap(), val query: String = "", val accountIcons: Map<Long, String> = emptyMap(),
     val accountOptions: List<Long> = emptyList(), val categoryOptions: List<String> = emptyList(), val appOptions: List<String?> = emptyList(),
     val duplicateIds: Set<Long> = emptySet(), val accountIssueIds: Set<Long> = emptySet(),
-    val reviewFilter: ReviewFilter = ReviewFilter.ALL)
+    val reviewFilter: ReviewFilter = ReviewFilter.ALL,
+    /** Every tag by ID, so a tag with no transactions can still be chosen. */
+    val tagNames: Map<Long, String> = emptyMap(), val rowTags: Map<Long, Set<Long>> = emptyMap()) {
+    /** Tag IDs ordered by name. */
+    val tagOptions get() = tagNames.keys.toList()
+}
 class TransactionsModel(private val repository: TransactionRepository, private val ledger: LedgerRepository,
                         private val bills: BillRepository? = null, initialFilters: TransactionFilters = TransactionFilters(),
                         private val debts: DebtRepository? = null, private val zone: TimeZone = TimeZone.currentSystemDefault(),
@@ -896,7 +907,10 @@ class TransactionsModel(private val repository: TransactionRepository, private v
     private val query = MutableStateFlow("")
     private val appLabels = MutableStateFlow(emptyMap<String, String>())
     // These choices depend on the ledger and app names, not the query or active filters.
-    private val catalog = combine(storedRows, ledger.observeAccounts(), appLabels, ledger.observeDrafts()) { stored, accounts, labels, drafts ->
+    // Starts empty so the catalog never waits on tags; failures surface through the guarded state below.
+    private val tagging = combine(repository.observeTags(), repository.observeTransactionTags(), ::Pair)
+        .onStart { emit(emptyList<Tag>() to emptyMap()) }.distinctUntilChanged()
+    private val catalog = combine(storedRows, ledger.observeAccounts(), appLabels, ledger.observeDrafts(), tagging) { stored, accounts, labels, drafts, (tags, rowTags) ->
         val rows = (stored + drafts.map { it.reviewRow() }).sortedWith(compareByDescending<Transaction> { it.occurredAt }.thenByDescending { it.id })
         val names = accounts.associate { it.id to it.name }
         TransactionsState(rows = rows, accountNames = names, accountIcons = accountIcons(accounts),
@@ -905,12 +919,13 @@ class TransactionsModel(private val repository: TransactionRepository, private v
                 accounts.none { it.id == row.accountId && !it.archived } }.map { it.id }.toSet(),
             accountOptions = rows.flatMap { listOfNotNull(it.accountId, it.toAccountId) }.distinct().sortedBy { names[it]?.lowercase() },
             categoryOptions = rows.map { it.category }.distinct().sortedBy { it.lowercase() },
-            appOptions = rows.map { it.sourceApp }.distinct().sortedWith(compareBy(nullsLast()) { app -> app?.let { labels[it] ?: it }?.lowercase() })) to labels
+            appOptions = rows.map { it.sourceApp }.distinct().sortedWith(compareBy(nullsLast()) { app -> app?.let { labels[it] ?: it }?.lowercase() }),
+            tagNames = tags.associate { it.id to it.name }, rowTags = rowTags) to labels
     }
     val state = combine(catalog, filters, query, hideRewards, reviewFilter) { (all, labels), chosen, q, hide, review ->
         val f = chosen.copy(hideRewards = hide)
         val matches = transactionSearch(q, all.accountNames, labels)
-        all.copy(rows = all.rows.filter { (it.id > 0 || f.needsReview) && f.matches(it, zone) && matches(it) &&
+        all.copy(rows = all.rows.filter { (it.id > 0 || f.needsReview) && f.matches(it, zone, all.rowTags[it.id].orEmpty()) && matches(it) &&
             (!f.needsReview || when (review) {
                 ReviewFilter.ALL -> true
                 ReviewFilter.ACCOUNTS -> it.id in all.accountIssueIds
@@ -990,9 +1005,13 @@ class TransactionsModel(private val repository: TransactionRepository, private v
         }
         val linkedPayments = bills?.observePayments()?.first().orEmpty().filter { it.transactionId == t.id }
         val restoreDebt = debtLinkRestorer(debts, t.id)
+        val tagIds = repository.observeTransactionTags().first()[t.id].orEmpty()
         repository.delete(t.id)
         if (t.status == TransactionStatus.NEEDS_REVIEW) recordDiscard(t.sourceApp, t.type)
-        val restorePayments: (suspend () -> Unit)? = if (linkedPayments.isEmpty() && restoreDebt == null) null else ({
+        val restorePayments: (suspend () -> Unit)? = if (linkedPayments.isEmpty() && restoreDebt == null && tagIds.isEmpty()) null else ({
+            // A tag deleted since stays deleted; the transaction keeps the others.
+            if (tagIds.isNotEmpty()) repository.observeTags().first().map { it.id }.filter { it in tagIds }.toSet()
+                .takeIf { it.isNotEmpty() }?.let { repository.setTransactionTags(t.id, it) }
             linkedPayments.forEach { payment ->
                 check((bills?.settle(payment.billId, payment.dueOn, t.id) ?: -1L) > 0L) { "The bill payment could not be restored." }
             }
@@ -1104,6 +1123,39 @@ class TransactionsModel(private val repository: TransactionRepository, private v
                     } }
                 }
             }))
+        }.releasingBatch()
+    }
+
+    /**
+     * Adds ([attach]) or removes the tag named [name] on every selected transaction in one commit. Adding an unknown name creates
+     * the tag. Only tag links change: amounts, categories, review status and mission links stay as they are. Undo reverts the links.
+     */
+    fun changeTag(rows: List<Transaction>, name: String, attach: Boolean, onDone: () -> Unit = {}): Job {
+        if (rows.isEmpty() || !mutableBatchBusy.compareAndSet(false, true)) return work {}
+        return work {
+            val ids = rows.map { it.id }.filter { it > 0 }.distinct()
+            val (tag, changed) = repository.atomically {
+                val clean = validTagName(name)
+                val existing = repository.observeTags().first().find { tagKey(it.name) == tagKey(clean) }
+                val tagId = existing?.id ?: if (attach) repository.createTag(clean) else throw IllegalArgumentException("This tag no longer exists.")
+                val before = repository.observeTransactionTags().first()
+                Tag(tagId, existing?.name ?: clean) to ids.filter { (tagId in before[it].orEmpty()) != attach }
+                    .also { repository.changeTag(ids, tagId, attach) }
+            }
+            onDone()
+            val count = "${changed.size} transaction${if (changed.size == 1) "" else "s"}"
+            val text = when {
+                changed.isEmpty() -> if (attach) "Selected transactions already have “${tag.name}”" else "Selected transactions don't have “${tag.name}”"
+                attach -> "Tagged $count “${tag.name}”"
+                else -> "Removed “${tag.name}” from $count"
+            }
+            mutableEvents.emit(UiEvent.Message(text, onUndo = if (changed.isEmpty()) null else ({
+                // Rows or the tag deleted since stay deleted; Undo reverts the rest.
+                repository.atomically {
+                    if (repository.observeTags().first().any { it.id == tag.id })
+                        repository.changeTag(changed.filter { repository.byId(it) != null }, tag.id, !attach)
+                }
+            })))
         }.releasingBatch()
     }
 
@@ -1241,6 +1293,17 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                   private val payingCardId: Long? = null, private val payingCardAmountMinor: Long? = null,
                   startInEditMode: Boolean = false) : ScreenModel() {
     val supportsManualFavorites get() = categoryPreferences != null
+    /** Every tag, and the tag IDs on each saved transaction. */
+    val tagging: Flow<Pair<List<Tag>, Map<Long, Set<Long>>>> = combine(repository.observeTags(), repository.observeTransactionTags(), ::Pair).guarded()
+    private fun savedId() = requireNotNull(state.value.original?.id?.takeIf { it > 0 }) { "Save the transaction before tagging it." }
+    /** Tag edits apply at once and leave the transaction, its review status and any unsaved fields alone. */
+    fun toggleTag(tagId: Long, attach: Boolean) = work { repository.changeTag(listOf(savedId()), tagId, attach) }
+    fun createTag(name: String) = work {
+        val id = savedId()
+        repository.atomically {
+            repository.changeTag(listOf(id), repository.createTag(name), attach = true)
+        }
+    }
     private suspend fun ruleFor(title: String, type: TransactionType, categories: List<Category>): MerchantRule? {
         val active = categories.filter { !it.archived && it.type == type }.map { it.id }.toSet()
         return (rules?.observe()?.first().orEmpty().matchFor(title, type, active) as? RuleMatch.Found)?.rule
@@ -1775,10 +1838,16 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
             return@work
         }
         val restoreDebt = debtLinkRestorer(debts, t.id)
+        val tagIds = repository.observeTransactionTags().first()[t.id].orEmpty()
         repository.delete(t.id)
         discardSavedDraft()
         if (t.status == TransactionStatus.NEEDS_REVIEW) recordDiscard(t.sourceApp, t.type)
-        mutableEvents.emit(UiEvent.Message("Transaction deleted", t, onUndo = restoreDebt))
+        val onUndo: (suspend () -> Unit)? = if (restoreDebt == null && tagIds.isEmpty()) null else ({
+            if (tagIds.isNotEmpty()) repository.observeTags().first().map { it.id }.filter { it in tagIds }.toSet()
+                .takeIf { it.isNotEmpty() }?.let { repository.setTransactionTags(t.id, it) }
+            restoreDebt?.invoke()
+        })
+        mutableEvents.emit(UiEvent.Message("Transaction deleted", t, onUndo = onUndo))
     }
 }
 

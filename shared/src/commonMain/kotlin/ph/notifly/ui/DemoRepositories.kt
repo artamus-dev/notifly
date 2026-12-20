@@ -136,8 +136,46 @@ class DemoTransactions(initial: List<Transaction> = listOf(
     private val refunds = MutableStateFlow(emptyList<PurchaseRefund>())
     private val shares = MutableStateFlow(emptyList<PurchaseShare>())
     private val exclusions = MutableStateFlow(emptyList<MissionTransactionExclusion>())
+    private val tags = MutableStateFlow(emptyList<Tag>())
+    private val tagLinks = MutableStateFlow(emptyMap<Long, Set<Long>>())
+    private var nextTagId = 1L
     internal var planner: PlannerRepository? = null
     init { (debts as? DemoDebts)?.transactions = this }
+    override fun observeTags() = tags.map { list -> list.sortedBy { it.name.lowercase() } }
+    override fun observeTransactionTags() = tagLinks
+    private fun uniqueTagName(name: String, ownId: Long = 0): String = validTagName(name).also { clean ->
+        require(tags.value.none { it.id != ownId && tagKey(it.name) == tagKey(clean) }) { "A tag with this name already exists." }
+    }
+    override suspend fun createTag(name: String): Long {
+        val tag = Tag(nextTagId++, uniqueTagName(name))
+        tags.value += tag
+        return tag.id
+    }
+    override suspend fun renameTag(id: Long, name: String) {
+        require(tags.value.any { it.id == id }) { "This tag no longer exists." }
+        val clean = uniqueTagName(name, id)
+        tags.value = tags.value.map { if (it.id == id) it.copy(name = clean) else it }
+    }
+    override suspend fun deleteTag(id: Long) {
+        tags.value = tags.value.filterNot { it.id == id }
+        tagLinks.value = tagLinks.value.mapValues { it.value - id }.filterValues { it.isNotEmpty() }
+    }
+    override suspend fun setTransactionTags(transactionId: Long, tagIds: Set<Long>) {
+        require(rows.value.any { it.id == transactionId }) { "This transaction no longer exists." }
+        require(tagIds.all { id -> tags.value.any { it.id == id } }) { "A chosen tag no longer exists. Choose again." }
+        tagLinks.value = (tagLinks.value - transactionId).let { if (tagIds.isEmpty()) it else it + (transactionId to tagIds) }
+    }
+    override suspend fun changeTag(transactionIds: Collection<Long>, tagId: Long, attach: Boolean): Int {
+        require(tags.value.any { it.id == tagId }) { "This tag no longer exists." }
+        val ids = transactionIds.distinct()
+        require(ids.all { id -> rows.value.any { it.id == id } }) { "A selected transaction no longer exists. Select again." }
+        val changed = ids.filter { (tagId in tagLinks.value[it].orEmpty()) != attach }
+        tagLinks.value = changed.fold(tagLinks.value) { links, id ->
+            val next = if (attach) links[id].orEmpty() + tagId else links[id].orEmpty() - tagId
+            if (next.isEmpty()) links - id else links + (id to next)
+        }
+        return changed.size
+    }
     override fun observePurchaseRefunds() = refunds
     override fun observePurchaseShares() = shares
     override fun observeMissionExclusions() = exclusions
@@ -146,6 +184,8 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         val beforeRefunds = refunds.value
         val beforeShares = shares.value
         val beforeExclusions = exclusions.value
+        val beforeTags = tags.value
+        val beforeTagLinks = tagLinks.value
         val beforeNextId = nextId
         val beforeDebts = (debts as? DemoDebts)?.snapshot()
         try { return block() } catch (failure: Throwable) {
@@ -153,6 +193,8 @@ class DemoTransactions(initial: List<Transaction> = listOf(
             refunds.value = beforeRefunds
             shares.value = beforeShares
             exclusions.value = beforeExclusions
+            tags.value = beforeTags
+            tagLinks.value = beforeTagLinks
             nextId = beforeNextId
             if (beforeDebts != null) (debts as DemoDebts).restore(beforeDebts)
             throw failure
@@ -241,6 +283,7 @@ class DemoTransactions(initial: List<Transaction> = listOf(
             }
         }
         rows.value = rows.value.filterNot { it.id in removed }.map { edited[it.id] ?: it } + added
+        tagLinks.value -= removed
         anchors = anchors.filterValues { it != anchor.id } + if (ids.size > 1) ids.associateWith { anchor.id } else emptyMap()
         return ids
     }
@@ -253,6 +296,9 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         }
         rows.value = rows.value.filterNot { it.id in candidateIds } + kept.copy(status = TransactionStatus.CONFIRMED,
             identifiers = group.flatMap { it.identifiers.orEmpty() }.distinct().takeIf { it.isNotEmpty() })
+        // Tags on the discarded copies move to the kept one, as in the database.
+        val merged = candidateIds.flatMap { tagLinks.value[it].orEmpty() }.toSet()
+        tagLinks.value = (tagLinks.value - candidateIds).let { if (merged.isEmpty()) it else it + (keepId to merged) }
         return keepId
     }
     override suspend fun importTransactions(transactions: List<Transaction>, onProgress: suspend (Int) -> Unit): Int {
@@ -267,7 +313,8 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         transactions.indices.forEach { onProgress(it + 1) }
         return added.size
     }
-    override suspend fun importBatch(rows: List<Transaction>, enrich: Map<Long, List<ph.notifly.domain.model.NotificationIdentifier>>, onProgress: suspend (Int) -> Unit) =
+    // Demo mode disables import, so imported tags are not kept here.
+    override suspend fun importBatch(rows: List<Transaction>, enrich: Map<Long, List<ph.notifly.domain.model.NotificationIdentifier>>, tags: List<List<String>>, onProgress: suspend (Int) -> Unit) =
         ph.notifly.domain.repository.ImportOutcome(0, importTransactions(rows, onProgress), 0)
     override suspend fun upsert(transaction: Transaction): Long {
         require(transaction.accountId > 0 && transaction.amountMinor > 0 && transaction.title.isNotBlank() && transaction.currency == "PHP")
@@ -308,6 +355,7 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         ids.forEach { requireUnlinked(it); requireNoSharedPayment(it) }
         rows.value = rows.value.filterNot { it.id in ids }
         exclusions.value = exclusions.value.filterNot { it.transactionId in ids }
+        tagLinks.value -= ids
         anchors = anchors.filterKeys { it !in ids }
     }
     override suspend fun deleteRecoverably(expected: List<Transaction>): suspend () -> Unit {
@@ -322,6 +370,8 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         ids.forEach { requireUnlinked(it); requireNoSharedPayment(it) }
         val removedExclusions = exclusions.value.filter { it.transactionId in ids }
         exclusions.value = exclusions.value.filterNot { it.transactionId in ids }
+        val removedTags = tagLinks.value.filterKeys { it in ids }
+        tagLinks.value -= ids
         val groups = selected.associate { it.id to duplicateGroup(it, rows.value) }
         rows.value = rows.value.filterNot { it.id in ids }
         anchors = anchors.filterKeys { it !in ids }
@@ -334,6 +384,8 @@ class DemoTransactions(initial: List<Transaction> = listOf(
             }) { "Couldn't restore transactions because related data changed. Review the transactions and try again." }
             rows.value = (current + selected).sortedWith(compareByDescending<Transaction> { it.occurredAt }.thenByDescending { it.createdAt })
             exclusions.value += removedExclusions
+            // A tag deleted meanwhile stays deleted.
+            tagLinks.value += removedTags.mapValues { (_, ids) -> ids.filterTo(HashSet()) { id -> tags.value.any { it.id == id } } }.filterValues { it.isNotEmpty() }
             anchors += removedAnchors
             restored = true
         }
