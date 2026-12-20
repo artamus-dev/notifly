@@ -2104,6 +2104,18 @@ data class BillEditorState(
         bill.validate()
         bill.copy(startsOn = bill.occurrence(0))
     }
+
+    /** True when [plan] leaves [original]'s due dates alone, so saving keeps its anchor and month-end days. */
+    fun keepsOriginalSchedule(plan: Bill): Boolean = original?.let { o ->
+        plan.startsOn == (o.nextDue ?: o.startsOn) && !o.copy(startsOn = plan.startsOn).scheduleDiffers(plan)
+    } ?: false
+
+    /** The due dates saving would produce next: the original series when its schedule is untouched. */
+    fun previewDates(): List<Pair<LocalDate, LocalDate>>? = scheduled().getOrNull()?.let { plan ->
+        val o = original
+        val (series, from) = if (o != null && keepsOriginalSchedule(plan)) o.copy(windowDays = plan.windowDays) to o.settled else plan to 0
+        series.preview(from = from).map { series.windowStart(it) to it }
+    }
 }
 
 class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepository, id: Long, prefillDue: LocalDate? = null,
@@ -2232,7 +2244,7 @@ class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepositor
         val schedule = plan.getOrThrow()
         val original = s.original ?: return schedule.copy(name = s.name.trim(), amountMinor = amount, category = s.category,
             accountId = s.accountId, createdAt = Clock.System.now())
-        val moved = schedule.startsOn != (original.nextDue ?: original.startsOn) || original.copy(startsOn = schedule.startsOn).scheduleDiffers(schedule)
+        val moved = !s.keepsOriginalSchedule(schedule)
         val next = original.copy(name = s.name.trim(), amountMinor = amount, category = s.category, accountId = s.accountId,
             repeat = schedule.repeat, statementDay = schedule.statementDay, daysAfterStatement = schedule.daysAfterStatement,
             windowDays = schedule.windowDays, startsOn = if (moved) schedule.startsOn else original.startsOn,

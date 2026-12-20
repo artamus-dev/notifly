@@ -43,6 +43,13 @@ class BillScheduleTest {
         assertEquals("2027-03-21", bill("2027-03-01", BillRepeat.STATEMENT, statementDay = 30, daysAfter = 21).occurrence(0).toString())
     }
 
+    @Test fun aSixtyDayStatementThreeMonthsBackIsTheFirstDueAndStaysFirstOnceSaved() {
+        // Dec 31 2025 + 60 days is Mar 1 2026.
+        val b = bill("2026-03-01", BillRepeat.STATEMENT, statementDay = 31, daysAfter = 60)
+        assertEquals(listOf("2026-03-01", "2026-04-01", "2026-04-29"), b.dates(3))
+        assertEquals(b.dates(3), b.copy(startsOn = b.occurrence(0)).dates(3))
+    }
+
     @Test fun statementFromAnEarlierMonthCanBeTheFirstDue() {
         // The Feb 25 statement falls due on Mar 18, which is after a Mar 10 start.
         assertEquals(listOf("2026-03-18", "2026-04-15"), bill("2026-03-10", BillRepeat.STATEMENT, statementDay = 25, daysAfter = 21).dates(2))
@@ -53,9 +60,11 @@ class BillScheduleTest {
         var start = day("2027-12-01")
         repeat(70) {
             rules.forEach { repeat ->
-                val b = bill(start.toString(), repeat, statementDay = 31, daysAfter = 45, windowDays = maxWindowDays(repeat))
+                val b = bill(start.toString(), repeat, statementDay = 31, daysAfter = 60, windowDays = maxWindowDays(repeat))
                 b.validate()
                 assertTrue(b.occurrence(0) >= b.startsOn, "$repeat from $start")
+                // Saving stores the first due date as the anchor; that must not move the series.
+                assertEquals(b.dates(12), b.copy(startsOn = b.occurrence(0)).dates(12), "$repeat from $start")
                 (0 until 60).forEach { n ->
                     assertTrue(b.windowStart(b.occurrence(n + 1)) > b.occurrence(n), "$repeat from $start at $n")
                 }

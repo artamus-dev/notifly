@@ -53,9 +53,9 @@ data class Bill(
         BillRepeat.MONTHLY -> startsOn.plus(n, DateTimeUnit.MONTH)
         BillRepeat.YEARLY -> startsOn.plus(n, DateTimeUnit.YEAR)
         BillRepeat.LAST_WEEKDAY, BillRepeat.LAST_BUSINESS_DAY, BillRepeat.STATEMENT -> {
-            // A statement up to two months earlier can still fall due on or after the start.
-            val base = LocalDate(startsOn.year, startsOn.month, 1).minus(2, DateTimeUnit.MONTH)
-            val first = (0..4).first { ruleIn(base.plus(it, DateTimeUnit.MONTH)) >= startsOn }
+            // A statement up to three months earlier can still fall due on or after the start (Dec 31 + 60 days is Mar 1).
+            val base = LocalDate(startsOn.year, startsOn.month, 1).minus(3, DateTimeUnit.MONTH)
+            val first = (0..5).first { ruleIn(base.plus(it, DateTimeUnit.MONTH)) >= startsOn }
             ruleIn(base.plus(first + n, DateTimeUnit.MONTH))
         }
     }
@@ -73,8 +73,9 @@ data class Bill(
     /** The first day of the billing window that ends on [due]; [due] itself for a fixed-date bill. */
     fun windowStart(due: LocalDate): LocalDate = due.minus(windowDays, DateTimeUnit.DAY)
 
-    /** The next [count] due dates from the anchor, for previewing a schedule before saving it. */
-    fun preview(count: Int = 3): List<LocalDate> = if (repeat == BillRepeat.ONCE) listOf(startsOn) else List(count, ::occurrence)
+    /** [count] due dates from occurrence [from], for previewing a schedule before saving it. */
+    fun preview(count: Int = 3, from: Int = 0): List<LocalDate> =
+        if (repeat == BillRepeat.ONCE) listOf(startsOn) else List(count) { occurrence(from + it) }
 
     /** True when [other] has different due dates; amount, name, account and window changes keep the schedule. */
     fun scheduleDiffers(other: Bill) = startsOn != other.startsOn || repeat != other.repeat ||

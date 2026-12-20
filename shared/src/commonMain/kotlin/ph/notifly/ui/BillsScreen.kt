@@ -725,10 +725,10 @@ private fun BillEditorScreenContent(model: BillEditorModel, appLabels: Map<Strin
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), isError = bad.window != null,
                     supportingText = { Text(bad.window ?: "Days before the due date you can pay. Leave empty for a fixed date.") })
             }
-            s.scheduled().getOrNull()?.let { plan ->
+            s.previewDates()?.let { windows ->
                 item {
-                    val dates = plan.preview().joinToString(", ") { billWindowText(plan.windowStart(it), it) }
-                    Text((if (plan.repeat == BillRepeat.ONCE) "Due " else "Next due: ") + dates,
+                    val dates = windows.joinToString(", ") { (start, end) -> billWindowText(start, end) }
+                    Text((if (s.repeat == BillRepeat.ONCE) "Due " else "Next due: ") + dates,
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
