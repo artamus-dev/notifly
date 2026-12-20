@@ -49,6 +49,10 @@ _Avoid_: Balance checkpoint
 **Allowed app**:
 An app the person has chosen to let Notifly read notifications from. Notifications from every other app are ignored.
 
+**Unverified messaging source**:
+An allowed messaging app that relays text from other people. Its displayed sender label does not prove who sent a message, so transactions from it still wait for review.
+_Avoid_: Verified sender
+
 **Capture**:
 A notification from an allowed app, or a shared image, that Notifly read on-device, with what it recognized: a transaction draft, a bill, or nothing.
 

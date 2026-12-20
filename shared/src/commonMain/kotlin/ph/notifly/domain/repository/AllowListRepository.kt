@@ -13,4 +13,6 @@ interface AllowListRepository {
     suspend fun setFinance(packageName: String, finance: Boolean)
     suspend fun setCategory(packageName: String, categoryId: Long?)
     suspend fun incrementCapturedCount(packageName: String)
+    suspend fun blockedSenderLabels(packageName: String): List<String>
+    suspend fun setMessagingSettings(packageName: String, unverifiedSource: Boolean, blockedSenderLabels: List<String>)
 }

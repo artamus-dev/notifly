@@ -56,6 +56,34 @@ class MigrationTest {
         } finally { db.close(); context.deleteDatabase(name) }
     }
 
+    @Test fun upgradeFrom44KeepsAllowedAppsUnmarkedAndAddsEmptySenderBlocks() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-44-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/44.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO allowed_apps(packageName,label,kind,listening,capturedCount,finance) VALUES ('com.test.chat','[TEST] Chat','Messaging',1,4,0)")
+            sqlite.version = 44
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val app = db.allowedAppDao().observeAll().first().single()
+            assertEquals(4, app.capturedCount)
+            assertEquals(false, app.unverifiedMessagingSource)
+            assertTrue(db.allowedAppDao().observeBlockedSenders().first().isEmpty())
+            db.allowedAppDao().setMessagingSettings("com.test.chat", true, listOf(BlockedSenderEntity("com.test.chat", "promo", "Promo")))
+            assertEquals(listOf("Promo"), db.allowedAppDao().blockedSenderLabels("com.test.chat"))
+            assertEquals(true, db.allowedAppDao().observeAll().first().single().unverifiedMessagingSource)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
     @Test fun upgradeFrom42KeepsTransactionsAndAddsPurchaseLinesThatFollowDeletes() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-42-${System.nanoTime()}.db"

@@ -53,6 +53,7 @@ import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import ph.notifly.domain.model.*
+import ph.notifly.ui.theme.Space
 import ph.notifly.ui.theme.accents
 import ph.notifly.ui.theme.tabular
 import kotlin.time.Instant
@@ -288,6 +289,7 @@ private fun BillRow(name: String, amountMinor: Long, due: LocalDate, today: Loca
 @Composable
 private fun DetectedRow(bill: Bill, appLabels: Map<String, String>, hidden: Boolean, model: BillsModel) {
     val source = bill.sourceApp?.let { appLabels[it] ?: it } ?: "Notifly"
+    val unverifiedSource = bill.sourceApp?.let { it in LocalUnverifiedMessagingPackages.current } == true
     var confirmDismiss by remember { mutableStateOf(false) }
     val state = rememberSwipeToDismissBoxState(confirmValueChange = { value ->
         when (value) {
@@ -311,7 +313,10 @@ private fun DetectedRow(bill: Bill, appLabels: Map<String, String>, hidden: Bool
         ListItem(
             onClick = { model.navigate("bill/${bill.id}") },
             leadingContent = { AppIcon(bill.sourceApp, source) },
-            supportingContent = { Text("From $source · Needs review", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary) },
+            supportingContent = { Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                if (unverifiedSource) UnverifiedSourceBadge()
+                Text("From $source · Needs review", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+            } },
             trailingContent = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(money(bill.amountMinor), style = MaterialTheme.typography.titleMedium.tabular(), modifier = hiddenMoneyModifier(hidden))

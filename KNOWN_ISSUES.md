@@ -691,7 +691,7 @@ the dialog and name the failing row and reason.
 - **Area:** capture
 - **Affects:** v0.9.0+, any allow-listed app that delivers messages from other people
 - **Found:** 2026-10-20
-- **Tracking:** none
+- **Tracking:** #206 (mitigation)
 
 **Symptoms:** Someone who can send you an SMS or chat message shaped like a payment
 alert creates a transaction row. It waits in review and never moves the headline
@@ -700,8 +700,10 @@ balance, but it can look like a real payment.
 **Cause:** Capture trusts the sending package (`sbn.packageName`), not the message
 author. SMS and chat apps relay text written by anyone.
 
-**Workaround:** Allow only bank and e-wallet apps. If a bank sends alerts only by SMS,
-treat each SMS-sourced row as unverified until it matches the bank's own app or statement.
+**Workaround:** Prefer bank and e-wallet apps. If a bank sends alerts only by SMS, mark the
+messaging app as an unverified source and block known sender labels to reduce noise. Labels can be
+spoofed, and the filters do not verify the sender; review every resulting transaction and confirm
+it against the bank's own app or statement.
 
 ### KI-018: Year review comparisons reflect recorded history and today's budget
 

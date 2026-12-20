@@ -121,6 +121,7 @@ fun AllowedAppEntity.toDomain() = AllowedApp(
     capturedCount = capturedCount,
     finance = finance,
     categoryId = categoryId,
+    unverifiedMessagingSource = unverifiedMessagingSource,
 )
 
 fun AllowedApp.toEntity() = AllowedAppEntity(
@@ -131,4 +132,5 @@ fun AllowedApp.toEntity() = AllowedAppEntity(
     capturedCount = capturedCount,
     finance = finance,
     categoryId = categoryId,
+    unverifiedMessagingSource = unverifiedMessagingSource,
 )

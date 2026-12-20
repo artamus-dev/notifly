@@ -2311,6 +2311,21 @@ class AllowListModel(private val repository: AllowListRepository, private val ca
         }
     }
     fun AllowedApp.isChecked() = if (this@AllowListModel.finance) finance else listening
+    fun setMessagingSettings(packageName: String, unverifiedSource: Boolean, blockedSenderLabels: List<String>, onResult: (String?) -> Unit = {}) = work {
+        try {
+            val app = requireNotNull(repository.observeAll().first().find { it.packageName == packageName }) { "App is no longer available." }
+            require(app.listening) { "Enable capture for this app before changing its messaging safeguards." }
+            val labels = blockedSenderLabels.map(String::trim).filter(String::isNotBlank)
+            require(labels.all { it.length <= MAX_BLOCKED_SENDER_LABEL_LENGTH }) { "Sender labels must be 128 characters or fewer." }
+            repository.setMessagingSettings(packageName, unverifiedSource, labels)
+            onResult(null)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            onResult(if (e is IllegalArgumentException) e.message ?: "Check the sender labels."
+                else "Couldn't save messaging safeguards. Try again.")
+            throw e
+        }
+    }
     fun toggle(app: AllowedApp) = work {
         val known = catalog.observe().value.find { it.packageName == app.packageName }?.takeIf { it.finance }
         if (finance) {

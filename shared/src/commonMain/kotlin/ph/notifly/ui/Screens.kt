@@ -157,6 +157,20 @@ private val WideButton = Modifier.fillMaxWidth().heightIn(min = 56.dp)
 
 /** Rows narrower than this stack the amount under the title so the title keeps its width. */
 internal val TransactionRowStackWidth = 420.dp
+internal val LocalUnverifiedMessagingPackages = staticCompositionLocalOf<Set<String>> { emptySet() }
+
+@Composable
+internal fun UnverifiedSourceBadge(modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        shape = MaterialTheme.shapes.small,
+    ) {
+        Text("Unverified source", style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(horizontal = Space.sm, vertical = Space.xs))
+    }
+}
 
 /**
  * Displays a transaction; [selectionMode] routes taps to [onToggleSelection] and hides confirmation.
@@ -196,6 +210,7 @@ fun TransactionRow(
         TransactionStatus.CONFIRMED -> "Confirmed"
     }
     val sourceApp = transaction.sourceApp?.let { appLabels[it] ?: it }
+    val unverifiedSource = needsReview && transaction.sourceApp?.let { it in LocalUnverifiedMessagingPackages.current } == true
     val occurredOn = transaction.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault()).date
     // Manual rows show the app's mark; others show the account, so only a transfer's destination needs naming in text.
     val manual = transaction.sourceApp == null
@@ -211,6 +226,7 @@ fun TransactionRow(
         transaction.category.takeIf { it.isNotBlank() && transaction.toAccountId == null },
         shortDate(occurredOn),
         statusLabel,
+        "Unverified source".takeIf { unverifiedSource },
         reviewIssue,
     ).joinToString(", ")
     val leading: @Composable () -> Unit = {
@@ -233,6 +249,7 @@ fun TransactionRow(
     val supporting: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
             val tertiary = MaterialTheme.colorScheme.tertiary
+            if (unverifiedSource) UnverifiedSourceBadge(Modifier.clearAndSetSemantics {})
             Text(buildAnnotatedString {
                 append(supportingText)
                 if (needsReview) {
@@ -2420,6 +2437,8 @@ internal fun <T> List<T>.mergeSameProject(uniqueId: (T) -> String, nameAndLicens
 fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
     val s by model.state.collectAsState()
     var categoryApp by rememberSaveable { mutableStateOf<String?>(null) }
+    var messagingAppPackage by rememberSaveable { mutableStateOf<String?>(null) }
+    val messagingApp = s.apps.find { it.packageName == messagingAppPackage && it.listening }
     val selectedApp = s.apps.find { it.packageName == categoryApp && it.listening && !it.finance && it.packageName !in s.accountApps }
     if (selectedApp != null) {
         val mapped = s.categories.find { it.id == selectedApp.categoryId }
@@ -2448,6 +2467,7 @@ fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
             }, enabled = !saving) { Text("Save") } },
             dismissButton = { TextButton(onClick = { categoryApp = null }, enabled = !saving) { Text("Cancel") } })
     }
+    messagingApp?.let { app -> MessagingSafetyDialog(app, model) { messagingAppPackage = null } }
     val searchField = rememberTextFieldState(s.query)
     val searchBar = rememberSearchBarState()
     val scope = rememberCoroutineScope()
@@ -2519,6 +2539,12 @@ fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
                             Text(s.categories.find { it.id == app.categoryId }?.name ?: "Category", maxLines = 1)
                         }
                     }
+                    if (app.listening) IconTooltip("Messaging safeguards for ${app.label}") {
+                        IconButton(onClick = { messagingAppPackage = app.packageName },
+                            modifier = Modifier.semantics { contentDescription = "Messaging safeguards for ${app.label}" }) {
+                            Icon(painterResource(Res.drawable.symbol_settings), contentDescription = null)
+                        }
+                    }
                     Switch(checked, onCheckedChange = if (canMap) { { model.toggle(app); Unit } } else null,
                         modifier = if (canMap) Modifier.semantics { contentDescription = "Capture ${app.label}" } else Modifier)
                 } },
@@ -2541,6 +2567,73 @@ fun AllowListScreen(model: AllowListModel, onFinish: (() -> Unit)? = null) {
     }, content = picker)
     else picker(Modifier.fillMaxSize().imePadding())
 
+}
+
+@Composable
+private fun MessagingSafetyDialog(app: AllowedApp, model: AllowListModel, onDismiss: () -> Unit) {
+    var markUnverified by rememberSaveable(app.packageName) { mutableStateOf(app.unverifiedMessagingSource) }
+    var blockedLabels by rememberSaveable(app.packageName) { mutableStateOf(app.blockedSenderLabels) }
+    var senderInput by rememberSaveable(app.packageName) { mutableStateOf("") }
+    var error by rememberSaveable(app.packageName) { mutableStateOf<String?>(null) }
+    var saving by remember(app.packageName) { mutableStateOf(false) }
+    val label = senderInput.trim()
+    val tooLong = label.length > MAX_BLOCKED_SENDER_LABEL_LENGTH
+    val duplicate = label.isNotEmpty() && blockedLabels.any { normalizeSenderLabel(it) == normalizeSenderLabel(label) }
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text("Messaging safeguards for ${app.label}") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Mark review items as unverified", style = MaterialTheme.typography.titleSmall)
+                        Text("A displayed sender name does not prove who sent the message.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(markUnverified, onCheckedChange = { markUnverified = it }, enabled = !saving,
+                        modifier = Modifier.semantics { contentDescription = "Mark ${app.label} review items as unverified" })
+                }
+                Text("Block sender labels", style = MaterialTheme.typography.titleSmall)
+                Text("Labels come from Android message metadata. Matching ignores case and outer spaces. A notification is ignored if any included message matches; notifications without sender metadata are not filtered.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (blockedLabels.isEmpty()) Text("No senders blocked", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                blockedLabels.forEach { blocked ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(blocked, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        IconButton(onClick = { blockedLabels = blockedLabels - blocked }, enabled = !saving,
+                            modifier = Modifier.semantics { contentDescription = "Remove blocked sender $blocked" }) {
+                            Icon(painterResource(Res.drawable.symbol_clear), contentDescription = null)
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    OutlinedTextField(senderInput, { value ->
+                        senderInput = value
+                        error = null
+                    }, label = { Text("Sender label") }, singleLine = true, enabled = !saving, isError = tooLong,
+                        supportingText = if (tooLong) { { Text("Use $MAX_BLOCKED_SENDER_LABEL_LENGTH characters or fewer.") } } else null,
+                        modifier = Modifier.weight(1f))
+                    TextButton(onClick = {
+                        blockedLabels = blockedLabels + label
+                        senderInput = ""
+                        error = null
+                    }, enabled = !saving && label.isNotEmpty() && !duplicate && !tooLong) { Text("Block") }
+                }
+                error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = { TextButton(onClick = {
+            saving = true
+            val pending = if (label.isNotEmpty() && !duplicate && !tooLong) blockedLabels + label else blockedLabels
+            model.setMessagingSettings(app.packageName, markUnverified, pending) { message ->
+                saving = false
+                error = message
+                if (message == null) onDismiss()
+            }
+        }, enabled = !saving && !tooLong) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("Cancel") } },
+    )
 }
 
 /** Steps 1–3 of first run; step 4 is the app picker on `choose-apps`. Actions stay pinned below the scrolling copy. */

@@ -8,4 +8,6 @@ data class AllowedApp(
     val capturedCount: Int = 0,
     val finance: Boolean = false,
     val categoryId: Long? = null,
+    val unverifiedMessagingSource: Boolean = false,
+    val blockedSenderLabels: List<String> = emptyList(),
 )

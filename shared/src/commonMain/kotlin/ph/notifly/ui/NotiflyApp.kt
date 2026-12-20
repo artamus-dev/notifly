@@ -228,6 +228,7 @@ fun NotiflyApp(
     val templates = if (demo) demoTemplates else realTemplates
     val allowed by apps.observeAll().collectAsState(emptyList())
     val appLabels = remember(allowed) { allowed.associate { it.packageName to it.label } }
+    val unverifiedMessagingPackages = remember(allowed) { allowed.filter { it.unverifiedMessagingSource }.map { it.packageName }.toSet() }
     val categoryChoices by preferences.categoryChoices.collectAsState(emptyMap())
     val session = viewModel { AppSessionModel() }
     val appearance by preferences.appearance.collectAsState(session.appearance)
@@ -301,7 +302,9 @@ fun NotiflyApp(
     // No default-palette frame while the persisted theme or security state is still loading.
     val loadedAppearance = appearance ?: return
     if (onboarded == null || pinState == null) return
-    CompositionLocalProvider(LocalCategoryChoices provides (if (demo) emptyMap() else categoryChoices), LocalAppSnackbar provides snackbar, LocalSystemBarsDark provides { barsDarkOverride = it }) {
+    CompositionLocalProvider(LocalCategoryChoices provides (if (demo) emptyMap() else categoryChoices),
+        LocalUnverifiedMessagingPackages provides unverifiedMessagingPackages,
+        LocalAppSnackbar provides snackbar, LocalSystemBarsDark provides { barsDarkOverride = it }) {
     NotiflyTheme(loadedAppearance.palette, loadedAppearance.themeMode, { dark -> onDarkChanged(barsDarkOverride ?: dark) }) {
         SideEffect { onReady() }
         val adaptiveType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
