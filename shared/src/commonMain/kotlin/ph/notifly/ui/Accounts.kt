@@ -83,11 +83,11 @@ internal fun homeAccountOrder(accounts: List<AccountBalance>, ids: List<Long>): 
 }
 
 /** Whether [row] moves [account]'s estimate: confirmed PHP rows after the account's set balance. */
-private fun countsToward(row: Transaction, account: Account) =
+internal fun countsToward(row: Transaction, account: Account) =
     row.status == TransactionStatus.CONFIRMED && row.currency == "PHP" && row.occurredAt > account.balanceAsOf
 
 /** Change to the displayed figure, which is debt for cards: money in lowers it. */
-private fun Account.balanceDelta(movement: Long) = if (type == AccountType.CARD) -movement else movement
+internal fun Account.balanceDelta(movement: Long) = if (type == AccountType.CARD) -movement else movement
 
 fun accountBalances(accounts: List<Account>, rows: List<Transaction>): List<AccountBalance> {
     val byId = accounts.withIndex().groupBy { it.value.id }

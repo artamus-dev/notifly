@@ -181,6 +181,8 @@ data class InsightsState(
     val accounts: List<AccountBalance> = emptyList(),
     /** Spending by tag over [selected]'s dates. */
     val tagSpending: List<TagSpend> = emptyList(),
+    /** Month-end net positions with their coverage; null until computed. */
+    val netPosition: NetPositionTrend? = null,
     /** True until the first real emission so the placeholder frame never shows figures. */
     val hideAmounts: Boolean = true,
     val loaded: Boolean = false,
@@ -346,6 +348,12 @@ class InsightsModel(repository: TransactionRepository, private val preferences: 
                     computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
     private val disbursements = disbursementIds(debts)
     private val requested = MutableStateFlow<InsightRange>(InsightRange.CalendarMonth)
+    private val debtData = if (debts == null) flowOf(emptyList<Debt>() to emptyList<DebtPayment>())
+        else combine(debts.observeDebts(), debts.observePayments(), ::Pair)
+    private val netPosition = combine(repository.observeAll(), ledger.observeAccounts(), debtData,
+        combine(repository.observePurchaseShares(), repository.observePurchaseRefunds(), ::Pair), localToday()) { rows, accounts, (list, links), (shares, refunds), today ->
+        netPositionTrend(accounts, rows, list, links, today, TimeZone.currentSystemDefault(), shares, refunds)
+    }
     val state = combine(combine(combine(repository.observePersonalSpending(debts), repository.observeAll(), ::Pair), ledger.observeAccounts(), disbursements, ::Triple), requested,
         ledger.observeFinancialConfiguration().combine(preferences.hideAmounts, ::Pair),
         combine(ledger.observeCategories(), ledger.observeBudgetGroups(), repository.observeTags().combine(repository.observeTransactionTags(), ::Pair), ::Triple),
@@ -386,7 +394,7 @@ class InsightsModel(repository: TransactionRepository, private val preferences: 
             accounts = accountBalances(accounts, grossRows), hideAmounts = hide, loaded = true,
             tagSpending = selected?.let { tagSpending(counted, tagging.first, tagging.second, it.start, it.end, zone) }.orEmpty(),
         )
-    }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), InsightsState())
+    }.combine(netPosition) { s, net -> s.copy(netPosition = net) }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), InsightsState())
     fun select(range: InsightRange) { requested.value = range }
     fun days(value: Int) = select(InsightRange.Rolling(value))
 }

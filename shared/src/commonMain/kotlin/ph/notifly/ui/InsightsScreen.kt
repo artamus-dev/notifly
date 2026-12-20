@@ -210,6 +210,7 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
         if (w.current.income > 0L || w.current.spent > 0L) item(span = full) {
             IncomeExpenseFlowCard(w, span, hidden)
         }
+        s.netPosition?.takeIf { it.items.isNotEmpty() }?.let { net -> item(span = full) { NetPositionCard(net, hidden, grow) } }
         if (s.accounts.isNotEmpty()) item { AccountsCard(s.accounts, hidden) }
         if (s.years.isNotEmpty()) item(span = full) { YearCard(s.years, s.yearConfirmed, today) { model.navigate("year/$it") } }
 
