@@ -31,6 +31,13 @@ _Avoid_: Favorite account
 **Locked funds**:
 Savings in a financial account the person doesn't plan to touch. Shown on Home, but left out of the headline balance and accounts total.
 
+**Net position**:
+What the person's tracked financial accounts and debts add up to on a date: account balances and money owed to them, less card debt and other debts they owe. Locked funds count. A debt billed to a credit card counts once, inside that card. It never claims to be everything the person owns.
+_Avoid_: Net worth
+
+**Coverage**:
+Which financial accounts and debts a net position on a date can vouch for. An account is covered from its balance checkpoint, or from its first confirmed transaction when it has none; a debt is covered from when it was added. A date with any item not yet covered is partial.
+
 **Archived account**:
 A financial account the person has stopped using. Its history and balance stay unchanged, but new transactions and captures no longer go to it. Archiving can be undone.
 _Avoid_: Deleted account, closed account

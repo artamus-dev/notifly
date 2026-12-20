@@ -59,6 +59,28 @@ records are local, included in encrypted backups, and checked against the restor
 ledger before they can define another comparison period. They do not contain raw
 notification text or images. See [ADR 0009](adr/0009-local-reconciliation-evidence.md).
 
+## Net position over time
+
+Stats shows a **Net position** card: what every tracked account and debt adds up
+to at each of the last 12 month-ends and today. Bank and wallet balances, locked
+funds and archived accounts included, count as they are; card debt is subtracted.
+For a debt, what is left to pay is subtracted when you owe it and added when it is
+owed to you. A paid-off debt counts as nothing from the day it closed. An
+installment billed to a card is left out, because the card's debt already holds
+the purchase. Only confirmed PHP transactions count, so the today point matches
+the account tiles, but it can differ from the Home balance, which leaves out locked
+funds and debts.
+
+Each account counts from its recorded balance, or from its first confirmed
+transaction when it has none; a debt counts from when it was added. A date with
+anything not tracked yet says how many items it covers, and the line is dashed
+where fewer were tracked than today. The change figure compares only items
+tracked on both dates, so setting a balance on another account never reads as
+growth. Nothing is stored: editing an old transaction or adjusting a balance
+redraws the past from the ledger. An adjustment shows as a step on its date, and
+setting a new balance moves that account's start forward. Open an account to see
+its own balance at the same month-ends.
+
 ## Closing an account
 
 Archive an account you no longer use. Do not delete it. Archiving keeps every transaction, the
