@@ -197,6 +197,13 @@ _Avoid_: Goal payment, due set-aside
 A payment the person expects to make by a date: a bill occurrence, a debt installment, or a credit card's due. A card's due is its card statement's amount still due; a card with no current card statement shows what it owes now, which is never overdue. Each payment is counted once, where the money actually leaves; a bill charged to a credit card, or an installment billed to one, is paid through that card's due. It moves no money; only the transaction that pays it does.
 _Avoid_: Bill (for all three), obligation
 
+**Due reminder**:
+A notification that a due payment's date is near. It is posted once when the due date enters the person's reminder lead time, and once more on the due date itself when the first one came earlier. Reminders due sooner take precedence.
+
+**Snooze**:
+Asking for a due reminder to come back later: in an hour, or at tomorrow's reminder time when the payment is not due today. A snooze never marks a payment paid and lapses when the payment is paid, edited, deleted or overdue.
+_Avoid_: Dismiss, postpone (for the payment itself)
+
 **Installment plan**:
 A debt with a fixed payment schedule. When it is billed to a credit card, each installment counts on that card's bill by its date, and paying the card pays it.
 

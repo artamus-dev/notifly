@@ -212,6 +212,8 @@
         </receiver>
         <!-- Goal reminder actions; only this app's immutable PendingIntents reach it. -->
         <receiver android:name=".service.GoalReminderReceiver" android:exported="false" />
+        <!-- Due reminder snooze actions; only this app's immutable PendingIntents reach it. -->
+        <receiver android:name=".service.DueSnoozeReceiver" android:exported="false" />
         <!-- Fires the 9:00 bill reminder check; reboot and clock changes re-arm its alarm. -->
         <receiver android:name=".service.BillReminderReceiver" android:exported="false">
             <intent-filter>
