@@ -85,6 +85,8 @@ fun simulatePayoff(eligible: List<DebtStatus>, today: LocalDate, extraMonthlyMin
     val schedules = eligible.associate { it.debt.id to it.remainingInstallments() }
     val left = schedules.mapValues { (_, dues) -> dues.fold(0L) { sum, due -> addOrNull(sum, due.amountMinor) ?: Long.MAX_VALUE } }.toMutableMap()
     val paidOffIn = mutableMapOf<Long, LocalDate>()
+    // Schedules are in date order, so each month reads on from where the last one stopped.
+    val next = schedules.keys.associateWith { 0 }.toMutableMap()
     val start = LocalDate(today.year, today.month, 1)
     var month = 0
     while (left.values.any { it > 0 } && month < MAX_PAYOFF_MONTHS) {
@@ -92,8 +94,10 @@ fun simulatePayoff(eligible: List<DebtStatus>, today: LocalDate, extraMonthlyMin
         val until = from.plus(1, DateTimeUnit.MONTH)
         var pool = if (order == null) 0L else extraMonthlyMinor
         for ((id, dues) in schedules) {
-            val scheduled = dues.filter { it.dueOn < until && (month == 0 || it.dueOn >= from) }
-                .fold(0L) { sum, due -> addOrNull(sum, due.amountMinor) ?: Long.MAX_VALUE }
+            var scheduled = 0L
+            var i = next.getValue(id)
+            while (i < dues.size && dues[i].dueOn < until) scheduled = addOrNull(scheduled, dues[i++].amountMinor) ?: Long.MAX_VALUE
+            next[id] = i
             val pay = minOf(scheduled, left.getValue(id))
             left[id] = left.getValue(id) - pay
             if (order != null) pool = addOrNull(pool, scheduled - pay) ?: Long.MAX_VALUE
