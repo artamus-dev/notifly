@@ -136,6 +136,8 @@ data class LedgerState(val rows: List<Transaction> = emptyList(), val net: Long 
     /** Net of locked accounts; not part of [net]. */
     val locked: Long = 0L,
     val lockedAccounts: Int = 0,
+    /** Net balance per non-peso currency (sorted by code), shown beside the headline and never added to [net]. */
+    val otherCurrencies: List<Pair<String, Long>> = emptyList(),
     /** Per card account ID: installments billed to it that no statement has asked for yet. */
     val unbilled: Map<Long, Long> = emptyMap(),
     val statements: List<CardStatement> = emptyList(),
@@ -179,6 +181,10 @@ data class InsightsState(
     val parentIds: Map<String, Long> = emptyMap(),
     val incomeParentIds: Map<String, Long> = emptyMap(),
     val accounts: List<AccountBalance> = emptyList(),
+    /** The one currency every figure here is in; budgets, pay period and year review are peso-only. */
+    val currency: String = Currencies.DEFAULT,
+    /** Non-peso currencies with confirmed rows; the currency selector shows only when this is not empty. */
+    val otherCurrencies: List<String> = emptyList(),
     /** Spending by tag over [selected]'s dates. */
     val tagSpending: List<TagSpend> = emptyList(),
     /** Month-end net positions with their coverage; null until computed. */
@@ -226,7 +232,8 @@ class HomeModel(
         preferences.hideAmounts, preferences.homeAccountOrder) { rows, accounts, drafts, hide, order ->
         val balances = homeAccountOrder(accountBalances(accounts, rows), order)
         LedgerState(rows, balances.countedNet(), balances, drafts.size, hide, loaded = true,
-            locked = balances.lockedNet(), lockedAccounts = balances.count { it.account.excludedFromBalance })
+            locked = balances.lockedNet(), lockedAccounts = balances.pesoOnly().count { it.account.excludedFromBalance },
+            otherCurrencies = balances.otherCurrencyNet())
     }.flowOn(computeDispatcher)
     val state = combine(savedState, pendingOrder) { saved, pending ->
         if (pending == null) saved else saved.copy(accounts = homeAccountOrder(saved.accounts, pending))
@@ -352,18 +359,25 @@ class InsightsModel(repository: TransactionRepository, private val preferences: 
         else combine(debts.observeDebts(), debts.observePayments(), ::Pair)
     private val netPosition = combine(repository.observeAll(), ledger.observeAccounts(), debtData,
         combine(repository.observePurchaseShares(), repository.observePurchaseRefunds(), ::Pair), localToday()) { rows, accounts, (list, links), (shares, refunds), today ->
-        netPositionTrend(accounts, rows, list, links, today, TimeZone.currentSystemDefault(), shares, refunds)
+        // Net position adds balances across accounts, so it counts peso accounts and rows only.
+        netPositionTrend(accounts.filter { it.currency == Currencies.DEFAULT }, rows.inCurrency(), list, links, today, TimeZone.currentSystemDefault(), shares, refunds)
     }
-    val state = combine(combine(combine(repository.observePersonalSpending(debts), repository.observeAll(), ::Pair), ledger.observeAccounts(), disbursements, ::Triple), requested,
+    private val requestedCurrency = MutableStateFlow(Currencies.DEFAULT)
+    val state = combine(combine(combine(repository.observePersonalSpending(debts), repository.observeAll(), ::Pair), ledger.observeAccounts(), disbursements, ::Triple), requested.combine(requestedCurrency, ::Pair),
         ledger.observeFinancialConfiguration().combine(preferences.hideAmounts, ::Pair),
         combine(ledger.observeCategories(), ledger.observeBudgetGroups(), repository.observeTags().combine(repository.observeTransactionTags(), ::Pair), ::Triple),
-        localToday().combine(preferences.paySchedule, ::Pair)) { (rowPair, accounts, excluded), request, (config, hide), (categories, groups, tagging), (today, schedule) ->
-        val (rows, grossRows) = rowPair
+        localToday().combine(preferences.paySchedule, ::Pair)) { (rowPair, accounts, excluded), (request, wantedCurrency), (config, hide), (categories, groups, tagging), (today, schedule) ->
+        val (allRows, grossRows) = rowPair
+        val otherCurrencies = grossRows.filter { it.status == TransactionStatus.CONFIRMED && it.currency != Currencies.DEFAULT }
+            .map { it.currency }.distinct().sorted()
+        val currency = wantedCurrency.takeIf { it in otherCurrencies } ?: Currencies.DEFAULT
+        val rows = allRows.inCurrency(currency)
         val tree = categoryTree(categories)
         val parentOf = tree.parentOf
         val zone = TimeZone.currentSystemDefault()
         val counted = rows.filter { it.id !in excluded }
         val progress = budgetProgress(counted, categories, groups, config, schedule, today, zone)
+        val pesoView = currency == Currencies.DEFAULT
         val namesById = categories.associate { it.id to it.name }
         val categoryStandings = progress.categories.mapNotNull { (id, standing) -> namesById[id]?.let { it to standing } }
         val groupBudgets = groups.mapNotNull { g ->
@@ -385,17 +399,19 @@ class InsightsModel(repository: TransactionRepository, private val preferences: 
             range = range, selected = selected, windows = INSIGHT_WINDOWS.map { windowInsights(counted, today, it, zone, parentOf, tree.incomeParentOf) },
             payPeriod = payPeriod, hasPaySchedule = schedule != null, years = years,
             yearConfirmed = years.firstOrNull()?.let { yearInsights(counted, it, today, zone, parentOf).confirmed } ?: 0,
-            month = progress.spend, budget = progress.cap?.effectiveMinor,
+            month = progress.spend.takeIf { pesoView }, budget = progress.cap?.effectiveMinor,
             pending = rows.count { it.status == TransactionStatus.NEEDS_REVIEW },
             categoryBudgets = categoryStandings.associate { (name, s) -> name to s.effectiveMinor }, groupBudgets = groupBudgets,
             budgetCadence = progress.cadence, budgetPeriod = progress.period, capCarry = progress.cap?.carryMinor ?: 0L,
             categoryCarry = categoryStandings.filter { (_, s) -> s.carryMinor != 0L }.associate { (name, s) -> name to s.carryMinor },
             parentIds = tree.parentIds, incomeParentIds = tree.incomeParentIds,
-            accounts = accountBalances(accounts, grossRows), hideAmounts = hide, loaded = true,
+            accounts = accountBalances(accounts, grossRows).filter { it.account.currency == currency },
+            currency = currency, otherCurrencies = otherCurrencies, hideAmounts = hide, loaded = true,
             tagSpending = selected?.let { tagSpending(counted, tagging.first, tagging.second, it.start, it.end, zone) }.orEmpty(),
         )
     }.combine(netPosition) { s, net -> s.copy(netPosition = net) }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), InsightsState())
     fun select(range: InsightRange) { requested.value = range }
+    fun selectCurrency(code: String) { requestedCurrency.value = code }
     fun days(value: Int) = select(InsightRange.Rolling(value))
 }
 
@@ -422,7 +438,7 @@ class YearModel(repository: TransactionRepository, preferences: AppPreferences, 
         val (goalList, goalEntries) = goalPair
         val zone = TimeZone.currentSystemDefault()
         val excluded = debt.first.mapNotNull { it.disbursementTransactionId }.toSet()
-        val cashRows = rows.filter { it.id !in excluded }
+        val cashRows = rows.inCurrency().filter { it.id !in excluded }
         val monthlyCap = config.monthlyCapMinor?.let { cap ->
             if (config.period.cadence == BudgetCadence.MONTHLY) cap
             else runCatching { convertLimit(cap, config.period.schedule(paySchedule).periodsInFourYears(), 48) }.getOrNull()
@@ -430,7 +446,7 @@ class YearModel(repository: TransactionRepository, preferences: AppPreferences, 
         val insights = yearInsights(cashRows, year, today, zone, categoryTree(categories).parentOf)
         YearState(insights, hide, loaded = true, progress = yearProgress(cashRows, insights, today, zone,
             monthlyCap, debtStatuses(debt.first, debt.second, grossRows, today, shares, refunds), goalList, goalEntries,
-            shares, refunds, grossRows))
+            shares, refunds, grossRows.inCurrency()))
     }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), YearState())
 }
 
@@ -444,6 +460,7 @@ data class CategoryBreakdownState(
     /** The parent's own share first, then each sub, as [CategorySpend] named for display. */
     val shares: List<CategorySpend> = emptyList(),
     val total: Long = 0L,
+    val currency: String = Currencies.DEFAULT,
     val hideAmounts: Boolean = true,
     val loaded: Boolean = false,
 )
@@ -451,7 +468,7 @@ data class CategoryBreakdownState(
 /** Splits one parent category's total across itself and its sub-categories over a window that starts as the one Insights showed. */
 class CategoryBreakdownModel(repository: TransactionRepository, preferences: AppPreferences, ledger: LedgerRepository,
                              debts: DebtRepository?, private val categoryId: Long, start: LocalDate?, end: LocalDate?,
-                             previousStart: LocalDate? = null,
+                             previousStart: LocalDate? = null, private val currency: String = Currencies.DEFAULT,
                              computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
     private val disbursements = disbursementIds(debts)
     private val window = MutableStateFlow(if (start != null && end != null) Triple(start, end, previousStart) else null)
@@ -462,11 +479,11 @@ class CategoryBreakdownModel(repository: TransactionRepository, preferences: App
         val subs = categoryTree(categories).subsOf[parent.id].orEmpty()
         val zone = TimeZone.currentSystemDefault()
         val income = parent.type == TransactionType.INCOME
-        val shares = subcategoryBreakdown(rows.filter { it.id !in excluded }, parent.name, subs, from, to, zone, income,
+        val shares = subcategoryBreakdown(rows.filter { it.id !in excluded && it.currency == currency }, parent.name, subs, from, to, zone, income,
             prev ?: from.minus(from.daysUntil(to) + 1, DateTimeUnit.DAY))
         CategoryBreakdownState(parent.name, income, from, to, today, prev,
             shares.map { if (it.category == parent.name) it.copy(category = "${parent.name} (unassigned)") else it },
-            shares.sumOf { it.spent }, hide, loaded = true)
+            shares.sumOf { it.spent }, currency, hide, loaded = true)
     }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CategoryBreakdownState())
     fun days(value: Int) {
         val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
@@ -2011,7 +2028,7 @@ data class DebtReplacement(val moving: List<Transaction>, val alreadyLinked: Lis
 
 internal fun debtReplacement(bill: Bill, payments: List<BillPayment>, transactions: List<Transaction>, target: DebtStatus,
     links: List<DebtPayment>, debts: List<Debt>): DebtReplacement {
-    val byId = transactions.associateBy { it.id }
+    val byId = transactions.inCurrency().associateBy { it.id }
     val candidates = payments.filter { it.billId == bill.id }.mapNotNull { it.transactionId }.distinct().mapNotNull { byId[it] }
     val linkedTo = links.associate { it.transactionId to it.debtId }
     val debtById = debts.associateBy { it.id }
@@ -2315,7 +2332,7 @@ class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepositor
                     categoryRecords.map { it.name } to accounts
                 }.collect { (categories, accounts) ->
                     mutableState.value = state.value.copy(categories = categories, categoryIds = categoryRecords.associate { it.name to it.id },
-                        categoryParents = categoryRecords.mapNotNull { c -> categoryRecords.find { it.id == c.parentId }?.let { c.name to it.name } }.toMap(), accounts = accounts.filter { !it.archived || it.id == state.value.accountId })
+                        categoryParents = categoryRecords.mapNotNull { c -> categoryRecords.find { it.id == c.parentId }?.let { c.name to it.name } }.toMap(), accounts = accounts.filter { it.currency == Currencies.DEFAULT && (!it.archived || it.id == state.value.accountId) })
                     emit(Unit)
                 }
             }.guarded().collect()

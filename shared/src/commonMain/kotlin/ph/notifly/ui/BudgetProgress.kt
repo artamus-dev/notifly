@@ -12,6 +12,7 @@ import ph.notifly.domain.model.Rollover
 import ph.notifly.domain.model.RolloverPolicy
 import ph.notifly.domain.model.TransactionType
 import ph.notifly.domain.model.carryInto
+import ph.notifly.domain.model.inCurrency
 import ph.notifly.domain.model.frozen
 import ph.notifly.domain.model.Transaction
 import ph.notifly.domain.model.periodOn
@@ -52,7 +53,7 @@ private class DailySpend(totals: Map<Long, Long>) {
 
 private val NO_SPEND = DailySpend(emptyMap())
 
-/** Callers pass [rows] without debt disbursements. Only confirmed rows count; transfer fees count as spending. */
+/** Callers pass [rows] without debt disbursements. Only confirmed peso rows count; transfer fees count as spending. */
 fun budgetProgress(
     rows: List<Transaction>,
     categories: List<Category>,
@@ -63,10 +64,11 @@ fun budgetProgress(
     zone: TimeZone,
     carryCutoff: LocalDate? = null,
 ): BudgetProgress {
+    val pesos = rows.inCurrency()
     val schedule = config.period.schedule(paySchedule)
     val period = schedule.periodOn(today)
     val parentOf = categoryTree(categories).parentOf
-    val spend = periodInsights(rows, period.start, period.next, today, zone, parentOf)
+    val spend = periodInsights(pesos, period.start, period.next, today, zone, parentOf)
     // A period change freezes only old periods ended by the new period's start; later ones are counted in the new period.
     val cut = minOf(period.start, carryCutoff ?: period.start)
 
@@ -79,7 +81,7 @@ fun budgetProgress(
     var total = NO_SPEND
     var byName = emptyMap<String, DailySpend>()
     if (earliest != null) {
-        val dated = rows.confirmedByDate(zone).filter { (date, t) -> t.type == TransactionType.EXPENSE && date >= earliest && date < cut }
+        val dated = pesos.confirmedByDate(zone).filter { (date, t) -> t.type == TransactionType.EXPENSE && date >= earliest && date < cut }
         fun series(entries: List<Pair<LocalDate, Transaction>>) =
             DailySpend(entries.groupBy({ it.first.toEpochDays() }, { it.second.amountMinor }).mapValues { it.value.sum() })
         total = series(dated)

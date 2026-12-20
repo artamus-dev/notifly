@@ -391,7 +391,7 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         }
     }
     override fun observeConfirmedNetMinor() = rows.map { list ->
-        list.filter { it.status == TransactionStatus.CONFIRMED }.sumOf {
+        list.filter { it.status == TransactionStatus.CONFIRMED && it.currency == "PHP" }.sumOf {
             when (it.type) { TransactionType.INCOME -> it.amountMinor; TransactionType.EXPENSE -> -it.amountMinor; TransactionType.TRANSFER -> -it.feeMinor }
         }
     }

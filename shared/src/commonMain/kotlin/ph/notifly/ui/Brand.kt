@@ -105,13 +105,15 @@ internal fun BrandFooter(modifier: Modifier = Modifier) {
 internal fun brandCardColors() = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
 
 /** Amount with a separately styled centavo span. Keep small digits fully opaque for contrast. */
-internal fun splitMoney(minor: Long, cents: Color) = splitMoney(money(minor), cents)
+internal fun splitMoney(minor: Long, cents: Color, currency: String = "PHP") = splitMoney(money(minor, currency), cents)
 
 /** Styles everything from the last '.' of already formatted [text], preserving text contrast. */
 internal fun splitMoney(text: String, cents: Color) = buildAnnotatedString {
     val dot = text.lastIndexOf('.')
-    append(text.substring(0, dot))
-    withStyle(SpanStyle(color = cents.copy(alpha = 1f))) { append(text.substring(dot)) }
+    if (dot < 0) append(text) else {
+        append(text.substring(0, dot))
+        withStyle(SpanStyle(color = cents.copy(alpha = 1f))) { append(text.substring(dot)) }
+    }
 }
 
 /** M3 emphasized-decelerate: fast start that settles gently. */
@@ -126,6 +128,7 @@ internal val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 internal fun CountUpMoney(
     minor: Long, key: String, ready: Boolean, hidden: Boolean, cents: Color, style: TextStyle, modifier: Modifier = Modifier,
     prefix: String = "", color: Color = Color.Unspecified, maxLines: Int = Int.MAX_VALUE, autoSize: TextAutoSize? = null, minLines: Int = 1,
+    currency: String = "PHP",
 ) {
     val scale = remember(key) { Animatable(1f) }
     val held = LocalEntranceHeld.current
@@ -136,11 +139,11 @@ internal fun CountUpMoney(
             scale.animateTo(1f, tween(180, easing = EmphasizedDecelerate))
         }
     }
-    Text(AnnotatedString(prefix) + splitMoney(minor, cents), color = color, style = style.tabular(),
+    Text(AnnotatedString(prefix) + splitMoney(minor, cents, currency), color = color, style = style.tabular(),
         maxLines = maxLines, minLines = minLines, autoSize = autoSize,
         modifier = modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value }
-            .then(hiddenMoneyModifier(hidden)).semantics { contentDescription = if (hidden) "Amount hidden" else prefix + money(minor) })
+            .then(hiddenMoneyModifier(hidden)).semantics { contentDescription = if (hidden) "Amount hidden" else prefix + money(minor, currency) })
 }
 
 /** Sign in front of the currency, with a true minus: −₱1,529.00. */
-internal fun signedMoney(minor: Long) = (if (minor > 0) "+" else "") + money(minor)
+internal fun signedMoney(minor: Long, currency: String = "PHP") = (if (minor > 0) "+" else "") + money(minor, currency)

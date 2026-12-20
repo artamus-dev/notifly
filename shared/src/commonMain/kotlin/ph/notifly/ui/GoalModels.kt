@@ -46,7 +46,7 @@ data class GoalsState(
 
 class GoalsModel(private val goals: GoalRepository, ledger: LedgerRepository, preferences: AppPreferences) : ScreenModel() {
     val state = combine(goals.observeGoals(), goals.observeEntries(), preferences.paySchedule, ledger.observeAccounts(), localToday()) { g, e, s, a, day ->
-        GoalsState(statuses = g.map { GoalStatus(it, e, s, day) }, entries = e, schedule = s, accounts = a.associate { it.id to it.name }, today = day, loaded = true)
+        GoalsState(statuses = g.map { GoalStatus(it, e, s, day) }, entries = e, schedule = s, accounts = a.filter { it.currency == Currencies.DEFAULT }.associate { it.id to it.name }, today = day, loaded = true)
     }.combine(preferences.hideAmounts) { st, hide -> st.copy(hideAmounts = hide) }
         .guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), GoalsState())
 
@@ -128,7 +128,7 @@ class GoalEditorModel(private val goals: GoalRepository, ledger: LedgerRepositor
     init {
         viewModelScope.launch {
             combine(preferences.paySchedule, ledger.observeAccounts()) { schedule, accounts -> schedule to accounts }
-                .collect { (schedule, accounts) -> mutableState.value = mutableState.value.copy(schedule = schedule, accounts = accounts.associate { it.id to it.name }) }
+                .collect { (schedule, accounts) -> mutableState.value = mutableState.value.copy(schedule = schedule, accounts = accounts.filter { it.currency == Currencies.DEFAULT }.associate { it.id to it.name }) }
         }
         work {
             if (id == 0L) { mutableState.value = mutableState.value.copy(loaded = true) } else {

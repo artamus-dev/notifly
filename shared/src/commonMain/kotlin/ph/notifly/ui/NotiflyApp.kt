@@ -74,6 +74,7 @@ import kotlinx.coroutines.flow.flatMapConcat
 import kotlinx.coroutines.flow.runningFold
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.AccountType
+import ph.notifly.domain.model.Currencies
 import ph.notifly.domain.model.CardOwed
 import ph.notifly.domain.model.currentStatements
 import ph.notifly.domain.model.dueNeedingAttention
@@ -479,7 +480,8 @@ fun NotiflyApp(
                         WeeklySummaryScreen(m)
                     }
                 }
-                composable("insights/category/{id}?start={start}&end={end}&prev={prev}", arguments = listOf(
+                composable("insights/category/{id}?start={start}&end={end}&prev={prev}&cur={cur}", arguments = listOf(
+                    navArgument("cur") { type = NavType.StringType; defaultValue = Currencies.DEFAULT },
                     navArgument("id") { type = NavType.LongType },
                     navArgument("start") { type = NavType.IntType; defaultValue = -1 },
                     navArgument("end") { type = NavType.IntType; defaultValue = -1 },
@@ -488,10 +490,11 @@ fun NotiflyApp(
                     val from = it.arguments?.read { getInt("start") } ?: -1
                     val to = it.arguments?.read { getInt("end") } ?: -1
                     val prev = it.arguments?.read { getInt("prev") } ?: -1
-                    val m = viewModel(key = "insights-category-$id") {
+                    val cur = it.arguments?.read { getString("cur") }?.takeIf(Currencies::isSupported) ?: Currencies.DEFAULT
+                    val m = viewModel(key = "insights-category-$id-$cur") {
                         CategoryBreakdownModel(transactions, preferences, ledger, debts, id,
                             from.takeIf { d -> d >= 0 }?.let(LocalDate::fromEpochDays), to.takeIf { d -> d >= 0 }?.let(LocalDate::fromEpochDays),
-                            prev.takeIf { d -> d >= 0 }?.let(LocalDate::fromEpochDays))
+                            prev.takeIf { d -> d >= 0 }?.let(LocalDate::fromEpochDays), cur)
                     }; Events(m, handle)
                     AppDestination("Breakdown", snackbar, onBack = { if (!nav.popBackStack()) navigation.navigate("insights") }, maxWidth = FormWidth) { CategoryBreakdownScreen(m) }
                 }

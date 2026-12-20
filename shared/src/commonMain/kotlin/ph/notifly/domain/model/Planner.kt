@@ -171,7 +171,7 @@ fun todoProgress(todo: Todo, transactions: List<Transaction>, categories: List<C
     val excluded = exclusions.filter { it.todoId == todo.id }.map { it.transactionId }.toSet()
     val matches = transactions.filter { t ->
         val tagged = todo.id != 0L && t.todoId == todo.id
-        t.id !in excluded && t.amountMinor > 0 &&
+        t.id !in excluded && t.amountMinor > 0 && t.currency == Currencies.DEFAULT &&
             (t.type == TransactionType.EXPENSE || tagged && t.type == TransactionType.TRANSFER) &&
             t.occurredAt.toLocalDateTime(zone).date in window &&
             (tagged || todo.kind != TodoKind.CHECK && (todo.accountId == null || t.accountId == todo.accountId) &&

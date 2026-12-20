@@ -221,7 +221,7 @@ fun TransactionRow(
     // One readout in a fixed order; the slots below are cleared so TalkBack doesn't read them a second time.
     val description = listOfNotNull(
         transaction.title,
-        if (hideAmount) "Amount hidden" else money(transaction.amountMinor) + " " + transaction.type.name.lowercase(),
+        if (hideAmount) "Amount hidden" else money(transaction.amountMinor, transaction.currency) + " " + transaction.type.name.lowercase(),
         transaction.toAccountId?.let { "$accountName to ${accountNames[it].orEmpty()}" } ?: accountName.takeIf { it.isNotBlank() },
         transaction.category.takeIf { it.isNotBlank() && transaction.toAccountId == null },
         shortDate(occurredOn),
@@ -243,7 +243,7 @@ fun TransactionRow(
     )
     val colors = ListItemDefaults.colors(containerColor = container, selectedContainerColor = container)
     val amount: @Composable () -> Unit = {
-        Text((if (transaction.type == TransactionType.INCOME) "+" else if (transaction.type == TransactionType.EXPENSE) "−" else "") + money(transaction.amountMinor),
+        Text((if (transaction.type == TransactionType.INCOME) "+" else if (transaction.type == TransactionType.EXPENSE) "−" else "") + money(transaction.amountMinor, transaction.currency),
             style = MaterialTheme.typography.titleMedium.tabular(), color = color, modifier = Modifier.clearAndSetSemantics {}.then(hiddenMoneyModifier(hideAmount)))
     }
     val supporting: @Composable () -> Unit = {
@@ -330,7 +330,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
     val accounts = drag.order?.let { preview ->
         homeAccountOrder(homeAccounts, preview.map { it.account.id })
     } ?: homeAccounts
-    val balances = remember(accounts) { accounts.map { it.estimate } }
+    val balances = remember(accounts) { accounts.map { money(it.estimate, it.account.currency) } }
     val density = LocalDensity.current
     val edge = with(density) { 64.dp.toPx() }
     val scrollStep = with(density) { 12.dp.toPx() }
@@ -390,7 +390,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             state = gridState, horizontalArrangement = Arrangement.spacedBy(Space.md),
             contentPadding = PaddingValues(bottom = FAB_CLEARANCE)) {
             item(key = "balance", span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.padding(bottom = Space.sm)) { BalanceHero(s.net, pendingRows.size, pendingTotal, s.locked, s.lockedAccounts, s.hideAmounts, s.loaded, model::hideAmounts) }
+                Box(Modifier.padding(bottom = Space.sm)) { BalanceHero(s.net, pendingRows.size, pendingTotal, s.locked, s.lockedAccounts, s.otherCurrencies, s.hideAmounts, s.loaded, model::hideAmounts) }
             }
             // Nothing to review means no section; the hero's pending line already says so.
             if (pendingRows.size + s.detectedBills + s.drafts > 0) item(key = "reviews", span = { GridItemSpan(maxLineSpan) }) {
@@ -663,7 +663,7 @@ internal fun AddTransactionFab(label: String = "Add transaction", expanded: Bool
 
 /** Only confirmed money moves the headline; review items and locked accounts sit in their own lines below it. */
 @Composable
-private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, locked: Long, lockedAccounts: Int, hidden: Boolean, loaded: Boolean,
+private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, locked: Long, lockedAccounts: Int, other: List<Pair<String, Long>>, hidden: Boolean, loaded: Boolean,
                         setHidden: (Boolean) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxWidth().animateContentSize(), shape = MaterialTheme.shapes.extraLarge,
@@ -694,6 +694,11 @@ private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, locked: Lon
                 AnimatedMoney(locked, hidden, "home-locked", loaded, style = MaterialTheme.typography.bodySmall.tabular())
                 Text("locked in $lockedAccounts ${if (lockedAccounts == 1) "account" else "accounts"}", style = MaterialTheme.typography.bodySmall)
             }
+            if (other.isNotEmpty()) {
+                val text = "Also " + other.joinToString(" · ") { (code, minor) -> money(minor, code) }
+                Text(text, style = MaterialTheme.typography.bodySmall.tabular(), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = if (pending > 0 || lockedAccounts > 0) Space.xs else Space.sm).then(hiddenMoneyModifier(hidden)))
+            }
         }
     }
 }
@@ -723,7 +728,7 @@ private fun AccountsHeader(total: Long, hidden: Boolean, loaded: Boolean, canReo
  * Reordering replaces the [edit] tap action, and the lock or card mark, with a drag handle using [handleModifier].
  */
 @Composable
-private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: Boolean, loaded: Boolean, reordering: Boolean,
+private fun AccountTile(account: AccountBalance, balances: List<String>, hidden: Boolean, loaded: Boolean, reordering: Boolean,
                         revealed: Boolean, toggleReveal: () -> Unit, modifier: Modifier, handleModifier: Modifier, edit: () -> Unit) {
     val card = account.account.type == AccountType.CARD
     val locked = account.account.excludedFromBalance
@@ -740,7 +745,7 @@ private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: B
         val textWidth = constraints.maxWidth - with(LocalDensity.current) { Space.sm.roundToPx() }
         val balanceLines = remember(balances, textWidth, balanceStyle) {
             balances.maxOfOrNull { value ->
-                measurer.measure(money(value), style = balanceStyle,
+                measurer.measure(value, style = balanceStyle,
                     constraints = androidx.compose.ui.unit.Constraints(maxWidth = textWidth.coerceAtLeast(0))).lineCount
             } ?: 1
         }
@@ -768,7 +773,7 @@ private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: B
             }
             Column(Modifier.padding(end = Space.sm), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 AnimatedMoney(account.estimate, masked, "account-${account.account.id}", loaded, style = balanceStyle,
-                    modifier = Modifier.fillMaxWidth(), minLines = balanceLines, maxLines = Int.MAX_VALUE)
+                    modifier = Modifier.fillMaxWidth(), minLines = balanceLines, maxLines = Int.MAX_VALUE, currency = account.account.currency)
                 val status = listOfNotNull("Archived".takeIf { account.account.archived }, "Locked".takeIf { locked })
                     .joinToString(" · ").ifEmpty { if (card) "" else "Balance" }
                 if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.labelMedium, maxLines = 1,
@@ -1401,11 +1406,11 @@ private fun TransactionDetails(s: EditorState, model: EditorModel, appLabels: Ma
         item {
             Fact("Type", t.type.name.lowercase().replaceFirstChar { it.uppercase() }, false, false)
             if (t.title.isNotBlank()) Fact("Description", t.title, false, false)
-            Fact("Amount", money(t.amountMinor), true, false)
+            Fact("Amount", money(t.amountMinor, t.currency), true, false)
             if (t.type == TransactionType.TRANSFER) {
                 Fact("From account", accountName(t.accountId), false, false)
                 Fact("To account", accountName(t.toAccountId), false, false)
-                Fact("Transfer fee", money(t.feeMinor), true, false)
+                Fact("Transfer fee", money(t.feeMinor, t.currency), true, false)
             } else {
                 Fact("Account", accountName(t.accountId), false, false)
                 Fact("Category", t.category, false, false)

@@ -131,7 +131,7 @@ internal fun ReviewBatchDialog(batch: ReviewBatch, busy: Boolean, dismiss: () ->
             Text(stringResource(Res.string.review_batch_body))
             val overflow = stringResource(Res.string.review_total_overflow)
             batch.totals.forEach { total -> Text("${total.currency} · ${stringResource(total.type.typeLabel)}: " +
-                (total.minor?.let { if (total.currency == "PHP") money(it) else amountText(it) } ?: overflow)) }
+                (total.minor?.let { money(it, total.currency) } ?: overflow)) }
             if (batch.duplicates > 0) Text(pluralStringResource(Res.plurals.review_batch_duplicates, batch.duplicates, batch.duplicates))
             if (batch.skipped > 0) Text(pluralStringResource(Res.plurals.review_batch_skipped, batch.skipped, batch.skipped))
         } },

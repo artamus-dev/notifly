@@ -58,7 +58,7 @@ object TransactionCsv {
                 val amount = f[1].toLongOrNull()
                 val fee = if (f.size >= 17) requireNotNull(f[16].toLongOrNull()) else 0L
                 val tags = f.getOrNull(17).orEmpty().split(TAG_SEPARATOR).filter { it.isNotBlank() }.map(::validTagName).distinctBy(::tagKey)
-                require(f[0].isNotBlank() && amount != null && amount > 0 && f[2] == "PHP" && f[5].isNotBlank())
+                require(f[0].isNotBlank() && amount != null && amount > 0 && Currencies.isSupported(f[2]) && f[5].isNotBlank())
                 require(fee >= 0 && amount <= Long.MAX_VALUE - fee && (f[3] == "TRANSFER" || fee == 0L))
                 TransactionStatus.valueOf(f[4])
                 val occurred = Instant.parse(f[6])

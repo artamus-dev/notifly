@@ -52,16 +52,24 @@ fun AccountBalance.debtSplit(unbilledMinor: Long?): CardDebtSplit? {
     return CardDebtSplit(unbilled, estimate - unbilled)
 }
 
-/** Net total of the accounts that count toward the headline balance; locked accounts are left out. */
-fun List<AccountBalance>.countedNet() = filter { !it.account.excludedFromBalance }.sumOf { it.netValue }
+/** Peso accounts only: balances in other currencies are never added to a peso total. */
+fun List<AccountBalance>.pesoOnly() = filter { it.account.currency == Currencies.DEFAULT }
 
-/** Net total of the locked accounts, shown beside the headline instead of inside it. */
-fun List<AccountBalance>.lockedNet() = filter { it.account.excludedFromBalance }.sumOf { it.netValue }
+/** Net total of the peso accounts that count toward the headline balance; locked accounts are left out. */
+fun List<AccountBalance>.countedNet() = pesoOnly().filter { !it.account.excludedFromBalance }.sumOf { it.netValue }
+
+/** Net total of the locked peso accounts, shown beside the headline instead of inside it. */
+fun List<AccountBalance>.lockedNet() = pesoOnly().filter { it.account.excludedFromBalance }.sumOf { it.netValue }
+
+/** Each non-peso currency's net balance across its unarchived, unlocked accounts, sorted by code; never added to a peso total. */
+fun List<AccountBalance>.otherCurrencyNet(): List<Pair<String, Long>> =
+    filter { it.account.currency != Currencies.DEFAULT && !it.account.archived && !it.account.excludedFromBalance }
+        .groupBy { it.account.currency }.map { (code, list) -> code to list.sumOf { it.netValue } }.sortedBy { it.first }
 
 /** Signed total of review rows ([TransactionStatus.NEEDS_REVIEW]) shown under the headline; rows on locked accounts are left out like their balances. */
 fun pendingNet(rows: List<Transaction>, accounts: List<AccountBalance>): Long {
     val locked = accounts.filter { it.account.excludedFromBalance }.map { it.account.id }.toSet()
-    return rows.filter { it.status == TransactionStatus.NEEDS_REVIEW && it.accountId !in locked }.sumOf {
+    return rows.filter { it.status == TransactionStatus.NEEDS_REVIEW && it.accountId !in locked && it.currency == Currencies.DEFAULT }.sumOf {
         when (it.type) { TransactionType.INCOME -> it.amountMinor; TransactionType.EXPENSE -> -it.amountMinor; TransactionType.TRANSFER -> -it.feeMinor }
     }
 }
@@ -102,9 +110,9 @@ internal fun homeAccountOrder(accounts: List<AccountBalance>, ids: List<Long>): 
     return saved + accounts.filter { it.account.id !in known }.sortedWith(autoAccountOrder)
 }
 
-/** Whether [row] moves [account]'s estimate: confirmed PHP rows after the account's set balance. */
+/** Whether [row] moves [account]'s estimate: confirmed rows in the account's own currency after its set balance. */
 internal fun countsToward(row: Transaction, account: Account) =
-    row.status == TransactionStatus.CONFIRMED && row.currency == "PHP" && row.occurredAt > account.balanceAsOf
+    row.status == TransactionStatus.CONFIRMED && row.currency == account.currency && row.occurredAt > account.balanceAsOf
 
 /** Change to the displayed figure, which is debt for cards: money in lowers it. */
 internal fun Account.balanceDelta(movement: Long) = if (type == AccountType.CARD) -movement else movement
@@ -113,10 +121,10 @@ fun accountBalances(accounts: List<Account>, rows: List<Transaction>): List<Acco
     val byId = accounts.withIndex().groupBy { it.value.id }
     val movements = LongArray(accounts.size)
     for (row in rows) {
-        if (row.status != TransactionStatus.CONFIRMED || row.currency != "PHP") continue
+        if (row.status != TransactionStatus.CONFIRMED) continue
         fun add(id: Long?) {
             byId[id]?.forEach { (index, account) ->
-                if (row.occurredAt > account.balanceAsOf) movements[index] += accountMovement(row, account)
+                if (row.currency == account.currency && row.occurredAt > account.balanceAsOf) movements[index] += accountMovement(row, account)
             }
         }
         add(row.accountId)

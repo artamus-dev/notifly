@@ -28,6 +28,7 @@ import notifly.shared.generated.resources.symbol_chevron_right
 import org.jetbrains.compose.resources.painterResource
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.model.Account
+import ph.notifly.domain.model.inCurrency
 import ph.notifly.domain.model.ReconciliationRecord
 import ph.notifly.domain.model.Transaction
 import ph.notifly.domain.model.TransactionStatus
@@ -135,7 +136,7 @@ class WeeklySummaryModel(repository: TransactionRepository, preferences: AppPref
     ) { (rows, gross, excluded), (accounts, categories, records), drafts, hide, (today, request) ->
         val latest = lastCompletedWeek(today)
         val tree = categoryTree(categories)
-        val summary = weeklySummary(rows.filter { it.id !in excluded }, gross, accounts, records, minOf(request ?: latest, latest),
+        val summary = weeklySummary(rows.filter { it.id !in excluded }.inCurrency(), gross.inCurrency(), accounts, records, minOf(request ?: latest, latest),
             TimeZone.currentSystemDefault(), tree.parentOf)
         WeeklySummaryState(summary, latest, gross.count { it.status != TransactionStatus.CONFIRMED } + drafts.size, drafts.isNotEmpty(),
             tree.parentIds, hide)

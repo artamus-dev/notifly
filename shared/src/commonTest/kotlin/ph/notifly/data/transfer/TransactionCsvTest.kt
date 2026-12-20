@@ -41,7 +41,7 @@ class TransactionCsvTest {
     @Test fun invalidFilesAreRejectedWithoutEchoingCellContents() {
         val csv = TransactionCsv.encode(listOf(row))
         for (bad in listOf(csv.replace("12345", "0"), csv.replace("12345", "12.34"),
-            csv.replace("12345", "9223372036854775808"), csv.replace("PHP", "USD"),
+            csv.replace("12345", "9223372036854775808"), csv.replace("PHP", "XXX"),
             csv.replace("TRANSFER", "OTHER"), csv.replace("CONFIRMED", "OTHER"),
             csv.replace("2026-10-01T12:00:00Z", "not-a-date"), csv.dropLast(2),
             "wrong,header\n", csv.replace("\"12345\"", "\"12345\"extra"))) {
@@ -50,6 +50,18 @@ class TransactionCsvTest {
         }
         assertFailsWith<IllegalArgumentException> { TransactionCsv.decode("x".repeat(TransactionCsv.MAX_CHARS + 1)) }
         assertFailsWith<IllegalArgumentException> { TransactionCsv.decode(TransactionCsv.encode(List(TransactionCsv.MAX_ROWS + 1) { row })) }
+    }
+
+    @Test fun nonPhpCurrenciesRoundTripAtTheirOwnMinorUnits() {
+        val jpy = row.copy(currency = "JPY", amountMinor = 1500, feeMinor = 0, type = TransactionType.EXPENSE)
+        val kwd = row.copy(currency = "KWD", amountMinor = 12_345, feeMinor = 0, type = TransactionType.INCOME)
+        val csv = TransactionCsv.encode(listOf(jpy, kwd))
+        assertTrue(csv.contains("\"1500\",\"JPY\""))
+        assertTrue(csv.contains("\"12345\",\"KWD\""))
+        val back = TransactionCsv.decode(csv)
+        assertEquals(listOf("JPY", "KWD"), back.map { it.currency })
+        assertEquals(listOf(1500L, 12_345L), back.map { it.amountMinor })
+        assertTrue(TransactionCsv.encode(listOf(row)).contains("\"12345\",\"PHP\""))
     }
 
     private val budge = """

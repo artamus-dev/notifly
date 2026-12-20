@@ -95,7 +95,8 @@ internal fun AccountSheet(account: AccountBalance, rows: List<Transaction>, acco
                         }
                     }
                     AnimatedMoney(account.estimate, hidden, "sheet-${account.account.id}", loaded,
-                        style = MaterialTheme.typography.headlineMedium.tabular(), modifier = Modifier.padding(top = Space.sm))
+                        style = MaterialTheme.typography.headlineMedium.tabular(), modifier = Modifier.padding(top = Space.sm),
+                        currency = account.account.currency)
                     Text(account.manual?.let { "${if (card) "Debt" else "Balance"} set ${shortDate(it.setAt.toLocalDateTime(TimeZone.currentSystemDefault()).date)}, plus confirmed transactions since" }
                         ?: "Estimated from confirmed transactions",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -135,7 +136,7 @@ internal fun AccountSheet(account: AccountBalance, rows: List<Transaction>, acco
                             select = { if (t.status == TransactionStatus.NEEDS_REVIEW) selectedIds =
                                 if (t.id in selected) selected - t.id else selected + t.id })
                     }
-                    is AccountHistoryItem.BalanceSet -> BalanceSetRow(item, card, hidden)
+                    is AccountHistoryItem.BalanceSet -> BalanceSetRow(item, card, hidden, account.account.currency)
                 }
             }
         }
@@ -179,7 +180,7 @@ private fun AccountHistoryRow(item: AccountHistoryItem.Row, account: Account, ac
     val detail = when {
         t.type != TransactionType.TRANSFER -> t.category
         t.toAccountId == account.id -> "From ${accountNames[t.accountId].orEmpty()}"
-        else -> "To ${t.toAccountId?.let(accountNames::get).orEmpty()}" + if (t.feeMinor > 0 && !hidden) " · incl. ${money(t.feeMinor)} fee" else ""
+        else -> "To ${t.toAccountId?.let(accountNames::get).orEmpty()}" + if (t.feeMinor > 0 && !hidden) " · incl. ${money(t.feeMinor, account.currency)} fee" else ""
     }
     val status = when {
         t.status == TransactionStatus.DUPLICATE -> "Duplicate · not counted"
@@ -187,10 +188,10 @@ private fun AccountHistoryRow(item: AccountHistoryItem.Row, account: Account, ac
         item.balanceAfter == null -> "Before set balance · not counted"
         else -> null
     }
-    val signed = (if (item.movement > 0) "+" else if (item.movement < 0) "−" else "") + money(kotlin.math.abs(item.movement))
+    val signed = (if (item.movement > 0) "+" else if (item.movement < 0) "−" else "") + money(kotlin.math.abs(item.movement), account.currency)
     val afterLabel = if (account.type == AccountType.CARD) "debt" else "balance"
     val description = listOfNotNull(t.title, if (hidden) "Amount hidden" else signed, detail, date, status,
-        item.balanceAfter?.let { if (hidden) null else "$afterLabel after ${money(it)}" }).joinToString(", ")
+        item.balanceAfter?.let { if (hidden) null else "$afterLabel after ${money(it, account.currency)}" }).joinToString(", ")
     val container by animateColorAsState(if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
         else MaterialTheme.colorScheme.surfaceContainerLow, label = "selection")
     val colors = ListItemDefaults.colors(containerColor = container, selectedContainerColor = container)
@@ -221,7 +222,7 @@ private fun AccountHistoryRow(item: AccountHistoryItem.Row, account: Account, ac
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         })
                     item.balanceAfter?.let {
-                        Text(money(it), style = MaterialTheme.typography.labelSmall.tabular(),
+                        Text(money(it, account.currency), style = MaterialTheme.typography.labelSmall.tabular(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = hiddenMoneyModifier(hidden).clearAndSetSemantics {})
                     }
                 }
@@ -244,17 +245,17 @@ private fun AccountHistoryRow(item: AccountHistoryItem.Row, account: Account, ac
 
 /** Marks where the balance was set; rows below it are kept for reference but no longer move the estimate. */
 @Composable
-private fun BalanceSetRow(item: AccountHistoryItem.BalanceSet, card: Boolean, hidden: Boolean) {
+private fun BalanceSetRow(item: AccountHistoryItem.BalanceSet, card: Boolean, hidden: Boolean, currency: String) {
     val date = shortDate(item.at.toLocalDateTime(TimeZone.currentSystemDefault()).date)
     val label = if (card) "Debt set" else "Balance set"
     ListItem(modifier = Modifier.semantics(mergeDescendants = true) {
-            contentDescription = "$label $date" + if (hidden) "" else ", ${money(item.balanceMinor)}" },
+            contentDescription = "$label $date" + if (hidden) "" else ", ${money(item.balanceMinor, currency)}" },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
         leadingContent = { Icon(painterResource(Res.drawable.symbol_account_balance), null,
             tint = MaterialTheme.colorScheme.onSecondaryContainer) },
         supportingContent = { Text("$date · earlier rows don't count", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSecondaryContainer) },
-        trailingContent = { Text(money(item.balanceMinor), style = MaterialTheme.typography.titleSmall.tabular(),
+        trailingContent = { Text(money(item.balanceMinor, currency), style = MaterialTheme.typography.titleSmall.tabular(),
             color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = hiddenMoneyModifier(hidden)) },
         content = { Text(label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer) })
 }
@@ -267,7 +268,7 @@ private fun BalanceSetRow(item: AccountHistoryItem.BalanceSet, card: Boolean, hi
 @Composable
 internal fun AdjustBalanceDialog(account: AccountBalance, hidden: Boolean, dismiss: () -> Unit, reset: () -> Unit,
                                  save: (targetMinor: Long, record: Boolean) -> Unit) {
-    var text by rememberSaveable { mutableStateOf(if (hidden) "" else amountText(account.estimate)) }
+    var text by rememberSaveable { mutableStateOf(if (hidden) "" else amountText(account.estimate, account.account.currency)) }
     var invalid by rememberSaveable { mutableStateOf(false) }
     val canRecord = !account.account.archived
     var record by rememberSaveable { mutableStateOf(false) }
@@ -275,7 +276,7 @@ internal fun AdjustBalanceDialog(account: AccountBalance, hidden: Boolean, dismi
     val target = run {
         // parseAmountMinor rejects zero and negatives, both real balances here.
         val magnitude = text.trim().removePrefix("-")
-        val minor = parseAmountMinor(magnitude) ?: 0L.takeIf { Regex("""0+(\.0{1,2})?""").matches(magnitude) }
+        val minor = parseFeeMinor(magnitude, account.account.currency)
         minor?.let { if (text.trim().startsWith("-")) -it else it }
     }
     AlertDialog(
@@ -286,11 +287,11 @@ internal fun AdjustBalanceDialog(account: AccountBalance, hidden: Boolean, dismi
                 Text("Enter what the app shows now.")
                 MoneyField(
                     value = text, onValueChange = { text = it; invalid = false },
-                    label = { Text(if (card) "Debt owed" else "Balance") }, signed = true, isError = invalid,
+                    label = { Text(if (card) "Debt owed" else "Balance") }, signed = true, currency = account.account.currency, isError = invalid,
                     supportingText = when {
-                        invalid -> { { Text("Enter an amount with at most two decimal places.") } }
+                        invalid -> { { Text(Currencies.digits(account.account.currency).let { if (it == 0) "Enter a whole amount." else "Enter an amount with at most $it decimal places." }) } }
                         hidden || target == null -> null
-                        else -> { { Text("Change: ${(if (target >= account.estimate) "+" else "−") + money(kotlin.math.abs(target - account.estimate))}" +
+                        else -> { { Text("Change: ${(if (target >= account.estimate) "+" else "−") + money(kotlin.math.abs(target - account.estimate), account.account.currency)}" +
                             if (card) " debt" else "") } }
                     },
                 )

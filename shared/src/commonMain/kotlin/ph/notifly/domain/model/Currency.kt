@@ -27,3 +27,6 @@ object Currencies {
     /** Minor units per major unit: 1, 10, 100 or 1000. */
     fun factor(code: String): Long = factors[digits(code)]
 }
+
+/** Rows in one currency; peso-only features call this with [Currencies.DEFAULT] so unlike amounts are never summed. */
+fun List<Transaction>.inCurrency(code: String = Currencies.DEFAULT): List<Transaction> = filter { it.currency == code }
