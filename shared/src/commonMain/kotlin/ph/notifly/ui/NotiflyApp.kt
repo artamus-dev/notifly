@@ -298,7 +298,7 @@ fun NotiflyApp(
         guide.progress(permissionAvailable && captureConnection == "Connected", batteryExempt)
     }
     val endTour = { demoModel.clear(); demo = false }
-    val railSecondary = listOf("setup-guide", "appearance", "notifications", "settings", "debt/{id}", "goals", "goal/{id}", "planner", "accounts", "categories", "tags", "merchant-rules", "notification-templates", "budgets", "pay-schedule", "spendable", "allow-list", "finance-apps", "licenses", "log", "capture-health")
+    val railSecondary = listOf("setup-guide", "appearance", "notifications", "settings", "debt/{id}", "debt-payoff", "goals", "goal/{id}", "planner", "accounts", "categories", "tags", "merchant-rules", "notification-templates", "budgets", "pay-schedule", "spendable", "allow-list", "finance-apps", "licenses", "log", "capture-health")
     // No default-palette frame while the persisted theme or security state is still loading.
     val loadedAppearance = appearance ?: return
     if (onboarded == null || pinState == null) return
@@ -513,6 +513,9 @@ fun NotiflyApp(
                     val status = s.statuses.find { row -> row.debt.id == id }
                     AppDestination(status?.debt?.name ?: "Debt", snackbar, onBack = { if (!nav.popBackStack()) navigation.navigate("debts") }, maxWidth = FormWidth,
                         actions = { status?.let { DebtDetailActions(m, it) } }) { DebtDetailScreen(m, s, id, animationsEnabled) } }
+                composable("debt-payoff") {
+                    val m = viewModel { DebtsModel(debts, transactions, ledger, preferences) }; Events(m, handle)
+                    AppDestination("Compare payoff", snackbar, onBack = { if (!nav.popBackStack()) navigation.navigate("debts") }, maxWidth = FormWidth) { DebtPayoffScreen(m) } }
                 composable("debt-review/{token}", arguments = listOf(navArgument("token") { type = NavType.StringType })) {
                     val token = it.arguments?.read { getString("token") }.orEmpty()
                     val draft = sharedLoanDraft?.takeIf { value -> value.read { getStringOrNull("loanToken") } == token }

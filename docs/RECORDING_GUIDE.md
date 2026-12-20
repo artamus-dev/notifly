@@ -243,6 +243,16 @@ Rules that follow from the code:
 - To change a debt between **I owe** and **Owed to me**, unlink its payments first.
   `DebtDao.save` rejects the direction change while payments remain linked; unlinking
   leaves the transactions in the ledger. Link only transactions matching the new direction.
+- A debt's detail shows its **total cost** as entered: amount borrowed, fee and interest,
+  where interest is only what the total to repay holds beyond the rest; with nothing
+  beyond it, interest reads "None entered". **Payments left** lists the remaining
+  installments with the last one absorbing rounding, so they add up exactly to what is
+  left (`remainingInstallments` in `DebtPayoff.kt`).
+- **Compare payoff** on the Debts tab is a what-if: an extra amount each month, paid
+  smallest balance first or highest cost first, against the current schedule. It saves
+  nothing and changes no debt. Open balances, card plans and shared purchases are left
+  out because they have no schedule to project, and paying early is never assumed to
+  lower interest.
 - A set-aside is not a transfer. It records that you put money toward a goal, creates
   no transaction and moves no balance; the account a goal names is only a label
   ([ADR 0007](adr/0007-savings-goals-track-set-asides-not-balances.md)). If the money
