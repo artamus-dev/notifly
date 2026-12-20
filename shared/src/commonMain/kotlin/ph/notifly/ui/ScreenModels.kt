@@ -1771,7 +1771,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                         status = TransactionStatus.CONFIRMED, category = s.category, categoryId = s.categoryId,
                         occurredAt = occurredAt, createdAt = Clock.System.now(), sourceApp = s.sourceApp,
                         captureId = s.captureId, accountId = account.id, toAccountId = s.toAccountId, feeMinor = fee, identifiers = s.identifiers,
-                        todoId = s.todoId)
+                        todoId = s.todoId, currency = account.currency)
                 val due = billDue
                 // One commit: the row, its consumed draft, the debt link and the bill settlement stand or fall together.
                 val (savedId, paymentId) = repository.atomically {

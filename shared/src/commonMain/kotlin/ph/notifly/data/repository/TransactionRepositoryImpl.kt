@@ -105,13 +105,14 @@ class TransactionRepositoryImpl(
     }
 
     /**
-     * Saves a PHP transaction and applies the corresponding local sync-queue update.
+     * Saves a transaction in a supported currency and applies the corresponding local sync-queue update.
+     * The ledger refuses a currency that differs from its account's.
      *
-     * @throws IllegalArgumentException if [transaction] uses another currency.
+     * @throws IllegalArgumentException if [transaction] uses an unsupported currency.
      */
     override suspend fun upsert(transaction: Transaction): Long {
         ledger?.initialize()
-        require(transaction.currency == "PHP") { "Only PHP transactions are supported" }
+        require(ph.notifly.domain.model.Currencies.isSupported(transaction.currency)) { "Unsupported currency ${transaction.currency}" }
         return dao.saveLocally(transaction.toEntity())
     }
 

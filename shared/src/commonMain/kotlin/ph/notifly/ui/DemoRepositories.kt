@@ -317,7 +317,7 @@ class DemoTransactions(initial: List<Transaction> = listOf(
     override suspend fun importBatch(rows: List<Transaction>, enrich: Map<Long, List<ph.notifly.domain.model.NotificationIdentifier>>, tags: List<List<String>>, onProgress: suspend (Int) -> Unit) =
         ph.notifly.domain.repository.ImportOutcome(0, importTransactions(rows, onProgress), 0)
     override suspend fun upsert(transaction: Transaction): Long {
-        require(transaction.accountId > 0 && transaction.amountMinor > 0 && transaction.title.isNotBlank() && transaction.currency == "PHP")
+        require(transaction.accountId > 0 && transaction.amountMinor > 0 && transaction.title.isNotBlank() && Currencies.isSupported(transaction.currency))
         require(transaction.type != TransactionType.TRANSFER || (transaction.toAccountId != null && transaction.toAccountId != transaction.accountId))
         require(transaction.feeMinor >= 0 && transaction.amountMinor <= Long.MAX_VALUE - transaction.feeMinor)
         require(transaction.type == TransactionType.TRANSFER || transaction.feeMinor == 0L)
@@ -485,6 +485,8 @@ class DemoLedger(private val transactions: TransactionRepository, private val bi
         require(old?.type != AccountType.CARD || account.type == AccountType.CARD || statements?.hasStatements(account.id) != true) {
             "Statements are saved for this card. Delete them before changing its type."
         }
+        require(old == null || old.currency == account.currency ||
+            transactions.observeAll().first().none { it.accountId == account.id || it.toAccountId == account.id }) { "Currency can't change once an account has transactions." }
         require(accounts.value.none { it.id != account.id && it.name.equals(account.name, true) })
         val id = account.id.takeIf { it > 0 } ?: (accounts.value.maxOfOrNull { it.id } ?: 0) + 1
         accounts.value = accounts.value.filterNot { it.id == id }.map { it.copy(primaryApps = it.primaryApps - account.primaryApps) } + account.copy(id = id)

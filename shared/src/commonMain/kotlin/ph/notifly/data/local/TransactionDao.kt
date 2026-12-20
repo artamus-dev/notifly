@@ -250,7 +250,7 @@ interface TransactionDao : ReconciliationQueries {
         val insertedIds = mutableListOf<Long>()
         entities.forEachIndexed { index, entity ->
             val draft = try {
-                require(entity.title.isNotBlank() && entity.amountMinor > 0 && entity.currency == "PHP")
+                require(entity.title.isNotBlank() && entity.amountMinor > 0 && ph.notifly.domain.model.Currencies.isSupported(entity.currency))
                 require(entity.type in listOf("INCOME", "EXPENSE", "TRANSFER") && entity.category.isNotBlank())
                 validated(entity.draft(), importing = true)
             } catch (e: IllegalArgumentException) {
@@ -444,7 +444,7 @@ interface TransactionDao : ReconciliationQueries {
 
     /** [importing] lets drafts keep an archived category, as edits of existing rows may; imports restore history. */
     suspend fun validated(entity: TransactionEntity, importing: Boolean = false, restoring: Boolean = false): TransactionEntity {
-        require(entity.title.isNotBlank() && entity.amountMinor > 0 && entity.currency == "PHP")
+        require(entity.title.isNotBlank() && entity.amountMinor > 0 && ph.notifly.domain.model.Currencies.isSupported(entity.currency))
         require(entity.type in listOf("INCOME", "EXPENSE", "TRANSFER"))
         require(entity.feeMinor >= 0 && entity.amountMinor <= Long.MAX_VALUE - entity.feeMinor)
         require(entity.type == "TRANSFER" || entity.feeMinor == 0L)
@@ -461,9 +461,11 @@ interface TransactionDao : ReconciliationQueries {
         }
         val account = requireNotNull(accountById(entity.accountId)) { "Choose an account." }
         require(!account.archived || previous?.accountId == account.id) { "Choose an active account." }
+        require(entity.currency == account.currency) { "This account is in ${account.currency}. A transaction must use its account's currency." }
         if (entity.type == "TRANSFER") {
             val to = requireNotNull(entity.toAccountId?.let { accountById(it) }) { "Choose a destination account." }
             require(to.id != account.id) { "From and To accounts must differ." }
+            require(to.currency == account.currency) { "Transfers between accounts in different currencies aren't supported yet." }
             require(!to.archived || previous?.toAccountId == to.id)
             // A transfer between the user's own accounts is already processed, so it is never awaiting review.
             return entity.copy(category = "Transfer", categoryId = null,

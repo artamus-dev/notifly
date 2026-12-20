@@ -28,11 +28,13 @@ data class Account(
     /** "Lock funds": savings you don't plan to touch, shown on Home but left out of the headline balance and accounts total. */
     val excludedFromBalance: Boolean = false,
     val pinned: Boolean = false,
+    /** ISO 4217 code; every transaction on this account is stored in this currency's minor units. */
+    val currency: String = Currencies.DEFAULT,
 ) {
     /**
      * Checks account fields without changing them.
      * @throws IllegalArgumentException if the name is blank, a supplied last-four value is not four ASCII
-     * digits, a supplied billing day is outside 1–31, or a supplied credit limit in centavos is not positive.
+     * digits, the currency is unsupported or not PHP on a card or an app-linked account, a supplied billing day is outside 1–31, or a supplied credit limit in centavos is not positive.
      * Card type, billing days, and credit limit must all be null for non-card accounts, and card debt can't be
      * excluded from the balance: hiding what you owe would overstate what you have.
      */
@@ -44,6 +46,10 @@ data class Account(
         require(creditLimitMinor == null || creditLimitMinor > 0) { "Enter a credit limit above zero." }
         require(!excludedFromBalance || type != AccountType.CARD) { "Card debt can't be locked." }
         require(linkedApps.containsAll(primaryApps)) { "A primary app must be linked." }
+        require(Currencies.isSupported(currency)) { "Choose a supported currency." }
+        require(currency == Currencies.DEFAULT || type != AccountType.CARD) { "Cards are in pesos only." }
+        require(currency == Currencies.DEFAULT || (linkedApps.isEmpty() && primaryApps.isEmpty())) {
+            "Apps can only be linked to peso accounts. Unlink them first." }
         require(type == AccountType.CARD || (cardType == null && dueDate == null && statementDate == null && creditLimitMinor == null))
     }
 }

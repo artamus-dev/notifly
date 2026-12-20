@@ -8,7 +8,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 
-const val DATABASE_VERSION = 47
+const val DATABASE_VERSION = 48
 
 @Database(
     entities = [PurchaseLineEntity::class, ExpectedIncomeEntity::class, SpendableChoiceEntity::class, RecurringDismissalEntity::class, PurchaseRefundEntity::class, PurchaseShareEntity::class, MissionTransactionExclusionEntity::class, ReconciliationEvidenceEntity::class, ReconciliationEntity::class, TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, BlockedSenderEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class, BudgetGroupEntity::class, BudgetGroupCategoryEntity::class, FinancialConfigEntity::class, RecordIdentityAliasEntity::class, DebtEntity::class, DebtPaymentEntity::class, GoalEntity::class, GoalEntryEntity::class, GoalImageEntity::class, TodoEntity::class, NoteEntity::class, MerchantRuleEntity::class, NotificationTemplateEntity::class, CardStatementEntity::class, ImportBatchEntity::class, ImportBatchRowEntity::class, CsvColumnMappingEntity::class, TagEntity::class, TransactionTagEntity::class],
@@ -38,6 +38,12 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
 }
 
 val databaseMigrations = arrayOf(
+    object : androidx.room.migration.Migration(47, 48) {
+        /** Gives every account a currency; existing accounts are pesos. */
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            connection.prepare("ALTER TABLE accounts ADD COLUMN currency TEXT NOT NULL DEFAULT 'PHP'").use { it.step() }
+        }
+    },
     object : androidx.room.migration.Migration(46, 47) {
         /** Adds tags and their transaction links; no existing row changes. Database errors propagate. */
         override fun migrate(connection: androidx.sqlite.SQLiteConnection) {

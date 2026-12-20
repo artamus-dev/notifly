@@ -13,49 +13,63 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import ph.notifly.domain.model.Currencies
 import ph.notifly.ui.theme.tabular
 
-/** Parse centavos without rounding or floating point; reject overflow and sub-cent values. */
-fun parseAmountMinor(text: String): Long? {
+private fun decimalsOf(digits: Int) = if (digits == 0) "" else "(?:\\.[0-9]{1,$digits})?"
+
+/** Parse minor units of [currency] without rounding or floating point; reject overflow and values finer than its minor unit. */
+fun parseAmountMinor(text: String, currency: String = "PHP"): Long? {
+    val digits = Currencies.digits(currency)
     val value = text.trim()
-    if (!Regex("[0-9]+(?:\\.[0-9]{1,2})?").matches(value)) return null
+    if (!Regex("[0-9]+${decimalsOf(digits)}").matches(value)) return null
     val parts = value.split('.')
     val whole = parts[0].toLongOrNull() ?: return null
-    val cents = parts.getOrNull(1)?.padEnd(2, '0')?.toLong() ?: 0L
-    if (whole > (Long.MAX_VALUE - cents) / 100) return null
-    return (whole * 100 + cents).takeIf { it > 0 }
+    val fraction = parts.getOrNull(1)?.padEnd(digits, '0')?.toLong() ?: 0L
+    val factor = Currencies.factor(currency)
+    if (whole > (Long.MAX_VALUE - fraction) / factor) return null
+    return (whole * factor + fraction).takeIf { it > 0 }
 }
 
-fun amountText(minor: Long): String {
-    val digits = minor.toString().removePrefix("-").padStart(3, '0')
-    return (if (minor < 0) "-" else "") + digits.dropLast(2) + "." + digits.takeLast(2)
+fun amountText(minor: Long, currency: String = "PHP"): String {
+    val digits = Currencies.digits(currency)
+    val sign = if (minor < 0) "-" else ""
+    val text = minor.toString().removePrefix("-")
+    if (digits == 0) return sign + text
+    val padded = text.padStart(digits + 1, '0')
+    return sign + padded.dropLast(digits) + "." + padded.takeLast(digits)
 }
 
-/** A zero fee is valid only when entered explicitly. Blank, negative and sub-cent inputs fail. */
-internal fun parseFeeMinor(text: String): Long? = parseAmountMinor(text)
-    ?: 0L.takeIf { Regex("0+(\\.0{1,2})?").matches(text.trim()) }
+/** A zero fee is valid only when entered explicitly. Blank, negative and sub-minor-unit inputs fail. */
+internal fun parseFeeMinor(text: String, currency: String = "PHP"): Long? = parseAmountMinor(text, currency)
+    ?: 0L.takeIf { Regex("0+" + decimalsOf(Currencies.digits(currency)).replace("[0-9]", "0")).matches(text.trim()) }
 
-/** Thousands-grouped display only; never fed back into [parseAmountMinor]. A true minus leads: −₱1,529.00. */
-fun money(minor: Long): String {
-    val text = amountText(minor)
+/** Thousands-grouped display only; never fed back into [parseAmountMinor]. A true minus leads: −₱1,529.00 or −USD 1,240.50. */
+fun money(minor: Long, currency: String = "PHP"): String {
+    val text = amountText(minor, currency)
     val negative = text.startsWith("-")
-    val (whole, cents) = text.removePrefix("-").split(".")
-    val grouped = whole.reversed().chunked(3).joinToString(",").reversed()
-    return "${if (negative) "−" else ""}₱$grouped.$cents"
+    val parts = text.removePrefix("-").split(".")
+    val grouped = parts[0].reversed().chunked(3).joinToString(",").reversed()
+    val symbol = if (currency == "PHP") "₱" else "$currency "
+    return "${if (negative) "−" else ""}$symbol$grouped${parts.getOrNull(1)?.let { ".$it" } ?: ""}"
 }
 
-/** Keeps digits, one point with at most two decimals, and a leading minus when [signed]; pasted commas drop. Null rejects the edit. */
-internal fun amountInput(text: String, signed: Boolean): String? {
+/** Keeps digits, one point with at most the currency's decimals, and a leading minus when [signed]; pasted commas drop. Null rejects the edit. */
+internal fun amountInput(text: String, signed: Boolean, currency: String = "PHP"): String? {
     val clean = text.replace(",", "")
-    return clean.takeIf { Regex(if (signed) "-?[0-9]*(\\.[0-9]{0,2})?" else "[0-9]*(\\.[0-9]{0,2})?").matches(it) }
+    val digits = Currencies.digits(currency)
+    val decimals = if (digits == 0) "" else "(\\.[0-9]{0,$digits})?"
+    return clean.takeIf { Regex((if (signed) "-?" else "") + "[0-9]*" + decimals).matches(it) }
 }
 
-/** Settles typed input once focus leaves: `1234.5` becomes `1234.50`. Input without digits stays as typed. */
-internal fun padCents(text: String): String {
-    val match = Regex("(-?)([0-9]*)(?:\\.([0-9]{0,2}))?").matchEntire(text) ?: return text
+/** Settles typed input once focus leaves: `1234.5` becomes `1234.50` for pesos. Input without digits stays as typed. */
+internal fun padCents(text: String, currency: String = "PHP"): String {
+    val digits = Currencies.digits(currency)
+    val match = Regex("(-?)([0-9]*)(?:\\.([0-9]{0,$digits}))?").matchEntire(text) ?: return text
     val (sign, whole, cents) = match.destructured
     if (whole.isEmpty() && cents.isEmpty()) return text
-    return "$sign${whole.trimStart('0').ifEmpty { "0" }}.${cents.padEnd(2, '0')}"
+    val head = "$sign${whole.trimStart('0').ifEmpty { "0" }}"
+    return if (digits == 0) head else "$head.${cents.padEnd(digits, '0')}"
 }
 
 /** Draws commas into the whole part on screen only, so field values stay plain for [parseAmountMinor]. */
@@ -93,6 +107,7 @@ internal fun MoneyField(
     label: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     signed: Boolean = false,
+    currency: String = "PHP",
     isError: Boolean = false,
     supportingText: (@Composable () -> Unit)? = null,
     placeholder: (@Composable () -> Unit)? = null,
@@ -101,9 +116,9 @@ internal fun MoneyField(
 ) {
     OutlinedTextField(
         value = value,
-        onValueChange = { amountInput(it, signed)?.let(onValueChange) },
-        modifier = modifier.onFocusChanged { if (!it.isFocused) padCents(value).let { padded -> if (padded != value) onValueChange(padded) } },
-        label = label, placeholder = placeholder, leadingIcon = { Text("₱", style = LocalTextStyle.current.tabular()) }, supportingText = supportingText, isError = isError,
+        onValueChange = { amountInput(it, signed, currency)?.let(onValueChange) },
+        modifier = modifier.onFocusChanged { if (!it.isFocused) padCents(value, currency).let { padded -> if (padded != value) onValueChange(padded) } },
+        label = label, placeholder = placeholder, leadingIcon = { Text(if (currency == "PHP") "₱" else currency, style = LocalTextStyle.current.tabular()) }, supportingText = supportingText, isError = isError,
         visualTransformation = GroupedAmount, keyboardOptions = keyboardOptions, keyboardActions = keyboardActions,
         textStyle = LocalTextStyle.current.tabular(), singleLine = true,
     )
