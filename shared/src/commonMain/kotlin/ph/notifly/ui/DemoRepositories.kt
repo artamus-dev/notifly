@@ -283,6 +283,7 @@ class DemoTransactions(initial: List<Transaction> = listOf(
             }
         }
         rows.value = rows.value.filterNot { it.id in removed }.map { edited[it.id] ?: it } + added
+        tagLinks.value -= removed
         anchors = anchors.filterValues { it != anchor.id } + if (ids.size > 1) ids.associateWith { anchor.id } else emptyMap()
         return ids
     }
@@ -295,6 +296,9 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         }
         rows.value = rows.value.filterNot { it.id in candidateIds } + kept.copy(status = TransactionStatus.CONFIRMED,
             identifiers = group.flatMap { it.identifiers.orEmpty() }.distinct().takeIf { it.isNotEmpty() })
+        // Tags on the discarded copies move to the kept one, as in the database.
+        val merged = candidateIds.flatMap { tagLinks.value[it].orEmpty() }.toSet()
+        tagLinks.value = (tagLinks.value - candidateIds).let { if (merged.isEmpty()) it else it + (keepId to merged) }
         return keepId
     }
     override suspend fun importTransactions(transactions: List<Transaction>, onProgress: suspend (Int) -> Unit): Int {

@@ -80,6 +80,9 @@ fun TagsScreen(model: TagsModel) {
     val read by model.readState.collectAsState()
     var naming by rememberSaveable { mutableStateOf<Long?>(null) }
     var deleting by rememberSaveable { mutableStateOf<Long?>(null) }
+    // Dialogs have their own window above the lock screen, so close them when the app locks.
+    val locked = LocalAppLocked.current
+    LaunchedEffect(locked) { if (locked) { naming = null; deleting = null } }
     val tags = s.rows.map { it.tag }
     if (!s.loaded && read.failed) { ReadErrorState(model::retryRead, Modifier.fillMaxSize()); return }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -130,6 +133,8 @@ fun TagsScreen(model: TagsModel) {
 internal fun TransactionTags(tags: List<Tag>, selected: Set<Long>, onToggle: (Long, Boolean) -> Unit, onCreate: (String) -> Unit,
                              modifier: Modifier = Modifier) {
     var picking by rememberSaveable { mutableStateOf(false) }
+    val locked = LocalAppLocked.current
+    LaunchedEffect(locked) { if (locked) picking = false }
     val chosen = tags.filter { it.id in selected }
     Column(modifier.fillMaxWidth().padding(vertical = Space.sm), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         Text("Tags", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
