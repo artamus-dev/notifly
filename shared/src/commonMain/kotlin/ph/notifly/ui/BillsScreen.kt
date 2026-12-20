@@ -3,6 +3,7 @@
 package ph.notifly.ui
 
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.*
 
@@ -581,44 +582,45 @@ private fun PaySheet(model: BillsModel, s: BillsState, due: BillDue, onDismiss: 
     val listState = rememberLazyListState()
     LaunchedEffect(findAnother) { if (findAnother) listState.scrollToItem(0) }
     val needle = query.trim()
-    val matchingHistory = remember(history, needle, s.accountNames) {
+    val localDate = rememberLocalShortDate()
+    val matchingHistory = remember(history, needle, s.accountNames, localDate) {
         val matches = transactionSearch(needle, s.accountNames)
         history.filter { t -> matches(t) ||
-            shortDate(t.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault()).date).contains(needle, ignoreCase = true) }
+            localDate(t.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault()).date).contains(needle, ignoreCase = true) }
     }
     FoldAwareBottomSheet(onDismissRequest = onDismiss) {
         LazyColumn(state = listState, modifier = Modifier.padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item {
-                Text("Mark ${bill.name} paid", style = MaterialTheme.typography.titleLarge)
-                Text("${money(bill.amountMinor)} · due ${shortDate(due.dueOn)}", style = MaterialTheme.typography.bodyMedium.tabular(),
+                Text(stringResource(Res.string.pay_title, bill.name), style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(Res.string.pay_subtitle, money(bill.amountMinor), localDate(due.dueOn)), style = MaterialTheme.typography.bodyMedium.tabular(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = hiddenMoneyModifier(s.hideAmounts))
             }
             if (!findAnother && candidates.isNotEmpty()) {
-                item { SectionHeader("Matching payments") }
+                item { SectionHeader(stringResource(Res.string.pay_matching)) }
                 items(candidates, key = { "suggested:${it.id}" }) { t -> BillPaymentCandidate(t, s, bill, due, model, onDismiss) }
             }
             if (!findAnother && candidates.isEmpty()) item {
-                Text("No suggested payments.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(Res.string.pay_none), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (!findAnother) item {
-                TextButton(onClick = { findAnother = true }, modifier = Modifier.fillMaxWidth()) { Text("Find another transaction") }
+                TextButton(onClick = { findAnother = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(Res.string.pay_find_another)) }
             } else {
                 item {
-                    SectionHeader("Unlinked expenses", topPadding = 12.dp)
-                    OutlinedTextField(query, { query = it }, label = { Text("Search transactions") }, singleLine = true,
+                    SectionHeader(stringResource(Res.string.pay_unlinked), topPadding = 12.dp)
+                    OutlinedTextField(query, { query = it }, label = { Text(stringResource(Res.string.pay_search)) }, singleLine = true,
                         modifier = Modifier.fillMaxWidth(), leadingIcon = { Icon(painterResource(Res.drawable.symbol_search), null) })
                 }
                 if (matchingHistory.isEmpty()) item {
-                    Text(if (history.isEmpty()) "No unlinked expenses to choose from." else "No expenses match that search.",
+                    Text(stringResource(if (history.isEmpty()) Res.string.pay_no_history else Res.string.pay_no_match),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 16.dp))
                 }
                 items(matchingHistory, key = { "history:${it.id}" }) { t -> BillPaymentCandidate(t, s, bill, due, model, onDismiss) }
             }
             item {
-                Button(onClick = { model.navigate("pay-bill/${bill.id}?due=${due.dueOn}"); onDismiss() }, modifier = WideButton) { Text("Record payment") }
-                if (bill.repeat != BillRepeat.ONCE) TextButton(onClick = { model.skip(bill, due.dueOn); onDismiss() }, Modifier.fillMaxWidth()) { Text("Skip this one") }
+                Button(onClick = { model.navigate("pay-bill/${bill.id}?due=${due.dueOn}"); onDismiss() }, modifier = WideButton) { Text(stringResource(Res.string.pay_record)) }
+                if (bill.repeat != BillRepeat.ONCE) TextButton(onClick = { model.skip(bill, due.dueOn); onDismiss() }, Modifier.fillMaxWidth()) { Text(stringResource(Res.string.pay_skip)) }
             }
         }
     }
@@ -627,11 +629,12 @@ private fun PaySheet(model: BillsModel, s: BillsState, due: BillDue, onDismiss: 
 @Composable
 private fun BillPaymentCandidate(t: Transaction, s: BillsState, bill: Bill, due: BillDue, model: BillsModel, onDismiss: () -> Unit) {
     val review = t.status == TransactionStatus.NEEDS_REVIEW
-    val date = shortDate(t.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault()).date)
+    val date = rememberLocalShortDate()(t.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault()).date)
+    val reviewLabel = stringResource(Res.string.needs_review)
     ListItem(
         leadingContent = { StatusMark(confirmed = !review) },
-        supportingContent = { Text(listOfNotNull(date, s.accountNames[t.accountId], if (review) "Needs review" else null).joinToString(" · "), style = MaterialTheme.typography.bodySmall) },
-        trailingContent = { TextButton(onClick = { model.link(bill, due.dueOn, t); onDismiss() }) { Text(if (review) "Confirm and link" else "Link") } },
+        supportingContent = { Text(listOfNotNull(date, s.accountNames[t.accountId], if (review) reviewLabel else null).joinToString(" · "), style = MaterialTheme.typography.bodySmall) },
+        trailingContent = { TextButton(onClick = { model.link(bill, due.dueOn, t); onDismiss() }) { Text(stringResource(if (review) Res.string.pay_confirm_link else Res.string.pay_link)) } },
         content = { Column {
             Text(t.title, style = MaterialTheme.typography.titleMedium)
             Text("−" + money(t.amountMinor), style = MaterialTheme.typography.bodySmall.tabular(), modifier = hiddenMoneyModifier(s.hideAmounts))

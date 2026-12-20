@@ -44,6 +44,21 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 
 ## Open
 
+### KI-045: Most screens stay in English when the app language is Filipino
+
+- **Status:** Open
+- **Severity:** Low
+- **Area:** ui
+- **Affects:** Unreleased; Filipino app or system language
+- **Found:** 2026-12-21
+- **Tracking:** #221
+
+**Symptoms:** With Filipino selected, the setup guide, review queues, bill pay sheet, purchase refund actions and bug report are in Filipino, but every other screen, home-screen widgets and Android notifications show English. Copy in translated screens quotes English labels from those screens (for example "Back up all data").
+
+**Cause:** Strings are extracted flow by flow; only the first flows have resources (`docs/LOCALIZATION.md`).
+
+**Workaround:** None needed; untranslated text falls back to English.
+
 ### KI-044: Split purchase lines are counted separately by a later count-based mission
 
 - **Status:** Open

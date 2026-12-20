@@ -1,0 +1,80 @@
+# Localization
+
+Notifly ships English (default) and Filipino (`fil`). The app follows the
+system language; on Android 13+ people can also pick a language for Notifly
+alone in system Settings (`app/src/main/res/xml/locales_config.xml`). Any key
+without a Filipino value falls back to English.
+
+## What is localized
+
+Translated today: the setup guide, the review queues (drafts, detected bills,
+duplicates, inline corrections and batch confirm), the bill pay sheet, purchase
+refund and IOU actions, and bug reporting. Every other screen still shows
+English under Filipino; see `KNOWN_ISSUES.md` (KI-045).
+
+## Rules
+
+- **UI chrome only.** Stored data is never translated: category, account,
+  merchant and bill names, seeded defaults such as the `Other` category, debt
+  notes, routes, saved-state keys and enum names. Translating stored values
+  would change what is backed up, synced and matched.
+- **Parsers stay English-keyed.** Notification and OCR parsers read what banks
+  send; UI language must never change what gets recorded.
+- **Money is locale-independent.** `money()` keeps `₱1,234.56` with exact
+  `Long` minor units in every language.
+- **Quote labels as the person sees them.** Copy that names a label on a screen
+  that is still English keeps the English label (for example "Your data",
+  "Back up all data", "Needs review"). Copy that names a translated label uses
+  the translated text.
+- **Plurals print their count.** Filipino's `one` category also covers 2, 3, 5
+  and more, so every quantity form must contain `%1$d` and Filipino forms must
+  read correctly for any number.
+- **Month names** in localized screens come from the `month_short` string array
+  through `rememberLocalShortDate()`; `shortDate()` stays English for screens
+  not yet localized.
+
+## Filipino register and terms
+
+Everyday Filipino that keeps the English financial words people see in PH bank
+and wallet apps. Bank, wallet and product names (GCash, Maya, BPI) are never
+translated. Use one word per concept:
+
+| English | Filipino |
+|---|---|
+| confirm | i-confirm |
+| review / Needs review | i-review / Needs review |
+| draft | draft |
+| transaction | transaction |
+| account | account |
+| category | category |
+| income, expense, transfer | income, expense, transfer |
+| balance | balance |
+| bill | bill |
+| due | due |
+| payment (money paid) | bayad |
+| paid | bayad na |
+| debt | utang |
+| refund | refund |
+| share (of a split cost) | share |
+| amount | halaga |
+| cancel | kanselahin |
+| delete | burahin |
+| discard | itapon |
+| save | i-save |
+| skip | laktawan |
+| done | tapos na |
+
+Financial type words (income, expense, transfer) stay English so translated
+copy cannot blur how a transaction is recorded. The Filipino copy needs review
+by a native speaker before release; record corrections here first, then in the
+strings.
+
+## Adding or changing strings
+
+1. Add the key to `shared/src/commonMain/composeResources/values/strings.xml`
+   and the same key to `values-fil/strings.xml`.
+2. Use `stringResource` / `pluralStringResource` in composables and the suspend
+   `getString` in models. Resolve strings before `semantics {}` and click
+   lambdas.
+3. Run `LocalizationTest`: it fails when keys, plural quantities, array lengths
+   or placeholders differ between the two locales.

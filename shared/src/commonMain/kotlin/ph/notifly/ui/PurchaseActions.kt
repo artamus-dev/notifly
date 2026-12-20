@@ -13,6 +13,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import notifly.shared.generated.resources.*
+import org.jetbrains.compose.resources.stringResource
 import ph.notifly.domain.model.Transaction
 import ph.notifly.domain.model.Account
 import kotlinx.datetime.LocalDate
@@ -55,18 +57,26 @@ internal fun PurchaseActions(
         val day = receipt.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault()).date
         return "${receipt.title} · ${money(receipt.amountMinor)} · ${accountNames[receipt.accountId].orEmpty()} · $day"
     }
+    val exceeds = stringResource(Res.string.refund_exceeds)
+    val invalidLink = stringResource(Res.string.refund_invalid_link)
+    val invalidRecord = stringResource(Res.string.refund_invalid_record)
+    val invalidShare = stringResource(Res.string.iou_invalid)
+    val cancel = stringResource(Res.string.cancel)
+    val shareLabel = stringResource(if (hasShare) Res.string.refund_your_share else Res.string.refund_amount)
+    val friendShare = stringResource(Res.string.refund_friend_share)
+    val friendNote = stringResource(Res.string.refund_friend_note)
     val candidates = receipts.filter { it.id !in linkedReceiptIds && it.id != purchase.id }
     val selected = candidates.firstOrNull { it.id == receiptId }
-    TextButton(onClick = { action = "refund" }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Link refund") }
-    TextButton(onClick = { action = "record"; personal = ""; friend = "0"; error = null }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Record refund") }
-    TextButton(onClick = { action = "share" }, enabled = !hasShare, modifier = Modifier.heightIn(min = 48.dp)) { Text("Create shared expense IOU") }
+    TextButton(onClick = { action = "refund" }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(Res.string.refund_link)) }
+    TextButton(onClick = { action = "record"; personal = ""; friend = "0"; error = null }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(Res.string.refund_record)) }
+    TextButton(onClick = { action = "share" }, enabled = !hasShare, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(Res.string.iou_create_action)) }
     if (action == "refund") AlertDialog(
         onDismissRequest = { action = "" },
-        title = { Text("Link refund") },
+        title = { Text(stringResource(Res.string.refund_link)) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Choose a confirmed receipt. It stays on the account and date where it was received.")
-            if (candidates.isEmpty()) Text("No eligible receipts. Use Record refund to add one.")
-            else ChoiceField("Receipt", selected?.let(::label) ?: "Choose a receipt", candidates, searchable = true,
+            Text(stringResource(Res.string.refund_link_body))
+            if (candidates.isEmpty()) Text(stringResource(Res.string.refund_none))
+            else ChoiceField(stringResource(Res.string.refund_receipt), selected?.let(::label) ?: stringResource(Res.string.refund_choose_receipt), candidates, searchable = true,
                 searchText = ::label, label = ::label) { receipt ->
                 receiptId = receipt.id
                 personal = amountText(receipt.amountMinor)
@@ -74,10 +84,10 @@ internal fun PurchaseActions(
                 error = null
             }
             if (selected != null && hasShare) {
-                Text("Allocate ${money(selected.amountMinor)} between your share and your friend's share.")
-                OutlinedTextField(value = personal, onValueChange = { personal = it; error = null }, label = { Text(if (hasShare) "Your share" else "Refund amount") }, keyboardOptions = decimal, singleLine = true)
-                OutlinedTextField(value = friend, onValueChange = { friend = it; error = null }, label = { Text("Friend's share") }, keyboardOptions = decimal, singleLine = true)
-                Text("A refund of your friend's share reduces their IOU. Any overpayment becomes payable to them.")
+                Text(stringResource(Res.string.refund_allocate, money(selected.amountMinor)))
+                OutlinedTextField(value = personal, onValueChange = { personal = it; error = null }, label = { Text(shareLabel) }, keyboardOptions = decimal, singleLine = true)
+                OutlinedTextField(value = friend, onValueChange = { friend = it; error = null }, label = { Text(friendShare) }, keyboardOptions = decimal, singleLine = true)
+                Text(friendNote)
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         } },
@@ -85,19 +95,19 @@ internal fun PurchaseActions(
             val mine = parseFeeMinor(personal)
             val theirs = if (hasShare) parseFeeMinor(friend) else 0L
             if (mine == null || theirs == null || selected == null || mine > selected.amountMinor || theirs != selected.amountMinor - mine || mine > personalRemaining || theirs > friendRemaining) {
-                error = if ((mine ?: 0) > personalRemaining || (theirs ?: 0) > friendRemaining) "The allocation exceeds the remaining share." else "Enter valid amounts that add up to the refund."
+                error = if ((mine ?: 0) > personalRemaining || (theirs ?: 0) > friendRemaining) exceeds else invalidLink
             } else { onLink(selected.id, mine, theirs); action = "" }
-        }) { Text("Link refund") } },
-        dismissButton = { TextButton(onClick = { action = "" }) { Text("Cancel") } },
+        }) { Text(stringResource(Res.string.refund_link)) } },
+        dismissButton = { TextButton(onClick = { action = "" }) { Text(cancel) } },
     )
-    if (action == "record") AlertDialog(onDismissRequest = { action = "" }, title = { Text("Record refund?") },
+    if (action == "record") AlertDialog(onDismissRequest = { action = "" }, title = { Text(stringResource(Res.string.refund_record_title)) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Choose the receiving account and enter the returned amounts. This records and confirms the receipt.")
-            AccountPicker("Receiving account", accountId, accounts.filterNot { it.archived }) { accountId = it; error = null }
+            Text(stringResource(Res.string.refund_record_body))
+            AccountPicker(stringResource(Res.string.refund_receiving_account), accountId, accounts.filterNot { it.archived }) { accountId = it; error = null }
             DateTimeFields(date, time, { date = it }, { time = it })
-            OutlinedTextField(value = personal, onValueChange = { personal = it; error = null }, label = { Text(if (hasShare) "Your share" else "Refund amount") }, keyboardOptions = decimal, singleLine = true)
-            if (hasShare) OutlinedTextField(value = friend, onValueChange = { friend = it; error = null }, label = { Text("Friend's share") }, keyboardOptions = decimal, singleLine = true)
-            if (hasShare) Text("A refund of your friend's share reduces their IOU. Any overpayment becomes payable to them.")
+            OutlinedTextField(value = personal, onValueChange = { personal = it; error = null }, label = { Text(shareLabel) }, keyboardOptions = decimal, singleLine = true)
+            if (hasShare) OutlinedTextField(value = friend, onValueChange = { friend = it; error = null }, label = { Text(friendShare) }, keyboardOptions = decimal, singleLine = true)
+            if (hasShare) Text(friendNote)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         } }, confirmButton = { TextButton(onClick = {
             val mine = parseFeeMinor(personal)
@@ -105,21 +115,21 @@ internal fun PurchaseActions(
             val at = runCatching { LocalDate.parse(date).atTime(LocalTime.parse(time)).toInstant(TimeZone.currentSystemDefault()) }.getOrNull()
             val account = accountId
             if (account == null || at == null || mine == null || theirs == null || mine > Long.MAX_VALUE - theirs || mine + theirs == 0L || mine > personalRemaining || theirs > friendRemaining)
-                error = if ((mine ?: 0) > personalRemaining || (theirs ?: 0) > friendRemaining) "The allocation exceeds the remaining share." else "Choose an account and date, and enter valid refund amounts."
+                error = if ((mine ?: 0) > personalRemaining || (theirs ?: 0) > friendRemaining) exceeds else invalidRecord
             else { onRecord(account, at, mine, theirs); action = "" }
-        }) { Text("Record refund") } }, dismissButton = { TextButton(onClick = { action = "" }) { Text("Cancel") } })
+        }) { Text(stringResource(Res.string.refund_record)) } }, dismissButton = { TextButton(onClick = { action = "" }) { Text(cancel) } })
     if (action == "share") AlertDialog(
-        onDismissRequest = { action = "" }, title = { Text("Create shared expense IOU?") },
+        onDismissRequest = { action = "" }, title = { Text(stringResource(Res.string.iou_title)) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Record the part someone owes you. This reduces your spending and does not move money again.")
-            OutlinedTextField(value = name, onValueChange = { name = it; error = null }, label = { Text("Person") }, singleLine = true)
-            OutlinedTextField(value = share, onValueChange = { share = it; error = null }, label = { Text("Their share") }, keyboardOptions = decimal, singleLine = true)
+            Text(stringResource(Res.string.iou_body))
+            OutlinedTextField(value = name, onValueChange = { name = it; error = null }, label = { Text(stringResource(Res.string.iou_person)) }, singleLine = true)
+            OutlinedTextField(value = share, onValueChange = { share = it; error = null }, label = { Text(stringResource(Res.string.iou_their_share)) }, keyboardOptions = decimal, singleLine = true)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         } },
         confirmButton = { TextButton(onClick = {
             val amount = parseAmountMinor(share)
-            if (name.isBlank() || amount == null || amount > personalRemaining) error = "Enter a person and an amount up to the remaining personal share."
+            if (name.isBlank() || amount == null || amount > personalRemaining) error = invalidShare
             else { onShare(name.trim(), amount); action = "" }
-        }) { Text("Create IOU") } }, dismissButton = { TextButton(onClick = { action = "" }) { Text("Cancel") } },
+        }) { Text(stringResource(Res.string.iou_create)) } }, dismissButton = { TextButton(onClick = { action = "" }) { Text(cancel) } },
     )
 }

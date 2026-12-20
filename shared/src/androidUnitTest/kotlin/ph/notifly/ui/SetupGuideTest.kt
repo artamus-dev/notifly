@@ -50,7 +50,6 @@ class SetupGuideTest {
         val checkable = SetupStepId.entries.filter { it.checkable }.map { it.name }.toSet()
         val p = setupProgress(SetupFacts(), explainOnly, checkable)
         assertTrue(p.settled)
-        assertEquals("All set", setupSummary(p))
     }
 
     @Test fun skipAndReadSetsRoundTripThroughPreferences() = runTest {
