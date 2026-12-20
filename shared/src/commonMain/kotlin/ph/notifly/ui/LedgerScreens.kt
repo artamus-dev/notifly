@@ -5,6 +5,7 @@ import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.symbol_clear
 import notifly.shared.generated.resources.symbol_check
 import notifly.shared.generated.resources.symbol_delete
+import notifly.shared.generated.resources.symbol_expand_more
 import notifly.shared.generated.resources.symbol_star
 import notifly.shared.generated.resources.symbol_star_filled
 import androidx.compose.foundation.clickable
@@ -36,6 +37,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.KeyboardType
@@ -52,11 +54,14 @@ import ph.notifly.domain.diagnostics.TransactionMetricEvent
 import ph.notifly.domain.diagnostics.TransactionMetricReason
 import ph.notifly.domain.repository.*
 import kotlin.time.Clock
+import kotlinx.datetime.todayIn
 import ph.notifly.ui.theme.Space
+import ph.notifly.ui.theme.tabular
 
 class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListRepository,
                           private val transactions: TransactionRepository? = null, preferences: AppPreferences? = null,
-                          statements: CardStatementRepository? = null) : ScreenModel() {
+                          statements: CardStatementRepository? = null, private val debts: DebtRepository? = null,
+                          private val goals: GoalRepository? = null, private val rules: MerchantRuleRepository? = null) : ScreenModel() {
     val statementCounts: StateFlow<Map<Long, Int>?> = (statements?.observeStatements() ?: flowOf(emptyList()))
         .map<_, Map<Long, Int>?> { list -> list.groupingBy { it.cardAccountId }.eachCount() }
         .guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), if (statements == null) emptyMap() else null)
@@ -88,6 +93,26 @@ class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListR
         mutableBusy.value = true
         work { try { ledger.saveCategory(category); navigate("categories") } finally { mutableBusy.value = false } }
     }
+    /** [closure] is null while loading; [failed] still lets the person archive, since archiving is reversible. */
+    data class ClosureCheck(val account: Account? = null, val closure: AccountClosure? = null, val failed: Boolean = false)
+    private val mutableClosureCheck = MutableStateFlow<ClosureCheck?>(null)
+    val closureCheck = mutableClosureCheck.asStateFlow()
+    private var closureJob: kotlinx.coroutines.Job? = null
+    fun checkClosure(account: Account) {
+        closureJob?.cancel()
+        mutableClosureCheck.value = ClosureCheck(account)
+        closureJob = work {
+            try {
+                val rows = transactions?.observeAll()?.first().orEmpty()
+                val today = Clock.System.todayIn(kotlinx.datetime.TimeZone.currentSystemDefault())
+                val plans = debts?.let { debtStatuses(it.observeDebts().first(), it.observePayments().first(), rows, today) }.orEmpty()
+                mutableClosureCheck.value = ClosureCheck(account, accountClosure(account, rows, ledger.observeDrafts().first(), plans,
+                    goals?.observeGoals()?.first().orEmpty(), rules?.observe()?.first().orEmpty()))
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { mutableClosureCheck.value = ClosureCheck(account, failed = true); throw e } // work() reports it
+        }
+    }
+    fun dismissClosureCheck() { closureJob?.cancel(); mutableClosureCheck.value = null }
     fun deleteAccount(id: Long) = work { ledger.deleteAccount(id); navigate("accounts") }
     fun setPinned(account: Account, pinned: Boolean) = work { ledger.saveAccount(account.copy(pinned = pinned)) }
     fun prepareCategoryDeletion(id: Long) {
@@ -372,25 +397,36 @@ internal fun AccountPicker(title: String, selected: Long?, accounts: List<Accoun
 fun AccountsScreen(model: LedgerSettingsModel) {
     val s by model.state.collectAsState()
     val read by model.readState.collectAsState()
+    var showArchived by rememberSaveable { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         item { ReadErrorBanner(read.failed && read.loaded, model::retryRead) }
         if (!s.loaded && read.failed) item { ReadErrorState(model::retryRead) }
         item { Button(onClick = { model.navigate("account/0") }, Modifier.fillMaxWidth()) { Text("Add account") } }
         if (s.loaded && s.accounts.isEmpty()) item { Text("Add a bank, card or wallet account before creating transactions.") }
-        if (s.accounts.isNotEmpty()) item { SettingsGroup {
-            s.accounts.sortedByDescending { it.pinned }.forEach { account ->
-                SettingsRow(account.name, account.type.name.lowercase().replaceFirstChar { it.uppercase() } +
-                    (account.lastFour?.let { " · Ending $it" } ?: "") + if (account.archived) " · Archived" else "",
-                    onClick = { model.navigate("account/${account.id}") },
-                    leadingContent = { AccountIcon(account, if (account.archived) Modifier.alpha(0.38f) else Modifier, size = 40.dp) },
-                    trailingContent = { IconToggleButton(checked = account.pinned, onCheckedChange = { model.setPinned(account, it) }) {
-                        Icon(painterResource(if (account.pinned) Res.drawable.symbol_star_filled else Res.drawable.symbol_star),
-                            contentDescription = if (account.pinned) "Unpin ${account.name}" else "Pin ${account.name}")
-                    } })
+        val (archived, active) = s.accounts.sortedByDescending { it.pinned }.partition { it.archived }
+        if (active.isNotEmpty()) item { SettingsGroup { active.forEach { AccountsRow(model, it) } } }
+        if (archived.isNotEmpty()) {
+            item(key = "archived") {
+                ListItem(onClick = { showArchived = !showArchived }, modifier = Modifier.padding(top = Space.lg),
+                    content = { Text("Archived (${archived.size})", style = MaterialTheme.typography.titleSmall) },
+                    trailingContent = { Icon(painterResource(Res.drawable.symbol_expand_more), if (showArchived) "Hide archived" else "Show archived",
+                        Modifier.rotate(if (showArchived) 180f else 0f)) })
             }
-        } }
+            if (showArchived) item { SettingsGroup { archived.forEach { AccountsRow(model, it) } } }
+        }
     }
 }
+
+@Composable
+private fun AccountsRow(model: LedgerSettingsModel, account: Account) =
+    SettingsRow(account.name, account.type.name.lowercase().replaceFirstChar { it.uppercase() } +
+        (account.lastFour?.let { " · Ending $it" } ?: "") + if (account.archived) " · Archived" else "",
+        onClick = { model.navigate("account/${account.id}") },
+        leadingContent = { AccountIcon(account, if (account.archived) Modifier.alpha(0.38f) else Modifier, size = 40.dp) },
+        trailingContent = { IconToggleButton(checked = account.pinned, onCheckedChange = { model.setPinned(account, it) }) {
+            Icon(painterResource(if (account.pinned) Res.drawable.symbol_star_filled else Res.drawable.symbol_star),
+                contentDescription = if (account.pinned) "Unpin ${account.name}" else "Pin ${account.name}")
+        } })
 
 internal fun balanceInput(text: String): Long? {
     val clean = text.trim()
@@ -418,6 +454,7 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
     val busy by model.busy.collectAsState()
     val statementCounts by model.statementCounts.collectAsState()
     val read by model.readState.collectAsState()
+    val closureCheck by model.closureCheck.collectAsState()
     if (!s.loaded && read.failed) { ReadErrorState(model::retryRead, Modifier.fillMaxSize()); return }
     if (!s.loaded) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -465,6 +502,18 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
     var balanceError by rememberSaveable(id) { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var saveAttempt by rememberSaveable(id) { mutableIntStateOf(0) }
+    /** The account Save would write, or null while the balance or credit limit cannot be read. */
+    fun formAccount(): Account? {
+        val balance = balanceInput(amount) ?: return null
+        val limit = creditLimit.takeIf { type == AccountType.CARD && it.isNotBlank() }?.let { parseAmountMinor(it) ?: return null }
+        return Account(id, name, type, cardType.trim().takeIf { type == AccountType.CARD && it.isNotEmpty() },
+            lastFour.trim().takeIf { it.isNotEmpty() }, free, balance,
+            if (reconcile) Clock.System.now() else original?.balanceAsOf ?: Clock.System.now(),
+            due.takeIf { it.isNotBlank() }?.toIntOrNull().takeIf { type == AccountType.CARD },
+            statement.takeIf { it.isNotBlank() }?.toIntOrNull().takeIf { type == AccountType.CARD },
+            archived, links, primaryApps = primary.intersect(links), creditLimitMinor = limit,
+            excludedFromBalance = lockFunds && type != AccountType.CARD, pinned = pinned)
+    }
     val save: () -> Unit = {
         saveAttempt++
         val balance = balanceInput(amount)
@@ -482,12 +531,7 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
             else -> null
         }
         if (error == null && !nameError && !lastFourError && !balanceError && !dueError && !statementError && !creditLimitError && balance != null) {
-            val account = Account(id, name, type, cardType.trim().takeIf { type == AccountType.CARD && it.isNotEmpty() },
-                lastFour.trim().takeIf { it.isNotEmpty() }, free, balance,
-                if (reconcile) Clock.System.now() else original?.balanceAsOf ?: Clock.System.now(),
-                dueDay.takeIf { type == AccountType.CARD }, statementDay.takeIf { type == AccountType.CARD }, archived, links,
-                primaryApps = primary.intersect(links), creditLimitMinor = limit,
-                excludedFromBalance = lockFunds && type != AccountType.CARD, pinned = pinned)
+            val account = requireNotNull(formAccount())
             try { account.validate(); model.save(account) } catch (e: IllegalArgumentException) { error = e.message }
         }
     }
@@ -584,10 +628,18 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
                         checked = app.packageName in primary, onCheckedChange = { checked -> primary = if (checked) primary + app.packageName else primary - app.packageName })
                 }
             } }
-            if (original != null) item { SettingsGroup { SettingsRow("Archived", "Keep history; hide from new transactions", checked = archived, onCheckedChange = { archived = it }) } }
+            if (original != null) item { SettingsGroup { SettingsRow("Archived", "Keep history; hide from new transactions", checked = archived,
+                onCheckedChange = { if (it && !original.archived) model.checkClosure(formAccount() ?: original) else archived = it }) } }
             error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
             if (original != null) item { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { deleting = true }, enabled = !busy) { Text("Delete unused account") } }
         }
+    }
+    closureCheck?.let { check ->
+        val closure = check.closure
+        LaunchedEffect(closure) { if (closure?.clear == true) { archived = true; model.dismissClosureCheck() } }
+        if (original != null && closure?.clear != true) ArchiveAccountDialog(check.account ?: original, check, s.hideAmounts,
+            open = { route -> model.dismissClosureCheck(); model.navigate(route) },
+            archive = { archived = true; model.dismissClosureCheck() }, dismiss = model::dismissClosureCheck)
     }
     val countsPending = statementCounts == null && original?.type == AccountType.CARD
     if (deleting) AlertDialog(onDismissRequest = { deleting = false }, title = { Text("Delete account?") },
@@ -601,6 +653,43 @@ fun AccountEditorScreen(model: LedgerSettingsModel, id: Long) {
         },
         confirmButton = { TextButton(enabled = !countsPending, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { deleting = false; model.deleteAccount(id) }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } })
+}
+
+private fun plural(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"
+
+@Composable
+private fun ClosureItem(text: String, action: Pair<String, () -> Unit>? = null) =
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.tabular())
+        action?.let { (label, onClick) -> TextButton(onClick = onClick) { Text(label) } }
+    }
+
+/** Lists what still points at [account] before it is archived. Archiving changes none of it, so nothing here blocks. */
+@Composable
+private fun ArchiveAccountDialog(account: Account, check: LedgerSettingsModel.ClosureCheck, hideAmounts: Boolean,
+                                 open: (String) -> Unit, archive: () -> Unit, dismiss: () -> Unit) {
+    val c = check.closure
+    AlertDialog(onDismissRequest = dismiss, title = { Text("Archive ${account.name}?") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+            Text("Its transactions and balance stay as they are. New transactions and captures won't use it.")
+            when {
+                check.failed -> Text("Couldn't check what still uses this account. You can still archive it.", color = MaterialTheme.colorScheme.error)
+                c == null -> CircularProgressIndicator(Modifier.semantics { contentDescription = "Checking account" })
+                else -> {
+                    Text("Before you archive", style = MaterialTheme.typography.titleSmall)
+                    if (c.reviews > 0) ClosureItem(plural(c.reviews, "transaction", "transactions") + " in review", "Review" to { open("transactions?filter=review:${account.id}") })
+                    if (c.drafts > 0) ClosureItem(plural(c.drafts, "captured draft", "captured drafts") + " not assigned", "Assign" to { open("account-review") })
+                    if (c.balanceMinor != 0L) ClosureItem((if (account.type == AccountType.CARD) "Debt owed" else "Balance") +
+                        if (hideAmounts) " isn't zero" else ": ${money(c.balanceMinor)}")
+                    if (c.cardPlans > 0) ClosureItem(plural(c.cardPlans, "installment plan", "installment plans") + " will keep reaching this card's bill")
+                    if (c.goals > 0) ClosureItem(plural(c.goals, "savings goal", "savings goals") + " will keep showing this account")
+                    if (c.rules > 0) ClosureItem(plural(c.rules, "merchant rule", "merchant rules") + " will stop assigning this account")
+                    if (c.linkedApps > 0) ClosureItem("Alerts from " + plural(c.linkedApps, "linked app", "linked apps") + " will stop coming here")
+                }
+            }
+        } },
+        confirmButton = { TextButton(enabled = c != null || check.failed, onClick = archive) { Text("Archive") } },
+        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
 }
 
 private val categoryOrder = compareBy<Category>({ it.archived }, { it.name.lowercase() })

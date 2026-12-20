@@ -735,7 +735,7 @@ fun NotiflyApp(
                 }
                 composable("accounts") { settingsPaneBodies.getValue("accounts").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
                 composable("account/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
-                    val m = viewModel { LedgerSettingsModel(ledger, apps, preferences = preferences, statements = cardStatements) }; Events(m, handle)
+                    val m = viewModel { LedgerSettingsModel(ledger, apps, transactions, preferences, cardStatements, debts, goals, rules) }; Events(m, handle)
                     AppDestination("Account details", snackbar, maxWidth = FormWidth, sticky = true, onBack = { nav.popBackStack() }) { AccountEditorScreen(m, it.arguments?.read { getLong("id") } ?: 0L) } }
                 composable("reconcile/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L

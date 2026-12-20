@@ -122,6 +122,7 @@ internal fun ledgerLinkFilters(link: String?): TransactionFilters {
     return runCatching {
         fun dates(from: String, to: String) = (LocalDate.parse(from)..LocalDate.parse(to)).also { require(it.start <= it.endInclusive) }
         when {
+            parts.size == 2 && parts[0] == "review" -> TransactionFilters(needsReview = true, accountIds = setOf(parts[1].toLong()))
             parts.size == 4 && parts[0] == "tag" -> TransactionFilters(tagIds = setOf(parts[1].toLong()), dates = dates(parts[2], parts[3]))
             parts.size == 3 && parts[0] == "transfers" -> TransactionFilters(types = setOf(TransactionType.TRANSFER), dates = dates(parts[1], parts[2]))
             parts.size == 4 && parts[0] == "category" && parts[3].isNotEmpty() ->

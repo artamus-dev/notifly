@@ -31,6 +31,10 @@ _Avoid_: Favorite account
 **Locked funds**:
 Savings in a financial account the person doesn't plan to touch. Shown on Home, but left out of the headline balance and accounts total.
 
+**Archived account**:
+A financial account the person has stopped using. Its history and balance stay unchanged, but new transactions and captures no longer go to it. Archiving can be undone.
+_Avoid_: Deleted account, closed account
+
 **Ledger conflict**:
 An unresolved disagreement between changes to the same financial record made on different devices without either device knowing about the other change.
 _Avoid_: Duplicate transaction
