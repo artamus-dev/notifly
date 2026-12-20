@@ -45,7 +45,7 @@ that enforces it. Each line gives the control, where it lives, and why it exists
 ## Backup and restore (`AppBackup.kt`)
 
 - Export copies the database into a separately encrypted SQLCipher snapshot, blanks
-  `raw_captures.body` and `extras`, and vacuums it. The portable file has a versioned, ordered,
+  `raw_captures.body` and `extras`, removes local notification templates, and vacuums it. The portable file has a versioned, ordered,
   chunk-authenticated AES-256-GCM envelope with a required final tag and a PBKDF2-SHA256
   password key (600,000 rounds). Passwords are separate from the app PIN and never saved.
 - New backups contain no plaintext database temporary file. Explicit legacy ZIP restore must
@@ -129,6 +129,10 @@ that enforces it. Each line gives the control, where it lives, and why it exists
 - Capture trusts the sending package, not the message author. An allowed SMS or chat app lets
   anyone who can message the user create review rows (KI-030); the allow-list copy steers users
   to bank and e-wallet apps.
+- User notification templates are local, source-package scoped, and declarative: one literal
+  message pattern with one numeric amount slot and a user-selected income/expense direction.
+  They are excluded from portable backups, do not run user code, match transfers, upload message
+  text, or bypass review.
 - Capture notifications require a separate opt-in. Confirm and Edit require a source in the
   bundled finance catalog, an eligible pending transaction, and visible amounts. Hide amounts
   limits the notification to Open review. Protected actions pass through app unlock and
