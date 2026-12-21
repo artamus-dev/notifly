@@ -2067,7 +2067,8 @@ fun SettingsScreen(
         item {
             SettingsGroup {
                 if (transactions != null) {
-                    TransactionDataControls(transactions, demo || !allowDataTransfer, ledger, onImport = { model.navigate("import") }, onMessage = onDataMessage)
+                    TransactionDataControls(transactions, demo || !allowDataTransfer, ledger, onImport = { model.navigate("import") },
+                        onReport = { model.navigate("report") }, onMessage = onDataMessage)
                     AppBackupControls(demo || !allowDataTransfer, onDataMessage)
                 }
                 SettingsRow("Demo mode", "Explore with random sample transactions. Your own data is left untouched.",

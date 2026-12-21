@@ -21,7 +21,7 @@ expect fun rememberTransactionFiles(
 
 @Composable
 internal fun TransactionDataControls(repository: TransactionRepository, demo: Boolean, ledger: LedgerRepository? = null,
-    onImport: () -> Unit, onMessage: suspend (String) -> Unit) {
+    onImport: () -> Unit, onReport: (() -> Unit)? = null, onMessage: suspend (String) -> Unit) {
     val accounts by (ledger?.observeAccounts() ?: kotlinx.coroutines.flow.flowOf(emptyList<Account>())).collectAsState(emptyList())
     val files = rememberTransactionFiles(
         onImport = {},
@@ -43,6 +43,8 @@ internal fun TransactionDataControls(repository: TransactionRepository, demo: Bo
         onClick = if (enabled) onImport else null)
     SettingsRow("Export transactions", unavailable ?: "Save a readable CSV containing financial records. Anyone with the file can read it. To move data, use an encrypted backup.",
         onClick = if (enabled) files.export else null)
+    if (onReport != null) SettingsRow("Export monthly report", unavailable ?: "Preview a month, then save a designed PDF. Anyone with the file can read it.",
+        onClick = if (enabled) onReport else null)
 }
 
 internal fun suggestedImportAccount(entry: TransactionCsv.Entry, destination: Boolean, accounts: List<Account>): Long? {

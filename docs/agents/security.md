@@ -158,6 +158,11 @@ that enforces it. Each line gives the control, where it lives, and why it exists
 - Backup/CSV disclosure and restore use `rememberSensitiveAction` for a fresh PIN verification
   after the file picker, honoring the same persistent lockout. Cancellation or unreadable PIN
   state must not disclose or replace data. CSV remains plaintext by explicit user choice.
+- The monthly report PDF (`ReportPdf.android.kt`, `MonthlyReportScreen.kt`) follows the same path: confirmation dialog,
+  system file picker, fresh PIN check, then the PDF is drawn in memory and written straight to the chosen URI. There is no
+  share sheet, `FileProvider` or cache copy; a failed or PIN-declined save deletes the empty document the picker made. It is
+  plaintext by explicit choice. The report model (`MonthlyReport`) has no field for notes, tags, source apps, capture text
+  or images, so they cannot reach the file. Titles, categories and account names do appear.
 - Every PendingIntent uses `FLAG_IMMUTABLE`.
 - Self-hosted sync (Settings > Self-hosted server) sends only the confirmed PHP fields in
   `SyncTransaction`. On first pair all confirmed PHP rows are queued; a queue entry is
