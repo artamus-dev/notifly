@@ -116,7 +116,7 @@ class MonthlyReportUiTest {
         compose.waitUntil(10_000) { file.length() > 0 }
         assertEquals(Intent.ACTION_CREATE_DOCUMENT, launched.single().action)
         assertEquals("application/pdf", launched.single().type)
-        assertTrue(file.inputStream().use { it.readNBytes(5).decodeToString() } == "%PDF-")
+        assertTrue(file.readBytes().copyOf(5).decodeToString() == "%PDF-")
         assertTrue("Notes must never reach the file", !file.readBytes().decodeToString(throwOnInvalidSequence = false).contains("private note"))
         file.delete()
     }

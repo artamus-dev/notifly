@@ -25,6 +25,8 @@ private const val TOP = 56f
 private const val BOTTOM = REPORT_PAGE_HEIGHT - 52f
 private const val LINE = 15f
 
+private val WHITESPACE = Regex("\\s+")
+
 private class Pages {
     val done = mutableListOf<MutableList<ReportOp>>()
     var ops = mutableListOf<ReportOp>().also { done += it }
@@ -38,7 +40,10 @@ private class Pages {
         return true
     }
     fun text(x: Float, text: String, size: Float = 10f, bold: Boolean = false, align: ReportAlign = ReportAlign.LEFT,
-             maxWidth: Float? = null, muted: Boolean = false) { ops += ReportOp.Text(x, y, text, size, bold, align, maxWidth, muted) }
+             maxWidth: Float? = null, muted: Boolean = false) {
+        // Titles can hold line breaks; a PDF text run is one line.
+        ops += ReportOp.Text(x, y, text.replace(WHITESPACE, " "), size, bold, align, maxWidth, muted)
+    }
     fun rule() { ops += ReportOp.Rule(MARGIN, RIGHT, y - 11f) }
     fun heading(title: String) {
         need(LINE * 3)
@@ -65,6 +70,26 @@ internal fun reportPeriodLabel(report: MonthlyReport) =
 
 internal fun reportAccountsLabel(report: MonthlyReport) = if (report.allAccounts) "All accounts" else report.accountNames.joinToString(", ")
 
+/** Transfer figures as labelled lines: the same ones the preview and the PDF show. */
+internal fun reportTransferLines(report: MonthlyReport): List<Pair<String, Long>> = buildList {
+    add((if (report.allAccounts) "Moved between your accounts" else "Moved between selected accounts") to report.transfersWithin)
+    if (!report.allAccounts) {
+        add("Transferred out of the selection" to report.transfersOut)
+        add("Transferred into the selection" to report.transfersIn)
+    // Only a transfer with no destination account lands here when every account is chosen.
+    } else if (report.transfersOut != 0L) add("Transferred with no destination account" to report.transfersOut)
+}
+
+/** Packs account names into lines of at most [limit] characters so a long selection is never cut off. */
+internal fun wrapAccountNames(names: List<String>, limit: Int = 90): List<String> {
+    val lines = mutableListOf<String>()
+    names.forEach { name ->
+        val last = lines.lastOrNull()
+        if (last != null && last.length + 2 + name.length <= limit) lines[lines.lastIndex] = "$last, $name" else lines += name
+    }
+    return lines
+}
+
 private fun typeLabel(type: AccountType) = when (type) { AccountType.BANK -> "Bank"; AccountType.CARD -> "Card"; AccountType.WALLET -> "Wallet" }
 
 /** Lays [report] out on A4 pages. Every figure comes from [report]; this adds no totals of its own. */
@@ -72,7 +97,11 @@ internal fun layoutReport(report: MonthlyReport, sections: ReportSections, creat
     val p = Pages()
     p.text(MARGIN, "Monthly report", 20f, bold = true); p.y += 24f
     p.text(MARGIN, reportPeriodLabel(report), 13f); p.y += LINE + 2f
-    p.text(MARGIN, "Accounts: ${reportAccountsLabel(report)}", 10f, muted = true, maxWidth = RIGHT - MARGIN); p.y += LINE
+    val accountLines = if (report.allAccounts) listOf("All accounts") else wrapAccountNames(report.accountNames)
+    accountLines.forEachIndexed { i, line ->
+        p.need(LINE)
+        p.text(MARGIN, if (i == 0) "Accounts: $line" else line, 10f, muted = true, maxWidth = RIGHT - MARGIN); p.y += LINE
+    }
     p.text(MARGIN, "Created ${dateWithYear(created)}. Confirmed transactions only.", 10f, muted = true); p.y += LINE
 
     p.heading("Summary")
@@ -84,11 +113,7 @@ internal fun layoutReport(report: MonthlyReport, sections: ReportSections, creat
 
     p.heading("Transfers")
     p.note("Moves between accounts are not income or spending. Their fees count as spending.")
-    p.pair(if (report.allAccounts) "Moved between your accounts" else "Moved between selected accounts", money(report.transfersWithin))
-    if (!report.allAccounts) {
-        p.pair("Transferred out of the selection", money(report.transfersOut))
-        p.pair("Transferred into the selection", money(report.transfersIn))
-    }
+    reportTransferLines(report).forEach { (label, amount) -> p.pair(label, money(amount)) }
     if (report.unconfirmed > 0) p.note("${report.unconfirmed} ${if (report.unconfirmed == 1) "row" else "rows"} waiting for review are not included.")
 
     if (sections.categories) {

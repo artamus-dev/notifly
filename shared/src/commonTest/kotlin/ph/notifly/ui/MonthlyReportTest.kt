@@ -189,6 +189,28 @@ class MonthlyReportTest {
         pages.drop(1).forEach { assertTrue(it.ops.filterIsInstance<ReportOp.Text>().any { t -> t.text == "Amount" }, "table header repeats") }
     }
 
+    @Test fun aTransferWithNoDestinationStaysVisibleWhenEveryAccountIsChosen() {
+        val orphan = tx(12, "2026-11-10", 3_000, TransactionType.TRANSFER, account = 1, to = null, category = "Transfer")
+        val r = report(rows = net + orphan, stored = gross + orphan)
+        assertEquals(3_000, r.transfersOut)
+        assertTrue("Transferred with no destination account" in texts(r))
+        assertFalse("Transferred with no destination account" in texts(report()))
+    }
+
+    @Test fun lineBreaksInTitlesNeverReachTheDocument() {
+        val multi = tx(13, "2026-11-11", 500, title = "[TEST] first\nsecond\r\nthird")
+        val printed = texts(report(rows = net + multi, stored = gross + multi))
+        assertTrue("[TEST] first second third" in printed)
+        assertTrue(printed.none { '\n' in it || '\r' in it })
+    }
+
+    @Test fun manyAccountNamesWrapOntoSeveralLines() {
+        val names = (1..12).map { "[TEST] Account number $it" }
+        val lines = wrapAccountNames(names)
+        assertTrue(lines.size > 1 && lines.all { it.length <= 90 })
+        assertEquals(names, lines.flatMap { it.split(", ") })
+    }
+
     @Test fun subsetReportNamesTheSelectionAndAllAccountsSaysSo() {
         assertTrue("Accounts: All accounts" in texts(report()))
         assertTrue("Accounts: [TEST] Wallet" in texts(report(setOf(1))))

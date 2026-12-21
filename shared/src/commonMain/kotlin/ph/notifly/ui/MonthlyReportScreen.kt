@@ -165,11 +165,7 @@ internal fun MonthlyReportScreen(model: MonthlyReportModel, demo: Boolean) {
                             if (report.adjustments != 0L) Text("Spent counts your share, after ${money(report.adjustments)} of refunds, shared costs and repayments.",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = hiddenMoneyModifier(s.hidden))
-                            Fact(if (report.allAccounts) "Moved between your accounts" else "Moved between selected accounts", money(report.transfersWithin), true, s.hidden, stack)
-                            if (!report.allAccounts) {
-                                Fact("Transferred out of the selection", money(report.transfersOut), true, s.hidden, stack)
-                                Fact("Transferred into the selection", money(report.transfersIn), true, s.hidden, stack)
-                            }
+                            reportTransferLines(report).forEach { (label, amount) -> Fact(label, money(amount), true, s.hidden, stack) }
                             Spacer(Modifier.height(Space.sm))
                             Text("Also in the PDF", style = MaterialTheme.typography.labelLarge)
                             Text(listOfNotNull(
