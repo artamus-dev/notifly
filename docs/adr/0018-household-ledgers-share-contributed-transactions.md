@@ -18,11 +18,12 @@ A household ledger is a separate, shared place where people each contribute conf
 - A household ledger shows its own totals per currency, grouped by who shared the rows. Amounts in different currencies are never added (ADR 0016). Notifly does not compute who owes whom or settle between members; that needs its own ADR.
 - Nothing is shared by default, and there is no rule that shares automatically. Only a confirmed transaction can be shared, never a pending, unrecognized or quarantined one. The person shares it explicitly, one row or a bulk selection with a preview of the count, date range and total per currency. Sharing is the explicit confirmation.
 - A shared transaction carries only the fields ADR 0017 allows: title, amount, currency, type, category, date and fee. Notes, account ids, capture ids, raw notification text and OCR images never leave the phone. Amounts stay `Long` minor units end to end, with the same validation and quarantine as ADR 0017 for any row that fails it.
-- A shared transaction stays owned by the person who shared it. Its edits and deletion by that person (from any of their approved devices) update the household copy under ADR 0017's revision rules. Editing a shared row says it is shared. Deleting a personal transaction that is shared asks first, and states that the shared copy is removed for everyone. Removing only the shared copy keeps the personal row.
+- A shared transaction stays owned by the person who shared it. Its edits and deletion by that person (from any of their approved devices) update the household copy under ADR 0017's revision rules. Editing a shared row says it is shared. Deleting a personal transaction that is shared asks first, and states that the shared copy is removed for everyone. Removing only the shared copy keeps the personal row. A bulk delete or import cleanup that includes shared rows asks the same question once, with the count.
+- Share state comes from the server, never from a restored backup. Restoring an older backup (ADR 0013) or replacing a device never re-shares a row, and never restores one that was unshared or removed; it resyncs in compare mode as in ADR 0017.
 
 ## Members, roles and permissions
 
-A **household member** is a person, not a device. Their own approved devices (ADR 0017) act for them and share one membership. Roles:
+A **household member** is a person, not a device. Their own approved devices (ADR 0017) act for them and share one membership. A new device joins an existing membership only when a device already in it confirms; the server owner approving a device never grants household access. Roles:
 
 | Role | Sees all shared rows | Shares and edits own rows | Removes others' rows | Invites, removes members, changes roles | Dissolves the household |
 | --- | --- | --- | --- | --- | --- |
@@ -31,6 +32,7 @@ A **household member** is a person, not a device. Their own approved devices (AD
 | Viewer | yes | no | no | no | no |
 
 - Every member sees every shared row and who shared it. There is no per-row or per-member hiding in the first version. The invitation says this before the person accepts, and people who want a row private do not share it.
+- Demoting a member to viewer keeps the rows they shared as read-only history, with the same removal choice as leaving. Rows kept from a former member or a viewer stay in household totals and are marked as such.
 - Nobody, owner included, edits another person's shared row. The owner can remove it; the row then shows who removed it and when.
 - Changing a role, removing a member and dissolving the household are explicit confirmations that name the consequence. Role changes apply on the server at once; a device offline keeps its old controls but the server rejects anything its role no longer allows, and the app says why.
 
