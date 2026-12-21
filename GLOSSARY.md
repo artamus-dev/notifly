@@ -12,6 +12,18 @@ _Avoid_: Shared household ledger
 A phone or tablet the ledger owner has authorized to access their synced ledger.
 _Avoid_: Trusted user
 
+**Household ledger**:
+A shared place where members each contribute confirmed transactions they chose to share. It is separate from every member's own synced ledger and never changes their balances.
+_Avoid_: Joint ledger
+
+**Household member**:
+A person invited to a household ledger with a role of owner, member or viewer. Their own approved devices act for them.
+_Avoid_: User, account holder
+
+**Shared transaction**:
+A confirmed transaction a person explicitly chose to contribute to a household ledger. Only its author edits it, and others see only its allowed fields.
+_Avoid_: Synced transaction
+
 **Server pairing**:
 The connection that lets one Notifly installation upload confirmed transactions to a self-hosted server under its registered device identity.
 _Avoid_: Login
