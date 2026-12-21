@@ -216,7 +216,7 @@ class AccountSetupModel(private val catalog: AppCatalogRepository, private val l
             Group(app, app.accounts.map { wanted ->
                 val linked = accounts.any { !it.archived && it.type == wanted.type && app.packageName in it.linkedApps }
                 val key = app.packageName to wanted.type
-                val candidates = accounts.filter { !it.archived && it.type == wanted.type }
+                val candidates = accounts.filter { !it.archived && it.currency == Currencies.DEFAULT && it.type == wanted.type }
                 val saved = selected[key]
                 val selection = when {
                     linked -> "LINKED"
@@ -266,7 +266,7 @@ class AccountSetupModel(private val catalog: AppCatalogRepository, private val l
             val accounts = ledger.observeAccounts().first()
             val pickedRows = group.rows.map { row ->
                 val raw = selected[pkg to row.account.type] ?: (row.choice to row.selectedId)
-                val stale = raw.first == "LINK" && accounts.none { it.id == raw.second && !it.archived && it.type == row.account.type }
+                val stale = raw.first == "LINK" && accounts.none { it.id == raw.second && !it.archived && it.currency == Currencies.DEFAULT && it.type == row.account.type }
                 val choice = if (stale) "SKIP" to null else raw
                 row.copy(choice = choice.first, selectedId = choice.second.takeIf { choice.first == "LINK" },
                     checked = !row.added && choice.first in setOf("CREATE", "LINK"))
@@ -278,7 +278,7 @@ class AccountSetupModel(private val catalog: AppCatalogRepository, private val l
                 ledger.saveAccount(previousDefault.copy(primaryApps = previousDefault.primaryApps + pkg))
             }
             for (row in pickedRows) row.selectedId?.let { id ->
-                val latest = requireNotNull(ledger.observeAccounts().first().firstOrNull { it.id == id && !it.archived && it.type == row.account.type }) {
+                val latest = requireNotNull(ledger.observeAccounts().first().firstOrNull { it.id == id && !it.archived && it.currency == Currencies.DEFAULT && it.type == row.account.type }) {
                     "The selected account is no longer available. Choose another account."
                 }
                 if (pkg !in latest.linkedApps) ledger.saveAccount(latest.copy(linkedApps = latest.linkedApps + pkg))

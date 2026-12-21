@@ -104,6 +104,7 @@ fun billingDate(year: Int, month: Int, day: Int): LocalDate {
 }
 
 /**
+ * Capture is peso-only, so accounts in another currency are never candidates.
  * Linked accounts are candidates; explicit card network plus last four can identify an unlinked card.
  * An explicit contradictory identifier prevents fallback.
  * [primaryFallback] lets the primary catch an alert that names no account; transfers turn it off, because a
@@ -111,8 +112,8 @@ fun billingDate(year: Int, month: Int, day: Int): LocalDate {
  */
 fun resolveAccount(accounts: List<Account>, sourceApp: String, body: String, primaryFallback: Boolean = true): Account? {
     val cards = cardIdentifiers(body)
-    if (primaryFallback && cards.isNotEmpty()) return matchCardIdentifiers(accounts.filter { !it.archived }, cards)
-    val candidates = accounts.filter { !it.archived && sourceApp in it.linkedApps }
+    if (primaryFallback && cards.isNotEmpty()) return matchCardIdentifiers(accounts.filter { !it.archived && it.currency == Currencies.DEFAULT }, cards)
+    val candidates = accounts.filter { !it.archived && it.currency == Currencies.DEFAULT && sourceApp in it.linkedApps }
     return matchAccount(candidates, body, candidates.defaultFor(sourceApp, primaryFallback))
 }
 
@@ -165,7 +166,7 @@ fun resolveTransactionAccounts(accounts: List<Account>, sourceApp: String, body:
         ?: counterparty?.let { body.removeRange(it.range) } ?: body
     val own = resolveAccount(accounts, sourceApp, ownSegment, primaryFallback = false)
     val other = counterparty?.groupValues?.get(1)?.let { text ->
-        matchAccount(accounts.filter { !it.archived && it.id != own?.id }, text, null)
+        matchAccount(accounts.filter { !it.archived && it.currency == Currencies.DEFAULT && it.id != own?.id }, text, null)
     }
     return if (inbound) other to own else own to other
 }

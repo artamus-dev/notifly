@@ -102,7 +102,7 @@ internal fun ReviewFilterChips(chosen: ReviewFilter, select: (ReviewFilter) -> U
 internal fun InlineCorrectionForm(edit: InlineCorrection, accounts: List<Account>, categories: List<Category>,
     row: Transaction, busy: Boolean, change: (InlineCorrection) -> Unit, save: () -> Unit, close: () -> Unit, fullEditor: () -> Unit) {
     val choices = categories.filter { it.type == row.type && (!it.archived || it.id == row.categoryId) }
-    val accountChoices = accounts.filter { !it.archived || it.id == row.accountId }
+    val accountChoices = accounts.filter { (!it.archived || it.id == row.accountId) && it.currency == row.currency }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.fillMaxWidth().padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             Text(stringResource(Res.string.correction_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
