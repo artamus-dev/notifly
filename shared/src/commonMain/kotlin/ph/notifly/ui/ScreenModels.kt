@@ -598,7 +598,7 @@ class BudgetsModel(private val ledger: LedgerRepository, savedState: SavedStateH
             if (hidden) null else {
                 val p = i.config.period.schedule(i.paySchedule).periodOn(i.today)
                 val zone = TimeZone.currentSystemDefault()
-                val spend = periodInsights(i.rows, p.previousStart, p.start, p.start.minus(1, DateTimeUnit.DAY), zone, categoryTree(i.categories).parentOf)
+                val spend = periodInsights(i.rows.inCurrency(), p.previousStart, p.start, p.start.minus(1, DateTimeUnit.DAY), zone, categoryTree(i.categories).parentOf)
                 LastMonthSpend(spend.flow.spent, spend.categories, p.previousStart, p.start.minus(1, DateTimeUnit.DAY))
             }
         }.flowOn(computeDispatcher).catch { emit(null) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -828,12 +828,17 @@ private fun Transaction.isReward() = type == TransactionType.INCOME && category.
 internal fun transactionSearch(query: String, names: Map<Long, String>, labels: Map<String, String> = emptyMap()): (Transaction) -> Boolean {
     val needle = query.trim()
     if (needle.isEmpty()) return { true }
-    // Accept displayed money and plain pesos; parse once per query, keeping centavos exact.
+    // Accept displayed money and plain amounts; parse once per row currency, keeping minor units exact.
     val amountNeedle = needle.filterNot { it in "₱,+-−" || it.isWhitespace() }
-    val amount = parseAmountMinor(amountNeedle) ?: 0L.takeIf { amountNeedle.isNotEmpty() && amountNeedle.all { it == '0' } }
     val exactCents = '.' in amountNeedle
+    val amounts = HashMap<String, Pair<Long, Long>?>()
+    fun amountFor(currency: String) = amounts.getOrPut(currency) {
+        val text = if (amountNeedle.startsWith(currency, ignoreCase = true)) amountNeedle.drop(currency.length) else amountNeedle
+        val minor = parseAmountMinor(text, currency) ?: 0L.takeIf { text.isNotEmpty() && text.all { it == '0' } }
+        minor?.let { it to Currencies.factor(currency) }
+    }
     return { t ->
-        amount != null && (if (exactCents) t.amountMinor == amount else t.amountMinor / 100 == amount / 100) ||
+        amountFor(t.currency)?.let { (amount, factor) -> if (exactCents) t.amountMinor == amount else t.amountMinor / factor == amount / factor } == true ||
             listOfNotNull(t.title, t.category, names[t.accountId], t.toAccountId?.let(names::get),
                 t.sourceApp, t.sourceApp?.let(labels::get)).plus(t.identifiers.orEmpty().map { it.value })
                 .any { it.contains(needle, ignoreCase = true) }
@@ -1772,7 +1777,8 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
             )
             return
         }
-        val account = s.accounts.find { it.id == s.accountId && (!it.archived || it.id == s.original?.accountId) }
+        val account = s.accounts.find { it.id == s.accountId && (!it.archived || it.id == s.original?.accountId) &&
+            ((s.captureId == null && !s.fromDraft) || it.currency == Currencies.DEFAULT) }
         val destination = s.accounts.find { it.id == s.toAccountId && (!it.archived || it.id == s.original?.toAccountId) }
         if (account == null || (s.type == TransactionType.TRANSFER && (destination == null || destination.id == account.id))) {
             mutableState.value = s.copy(accountError = if (account == null) "Choose an account." else null,

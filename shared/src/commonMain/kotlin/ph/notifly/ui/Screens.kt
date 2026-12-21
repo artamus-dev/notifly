@@ -1422,7 +1422,7 @@ private fun TransactionDetails(s: EditorState, model: EditorModel, appLabels: Ma
             Fact("Date", "${shortDate(local.date)}, ${local.date.year}", false, false)
             Fact("Time", formatTime(s.time, is24HourClock()), false, false)
             Fact("Source", t.sourceApp?.let { appLabels[it] ?: it } ?: "Manual", false, false)
-            if (t.type == TransactionType.EXPENSE) {
+            if (t.type == TransactionType.EXPENSE && t.currency == Currencies.DEFAULT) {
                 val shared = s.purchaseShares.firstOrNull()
                 val friendRemaining = s.purchaseRefunds.fold(shared?.shareMinor ?: 0L) { n, r -> n - r.friendMinor }
                 val personalRemaining = s.purchaseRefunds.fold(t.amountMinor - (shared?.shareMinor ?: 0L)) { n, r -> n - r.personalMinor }
@@ -1502,7 +1502,7 @@ internal fun DuplicateReview(s: EditorState, appLabels: Map<String, String>, res
                     Fact("Occurred", localDateTimeLabel(candidate.occurredAt, is24Hour), false, false)
                     candidate.identifiers.orEmpty().forEach { Fact("${it.type.label} ID", it.value, false, false) }
                     if (candidate.note.isNotBlank()) Fact("Note", candidate.note, false, false)
-                    if (candidate.type == TransactionType.TRANSFER) Fact("Transfer fee", money(candidate.feeMinor), true, false)
+                    if (candidate.type == TransactionType.TRANSFER) Fact("Transfer fee", money(candidate.feeMinor, candidate.currency), true, false)
                 } }
             }
         }
@@ -1649,7 +1649,8 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 AccountPicker(if (s.type == TransactionType.TRANSFER) "From account" else "Account",
-                    s.accountId, s.accounts.filter { (!it.archived || it.id == s.original?.accountId) && (s.original == null || it.currency == s.original?.currency) }, s.accountError,
+                    s.accountId, s.accounts.filter { (!it.archived || it.id == s.original?.accountId) && (s.original == null || it.currency == s.original?.currency) &&
+                        ((s.captureId == null && !s.fromDraft) || it.currency == Currencies.DEFAULT) }, s.accountError,
                     suggested = s.suggestedAccountIds, frequent = s.frequentAccountIds, note = guessNote(s, s.accountId)) { model.edit(accountId = it) }
                 val recentAccountIds = s.recentManualEntries.mapNotNull { it.accountId }.distinct().filter { id -> s.accounts.any { it.id == id && !it.archived && it.id != s.accountId } }.take(4)
                 RecentValueChips("Recent accounts", recentAccountIds.mapNotNull { id -> s.accounts.find { it.id == id }?.name }) {
@@ -1792,7 +1793,7 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
             s.manualEntryFavorites.forEach { favorite ->
                 Column(Modifier.fillMaxWidth()) {
                     TextButton(onClick = { favoriteManager = false; model.applyFavorite(favorite) }, modifier = Modifier.fillMaxWidth()) {
-                        Text("${favorite.name} · ${money(favorite.amountMinor)}", modifier = Modifier.fillMaxWidth())
+                        Text("${favorite.name} · ${money(favorite.amountMinor, s.accounts.find { it.id == favorite.accountId }?.currency ?: Currencies.DEFAULT)}", modifier = Modifier.fillMaxWidth())
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { renameFavoriteId = favorite.id; renameFavoriteName = favorite.name; favoriteManager = false },

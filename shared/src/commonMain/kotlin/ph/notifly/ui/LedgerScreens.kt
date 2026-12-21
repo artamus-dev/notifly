@@ -710,7 +710,7 @@ private fun ArchiveAccountDialog(account: Account, check: LedgerSettingsModel.Cl
                     if (c.reviews > 0) ClosureItem(plural(c.reviews, "transaction", "transactions") + " in review", "Review" to { open("transactions?filter=review:${account.id}") })
                     if (c.drafts > 0) ClosureItem(plural(c.drafts, "captured draft", "captured drafts") + " not assigned", "Assign" to { open("account-review") })
                     if (c.balanceMinor != 0L) ClosureItem((if (account.type == AccountType.CARD) "Debt owed" else "Balance") +
-                        if (hideAmounts) " isn't zero" else ": ${money(c.balanceMinor)}")
+                        if (hideAmounts) " isn't zero" else ": ${money(c.balanceMinor, account.currency)}")
                     if (c.cardPlans > 0) ClosureItem(plural(c.cardPlans, "installment plan", "installment plans") + " will keep reaching this card's bill")
                     if (c.goals > 0) ClosureItem(plural(c.goals, "savings goal", "savings goals") + " will keep showing this account")
                     if (c.rules > 0) ClosureItem(plural(c.rules, "merchant rule", "merchant rules") + " will stop assigning this account")

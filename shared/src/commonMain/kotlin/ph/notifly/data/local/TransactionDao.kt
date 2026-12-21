@@ -65,6 +65,7 @@ interface TransactionDao : ReconciliationQueries {
         val purchase = requireNotNull(byId(purchaseId)) { "Purchase no longer exists." }
         val credit = requireNotNull(byId(creditId)) { "Refund no longer exists." }
         require(sharedPaymentLinks(purchaseId) == 0) { "A shared-debt return cannot be used as a purchase." }
+        require(purchase.currency == "PHP") { "Shared expenses and refunds are available for peso purchases only." }
         require(purchase.type == "EXPENSE" && purchase.status == "CONFIRMED" && credit.type == "INCOME" && credit.status == "CONFIRMED" && purchase.currency == credit.currency) { "Choose a confirmed purchase and confirmed income." }
         require(personalMinor >= 0 && friendMinor >= 0 && personalMinor <= credit.amountMinor && friendMinor == credit.amountMinor - personalMinor) { "Allocate the full refund." }
         require(refundForCredit(creditId) == null && debtPaymentDirections(creditId).isEmpty() && debtDisbursementDirections(creditId).isEmpty()) { "That income is already linked." }

@@ -48,7 +48,7 @@ class MigrationTest {
             assertEquals("PHP", ledger.accounts().single().currency)
             assertEquals(500L, db.transactionDao().byId(7)!!.amountMinor)
             val pesoWallet = ledger.accounts().single().toDomain(emptyList())
-            assertEquals("Currency can't change once an account has transactions.",
+            assertEquals("Currency can't change once the account has transactions or is used by bills, goals or plans.",
                 assertFailsWith<IllegalArgumentException> { ledger.saveAccount(pesoWallet.copy(currency = "USD")) }.message)
             val usd = ledger.saveAccount(Account(name = "[TEST] Dollars", type = AccountType.BANK, currency = "USD"))
             val usd2 = ledger.saveAccount(Account(name = "[TEST] More dollars", type = AccountType.BANK, currency = "USD"))

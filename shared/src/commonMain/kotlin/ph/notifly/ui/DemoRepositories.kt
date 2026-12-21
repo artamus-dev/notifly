@@ -216,6 +216,7 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         val purchase = requireNotNull(byId(purchaseId)) { "Purchase no longer exists." }
         val receipt = requireNotNull(byId(refundTransactionId)) { "Refund no longer exists." }
         requireNoSharedPayment(purchaseId)
+        require(purchase.currency == "PHP") { "Shared expenses and refunds are available for peso purchases only." }
         require(purchase.type == TransactionType.EXPENSE && purchase.status == TransactionStatus.CONFIRMED && receipt.type == TransactionType.INCOME && receipt.status == TransactionStatus.CONFIRMED && purchase.currency == receipt.currency) { "Choose a confirmed purchase and confirmed income." }
         require(personalMinor >= 0 && friendMinor >= 0 && personalMinor <= receipt.amountMinor && friendMinor == receipt.amountMinor - personalMinor) { "Allocate the full refund." }
         require(refunds.value.none { it.refundTransactionId == refundTransactionId } && debts?.observePayments()?.first().orEmpty().none { it.transactionId == refundTransactionId } && debts?.observeDebts()?.first().orEmpty().none { it.disbursementTransactionId == refundTransactionId }) { "That income is already linked." }
@@ -234,6 +235,7 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         debt.validate()
         val purchase = requireNotNull(byId(purchaseId)) { "Purchase no longer exists." }
         requireNoSharedPayment(purchaseId)
+        require(purchase.currency == "PHP") { "Shared expenses and refunds are available for peso purchases only." }
         require(purchase.type == TransactionType.EXPENSE && purchase.status == TransactionStatus.CONFIRMED) { "Choose a confirmed purchase." }
         require(debt.id == 0L && debt.direction == DebtDirection.OWED_TO_ME && debt.kind == DebtKind.OPEN && debt.disbursementTransactionId == null && debt.paidBeforeMinor == 0L && debt.principalMinor == debt.totalPayableMinor && debt.feeMinor == 0L) { "Enter a new shared expense debt." }
         require(shares.value.none { it.purchaseId == purchaseId }) { "This purchase is already shared." }
@@ -499,7 +501,10 @@ class DemoLedger(private val transactions: TransactionRepository, private val bi
             "Statements are saved for this card. Delete them before changing its type."
         }
         require(old == null || old.currency == account.currency ||
-            transactions.observeAll().first().none { it.accountId == account.id || it.toAccountId == account.id }) { "Currency can't change once an account has transactions." }
+            (transactions.observeAll().first().none { it.accountId == account.id || it.toAccountId == account.id } &&
+                bills.observeBills().first().none { it.accountId == account.id } &&
+                drafts.value.none { it.accountId == account.id || it.toAccountId == account.id })) {
+            "Currency can't change once the account has transactions or is used by bills, goals or plans." }
         require(accounts.value.none { it.id != account.id && it.name.equals(account.name, true) })
         val id = account.id.takeIf { it > 0 } ?: (accounts.value.maxOfOrNull { it.id } ?: 0) + 1
         accounts.value = accounts.value.filterNot { it.id == id }.map { it.copy(primaryApps = it.primaryApps - account.primaryApps) } + account.copy(id = id)

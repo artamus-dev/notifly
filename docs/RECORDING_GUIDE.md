@@ -33,7 +33,7 @@ leave ambiguous matches unrecognized.
 
 A bank or wallet account can hold a currency other than pesos, such as a dollar
 savings account. Choose the currency when you add the account; it can't change once
-the account has transactions. Cards are always in pesos, and accounts in other
+the account has transactions or a bill, goal or plan uses it. Cards are always in pesos, and accounts in other
 currencies don't link apps, because alerts are read in pesos only.
 
 Every transaction on the account is in its currency, entered at that currency's

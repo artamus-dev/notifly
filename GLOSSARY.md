@@ -37,7 +37,7 @@ A financial account the person has pinned to the top of account lists and picker
 _Avoid_: Favorite account
 
 **Account currency**:
-The one currency a financial account holds. Every transaction on the account is in that currency. It can change only while the account has no transactions.
+The one currency a financial account holds. Every transaction on the account is in that currency. It can change only while no transaction, bill, goal or plan uses the account.
 _Avoid_: Default currency
 
 **Native amount**:

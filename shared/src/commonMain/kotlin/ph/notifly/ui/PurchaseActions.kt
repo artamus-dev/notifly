@@ -65,7 +65,7 @@ internal fun PurchaseActions(
     val shareLabel = stringResource(if (hasShare) Res.string.refund_your_share else Res.string.refund_amount)
     val friendShare = stringResource(Res.string.refund_friend_share)
     val friendNote = stringResource(Res.string.refund_friend_note)
-    val candidates = receipts.filter { it.id !in linkedReceiptIds && it.id != purchase.id }
+    val candidates = receipts.filter { it.id !in linkedReceiptIds && it.id != purchase.id && it.currency == purchase.currency }
     val selected = candidates.firstOrNull { it.id == receiptId }
     TextButton(onClick = { action = "refund" }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(Res.string.refund_link)) }
     TextButton(onClick = { action = "record"; personal = ""; friend = "0"; error = null }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(Res.string.refund_record)) }

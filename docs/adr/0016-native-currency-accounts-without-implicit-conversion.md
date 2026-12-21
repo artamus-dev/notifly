@@ -6,10 +6,11 @@ We considered fetching exchange rates and converting everything to pesos. We rej
 
 ## Scope of this decision
 
-- Accounts choose a currency from a curated ISO 4217 list. A currency can change only while the account has no transactions, so no stored amount is ever read at a different scale.
+- Accounts choose a currency from a curated ISO 4217 list. A currency can change only while no transaction, bill, goal, plan, merchant rule or captured draft uses the account, so no stored amount is ever read at a different scale.
 - Only bank and wallet accounts can hold a currency other than pesos. Cards stay in pesos because card statements, dues and credit limits assume pesos.
 - An account in another currency cannot link apps. Notification, receipt, template and transfer capture stay peso-only, so a captured peso row can never land on a non-peso account.
 - A transaction's currency always equals its account's currency. Transfers between accounts in different currencies are refused until conversion exists.
+- Shared expenses and refunds stay peso-only, because they feed debts and net personal spending.
 - Manual entry and transaction CSV import accept other currencies. The local encrypted backup carries every currency.
 
 ## Sync contract before expansion

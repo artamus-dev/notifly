@@ -230,6 +230,11 @@ interface LedgerDao : TransactionDao {
     @Query("DELETE FROM accounts WHERE id = :id") suspend fun removeAccountRow(id: Long)
     @androidx.room.Transaction
     suspend fun removeAccount(id: Long) { invalidateAccountReconciliations(id); removeAccountRow(id) }
+    @Query("""SELECT (SELECT COUNT(*) FROM bills WHERE accountId = :id) + (SELECT COUNT(*) FROM goals WHERE accountId = :id) +
+        (SELECT COUNT(*) FROM todos WHERE accountId = :id) + (SELECT COUNT(*) FROM merchant_rules WHERE accountId = :id) +
+        (SELECT COUNT(*) FROM expected_incomes WHERE accountId = :id) + (SELECT COUNT(*) FROM debts WHERE cardAccountId = :id) +
+        (SELECT COUNT(*) FROM captured_drafts WHERE accountId = :id OR toAccountId = :id)""")
+    suspend fun planReferences(id: Long): Int
     @Query("SELECT COUNT(*) FROM debts WHERE cardAccountId = :id") suspend fun cardPlans(id: Long): Int
     @Query("SELECT COUNT(*) FROM card_statements WHERE cardAccountId = :id") suspend fun cardStatements(id: Long): Int
     @Query("DELETE FROM card_statements WHERE cardAccountId = :id") suspend fun clearStatements(id: Long)
@@ -247,7 +252,7 @@ interface LedgerDao : TransactionDao {
      *
      * @throws IllegalArgumentException if [Account.validate] fails, an account with transactions changes
      * between assets and card debt, a card with installment plans or statements stops being a card, or a new app
-     * link is not a finance app, or an account with transactions changes currency. Existing links may be retained.
+     * link is not a finance app, or an account with transactions or plan references changes currency. Existing links may be retained.
      */
     @androidx.room.Transaction
     suspend fun saveAccount(account: Account): Long {
@@ -259,8 +264,8 @@ interface LedgerDao : TransactionDao {
             "Installment plans are billed to this card. Move or delete them before changing its type." }
         require(previous?.type != "CARD" || account.type == AccountType.CARD || cardStatements(account.id) == 0) {
             "Statements are saved for this card. Delete them before changing its type." }
-        require(previous == null || previous.currency == account.currency || references(account.id) == 0) {
-            "Currency can't change once an account has transactions." }
+        require(previous == null || previous.currency == account.currency || (references(account.id) == 0 && planReferences(account.id) == 0)) {
+            "Currency can't change once the account has transactions or is used by bills, goals or plans." }
         account.linkedApps.forEach { pkg ->
             require(financeApp(pkg) || links().any { it.accountId == account.id && it.packageName == pkg }) { "Choose a finance app to link." }
         }
