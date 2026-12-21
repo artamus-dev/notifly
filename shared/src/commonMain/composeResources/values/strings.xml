@@ -240,6 +240,7 @@
     <string name="refund_record_title">Record refund?</string>
     <string name="refund_record_body">Choose the receiving account and enter the returned amounts. This records and confirms the receipt.</string>
     <string name="refund_receiving_account">Receiving account</string>
+    <string name="refund_peso_only">Shared expenses and refunds are available for peso purchases only.</string>
     <string name="refund_invalid_record">Choose an account and date, and enter valid refund amounts.</string>
     <string name="iou_title">Create shared expense IOU?</string>
     <string name="iou_body">Record the part someone owes you. This reduces your spending and does not move money again.</string>

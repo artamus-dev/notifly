@@ -240,6 +240,7 @@
     <string name="refund_record_title">Itala ang refund?</string>
     <string name="refund_record_body">Piliin ang account na tatanggap at ilagay ang ibinalik na halaga. Itatala at kukumpirmahin nito ang natanggap na pera.</string>
     <string name="refund_receiving_account">Account na tatanggap</string>
+    <string name="refund_peso_only">Para lang sa mga gastos na nasa piso ang shared expense at refund.</string>
     <string name="refund_invalid_record">Pumili ng account at petsa, at maglagay ng tamang halaga ng refund.</string>
     <string name="iou_title">Gumawa ng IOU para sa hatiang gastos?</string>
     <string name="iou_body">Itala ang bahaging inutang sa iyo. Binabawasan nito ang gastos mo at hindi na ito muling naglilipat ng pera.</string>
