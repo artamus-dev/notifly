@@ -7,7 +7,7 @@ without a Filipino value falls back to English.
 
 ## What is localized
 
-Translated today: the setup guide, the review queues (drafts, detected bills,
+Translated today: first-run onboarding steps 1–3, the setup guide, the review queues (drafts, detected bills,
 duplicates, inline corrections and batch confirm), the bill pay sheet, purchase
 refund and IOU actions, and bug reporting. Every other screen still shows
 English under Filipino; see `KNOWN_ISSUES.md` (KI-045).
@@ -22,6 +22,8 @@ English under Filipino; see `KNOWN_ISSUES.md` (KI-045).
   send; UI language must never change what gets recorded.
 - **Money is locale-independent.** `money()` keeps `₱1,234.56` with exact
   `Long` minor units in every language.
+- **Sample bank text stays English.** The onboarding example alert mirrors
+  what banks send, so it is not translated.
 - **Quote labels as the person sees them.** Copy that names a label on a screen
   that is still English keeps the English label (for example "Your data",
   "Back up all data", "Needs review"). Copy that names a translated label uses

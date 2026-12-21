@@ -53,7 +53,7 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 - **Found:** 2026-12-21
 - **Tracking:** #221
 
-**Symptoms:** With Filipino selected, the setup guide, review queues, bill pay sheet, purchase refund actions and bug report are in Filipino, but every other screen, home-screen widgets and Android notifications show English. Copy in translated screens quotes English labels from those screens (for example "Back up all data").
+**Symptoms:** With Filipino selected, first-run onboarding steps 1–3, the setup guide, review queues, bill pay sheet, purchase refund actions and bug report are in Filipino, but every other screen (including the onboarding app picker), home-screen widgets and Android notifications show English. Copy in translated screens quotes English labels from those screens (for example "Back up all data").
 
 **Cause:** Strings are extracted flow by flow; only the first flows have resources (`docs/LOCALIZATION.md`).
 

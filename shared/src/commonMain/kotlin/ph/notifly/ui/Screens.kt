@@ -2694,48 +2694,42 @@ fun OnboardingScreen(
     StickyActionScaffold(actions = {
             when {
                 page == 0 -> {
-                    Button(onClick = next, modifier = WideButton) { Text("Get started") }
-                    Text("No account needed.", style = MaterialTheme.typography.bodySmall, color = muted)
+                    Button(onClick = next, modifier = WideButton) { Text(stringResource(Res.string.onboarding_get_started)) }
+                    Text(stringResource(Res.string.onboarding_no_account), style = MaterialTheme.typography.bodySmall, color = muted)
                 }
                 page == 1 && !permissionAvailable -> {
-                    Button(onClick = requestPermission, modifier = WideButton) { Text("Grant access") }
-                    TextButton(onClick = { model.finish(manual = true) }, modifier = WideButton) { Text("Skip — add manually") }
+                    Button(onClick = requestPermission, modifier = WideButton) { Text(stringResource(Res.string.onboarding_grant_access)) }
+                    TextButton(onClick = { model.finish(manual = true) }, modifier = WideButton) { Text(stringResource(Res.string.onboarding_skip_manual)) }
                 }
                 page == 2 && !batteryExempt -> {
-                    Button(onClick = requestBatteryExemption, modifier = WideButton) { Text("Allow background use") }
-                    TextButton(onClick = next, modifier = WideButton) { Text("Skip for now") }
+                    Button(onClick = requestBatteryExemption, modifier = WideButton) { Text(stringResource(Res.string.setup_background_action)) }
+                    TextButton(onClick = next, modifier = WideButton) { Text(stringResource(Res.string.onboarding_skip_for_now)) }
                 }
-                else -> Button(onClick = next, modifier = WideButton) { Text("Continue") }
+                else -> Button(onClick = next, modifier = WideButton) { Text(stringResource(Res.string.onboarding_continue)) }
             }
     }) { contentModifier ->
             Column(contentModifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(24.dp)) {
                 StepTrail(page)
-                Text(listOf("Stop typing your expenses", "One permission to grant", "Keep it running")[page],
+                Text(stringResource(listOf(Res.string.onboarding_title_hello, Res.string.onboarding_title_access, Res.string.onboarding_title_background)[page]),
                     style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(top = 12.dp).semantics { heading() })
-                Text(listOf(
-                    "Choose your apps. We parse payment alerts on-device. You review and confirm every transaction.",
-                    "Notification access lets Notifly read alerts only from allowed apps. Raw notification text is never uploaded.",
-                    "Android can pause background apps to save power, and some phones do it aggressively. Turning that off for Notifly keeps captures arriving promptly.",
-                )[page], style = MaterialTheme.typography.bodyLarge, color = muted)
+                Text(stringResource(listOf(Res.string.onboarding_body_hello, Res.string.onboarding_body_access, Res.string.onboarding_body_background)[page]), style = MaterialTheme.typography.bodyLarge, color = muted)
                 when (page) {
                     0 -> {
                         SampleSlip()
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Icon(painterResource(Res.drawable.symbol_lock), null, Modifier.size(20.dp), tint = muted)
-                            Text("Your notifications stay on your device.", style = MaterialTheme.typography.bodyMedium, color = muted)
+                            Text(stringResource(Res.string.onboarding_private), style = MaterialTheme.typography.bodyMedium, color = muted)
                         }
                     }
-                    1 -> SetupStatus(Res.drawable.symbol_notifications, "Notification access", permissionAvailable,
-                        if (permissionAvailable) "On. Alerts from the apps you choose can become drafts."
-                        else "Off. Notifly can't read alerts yet; you can still add transactions manually.")
+                    1 -> SetupStatus(Res.drawable.symbol_notifications, stringResource(Res.string.onboarding_access_title), permissionAvailable,
+                        stringResource(if (permissionAvailable) Res.string.onboarding_access_on else Res.string.onboarding_access_off))
                     else -> {
-                        SetupStatus(Res.drawable.symbol_battery_android_full, "Background capture", batteryExempt,
-                            if (batteryExempt) "Unrestricted. Captures arrive promptly."
-                            else "Battery-optimized. Capture still works, but may be delayed on some phones.")
-                        if (!batteryExempt) Text("Tap Allow in the dialog. If Android shows a list instead, switch the filter to All apps, then pick Notifly.",
+                        SetupStatus(Res.drawable.symbol_battery_android_full, stringResource(Res.string.onboarding_background_title), batteryExempt,
+                            stringResource(if (batteryExempt) Res.string.onboarding_background_on else Res.string.onboarding_background_off))
+                        if (!batteryExempt) Text(stringResource(Res.string.onboarding_battery_hint),
                             style = MaterialTheme.typography.bodyMedium, color = muted)
-                        Text("On Samsung phones, also remove Notifly from Sleeping apps in Battery settings; Android can't do that for you.",
+                        Text(stringResource(Res.string.setup_background_explain_2),
                             style = MaterialTheme.typography.bodySmall, color = muted)
                     }
                 }
@@ -2745,7 +2739,8 @@ fun OnboardingScreen(
     }
 }
 
-private val ONBOARDING_STEPS = listOf("Hello", "Access", "Background", "Apps")
+private val ONBOARDING_STEPS = listOf(Res.string.onboarding_step_hello, Res.string.onboarding_step_access,
+    Res.string.onboarding_step_background, Res.string.onboarding_step_apps)
 
 /** The mark, "Step n of 4 · name", and four flat segments filled through [step]. */
 @Composable
@@ -2754,7 +2749,7 @@ private fun StepTrail(step: Int) {
     Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(Space.md)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             NotiflyMark(size = 28.dp)
-            Text("Step ${step + 1} of 4 · ${ONBOARDING_STEPS[step]}", style = MaterialTheme.typography.labelLarge,
+            Text(stringResource(Res.string.onboarding_step_trail, step + 1, ONBOARDING_STEPS.size, stringResource(ONBOARDING_STEPS[step])), style = MaterialTheme.typography.labelLarge,
                 color = scheme.onSurfaceVariant)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2776,15 +2771,16 @@ private fun SampleSlip() {
     LaunchedEffect(Unit) { delay(1600); confirmed = true }
     val amount = money(125_000)
     val scheme = MaterialTheme.colorScheme
+    val description = stringResource(Res.string.onboarding_sample_description, amount)
     Surface(shape = MaterialTheme.shapes.medium, color = scheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth().clearAndSetSemantics {
-            contentDescription = "Example: a GCash alert for $amount becomes a Puregold draft that counts once you confirm it."
+            contentDescription = description
         }) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(painterResource(Res.drawable.symbol_notifications), null, Modifier.size(20.dp), tint = scheme.onSurfaceVariant)
                 Column {
-                    Text("GCash · Example", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+                    Text(stringResource(Res.string.onboarding_sample_label), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
                     Text("You paid $amount to Puregold.", style = MaterialTheme.typography.bodyMedium)
                 }
             }
