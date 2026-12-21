@@ -20,7 +20,8 @@ Self-hosted sync still uploads only peso transactions (KI-041). Before that gate
 1. Carry the ISO 4217 code with every amount and reject unknown codes rather than assuming pesos.
 2. Treat `amountMinor` as the native amount at that code's minor-unit scale, and never rescale it.
 3. Version the change so an older server or client refuses rows it cannot represent rather than storing them as pesos.
-4. Queue the backfill: the first sync after upgrade uploads the existing non-peso confirmed rows once, the same way first pairing queues peso rows today.
+4. Under the two-way contract of [ADR 0017](0017-bidirectional-self-hosted-sync-contract.md), an incoming row carries no account, so the person can assign it only to an account in the row's currency; a row with an unsupported code is quarantined.
+5. Queue the backfill: the first sync after upgrade uploads the existing non-peso confirmed rows once, the same way first pairing queues peso rows today.
 
 ## Consequences
 
