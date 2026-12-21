@@ -57,6 +57,9 @@ class InsightsCurrencyTest {
             assertEquals(2_500L, s.selected!!.current.spent)
             assertEquals(80_000L, s.selected!!.current.income)
             assertNull(s.month)
+            // Budget limits are in pesos, so no budget figure is shown against dollar spending.
+            assertNull(s.budget)
+            assertTrue(s.categoryBudgets.isEmpty() && s.groupBudgets.isEmpty() && s.categoryCarry.isEmpty())
             // The demo ledger already holds a dollar account, so this one is listed beside it.
             assertTrue(dollarId in s.accounts.map { it.account.id })
             assertTrue(s.accounts.all { it.account.currency == "USD" })
