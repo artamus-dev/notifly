@@ -59,6 +59,7 @@ You already get a notification for every GCash send, Maya top-up and bank transf
 | **Home screen widgets** | Today's captures, bills due soon, remaining budget, one or all savings goals, and missions. |
 | **Notification log** | See every captured notification, how it was parsed, or why it wasn't recognized. Clear it whenever you want. |
 | **CSV import / export** | Move your ledger in and out as plain CSV; Budge exports import too. Imported income and expenses go to review first. See [`docs/TRANSACTION_CSV.md`](docs/TRANSACTION_CSV.md). |
+| **Monthly report** | Preview a month and save a designed PDF with totals, transfers, categories and transactions. See [`docs/MONTHLY_REPORT.md`](docs/MONTHLY_REPORT.md). |
 | **Backup & restore** | Save a backup file from Settings > Your data and restore it later. |
 | **App lock** | Protect the app with a PIN or biometrics. It locks again whenever you leave it. |
 | **Look & feel** | Four palettes plus your wallpaper colors, in light, dark or system mode, with live previews and themed launcher icons. |
@@ -238,6 +239,7 @@ The code is layered **Data → Domain → Presentation**. The domain layer is pu
 | [`docs/CLASSIFIER_MODEL.md`](docs/CLASSIFIER_MODEL.md) | The bundled on-device notification classifier |
 | [`docs/RECORDING_GUIDE.md`](docs/RECORDING_GUIDE.md) | Expense vs transfer, credit cards, installments, bills and debts |
 | [`docs/TRANSACTION_CSV.md`](docs/TRANSACTION_CSV.md) | CSV import/export format |
+| [`docs/MONTHLY_REPORT.md`](docs/MONTHLY_REPORT.md) | Monthly PDF report contents and semantics |
 | [`docs/ACCOUNT_LOGOS.md`](docs/ACCOUNT_LOGOS.md) | Bank and card artwork decisions |
 | [`docs/PRIVACY.md`](docs/PRIVACY.md) · [`docs/PLAY_STORE.md`](docs/PLAY_STORE.md) | Privacy policy source and Play Store submission notes |
 | [`docs/adr/`](docs/adr/) | Architecture decisions, mostly for encrypted sync |

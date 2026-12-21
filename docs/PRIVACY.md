@@ -210,7 +210,7 @@ Sentry's own privacy practices.
 
 ## 6. Exports, backups and information you choose to share
 
-You can export transaction CSV files or use **Settings > Your data > Back up
+You can export transaction CSV files, save a monthly report PDF, or use **Settings > Your data > Back up
 all data**. Backup files contain financial records, savings goals and their cover
 photos, missions and notes, supported preferences and capture metadata, including app identifiers and duplicate-detection fingerprints.
 They exclude raw notification bodies and the app PIN. Usage-statistics consent
@@ -221,7 +221,7 @@ password of at least 12 characters. Keep this password separately; it cannot be
 recovered. Notifly keeps the time of your last verified backup on the device to
 show its age and, if you turn on backup reminders, to remind you after 30 days.
 That time is not included in backup files and is not sent anywhere. Older unencrypted backups require an explicit legacy-restore choice.
-**CSV exports are not encrypted** and are labeled as readable files. Exports and
+**CSV exports and report PDFs are not encrypted** and are labeled as readable files. Report PDFs list amounts, titles, categories and account names for one month, and never notes, tags, notification text or images. Exports and
 restores require a fresh app PIN check when a PIN is set. Files are saved to the
 location you choose. If you select cloud storage or share a file with another app or
 person, that recipient receives it under its own privacy practices. Android's

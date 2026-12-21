@@ -736,6 +736,12 @@ fun NotiflyApp(
                         if (!nav.popBackStack()) navigation.navigate("settings")
                     }
                 }
+                composable("report") {
+                    val m = viewModel { MonthlyReportModel(transactions, ledger, preferences, debts) }; Events(m, handle)
+                    AppDestination("Monthly report", snackbar, maxWidth = FormWidth, onBack = { if (!nav.popBackStack()) navigation.navigate("settings") }) {
+                        MonthlyReportScreen(m, demo)
+                    }
+                }
                 composable("accounts") { settingsPaneBodies.getValue("accounts").invoke { if (!nav.popBackStack()) navigation.navigate("settings") } }
                 composable("account/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     val m = viewModel { LedgerSettingsModel(ledger, apps, transactions, preferences, cardStatements, debts, goals, rules) }; Events(m, handle)
