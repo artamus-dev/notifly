@@ -180,7 +180,7 @@ internal fun NetPositionCard(trend: NetPositionTrend, hidden: Boolean, grow: () 
 
 /** [trend]'s balance (debt, for a card) at past month-ends; nothing shows until two points are covered. */
 @Composable
-internal fun AccountTrend(all: List<Pair<LocalDate, Long?>>, card: Boolean, hidden: Boolean) {
+internal fun AccountTrend(all: List<Pair<LocalDate, Long?>>, card: Boolean, hidden: Boolean, currency: String = "PHP") {
     val trend = all.dropWhile { it.second == null }
     if (trend.size < 2) return
     val values = trend.map { it.second }
@@ -191,10 +191,10 @@ internal fun AccountTrend(all: List<Pair<LocalDate, Long?>>, card: Boolean, hidd
     val noun = if (card) "Debt" else "Balance"
     val label = "$noun ${if (date == today) "today" else "on ${dateWithYear(date)}"}"
     Column(Modifier.padding(top = Space.md), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-        Text("$label: ${money(value ?: 0)}", style = MaterialTheme.typography.bodySmall.tabular(),
+        Text("$label: ${money(value ?: 0, currency)}", style = MaterialTheme.typography.bodySmall.tabular(),
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = hiddenMoneyModifier(hidden))
         TrendLine(values, values.map { false }, picked, { picked = it },
-            "$noun trend chart. " + if (hidden) "$label: Amount hidden" else "$label: ${money(value ?: 0)}", "month", 56.dp) { 1f }
+            "$noun trend chart. " + if (hidden) "$label: Amount hidden" else "$label: ${money(value ?: 0, currency)}", "month", 56.dp) { 1f }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(dateWithYear(first.first), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("Today", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

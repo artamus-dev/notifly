@@ -100,7 +100,7 @@ internal fun AccountSheet(account: AccountBalance, rows: List<Transaction>, acco
                     Text(account.manual?.let { "${if (card) "Debt" else "Balance"} set ${shortDate(it.setAt.toLocalDateTime(TimeZone.currentSystemDefault()).date)}, plus confirmed transactions since" }
                         ?: "Estimated from confirmed transactions",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    AccountTrend(trend, card, hidden)
+                    AccountTrend(trend, card, hidden, account.account.currency)
                     split?.takeIf { statements.none { s -> s.current } }?.let { CardDebtBreakdown(it, account.creditUtilizationPercent, hidden) }
                     if (account.account.excludedFromBalance) Text("Locked · not counted in your Home balance",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
