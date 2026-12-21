@@ -16,6 +16,14 @@ _Avoid_: Trusted user
 The connection that lets one Notifly installation upload confirmed transactions to a self-hosted server under its registered device identity.
 _Avoid_: Login
 
+**Server owner**:
+The person who runs a self-hosted Notifly server. They can read the confirmed transaction fields it stores, and may not be the person whose ledger it holds.
+_Avoid_: Admin, host
+
+**Incoming transaction**:
+A confirmed transaction from another approved device that waits in the review queue until the person accepts it on this device. It never moves the headline balance before then.
+_Avoid_: Downloaded transaction, remote transaction
+
 **Pending upload**:
 A transaction change still waiting for acknowledgment from the self-hosted server. This includes changes the server cannot accept until corrected.
 _Avoid_: Review queue

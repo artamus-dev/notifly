@@ -81,11 +81,11 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 - **Area:** sync
 - **Affects:** Self-hosted server sync (unreleased)
 - **Found:** 2026-11-07
-- **Tracking:** none
+- **Tracking:** #224
 
 **Symptoms:** Entries that exist only on the server never appear in the app. Sync is upload-only.
 
-**Cause:** The app only uploads its `pending_changes` queue (`AndroidServerSync.kt`). Download belongs to the planned v2 shared ledger.
+**Cause:** The app only uploads its `pending_changes` queue (`AndroidServerSync.kt`). The two-way contract is decided in [ADR 0017](docs/adr/0017-bidirectional-self-hosted-sync-contract.md); the implementation is not built.
 
 **Workaround:** None. Record entries in the app.
 

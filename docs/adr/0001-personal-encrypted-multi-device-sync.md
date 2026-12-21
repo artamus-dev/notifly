@@ -13,3 +13,5 @@ Attempt sync automatically when the app opens and after changes, with background
 The service may see sign-in identity, approved-device metadata, sync times, and encrypted payload sizes. Minimize and disclose that metadata. Amounts, names, notes, financial references, and other financial content remain encrypted; reference matching happens on devices without sending plaintext references to the service.
 
 These scope decisions were agreed during the design interview. The feature is not implemented. Enrollment and recovery are recorded in [ADR 0002](0002-device-enrollment-and-recovery.md); conflicts and joining existing ledgers are recorded in [ADR 0003](0003-explicit-sync-conflict-resolution.md); financial record scope is recorded in [ADR 0004](0004-synced-financial-records.md). Encryption protocol, reconciliation details, and backend design remain unresolved. This decision changes the current local-only product disclosure and will require updated disclosures before release.
+
+The self-hosted server is a separate, owner-readable track and does not satisfy this ADR; see [ADR 0017](0017-bidirectional-self-hosted-sync-contract.md).
