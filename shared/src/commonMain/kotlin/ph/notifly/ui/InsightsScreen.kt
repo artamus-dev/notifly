@@ -3,6 +3,7 @@
 package ph.notifly.ui
 
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringArrayResource
 import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.*
 
@@ -509,6 +510,13 @@ private fun YearCard(years: List<Int>, confirmed: Int, today: LocalDate, open: (
 internal fun shortDate(date: LocalDate) = "${date.month.name.take(3).lowercase().replaceFirstChar { it.uppercase() }} ${date.day}"
 
 internal fun dateWithYear(date: LocalDate) = "${shortDate(date)} ${date.year}"
+
+/** [shortDate] with month abbreviations from the app's locale; screens not yet localized keep [shortDate]. */
+@Composable
+internal fun rememberLocalShortDate(): (LocalDate) -> String {
+    val months = stringArrayResource(Res.array.month_short)
+    return remember(months) { { date -> "${months[date.month.ordinal]} ${date.day}" } }
+}
 
 /** Display-only ratio for progress bars; money itself stays in Long. */
 internal fun ratio(part: Long, whole: Long) = if (whole <= 0L) 0f else

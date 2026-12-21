@@ -50,6 +50,8 @@ Notifications are parsed on-device only from explicitly allowed apps.
 - Icons: follow `docs/MD_ICONS.md`; use generated Material Symbols resources.
 - Spelling and UI copy: American English in prose, comments, UI copy and new identifiers;
   wording rules are in `DESIGN.md` under Copy.
+- User-facing strings and Filipino translation: read `docs/LOCALIZATION.md` before adding
+  or changing UI copy in localized flows.
 - Database migrations, worktree switching, builds, tests, device recovery, screenshots,
   delegation, handoffs and PRs: read `docs/agents/workflow.md`.
   Use pinned dependencies and the committed wrapper.

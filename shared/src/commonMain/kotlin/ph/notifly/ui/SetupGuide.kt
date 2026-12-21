@@ -26,7 +26,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.*
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.repository.AllowListRepository
 import ph.notifly.domain.repository.BillRepository
@@ -39,8 +43,9 @@ import ph.notifly.ui.theme.accents
 import ph.notifly.ui.theme.tabular
 import ph.notifly.ui.theme.voice
 
-enum class SetupGroup(val title: String) {
-    CAPTURE("Capture"), DAILY("Daily loop"), PLAN("Plan"), PROTECT("Protect"), YOURS("Make it yours"), HISTORY("Bring history"),
+enum class SetupGroup(val title: StringResource) {
+    CAPTURE(Res.string.setup_group_capture), DAILY(Res.string.setup_group_daily), PLAN(Res.string.setup_group_plan),
+    PROTECT(Res.string.setup_group_protect), YOURS(Res.string.setup_group_yours), HISTORY(Res.string.setup_group_history),
 }
 
 /** Setup steps in guide order. A [checkable] step ticks from the app's real state; the others tick once read. */
@@ -142,61 +147,35 @@ class SetupGuideModel(
     fun showOnHome(show: Boolean) = work { preferences.setSetupGuideDismissed(!show) }
     fun dismiss() = work {
         preferences.setSetupGuideDismissed(true)
-        mutableEvents.emit(UiEvent.Message("Setup guide hidden. Find it in Settings.", onUndo = { preferences.setSetupGuideDismissed(false) }))
+        mutableEvents.emit(UiEvent.Message(getString(Res.string.setup_hidden_message), onUndo = { preferences.setSetupGuideDismissed(false) }))
     }
     /** Call after demo mode is on: the flag is what later sends the person back to the guide. */
     fun startTour() = work { preferences.markSetupStepRead(SETUP_TOUR); preferences.setSetupGuideTour(true) }
     fun endTour() = work { preferences.setSetupGuideTour(false) }
-    fun setPin(pin: String) = work { preferences.setPin(pin); mutableEvents.emit(UiEvent.Message("App PIN set.")) }
+    fun setPin(pin: String) = work { preferences.setPin(pin); mutableEvents.emit(UiEvent.Message(getString(Res.string.setup_pin_set))) }
 }
 
-private class SetupCopy(val title: String, val reason: String, val explainer: List<String>, val action: String?)
+private class SetupCopy(val title: StringResource, val reason: StringResource, val explainer: List<StringResource>, val action: StringResource?)
 
-private fun SetupStepId.copy(): SetupCopy = when (this) {
-    ACCESS -> SetupCopy("Turn on notification access", "Lets payment alerts from your allowed apps become drafts.", listOf(
-        "Android lists this under special app access. Notifly reads alerts only from the apps you allow, and only on this phone.",
-        "Notification text never leaves your device. You can turn access off at any time in Android settings."), "Open access settings")
-    BACKGROUND -> SetupCopy("Keep capture running", "Stops Android from pausing Notifly, so captures arrive promptly.", listOf(
-        "Some phones stop background apps to save battery, which can delay captures.",
-        "On Samsung phones, also remove Notifly from Sleeping apps in Battery settings; Android can't do that for you."), "Allow background use")
-    APPS -> SetupCopy("Choose your apps", "Only alerts from the bank and wallet apps you pick are read.", listOf(
-        "Pick the apps whose payment alerts should become drafts. Alerts from every other app are ignored."), "Choose apps")
-    ACCOUNTS -> SetupCopy("Give each app an account", "Drafts land in the right balance without you picking one.", listOf(
-        "An account is where money sits: a bank, a wallet, a card or cash. Link each app to the account its alerts are about.",
-        "Set a starting balance and Notifly keeps an estimate from the transactions you confirm."), "Set up accounts")
-    REVIEW -> SetupCopy("Review and confirm drafts", "Nothing counts toward your balance until you confirm it.", listOf(
-        "Every captured alert arrives as a draft marked Needs review. It shows on the pending line, never in your confirmed balance.",
-        "Check the amount, account and category, then confirm. Tap the ring on a row to confirm it in place.",
-        "Money moving between two of your own accounts, like bank to wallet or paying your card, is a transfer. It isn't counted as spending."), "Open review queue")
-    SHARE -> SetupCopy("Capture from a screenshot", "Share a receipt or transfer screenshot to Notifly.", listOf(
-        "In your bank app or gallery, tap Share and pick Notifly. The text is read on this phone, offline.",
-        "The image isn't kept. What Notifly finds becomes a draft for you to review, like any capture."), null)
-    LOG -> SetupCopy("Check the notification log", "See what was captured and what couldn't be read.", listOf(
-        "When an alert doesn't become a draft, the log shows why, and you can still turn it into a transaction yourself."), "Open log")
-    BUDGET -> SetupCopy("Set a monthly budget", "See how much is left as you spend.", listOf(
-        "Set one monthly limit, then split it across categories if you like. Only confirmed spending counts against it."), "Set a budget")
-    BILL -> SetupCopy("Add a bill", "Get reminded before it's due, then match the payment.", listOf(
-        "Bills are the payments that come back: rent, utilities, subscriptions. Link a payment and the bill is marked paid."), "Add a bill")
-    PAY_SCHEDULE -> SetupCopy("Set your pay schedule", "Lets goals plan around your paydays.", listOf(
-        "Tell Notifly when you're paid. Savings goals use it to suggest how much to set aside each payday."), "Set pay schedule")
-    GOAL -> SetupCopy("Start a savings goal", "Track what you set aside for something.", listOf(
-        "Pick a target and either a date or an amount per payday. Progress is what you record setting aside."), "New goal")
-    DEBT -> SetupCopy("Track a debt", "Loans, installments and money owed to you.", listOf(
-        "A debt goes down only through confirmed transactions you link to it, so its balance always matches your ledger.",
-        "Paying a loan from your bank or wallet is an expense linked to the debt. Paying your credit card bill is a transfer.",
-        "For a card installment, record the full purchase as an expense on the card, then add a debt billed to that card."), "Add a debt")
-    PIN -> SetupCopy("Lock Notifly with a PIN", "Asked every time you open the app.", listOf(
-        "A 6-digit PIN keeps your balances private if someone else picks up your phone. You can add biometrics after."), "Set a PIN")
-    BACKUP -> SetupCopy("Back up your data", "Keep an encrypted copy you can restore later.", listOf(
-        "In Settings, under Your data, choose Back up all data. The file is protected by a password you pick.",
-        "Notification text and your PIN are left out. Keep the password safe: the backup can't be opened without it."), "Open Settings")
-    LOOK -> SetupCopy("Pick a look", "Choose a palette, and light or dark.", listOf(
-        "Ube is the default. Evergreen, Slate, Clay and your wallpaper colors are there too."), "Open Look & feel")
-    NOTIFICATIONS -> SetupCopy("Choose your reminders", "Review, bill, goal and budget nudges, at a time you pick.", listOf(
-        "Every reminder is off until you turn it on. Pick the ones that help and the time of day they arrive."), "Open notifications")
-    IMPORT -> SetupCopy("Import past transactions", "Bring in history from a CSV file.", listOf(
-        "Import a spreadsheet of older transactions and choose the account for each file. Imported rows wait for review."), "Import CSV")
-}
+private fun SetupStepId.copy(): SetupCopy = with(Res.string) { when (this@copy) {
+    ACCESS -> SetupCopy(setup_access_title, setup_access_reason, listOf(setup_access_explain_1, setup_access_explain_2), setup_access_action)
+    BACKGROUND -> SetupCopy(setup_background_title, setup_background_reason, listOf(setup_background_explain_1, setup_background_explain_2), setup_background_action)
+    APPS -> SetupCopy(setup_apps_title, setup_apps_reason, listOf(setup_apps_explain_1), setup_apps_action)
+    ACCOUNTS -> SetupCopy(setup_accounts_title, setup_accounts_reason, listOf(setup_accounts_explain_1, setup_accounts_explain_2), setup_accounts_action)
+    REVIEW -> SetupCopy(setup_review_title, setup_review_reason, listOf(setup_review_explain_1, setup_review_explain_2, setup_review_explain_3), setup_review_action)
+    SHARE -> SetupCopy(setup_share_title, setup_share_reason, listOf(setup_share_explain_1, setup_share_explain_2), null)
+    LOG -> SetupCopy(setup_log_title, setup_log_reason, listOf(setup_log_explain_1), setup_log_action)
+    BUDGET -> SetupCopy(setup_budget_title, setup_budget_reason, listOf(setup_budget_explain_1), setup_budget_action)
+    BILL -> SetupCopy(setup_bill_title, setup_bill_reason, listOf(setup_bill_explain_1), setup_bill_action)
+    PAY_SCHEDULE -> SetupCopy(setup_pay_title, setup_pay_reason, listOf(setup_pay_explain_1), setup_pay_action)
+    GOAL -> SetupCopy(setup_goal_title, setup_goal_reason, listOf(setup_goal_explain_1), setup_goal_action)
+    DEBT -> SetupCopy(setup_debt_title, setup_debt_reason, listOf(setup_debt_explain_1, setup_debt_explain_2, setup_debt_explain_3), setup_debt_action)
+    PIN -> SetupCopy(setup_pin_title, setup_pin_reason, listOf(setup_pin_explain_1), setup_pin_action)
+    BACKUP -> SetupCopy(setup_backup_title, setup_backup_reason, listOf(setup_backup_explain_1, setup_backup_explain_2), setup_backup_action)
+    LOOK -> SetupCopy(setup_look_title, setup_look_reason, listOf(setup_look_explain_1), setup_look_action)
+    NOTIFICATIONS -> SetupCopy(setup_notifications_title, setup_notifications_reason, listOf(setup_notifications_explain_1), setup_notifications_action)
+    IMPORT -> SetupCopy(setup_import_title, setup_import_reason, listOf(setup_import_explain_1), setup_import_action)
+} }
 
 /** Where a step's action leads in the person's own ledger; null steps act through a platform callback or a sheet. */
 private fun SetupStepId.route(facts: SetupFacts): String? = when (this) {
@@ -226,23 +205,23 @@ private val SetupStepId.demoRoute get() = when (this) {
 /** Steps whose idea needs a few sentences before the screen makes sense. */
 private val SetupStepId.explains get() = this in setOf(REVIEW, SHARE, DEBT, BACKUP)
 
-private fun SetupStepId.detail(facts: SetupFacts): String? = when (this) {
-    APPS -> facts.listeningApps.takeIf { it > 0 }?.let { if (it == 1) "1 app allowed" else "$it apps allowed" }
-    ACCOUNTS -> when {
-        facts.unlinkedFinanceApps == 1 -> "1 app still needs an account"
-        facts.unlinkedFinanceApps > 1 -> "${facts.unlinkedFinanceApps} apps still need an account"
-        facts.accounts == 1 -> "1 account"
-        facts.accounts > 1 -> "${facts.accounts} accounts"
-        else -> null
+@Composable
+private fun SetupStepId.detail(facts: SetupFacts): String? {
+    val (plural, count) = when (this) {
+        APPS -> Res.plurals.setup_apps_allowed to facts.listeningApps
+        ACCOUNTS -> if (facts.unlinkedFinanceApps > 0) Res.plurals.setup_apps_need_account to facts.unlinkedFinanceApps
+            else Res.plurals.setup_accounts to facts.accounts
+        BILL -> Res.plurals.setup_bills to facts.bills
+        GOAL -> Res.plurals.setup_goals to facts.goals
+        DEBT -> Res.plurals.setup_debts to facts.debts
+        else -> return null
     }
-    BILL -> facts.bills.takeIf { it > 0 }?.let { if (it == 1) "1 bill" else "$it bills" }
-    GOAL -> facts.goals.takeIf { it > 0 }?.let { if (it == 1) "1 goal" else "$it goals" }
-    DEBT -> facts.debts.takeIf { it > 0 }?.let { if (it == 1) "1 debt" else "$it debts" }
-    else -> null
+    return if (count > 0) pluralStringResource(plural, count, count) else null
 }
 
+@Composable
 internal fun setupSummary(progress: SetupProgress) =
-    if (progress.settled) "All set" else "${progress.done} of ${progress.total} set up"
+    if (progress.settled) stringResource(Res.string.setup_all_set) else stringResource(Res.string.setup_progress, progress.done, progress.total)
 
 /**
  * The checklist after onboarding. Outside [demo], each step shows a ring or tick from real state and opens the screen that
@@ -277,12 +256,12 @@ internal fun SetupGuideScreen(
         item { if (demo) TourHeader(endTour) else ProgressHeader(progress) }
         if (!demo) item {
             if (SETUP_TOUR !in state.read && progress.done < 3) TourOffer(startTour)
-            else SettingsGroup { SettingsRow("Look around with sample data", "See every feature filled in before you set it up", onClick = startTour) }
+            else SettingsGroup { SettingsRow(stringResource(Res.string.setup_sample_row_title), stringResource(Res.string.setup_sample_row_detail), onClick = startTour) }
         }
         SetupGroup.entries.forEach { group ->
             val steps = progress.steps.filter { it.id.group == group && (demo || !it.skipped) }
             if (steps.isNotEmpty()) {
-                item(key = "group:" + group.name) { SettingsSection(group.title) }
+                item(key = "group:" + group.name) { SettingsSection(stringResource(group.title)) }
                 item(key = "steps:" + group.name) {
                     SettingsGroup { steps.forEach { step -> SetupStepRow(step, state.facts, demo, { open(step) }) { model.skip(step.id, it) } } }
                 }
@@ -290,9 +269,10 @@ internal fun SetupGuideScreen(
         }
         if (skipped.isNotEmpty() && !demo) {
             item(key = "skipped") {
+                val expanded = stringResource(if (showSkipped) Res.string.state_expanded else Res.string.state_collapsed)
                 TextButton(onClick = { showSkipped = !showSkipped }, modifier = Modifier.padding(top = Space.md)
-                    .semantics { stateDescription = if (showSkipped) "Expanded" else "Collapsed" }) {
-                    Text("Skipped (${skipped.size})")
+                    .semantics { stateDescription = expanded }) {
+                    Text(stringResource(Res.string.setup_skipped_count, skipped.size))
                     Icon(painterResource(Res.drawable.symbol_expand_more), contentDescription = null,
                         modifier = Modifier.padding(start = Space.xs).size(18.dp).rotate(if (showSkipped) 180f else 0f))
                 }
@@ -303,12 +283,12 @@ internal fun SetupGuideScreen(
         }
         if (!demo && state.loaded) item(key = "home") {
             TextButton(onClick = { model.showOnHome(state.dismissed) }, modifier = Modifier.padding(top = Space.md)) {
-                Text(if (state.dismissed) "Show on Home" else "Hide from Home")
+                Text(stringResource(if (state.dismissed) Res.string.setup_show_on_home else Res.string.setup_hide_from_home))
             }
         }
     }
     sheet?.let { id ->
-        SetupSheet(id.copy(), if (demo) id.demoRoute?.let { "Show me" } else id.copy().action, onAction = { sheet = null; if (demo) id.demoRoute?.let(model::navigate) else go(id) }) { sheet = null }
+        SetupSheet(id.copy(), if (demo) id.demoRoute?.let { Res.string.setup_show_me } else id.copy().action, onAction = { sheet = null; if (demo) id.demoRoute?.let(model::navigate) else go(id) }) { sheet = null }
     }
     if (pinSetup) PinSetupScreen(onDismiss = { pinSetup = false }) { pinSetup = false; model.setPin(it) }
 }
@@ -318,13 +298,13 @@ private fun ProgressHeader(progress: SetupProgress) {
     val fraction by animateFloatAsState(if (progress.total == 0) 1f else progress.done.toFloat() / progress.total)
     Column(Modifier.fillMaxWidth().padding(top = Space.sm, bottom = Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
         if (progress.settled) {
-            Text("Every ping, checked.", style = MaterialTheme.typography.voice, modifier = Modifier.semantics { heading() })
-            Text("You're all set. Anything you skipped waits below if you change your mind.",
+            Text(stringResource(Res.string.setup_settled_title), style = MaterialTheme.typography.voice, modifier = Modifier.semantics { heading() })
+            Text(stringResource(Res.string.setup_settled_body),
                 style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            Text("${progress.done} of ${progress.total} set up", style = MaterialTheme.typography.headlineSmall.tabular(),
+            Text(stringResource(Res.string.setup_progress, progress.done, progress.total), style = MaterialTheme.typography.headlineSmall.tabular(),
                 modifier = Modifier.semantics { heading() })
-            Text("Each step ticks itself once Notifly sees it in use. Skip anything that isn't for you.",
+            Text(stringResource(Res.string.setup_progress_body),
                 style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth().height(4.dp),
@@ -336,10 +316,10 @@ private fun ProgressHeader(progress: SetupProgress) {
 private fun TourOffer(startTour: () -> Unit) {
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-            Text("Look around first", style = MaterialTheme.typography.titleMedium)
-            Text("Open Notifly filled with sample data to see every feature at work. Your own ledger stays as it is.",
+            Text(stringResource(Res.string.setup_tour_offer_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(Res.string.setup_tour_offer_body),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FilledTonalButton(onClick = startTour, modifier = Modifier.padding(top = Space.xs)) { Text("Try with sample data") }
+            FilledTonalButton(onClick = startTour, modifier = Modifier.padding(top = Space.xs)) { Text(stringResource(Res.string.setup_tour_try)) }
         }
     }
 }
@@ -349,10 +329,10 @@ private fun TourHeader(endTour: () -> Unit) {
     Surface(Modifier.fillMaxWidth().padding(top = Space.sm, bottom = Space.md), shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.primaryContainer) {
         Column(Modifier.padding(Space.xl), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-            Text("You're looking at sample data", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-            Text("Tap a step to see what it does. Sample accounts, bills and transactions you change here aren't kept.",
+            Text(stringResource(Res.string.setup_tour_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+            Text(stringResource(Res.string.setup_tour_body),
                 style = MaterialTheme.typography.bodyMedium)
-            Button(onClick = endTour, modifier = Modifier.padding(top = Space.xs)) { Text("Done exploring, set up mine") }
+            Button(onClick = endTour, modifier = Modifier.padding(top = Space.xs)) { Text(stringResource(Res.string.setup_tour_end)) }
         }
     }
 }
@@ -362,41 +342,43 @@ private fun SetupStepRow(step: SetupStep, facts: SetupFacts, demo: Boolean, open
     val copy = step.id.copy()
     val words = when {
         demo -> null
-        step.done -> "Done"
-        step.skipped -> "Skipped"
-        else -> "To do"
+        step.done -> stringResource(Res.string.setup_step_done)
+        step.skipped -> stringResource(Res.string.setup_step_skipped)
+        else -> stringResource(Res.string.setup_step_todo)
     }
+    val title = stringResource(copy.title)
     // Demo rows sit over sample data, so they never show the person's own counts.
-    val detail = if (step.done && !demo) step.id.detail(facts) ?: copy.reason else copy.reason
-    SettingsRow(copy.title, listOfNotNull(words, detail).joinToString(" · "), onClick = open,
+    val reason = stringResource(copy.reason)
+    val detail = if (step.done && !demo) step.id.detail(facts) ?: reason else reason
+    SettingsRow(title, listOfNotNull(words, detail).joinToString(" · "), onClick = open,
         leadingContent = if (demo) null else { { Crossfade(step.done, label = "setup-step") { StatusMark(confirmed = it) } } },
-        trailingContent = if (demo || step.done) null else { { SkipMenu(copy.title, step.skipped, skip) } })
+        trailingContent = if (demo || step.done) null else { { SkipMenu(title, step.skipped, skip) } })
 }
 
 @Composable
 private fun SkipMenu(title: String, skipped: Boolean, skip: (Boolean) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconTooltip("More options") {
-            IconButton(onClick = { open = true }) { Icon(painterResource(Res.drawable.symbol_more_vert), "More options for $title") }
+        IconTooltip(stringResource(Res.string.more_options)) {
+            IconButton(onClick = { open = true }) { Icon(painterResource(Res.drawable.symbol_more_vert), stringResource(Res.string.setup_more_options_for, title)) }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(text = { Text(if (skipped) "Bring back" else "Not for me") }, onClick = { open = false; skip(!skipped) })
+            DropdownMenuItem(text = { Text(stringResource(if (skipped) Res.string.setup_bring_back else Res.string.setup_not_for_me)) }, onClick = { open = false; skip(!skipped) })
         }
     }
 }
 
 @Composable
-private fun SetupSheet(copy: SetupCopy, action: String?, onAction: () -> Unit, onDismiss: () -> Unit) {
+private fun SetupSheet(copy: SetupCopy, action: StringResource?, onAction: () -> Unit, onDismiss: () -> Unit) {
     FoldAwareBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Space.xxl).padding(bottom = Space.xxl),
             verticalArrangement = Arrangement.spacedBy(Space.md)) {
-            Text(copy.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-            copy.explainer.forEach { Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Text(stringResource(copy.title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+            copy.explainer.forEach { Text(stringResource(it), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             FlowRow(Modifier.fillMaxWidth().padding(top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm, Alignment.End),
                 verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                TextButton(onClick = onDismiss) { Text(if (action == null) "Got it" else "Not now") }
-                if (action != null) Button(onClick = onAction) { Text(action) }
+                TextButton(onClick = onDismiss) { Text(stringResource(if (action == null) Res.string.setup_got_it else Res.string.not_now)) }
+                if (action != null) Button(onClick = onAction) { Text(stringResource(action)) }
             }
         }
     }
@@ -406,22 +388,23 @@ private fun SetupSheet(copy: SetupCopy, action: String?, onAction: () -> Unit, o
 @Composable
 internal fun HomeSetupCard(progress: SetupProgress, offerTour: Boolean, open: () -> Unit, skip: () -> Unit, startTour: () -> Unit) {
     val next = progress.next ?: return
+    val cardState = stringResource(Res.string.setup_card_state, progress.done, progress.total)
     Card(onClick = open, modifier = Modifier.fillMaxWidth().padding(vertical = Space.xs), shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
         Column(Modifier.padding(start = Space.lg, top = Space.lg, end = Space.sm, bottom = Space.sm)) {
-            Row(Modifier.semantics(mergeDescendants = true) { stateDescription = "${progress.done} of ${progress.total} done" },
+            Row(Modifier.semantics(mergeDescendants = true) { stateDescription = cardState },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
                 StatusMark(confirmed = false)
                 Column(Modifier.weight(1f)) {
-                    Text("Finish setting up", style = MaterialTheme.typography.titleMedium)
-                    Text("${progress.done} of ${progress.total} done · Next: ${next.id.copy().title}",
+                    Text(stringResource(Res.string.setup_finish_title), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(Res.string.setup_card_progress, progress.done, progress.total, stringResource(next.id.copy().title)),
                         style = MaterialTheme.typography.bodySmall.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Icon(painterResource(Res.drawable.symbol_keyboard_arrow_right), null, mirroredIconModifier().padding(end = Space.sm), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             FlowRow(Modifier.fillMaxWidth().padding(top = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.xs, Alignment.End)) {
-                TextButton(onClick = skip) { Text("Skip guide") }
-                if (offerTour) TextButton(onClick = startTour) { Text("Look around first") }
+                TextButton(onClick = skip) { Text(stringResource(Res.string.setup_skip_guide)) }
+                if (offerTour) TextButton(onClick = startTour) { Text(stringResource(Res.string.setup_tour_offer_title)) }
             }
         }
     }
@@ -435,12 +418,12 @@ internal fun HomeTourCard(openGuide: () -> Unit, endTour: () -> Unit) {
         Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    Text("You're looking at sample data", style = MaterialTheme.typography.titleMedium)
-                    Text("Look around, then set up your own. Sample changes aren't kept.", style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(Res.string.setup_tour_title), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(Res.string.setup_tour_card_body), style = MaterialTheme.typography.bodySmall)
                 }
-                Icon(painterResource(Res.drawable.symbol_keyboard_arrow_right), "Open setup guide", mirroredIconModifier())
+                Icon(painterResource(Res.drawable.symbol_keyboard_arrow_right), stringResource(Res.string.setup_open_guide), mirroredIconModifier())
             }
-            Button(onClick = endTour, modifier = Modifier.padding(top = Space.xs)) { Text("Done exploring, set up mine") }
+            Button(onClick = endTour, modifier = Modifier.padding(top = Space.xs)) { Text(stringResource(Res.string.setup_tour_end)) }
         }
     }
 }

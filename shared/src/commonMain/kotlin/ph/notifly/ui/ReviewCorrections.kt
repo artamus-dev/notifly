@@ -15,11 +15,21 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.savedstate.SavedState
 import androidx.savedstate.read
 import androidx.savedstate.savedState
+import notifly.shared.generated.resources.*
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 import ph.notifly.domain.model.*
 import ph.notifly.ui.theme.Space
 
-enum class ReviewFilter(val label: String) {
-    ALL("All in review"), ACCOUNTS("Account issues"), DUPLICATES("Possible duplicates")
+enum class ReviewFilter(val label: StringResource) {
+    ALL(Res.string.review_filter_all), ACCOUNTS(Res.string.review_filter_accounts), DUPLICATES(Res.string.review_filter_duplicates)
+}
+
+internal val TransactionType.typeLabel get() = when (this) {
+    TransactionType.INCOME -> Res.string.type_income
+    TransactionType.EXPENSE -> Res.string.type_expense
+    TransactionType.TRANSFER -> Res.string.type_transfer
 }
 
 /** Negative IDs are presentation keys for captured drafts, never transaction IDs to persist. */
@@ -83,8 +93,8 @@ internal fun reviewBatch(rows: List<Transaction>, duplicateIds: Set<Long>): Revi
 internal fun ReviewFilterChips(chosen: ReviewFilter, select: (ReviewFilter) -> Unit, assignAccounts: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Space.lg), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
         ReviewFilter.entries.forEach { filter -> FilterChip(selected = chosen == filter,
-            onClick = { select(filter) }, label = { Text(filter.label) }) }
-        assignAccounts?.let { TextButton(onClick = it) { Text("Assign accounts") } }
+            onClick = { select(filter) }, label = { Text(stringResource(filter.label)) }) }
+        assignAccounts?.let { TextButton(onClick = it) { Text(stringResource(Res.string.review_assign_accounts)) } }
     }
 }
 
@@ -95,20 +105,20 @@ internal fun InlineCorrectionForm(edit: InlineCorrection, accounts: List<Account
     val accountChoices = accounts.filter { !it.archived || it.id == row.accountId }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.fillMaxWidth().padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
-            Text("Correct draft", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-            Text("Save keeps this transaction in review. Confirm it separately to make it count.", style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(Res.string.correction_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+            Text(stringResource(Res.string.correction_note), style = MaterialTheme.typography.bodySmall)
             MoneyField(edit.amount, { if (!busy) change(edit.copy(amount = it, error = null)) },
-                label = { Text("Amount (PHP)") }, modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(Res.string.correction_amount)) }, modifier = Modifier.fillMaxWidth(),
                 isError = parseAmountMinor(edit.amount) == null,
-                supportingText = if (parseAmountMinor(edit.amount) == null) {{ Text("Enter an amount above zero, with at most two decimal places.") }} else null)
-            AccountPicker("Account", edit.accountId, accountChoices) { if (!busy) change(edit.copy(accountId = it, error = null)) }
-            ChoiceField("Category", choices.find { it.id == edit.categoryId }?.name ?: "Choose a category", choices,
+                supportingText = if (parseAmountMinor(edit.amount) == null) {{ Text(stringResource(Res.string.amount_invalid)) }} else null)
+            AccountPicker(stringResource(Res.string.account), edit.accountId, accountChoices) { if (!busy) change(edit.copy(accountId = it, error = null)) }
+            ChoiceField(stringResource(Res.string.category), choices.find { it.id == edit.categoryId }?.name ?: stringResource(Res.string.choose_category), choices,
                 label = { it.name }) { if (!busy) change(edit.copy(categoryId = it.id, error = null)) }
             edit.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                Button(enabled = !busy, onClick = save) { Text(if (busy) "Saving…" else "Save corrections") }
-                TextButton(enabled = !busy, onClick = close) { Text("Close corrections") }
-                TextButton(enabled = !busy, onClick = fullEditor) { Text("Full editor") }
+                Button(enabled = !busy, onClick = save) { Text(stringResource(if (busy) Res.string.saving else Res.string.correction_save)) }
+                TextButton(enabled = !busy, onClick = close) { Text(stringResource(Res.string.correction_close)) }
+                TextButton(enabled = !busy, onClick = fullEditor) { Text(stringResource(Res.string.correction_full_editor)) }
             }
         }
     }
@@ -116,14 +126,15 @@ internal fun InlineCorrectionForm(edit: InlineCorrection, accounts: List<Account
 
 @Composable
 internal fun ReviewBatchDialog(batch: ReviewBatch, busy: Boolean, dismiss: () -> Unit, confirm: () -> Unit) {
-    AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text("Confirm ${batch.eligible.size} transactions?") },
+    AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text(pluralStringResource(Res.plurals.review_batch_title, batch.eligible.size, batch.eligible.size)) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-            Text("Only the eligible transactions below will count toward your recorded finances.")
-            batch.totals.forEach { total -> Text("${total.currency} · ${total.type.filterLabel()}: " +
-                (total.minor?.let { if (total.currency == "PHP") money(it) else amountText(it) } ?: "Total exceeds the supported range")) }
-            if (batch.duplicates > 0) Text("${batch.duplicates} possible duplicates excluded. Review their groups individually.")
-            if (batch.skipped > 0) Text("${batch.skipped} other transactions stay unchanged.")
+            Text(stringResource(Res.string.review_batch_body))
+            val overflow = stringResource(Res.string.review_total_overflow)
+            batch.totals.forEach { total -> Text("${total.currency} · ${stringResource(total.type.typeLabel)}: " +
+                (total.minor?.let { if (total.currency == "PHP") money(it) else amountText(it) } ?: overflow)) }
+            if (batch.duplicates > 0) Text(pluralStringResource(Res.plurals.review_batch_duplicates, batch.duplicates, batch.duplicates))
+            if (batch.skipped > 0) Text(pluralStringResource(Res.plurals.review_batch_skipped, batch.skipped, batch.skipped))
         } },
-        confirmButton = { TextButton(enabled = !busy && batch.eligible.isNotEmpty(), onClick = confirm) { Text(if (busy) "Confirming…" else "Confirm") } },
-        dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { Text("Cancel") } })
+        confirmButton = { TextButton(enabled = !busy && batch.eligible.isNotEmpty(), onClick = confirm) { Text(stringResource(if (busy) Res.string.confirming else Res.string.confirm)) } },
+        dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { Text(stringResource(Res.string.cancel)) } })
 }
