@@ -36,6 +36,22 @@ _Avoid_: Login account
 A financial account the person has pinned to the top of account lists and pickers.
 _Avoid_: Favorite account
 
+**Account currency**:
+The one currency a financial account holds. Every transaction on the account is in that currency. It can change only while no transaction, bill, goal or plan uses the account.
+_Avoid_: Default currency
+
+**Native amount**:
+A transaction's amount in its own account currency, to that currency's smallest unit. It is never rescaled or converted in place.
+_Avoid_: Base amount
+
+**Other-currency balance**:
+The balance of an account whose account currency is not Philippine pesos. Shown beside the headline balance, never added to it.
+_Avoid_: Foreign balance, converted balance
+
+**Conversion rate**:
+A rate the person enters, with its date, to compare amounts in two currencies. Notifly never looks rates up. Without one, amounts in different currencies are never added together.
+_Avoid_: Exchange rate feed, market rate
+
 **Locked funds**:
 Savings in a financial account the person doesn't plan to touch. Shown on Home, but left out of the headline balance and accounts total.
 

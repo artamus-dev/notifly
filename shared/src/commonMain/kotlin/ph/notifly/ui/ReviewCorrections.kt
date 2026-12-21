@@ -102,7 +102,7 @@ internal fun ReviewFilterChips(chosen: ReviewFilter, select: (ReviewFilter) -> U
 internal fun InlineCorrectionForm(edit: InlineCorrection, accounts: List<Account>, categories: List<Category>,
     row: Transaction, busy: Boolean, change: (InlineCorrection) -> Unit, save: () -> Unit, close: () -> Unit, fullEditor: () -> Unit) {
     val choices = categories.filter { it.type == row.type && (!it.archived || it.id == row.categoryId) }
-    val accountChoices = accounts.filter { !it.archived || it.id == row.accountId }
+    val accountChoices = accounts.filter { (!it.archived || it.id == row.accountId) && it.currency == row.currency }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.fillMaxWidth().padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             Text(stringResource(Res.string.correction_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
@@ -131,7 +131,7 @@ internal fun ReviewBatchDialog(batch: ReviewBatch, busy: Boolean, dismiss: () ->
             Text(stringResource(Res.string.review_batch_body))
             val overflow = stringResource(Res.string.review_total_overflow)
             batch.totals.forEach { total -> Text("${total.currency} · ${stringResource(total.type.typeLabel)}: " +
-                (total.minor?.let { if (total.currency == "PHP") money(it) else amountText(it) } ?: overflow)) }
+                (total.minor?.let { money(it, total.currency) } ?: overflow)) }
             if (batch.duplicates > 0) Text(pluralStringResource(Res.plurals.review_batch_duplicates, batch.duplicates, batch.duplicates))
             if (batch.skipped > 0) Text(pluralStringResource(Res.plurals.review_batch_skipped, batch.skipped, batch.skipped))
         } },

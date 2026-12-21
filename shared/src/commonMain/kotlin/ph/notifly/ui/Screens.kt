@@ -221,7 +221,7 @@ fun TransactionRow(
     // One readout in a fixed order; the slots below are cleared so TalkBack doesn't read them a second time.
     val description = listOfNotNull(
         transaction.title,
-        if (hideAmount) "Amount hidden" else money(transaction.amountMinor) + " " + transaction.type.name.lowercase(),
+        if (hideAmount) "Amount hidden" else money(transaction.amountMinor, transaction.currency) + " " + transaction.type.name.lowercase(),
         transaction.toAccountId?.let { "$accountName to ${accountNames[it].orEmpty()}" } ?: accountName.takeIf { it.isNotBlank() },
         transaction.category.takeIf { it.isNotBlank() && transaction.toAccountId == null },
         shortDate(occurredOn),
@@ -243,7 +243,7 @@ fun TransactionRow(
     )
     val colors = ListItemDefaults.colors(containerColor = container, selectedContainerColor = container)
     val amount: @Composable () -> Unit = {
-        Text((if (transaction.type == TransactionType.INCOME) "+" else if (transaction.type == TransactionType.EXPENSE) "−" else "") + money(transaction.amountMinor),
+        Text((if (transaction.type == TransactionType.INCOME) "+" else if (transaction.type == TransactionType.EXPENSE) "−" else "") + money(transaction.amountMinor, transaction.currency),
             style = MaterialTheme.typography.titleMedium.tabular(), color = color, modifier = Modifier.clearAndSetSemantics {}.then(hiddenMoneyModifier(hideAmount)))
     }
     val supporting: @Composable () -> Unit = {
@@ -330,7 +330,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
     val accounts = drag.order?.let { preview ->
         homeAccountOrder(homeAccounts, preview.map { it.account.id })
     } ?: homeAccounts
-    val balances = remember(accounts) { accounts.map { it.estimate } }
+    val balances = remember(accounts) { accounts.map { money(it.estimate, it.account.currency) } }
     val density = LocalDensity.current
     val edge = with(density) { 64.dp.toPx() }
     val scrollStep = with(density) { 12.dp.toPx() }
@@ -367,7 +367,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             details = { openAccountId = null; model.navigate("account/$id") },
             batchBusy = batchBusy, deleteReview = { ids, done -> model.deleteAccountReview(id, ids, done) },
             adjust = { target, record -> model.adjustBalance(id, target, record) }, reset = { model.setBalance(id, null) },
-            reconcile = { model.navigate("reconcile/$id") })
+            reconcile = if (account.account.currency == "PHP") ({ model.navigate("reconcile/$id"); Unit }) else null)
     }
     Box(Modifier.fillMaxSize()) {
     Scaffold(
@@ -390,7 +390,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             state = gridState, horizontalArrangement = Arrangement.spacedBy(Space.md),
             contentPadding = PaddingValues(bottom = FAB_CLEARANCE)) {
             item(key = "balance", span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.padding(bottom = Space.sm)) { BalanceHero(s.net, pendingRows.size, pendingTotal, s.locked, s.lockedAccounts, s.hideAmounts, s.loaded, model::hideAmounts) }
+                Box(Modifier.padding(bottom = Space.sm)) { BalanceHero(s.net, pendingRows.size, pendingTotal, s.locked, s.lockedAccounts, s.otherCurrencies, s.hideAmounts, s.loaded, model::hideAmounts) }
             }
             // Nothing to review means no section; the hero's pending line already says so.
             if (pendingRows.size + s.detectedBills + s.drafts > 0) item(key = "reviews", span = { GridItemSpan(maxLineSpan) }) {
@@ -663,7 +663,7 @@ internal fun AddTransactionFab(label: String = "Add transaction", expanded: Bool
 
 /** Only confirmed money moves the headline; review items and locked accounts sit in their own lines below it. */
 @Composable
-private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, locked: Long, lockedAccounts: Int, hidden: Boolean, loaded: Boolean,
+private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, locked: Long, lockedAccounts: Int, other: List<Pair<String, Long>>, hidden: Boolean, loaded: Boolean,
                         setHidden: (Boolean) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxWidth().animateContentSize(), shape = MaterialTheme.shapes.extraLarge,
@@ -694,6 +694,11 @@ private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, locked: Lon
                 AnimatedMoney(locked, hidden, "home-locked", loaded, style = MaterialTheme.typography.bodySmall.tabular())
                 Text("locked in $lockedAccounts ${if (lockedAccounts == 1) "account" else "accounts"}", style = MaterialTheme.typography.bodySmall)
             }
+            if (other.isNotEmpty()) {
+                val text = "Also " + other.joinToString(" · ") { (code, minor) -> money(minor, code) }
+                Text(text, style = MaterialTheme.typography.bodySmall.tabular(), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = if (pending > 0 || lockedAccounts > 0) Space.xs else Space.sm).then(hiddenMoneyModifier(hidden)))
+            }
         }
     }
 }
@@ -723,7 +728,7 @@ private fun AccountsHeader(total: Long, hidden: Boolean, loaded: Boolean, canReo
  * Reordering replaces the [edit] tap action, and the lock or card mark, with a drag handle using [handleModifier].
  */
 @Composable
-private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: Boolean, loaded: Boolean, reordering: Boolean,
+private fun AccountTile(account: AccountBalance, balances: List<String>, hidden: Boolean, loaded: Boolean, reordering: Boolean,
                         revealed: Boolean, toggleReveal: () -> Unit, modifier: Modifier, handleModifier: Modifier, edit: () -> Unit) {
     val card = account.account.type == AccountType.CARD
     val locked = account.account.excludedFromBalance
@@ -740,7 +745,7 @@ private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: B
         val textWidth = constraints.maxWidth - with(LocalDensity.current) { Space.sm.roundToPx() }
         val balanceLines = remember(balances, textWidth, balanceStyle) {
             balances.maxOfOrNull { value ->
-                measurer.measure(money(value), style = balanceStyle,
+                measurer.measure(value, style = balanceStyle,
                     constraints = androidx.compose.ui.unit.Constraints(maxWidth = textWidth.coerceAtLeast(0))).lineCount
             } ?: 1
         }
@@ -768,7 +773,7 @@ private fun AccountTile(account: AccountBalance, balances: List<Long>, hidden: B
             }
             Column(Modifier.padding(end = Space.sm), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 AnimatedMoney(account.estimate, masked, "account-${account.account.id}", loaded, style = balanceStyle,
-                    modifier = Modifier.fillMaxWidth(), minLines = balanceLines, maxLines = Int.MAX_VALUE)
+                    modifier = Modifier.fillMaxWidth(), minLines = balanceLines, maxLines = Int.MAX_VALUE, currency = account.account.currency)
                 val status = listOfNotNull("Archived".takeIf { account.account.archived }, "Locked".takeIf { locked })
                     .joinToString(" · ").ifEmpty { if (card) "" else "Balance" }
                 if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.labelMedium, maxLines = 1,
@@ -1401,11 +1406,11 @@ private fun TransactionDetails(s: EditorState, model: EditorModel, appLabels: Ma
         item {
             Fact("Type", t.type.name.lowercase().replaceFirstChar { it.uppercase() }, false, false)
             if (t.title.isNotBlank()) Fact("Description", t.title, false, false)
-            Fact("Amount", money(t.amountMinor), true, false)
+            Fact("Amount", money(t.amountMinor, t.currency), true, false)
             if (t.type == TransactionType.TRANSFER) {
                 Fact("From account", accountName(t.accountId), false, false)
                 Fact("To account", accountName(t.toAccountId), false, false)
-                Fact("Transfer fee", money(t.feeMinor), true, false)
+                Fact("Transfer fee", money(t.feeMinor, t.currency), true, false)
             } else {
                 Fact("Account", accountName(t.accountId), false, false)
                 Fact("Category", t.category, false, false)
@@ -1417,7 +1422,7 @@ private fun TransactionDetails(s: EditorState, model: EditorModel, appLabels: Ma
             Fact("Date", "${shortDate(local.date)}, ${local.date.year}", false, false)
             Fact("Time", formatTime(s.time, is24HourClock()), false, false)
             Fact("Source", t.sourceApp?.let { appLabels[it] ?: it } ?: "Manual", false, false)
-            if (t.type == TransactionType.EXPENSE) {
+            if (t.type == TransactionType.EXPENSE && t.currency == Currencies.DEFAULT) {
                 val shared = s.purchaseShares.firstOrNull()
                 val friendRemaining = s.purchaseRefunds.fold(shared?.shareMinor ?: 0L) { n, r -> n - r.friendMinor }
                 val personalRemaining = s.purchaseRefunds.fold(t.amountMinor - (shared?.shareMinor ?: 0L)) { n, r -> n - r.personalMinor }
@@ -1497,7 +1502,7 @@ internal fun DuplicateReview(s: EditorState, appLabels: Map<String, String>, res
                     Fact("Occurred", localDateTimeLabel(candidate.occurredAt, is24Hour), false, false)
                     candidate.identifiers.orEmpty().forEach { Fact("${it.type.label} ID", it.value, false, false) }
                     if (candidate.note.isNotBlank()) Fact("Note", candidate.note, false, false)
-                    if (candidate.type == TransactionType.TRANSFER) Fact("Transfer fee", money(candidate.feeMinor), true, false)
+                    if (candidate.type == TransactionType.TRANSFER) Fact("Transfer fee", money(candidate.feeMinor, candidate.currency), true, false)
                 } }
             }
         }
@@ -1622,14 +1627,16 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
             RecentValueChips("Recent descriptions", recentTitles) { model.edit(title = recentTitles[it]) }
         }
         item {
-            MoneyField(s.amount, { model.edit(amount = it) }, label = { Text(if (s.type == TransactionType.TRANSFER) "Amount to transfer (PHP)" else "Amount (PHP)") },
+            MoneyField(s.amount, { model.edit(amount = it) }, currency = s.currency,
+                label = { Text(if (s.type == TransactionType.TRANSFER) "Amount to transfer (${s.currency})" else "Amount (${s.currency})") },
                 isError = s.amountError != null, supportingText = s.amountError?.let { { Text(it) } },
                 placeholder = { Text("0.00") },
                 modifier = Modifier.fillMaxWidth().focusRequester(amountFocus),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (s.ready && !s.saving) model.save() }))
-            val recentAmounts = s.recentManualEntries.map { it.amountMinor }.distinct().take(4)
-            RecentValueChips("Recent amounts", recentAmounts.map(::money)) { model.edit(amount = amountText(recentAmounts[it])) }
+            val recentAmounts = s.recentManualEntries.filter { e -> s.accounts.find { it.id == e.accountId }?.currency == s.currency }
+                .map { it.amountMinor }.distinct().take(4)
+            RecentValueChips("Recent amounts", recentAmounts.map { money(it, s.currency) }) { model.edit(amount = amountText(recentAmounts[it], s.currency)) }
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1642,7 +1649,8 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 AccountPicker(if (s.type == TransactionType.TRANSFER) "From account" else "Account",
-                    s.accountId, s.accounts.filter { !it.archived || it.id == s.original?.accountId }, s.accountError,
+                    s.accountId, s.accounts.filter { (!it.archived || it.id == s.original?.accountId) && (s.original == null || it.currency == s.original?.currency) &&
+                        ((s.captureId == null && !s.fromDraft) || it.currency == Currencies.DEFAULT) }, s.accountError,
                     suggested = s.suggestedAccountIds, frequent = s.frequentAccountIds, note = guessNote(s, s.accountId)) { model.edit(accountId = it) }
                 val recentAccountIds = s.recentManualEntries.mapNotNull { it.accountId }.distinct().filter { id -> s.accounts.any { it.id == id && !it.archived && it.id != s.accountId } }.take(4)
                 RecentValueChips("Recent accounts", recentAccountIds.mapNotNull { id -> s.accounts.find { it.id == id }?.name }) {
@@ -1652,9 +1660,9 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                     Icon(painterResource(Res.drawable.symbol_arrow_downward), null,
                         Modifier.align(Alignment.CenterHorizontally), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     AccountPicker("To account", s.toAccountId,
-                        s.accounts.filter { (!it.archived || it.id == s.original?.toAccountId) && it.id != s.accountId }, s.toAccountError,
+                        s.accounts.filter { (!it.archived || it.id == s.original?.toAccountId) && it.id != s.accountId && it.currency == s.currency }, s.toAccountError,
                         suggested = s.suggestedAccountIds, frequent = s.frequentAccountIds, note = guessNote(s, s.toAccountId, inbound = true)) { model.edit(toAccountId = it) }
-                    val recentDestinationIds = s.recentManualEntries.mapNotNull { it.toAccountId }.distinct().filter { id -> s.accounts.any { it.id == id && !it.archived && it.id != s.toAccountId && it.id != s.accountId } }.take(4)
+                    val recentDestinationIds = s.recentManualEntries.mapNotNull { it.toAccountId }.distinct().filter { id -> s.accounts.any { it.id == id && !it.archived && it.id != s.toAccountId && it.id != s.accountId && it.currency == s.currency } }.take(4)
                     RecentValueChips("Recent destinations", recentDestinationIds.mapNotNull { id -> s.accounts.find { it.id == id }?.name }) {
                         model.edit(toAccountId = recentDestinationIds[it])
                     }
@@ -1670,16 +1678,16 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                 if (s.type == TransactionType.TRANSFER) {
                     val origin = s.accounts.find { it.id == s.accountId }
                     if (s.feeRequired) {
-                        MoneyField(s.fee, { model.edit(fee = it) }, label = { Text("Transfer fee (PHP) · Required") },
+                        MoneyField(s.fee, { model.edit(fee = it) }, currency = s.currency, label = { Text("Transfer fee (${s.currency}) · Required") },
                             supportingText = { Text(s.feeError ?: "Charged to ${origin?.name}. Enter 0 if this transfer was free.") },
                             isError = s.feeError != null, placeholder = { Text("0.00") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth().focusRequester(feeFocus))
                     } else Text(if (origin?.freeTransfer == true) "Free transfer · No fee" else "Choose a From account to set the fee.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    val amount = parseAmountMinor(s.amount)
-                    val fee = if (!s.feeRequired) 0L else parseFeeMinor(s.fee)
+                    val amount = parseAmountMinor(s.amount, s.currency)
+                    val fee = if (!s.feeRequired) 0L else parseFeeMinor(s.fee, s.currency)
                     if (origin != null && amount != null && fee != null && amount <= Long.MAX_VALUE - fee) {
-                        Text("Total from ${origin.name}: ${money(amount + fee)}\nTo account receives: ${money(amount)}",
+                        Text("Total from ${origin.name}: ${money(amount + fee, s.currency)}\nTo account receives: ${money(amount, s.currency)}",
                             style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
                     }
                 } else {
@@ -1785,7 +1793,7 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
             s.manualEntryFavorites.forEach { favorite ->
                 Column(Modifier.fillMaxWidth()) {
                     TextButton(onClick = { favoriteManager = false; model.applyFavorite(favorite) }, modifier = Modifier.fillMaxWidth()) {
-                        Text("${favorite.name} · ${money(favorite.amountMinor)}", modifier = Modifier.fillMaxWidth())
+                        Text("${favorite.name} · ${money(favorite.amountMinor, s.accounts.find { it.id == favorite.accountId }?.currency ?: Currencies.DEFAULT)}", modifier = Modifier.fillMaxWidth())
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { renameFavoriteId = favorite.id; renameFavoriteName = favorite.name; favoriteManager = false },

@@ -205,7 +205,7 @@ fun UpcomingBills.summary(today: LocalDate): BillSummary {
 fun billPaymentHistory(transactions: List<Transaction>, payments: List<BillPayment>): List<Transaction> {
     val linked = payments.mapNotNull { it.transactionId }.toSet()
     return transactions.asSequence()
-        .filter { it.type == TransactionType.EXPENSE && it.id !in linked }
+        .filter { it.type == TransactionType.EXPENSE && it.id !in linked && it.currency == Currencies.DEFAULT }
         .sortedWith(compareByDescending<Transaction> { it.occurredAt }.thenByDescending { it.id })
         .toList()
 }
@@ -224,7 +224,7 @@ fun paymentCandidates(bill: Bill, due: LocalDate, transactions: List<Transaction
     val to = due.plus(3, DateTimeUnit.DAY)
     fun Transaction.day() = occurredAt.toLocalDateTime(zone).date
     return transactions.asSequence()
-        .filter { it.type == TransactionType.EXPENSE && it.id !in linked && it.day() in from..to }
+        .filter { it.type == TransactionType.EXPENSE && it.id !in linked && it.currency == Currencies.DEFAULT && it.day() in from..to }
         .map { it to (it.amountMinor == bill.amountMinor) }
         .map { (t, exact) -> Triple(t, exact, t.title.contains(bill.name, ignoreCase = true)) }
         .filter { (_, exact, named) -> exact || named }

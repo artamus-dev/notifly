@@ -19,10 +19,13 @@ v2 files with the first sixteen and v3 files with the first seventeen are still 
 title,amount_minor,currency,type,status,category,occurred_at,created_at,source_app,note,from_app,to_app,account_name,account_type,to_account_name,to_account_type,fee_minor,tags
 ```
 
-- `amount_minor`: positive integer centavos, e.g. `12345` means ₱123.45. No decimals or separators.
-- `currency`: `PHP`.
+- `amount_minor`: positive integer minor units of the row's `currency`, e.g. `12345` means ₱123.45
+  in `PHP`, ¥12,345 in `JPY` (no minor unit) and 12.345 in `KWD` (three digits). No decimals or separators.
+- `currency`: a supported ISO 4217 code such as `PHP`, `USD`, `JPY` or `KWD`. Amounts are never
+  converted or rescaled: a row imports only into an account with the same currency, and a transfer only
+  between accounts that share one.
 - `type`: `INCOME`, `EXPENSE`, or `TRANSFER`.
-- `fee_minor`: transfer fee in centavos, `0` or more. Only `TRANSFER` rows may carry a nonzero
+- `fee_minor`: transfer fee in minor units, `0` or more. Only `TRANSFER` rows may carry a nonzero
   fee; it is charged to the From account on top of the amount.
 - `status`: `CONFIRMED` or `NEEDS_REVIEW`. Import ignores it: income and expense rows become
   `NEEDS_REVIEW` and transfers `CONFIRMED`.
@@ -37,9 +40,17 @@ Quoted commas, quotes, and newlines, CRLF, and a UTF-8 BOM are supported. A lead
 protects exported spreadsheet formula cells and is decoded on import. Files are limited to
 5 million characters and 10,000 transaction rows. Invalid files add no transactions.
 
+## Bank CSV with column mapping
+
+Other bank files import by choosing the date, description and amount columns. Amounts are read in
+the target account's currency: plain decimals with at most as many fractional digits as that
+currency's minor unit (none for `JPY`, three for `KWD`), an optional leading ISO code such as `USD `
+(and `₱` for `PHP`), thousands commas, and `-12.00` or `(12.00)` for money out. Finer amounts and a
+different currency's code make the row unreadable; nothing is rounded.
+
 ## Budge import
 
-Import also accepts an unedited Budge CSV export (format version 1), with its `###`-separated
+Import also accepts an unedited Budge CSV export (format version 1, `PHP` only), with its `###`-separated
 metadata, transactions and accounts sections; the goals section is ignored. Income and expense
 rows import for review.
 Zero-amount rows are skipped rather than given a value, and unpaid rows carry `Unpaid` in the note.

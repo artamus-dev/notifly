@@ -102,7 +102,7 @@ internal fun ReviewAccountDialog(accounts: List<Account>, busy: Boolean, note: S
     AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text(stringResource(Res.string.review_assign_account)) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             Text(note)
-            ChoiceField(stringResource(Res.string.account), account?.name ?: stringResource(Res.string.review_choose_active_account), accounts.filterNot { it.archived }, label = { it.name }) { selected = it.id }
+            ChoiceField(stringResource(Res.string.account), account?.name ?: stringResource(Res.string.review_choose_active_account), accounts.filter { !it.archived && it.currency == Currencies.DEFAULT }, label = { it.name }) { selected = it.id }
         } }, confirmButton = { TextButton(enabled = account != null && !busy && canApply, onClick = { account?.let { apply(it.id) } }) { Text(confirm) } },
         dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { Text(stringResource(Res.string.cancel)) } })
 }

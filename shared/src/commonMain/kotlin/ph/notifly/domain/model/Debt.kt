@@ -188,9 +188,9 @@ data class DebtStatus(val debt: Debt, val payments: List<Transaction>, val credi
     fun needsAttention(today: LocalDate) = !debt.billedToCard && nextDue?.let { it.dueOn <= today } ?: false
 }
 
-/** Joins debts to their linked transactions; links whose transaction is missing are ignored. [today] bills card plans. */
+/** Joins debts to their linked transactions; links whose transaction is missing or not in pesos are ignored. [today] bills card plans. */
 fun debtStatuses(debts: List<Debt>, links: List<DebtPayment>, transactions: List<Transaction>, today: LocalDate, shares: List<PurchaseShare> = emptyList(), refunds: List<PurchaseRefund> = emptyList()): List<DebtStatus> {
-    val byId = transactions.associateBy { it.id }
+    val byId = transactions.inCurrency().associateBy { it.id }
     val byDebt = links.groupBy { it.debtId }
     return debts.map { debt ->
         val links = byDebt[debt.id].orEmpty()
@@ -221,7 +221,7 @@ fun debtLinkHistory(type: TransactionType, amountMinor: Long?, name: String, tra
     linked: Set<Long>): List<Transaction> {
     val words = name.trim()
     return transactions.asSequence()
-        .filter { it.type == type && it.id !in linked }
+        .filter { it.type == type && it.id !in linked && it.currency == Currencies.DEFAULT }
         .sortedWith(compareBy<Transaction>({ it.amountMinor != amountMinor },
             { words.isEmpty() || !it.title.contains(words, ignoreCase = true) }).thenByDescending { it.occurredAt })
         .toList()

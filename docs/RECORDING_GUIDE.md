@@ -29,6 +29,23 @@ direction. A match is source-scoped, stays on-device, and creates a draft that m
 be reviewed. Templates are excluded from portable backups, never infer transfers, and
 leave ambiguous matches unrecognized.
 
+## Accounts in other currencies
+
+A bank or wallet account can hold a currency other than pesos, such as a dollar
+savings account. Choose the currency when you add the account; it can't change once
+the account has transactions or a bill, goal or plan uses it. Cards are always in pesos, and accounts in other
+currencies don't link apps, because alerts are read in pesos only.
+
+Every transaction on the account is in its currency, entered at that currency's
+smallest unit (no decimals for yen, three for Kuwaiti dinars). Notifly never adds
+different currencies together: the Home balance, spendable estimate, budgets, goals,
+bills, debts and statement comparison count pesos only. Home lists other-currency
+balances beside the headline, and Insights shows one currency at a time.
+
+Moving money between a peso account and a dollar account can't be a transfer yet.
+Record it as two entries, money out of one account and money into the other. The
+peso entry counts as peso spending or income like any other entry. See [ADR 0016](adr/0016-native-currency-accounts-without-implicit-conversion.md).
+
 ## Comparing an account with a statement
 
 Open an account and choose **Compare with statement**, then enter the statement's

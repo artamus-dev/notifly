@@ -201,6 +201,18 @@ class AccountsTest {
             "Sent PHP 10 to your card ending 5678", TransactionType.TRANSFER, false))
     }
 
+    @Test fun captureNeverResolvesToANonPesoAccount() {
+        val peso = bank.copy(id = 1, name = "Peso bank", lastFour = "9999", linkedApps = setOf("bank"))
+        val usd = bank.copy(id = 2, name = "Dollar savings", lastFour = "1234", currency = "USD", linkedApps = emptySet(), primaryApps = emptySet())
+        assertNull(resolveAccount(listOf(peso, usd), "bank", "Account ending 1234 debited PHP 10"))
+        assertNull(resolveAccount(listOf(usd), "bank", "Dollar savings debited PHP 10"))
+        val (from, to) = resolveTransactionAccounts(listOf(peso, usd), "bank",
+            "Transferred PHP 10 from your account ending 9999 to Dollar savings", TransactionType.TRANSFER, false)
+        assertEquals(peso, from)
+        assertNull(to)
+        assertNull(resolveTransactionAccounts(listOf(usd), "bank", "Account ending 1234 debited PHP 10", TransactionType.EXPENSE, false).first)
+    }
+
     @Test fun historyKeepsTheAccountsRowsWithRunningBalancesAndASetBalanceMarker() {
         val other = Account(3, "Other bank", AccountType.BANK)
         // Newest first, as the repository supplies them.

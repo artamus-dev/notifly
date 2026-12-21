@@ -48,7 +48,7 @@ class SpendableModel(bills: BillsModel, ledger: LedgerRepository, transactions: 
     val state = combine(bills.state, ledger.observeAccounts(), transactions.observeAll(), repository.observeChoices(), repository.observeIncome(), ::Inputs)
         .combine(preferences.paySchedule) { i, schedule ->
             val balances = accountBalances(i.accounts, i.rows).associate { it.account.id to it.estimate }
-            SpendableState(loaded = i.bills.loaded, today = i.bills.today, accounts = i.accounts.filter { !it.archived }, choices = i.choices, income = i.income,
+            SpendableState(loaded = i.bills.loaded, today = i.bills.today, accounts = i.accounts.filter { !it.archived && it.currency == Currencies.DEFAULT }, choices = i.choices, income = i.income,
                 hasGoalReserves = i.bills.goalStatuses.any { it.askMinor != null && it.schedule != null },
                 estimate = spendableEstimate(schedule, i.accounts, balances, i.bills.duePayments, i.bills::calendar, i.bills.goalStatuses, i.income, i.rows, i.choices, i.bills.today))
         }.combine(preferences.hideAmounts) { s, hide -> s.copy(hideAmounts = hide) }

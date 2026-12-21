@@ -60,9 +60,9 @@ sealed interface SpendableEstimate {
     }
 }
 
-/** Accounts that count: not cards, not locked funds, not archived, and not opted out. */
+/** Accounts that count: peso accounts that are not cards, not locked funds, not archived, and not opted out. */
 fun spendingAccounts(accounts: List<Account>, choices: Set<String>): List<Account> =
-    accounts.filter { it.type != AccountType.CARD && !it.excludedFromBalance && !it.archived && SpendableKeys.account(it.id) !in choices }
+    accounts.filter { it.currency == Currencies.DEFAULT && it.type != AccountType.CARD && !it.excludedFromBalance && !it.archived && SpendableKeys.account(it.id) !in choices }
 
 /**
  * Estimates what can be spent from today until [PaySchedule]'s next payday.

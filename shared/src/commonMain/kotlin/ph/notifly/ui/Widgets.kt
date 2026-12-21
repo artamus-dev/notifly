@@ -8,6 +8,7 @@ import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
 import ph.notifly.domain.model.AccountType
+import ph.notifly.domain.model.inCurrency
 import ph.notifly.domain.model.BudgetCadence
 import ph.notifly.domain.model.Bill
 import ph.notifly.domain.model.BillDuePayment
@@ -85,9 +86,10 @@ fun budgetLeft(rows: List<Transaction>, drafts: List<CapturedDraft>, schedule: P
     zone: TimeZone): BudgetLeft {
     val period = schedule.periodOn(today)
     fun LocalDate.inPeriod() = this >= period.start && this < period.next
-    val spent = rows.confirmedByDate(zone).filter { (day, row) -> row.type == TransactionType.EXPENSE && day.inPeriod() }
+    val pesos = rows.inCurrency()
+    val spent = pesos.confirmedByDate(zone).filter { (day, row) -> row.type == TransactionType.EXPENSE && day.inPeriod() }
         .sumOf { it.second.amountMinor }
-    val pending = rows.filter { it.status == TransactionStatus.NEEDS_REVIEW && it.type == TransactionType.EXPENSE &&
+    val pending = pesos.filter { it.status == TransactionStatus.NEEDS_REVIEW && it.type == TransactionType.EXPENSE &&
         it.occurredAt.toLocalDateTime(zone).date.inPeriod() }.sumOf { it.amountMinor } +
         drafts.filter { it.type == TransactionType.EXPENSE && it.occurredAt.toLocalDateTime(zone).date.inPeriod() }.sumOf { it.amountMinor }
     return BudgetLeft(period, limitMinor, spent, pending, today)

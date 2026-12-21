@@ -29,6 +29,7 @@ private const val DEMO_FAMILY_PAYMENT = "GCash to Mama"
 private const val DEMO_LENT = "Sent to Jun"
 
 private const val DEMO_CARD_ID = 3L
+private const val DEMO_DOLLAR_ID = 5L
 private const val DEMO_STATEMENT_DAY = 5
 private const val DEMO_DUE_DAY = 25
 
@@ -88,9 +89,20 @@ fun demoRows(random: Random = Random.Default): List<Transaction> {
         debtRow(DEMO_FAMILY_PAYMENT, 50_000, TransactionType.EXPENSE, TransactionStatus.CONFIRMED, DEBT_PAYMENTS_CATEGORY, now - 9.days),
         debtRow(DEMO_LENT, 350_000, TransactionType.EXPENSE, TransactionStatus.CONFIRMED, LOAN_CATEGORY, now - 12.days),
     )
-    return (expenses + pending + cashIns + salary + freelance + refund + transfer + cardPayment + debtRows + demoHistory(now, random, ::pesos))
+    val pesoRows = (expenses + pending + cashIns + salary + freelance + refund + transfer + cardPayment + debtRows + demoHistory(now, random, ::pesos))
         .sortedByDescending { it.occurredAt }
         .mapIndexed { index, row -> row.copy(id = index + 1L) }
+    return pesoRows + demoDollarRows(now, pesoRows.size + 1L)
+}
+
+/** Fixed, synthetic dollar activity on [DEMO_DOLLAR_ID]; it takes no random draws, so the peso rows of a seed never change. */
+private fun demoDollarRows(now: Instant, firstId: Long): List<Transaction> = listOf(
+    Triple("Client invoice", 120_000L to TransactionType.INCOME, "Income" to 20),
+    Triple("Figma", 1_500L to TransactionType.EXPENSE, "Bills" to 12),
+    Triple("Amazon", 4_299L to TransactionType.EXPENSE, "Shopping" to 4),
+).mapIndexed { i, (title, amount, rest) ->
+    Transaction(id = firstId + i, title = title, amountMinor = amount.first, type = amount.second, status = TransactionStatus.CONFIRMED,
+        category = rest.first, occurredAt = now - rest.second.days, sourceApp = null, captureId = null, accountId = DEMO_DOLLAR_ID, currency = "USD")
 }
 
 /** About a year of confirmed history, all dated before the randomized block so the top of every screen is unchanged. */
@@ -204,6 +216,7 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         val purchase = requireNotNull(byId(purchaseId)) { "Purchase no longer exists." }
         val receipt = requireNotNull(byId(refundTransactionId)) { "Refund no longer exists." }
         requireNoSharedPayment(purchaseId)
+        require(purchase.currency == "PHP") { "Shared expenses and refunds are available for peso purchases only." }
         require(purchase.type == TransactionType.EXPENSE && purchase.status == TransactionStatus.CONFIRMED && receipt.type == TransactionType.INCOME && receipt.status == TransactionStatus.CONFIRMED && purchase.currency == receipt.currency) { "Choose a confirmed purchase and confirmed income." }
         require(personalMinor >= 0 && friendMinor >= 0 && personalMinor <= receipt.amountMinor && friendMinor == receipt.amountMinor - personalMinor) { "Allocate the full refund." }
         require(refunds.value.none { it.refundTransactionId == refundTransactionId } && debts?.observePayments()?.first().orEmpty().none { it.transactionId == refundTransactionId } && debts?.observeDebts()?.first().orEmpty().none { it.disbursementTransactionId == refundTransactionId }) { "That income is already linked." }
@@ -222,6 +235,7 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         debt.validate()
         val purchase = requireNotNull(byId(purchaseId)) { "Purchase no longer exists." }
         requireNoSharedPayment(purchaseId)
+        require(purchase.currency == "PHP") { "Shared expenses and refunds are available for peso purchases only." }
         require(purchase.type == TransactionType.EXPENSE && purchase.status == TransactionStatus.CONFIRMED) { "Choose a confirmed purchase." }
         require(debt.id == 0L && debt.direction == DebtDirection.OWED_TO_ME && debt.kind == DebtKind.OPEN && debt.disbursementTransactionId == null && debt.paidBeforeMinor == 0L && debt.principalMinor == debt.totalPayableMinor && debt.feeMinor == 0L) { "Enter a new shared expense debt." }
         require(shares.value.none { it.purchaseId == purchaseId }) { "This purchase is already shared." }
@@ -317,7 +331,7 @@ class DemoTransactions(initial: List<Transaction> = listOf(
     override suspend fun importBatch(rows: List<Transaction>, enrich: Map<Long, List<ph.notifly.domain.model.NotificationIdentifier>>, tags: List<List<String>>, onProgress: suspend (Int) -> Unit) =
         ph.notifly.domain.repository.ImportOutcome(0, importTransactions(rows, onProgress), 0)
     override suspend fun upsert(transaction: Transaction): Long {
-        require(transaction.accountId > 0 && transaction.amountMinor > 0 && transaction.title.isNotBlank() && transaction.currency == "PHP")
+        require(transaction.accountId > 0 && transaction.amountMinor > 0 && transaction.title.isNotBlank() && Currencies.isSupported(transaction.currency))
         require(transaction.type != TransactionType.TRANSFER || (transaction.toAccountId != null && transaction.toAccountId != transaction.accountId))
         require(transaction.feeMinor >= 0 && transaction.amountMinor <= Long.MAX_VALUE - transaction.feeMinor)
         require(transaction.type == TransactionType.TRANSFER || transaction.feeMinor == 0L)
@@ -391,7 +405,7 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         }
     }
     override fun observeConfirmedNetMinor() = rows.map { list ->
-        list.filter { it.status == TransactionStatus.CONFIRMED }.sumOf {
+        list.filter { it.status == TransactionStatus.CONFIRMED && it.currency == "PHP" }.sumOf {
             when (it.type) { TransactionType.INCOME -> it.amountMinor; TransactionType.EXPENSE -> -it.amountMinor; TransactionType.TRANSFER -> -it.feeMinor }
         }
     }
@@ -464,7 +478,8 @@ class DemoLedger(private val transactions: TransactionRepository, private val bi
         Account(2, "Maya wallet", AccountType.WALLET, linkedApps = setOf(MAYA)),
         Account(3, "Everyday rewards credit card", AccountType.CARD, cardType = "Visa", balanceMinor = 1750000, creditLimitMinor = 5000000,
             statementDate = DEMO_STATEMENT_DAY, dueDate = DEMO_DUE_DAY),
-        Account(4, "Emergency savings", AccountType.BANK, balanceMinor = 2500000, excludedFromBalance = true)))
+        Account(4, "Emergency savings", AccountType.BANK, balanceMinor = 2500000, excludedFromBalance = true),
+        Account(DEMO_DOLLAR_ID, "Dollar savings", AccountType.BANK, currency = "USD")))
     private val categories = MutableStateFlow((DEFAULT_EXPENSE_CATEGORIES.map { it to TransactionType.EXPENSE } +
         (DEFAULT_INCOME_CATEGORIES + "Income").map { it to TransactionType.INCOME }).mapIndexed { i, (name, type) -> Category(i + 1L, name, type) })
     private val budgetGroups = MutableStateFlow(emptyList<BudgetGroup>())
@@ -485,6 +500,11 @@ class DemoLedger(private val transactions: TransactionRepository, private val bi
         require(old?.type != AccountType.CARD || account.type == AccountType.CARD || statements?.hasStatements(account.id) != true) {
             "Statements are saved for this card. Delete them before changing its type."
         }
+        require(old == null || old.currency == account.currency ||
+            (transactions.observeAll().first().none { it.accountId == account.id || it.toAccountId == account.id } &&
+                bills.observeBills().first().none { it.accountId == account.id } &&
+                drafts.value.none { it.accountId == account.id || it.toAccountId == account.id })) {
+            "Currency can't change once the account has transactions or is used by bills, goals or plans." }
         require(accounts.value.none { it.id != account.id && it.name.equals(account.name, true) })
         val id = account.id.takeIf { it > 0 } ?: (accounts.value.maxOfOrNull { it.id } ?: 0) + 1
         accounts.value = accounts.value.filterNot { it.id == id }.map { it.copy(primaryApps = it.primaryApps - account.primaryApps) } + account.copy(id = id)

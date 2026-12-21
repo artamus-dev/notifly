@@ -61,11 +61,12 @@ internal fun PurchaseActions(
     val invalidLink = stringResource(Res.string.refund_invalid_link)
     val invalidRecord = stringResource(Res.string.refund_invalid_record)
     val invalidShare = stringResource(Res.string.iou_invalid)
+    val pesoOnly = stringResource(Res.string.refund_peso_only)
     val cancel = stringResource(Res.string.cancel)
     val shareLabel = stringResource(if (hasShare) Res.string.refund_your_share else Res.string.refund_amount)
     val friendShare = stringResource(Res.string.refund_friend_share)
     val friendNote = stringResource(Res.string.refund_friend_note)
-    val candidates = receipts.filter { it.id !in linkedReceiptIds && it.id != purchase.id }
+    val candidates = receipts.filter { it.id !in linkedReceiptIds && it.id != purchase.id && it.currency == purchase.currency }
     val selected = candidates.firstOrNull { it.id == receiptId }
     TextButton(onClick = { action = "refund" }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(Res.string.refund_link)) }
     TextButton(onClick = { action = "record"; personal = ""; friend = "0"; error = null }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(Res.string.refund_record)) }
@@ -114,7 +115,8 @@ internal fun PurchaseActions(
             val theirs = if (hasShare) parseFeeMinor(friend) else 0L
             val at = runCatching { LocalDate.parse(date).atTime(LocalTime.parse(time)).toInstant(TimeZone.currentSystemDefault()) }.getOrNull()
             val account = accountId
-            if (account == null || at == null || mine == null || theirs == null || mine > Long.MAX_VALUE - theirs || mine + theirs == 0L || mine > personalRemaining || theirs > friendRemaining)
+            if (accounts.find { it.id == account }?.currency.let { it != null && it != purchase.currency }) error = pesoOnly
+            else if (account == null || at == null || mine == null || theirs == null || mine > Long.MAX_VALUE - theirs || mine + theirs == 0L || mine > personalRemaining || theirs > friendRemaining)
                 error = if ((mine ?: 0) > personalRemaining || (theirs ?: 0) > friendRemaining) exceeds else invalidRecord
             else { onRecord(account, at, mine, theirs); action = "" }
         }) { Text(stringResource(Res.string.refund_record)) } }, dismissButton = { TextButton(onClick = { action = "" }) { Text(cancel) } })

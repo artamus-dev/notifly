@@ -34,7 +34,7 @@ fun routineNotification(
     if (settings.weeklySummary && RoutineNotificationKind.SUMMARY in availableKinds &&
         today.dayOfWeek.ordinal + 1 >= settings.summaryDay &&
         (lastSummaryWeek?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.let { it < previousMonday } != false)) {
-        val week = rows.confirmedByDate(zone).filter { (date, _) -> date >= previousMonday && date < monday }
+        val week = rows.inCurrency().confirmedByDate(zone).filter { (date, _) -> date >= previousMonday && date < monday }
         if (week.isNotEmpty() || pending > 0) {
             val spent = week.filter { it.second.type == TransactionType.EXPENSE }.sumOf { it.second.amountMinor }
             val spending = if (quiet) "Your recorded spending is ready to review." else "${money(spent)} recorded spending last week."

@@ -34,7 +34,8 @@ internal fun SplitEditorSheet(rows: List<Transaction>, categories: List<Category
     val anchor = rows.first()
     val total = rows.sumOf { it.amountMinor }
     val resplit = rows.size > 1
-    var amounts by rememberSaveable { mutableStateOf(if (resplit) rows.map { amountText(it.amountMinor) } else listOf(amountText(total), "")) }
+    val currency = anchor.currency
+    var amounts by rememberSaveable { mutableStateOf(if (resplit) rows.map { amountText(it.amountMinor, currency) } else listOf(amountText(total, currency), "")) }
     var names by rememberSaveable { mutableStateOf(if (resplit) rows.map { it.category } else listOf(anchor.category, anchor.category)) }
     // 0 marks a line that adds a new row; every other value is the stored row the line continues.
     var rowIds by rememberSaveable { mutableStateOf(if (resplit) rows.map { it.id } else listOf(anchor.id, 0L)) }
@@ -44,7 +45,7 @@ internal fun SplitEditorSheet(rows: List<Transaction>, categories: List<Category
     fun categoryId(index: Int): Long? = byName[names[index]]?.id
         ?: rows.getOrNull(index)?.takeIf { it.category == names[index] }?.categoryId
         ?: anchor.categoryId.takeIf { anchor.category == names[index] }
-    val parsed = amounts.map(::parseAmountMinor)
+    val parsed = amounts.map { parseAmountMinor(it, currency) }
     val remaining = splitRemaining(total, amounts.mapIndexed { i, text -> if (text.isBlank()) 0L else parsed[i] })
     val lines = names.indices.map { SplitLine(parsed[it] ?: 0L, names[it], categoryId(it), notes[it], rowIds[it].takeIf { id -> id > 0 }) }
     val minimum = if (resplit) 1 else 2
@@ -57,7 +58,7 @@ internal fun SplitEditorSheet(rows: List<Transaction>, categories: List<Category
             verticalArrangement = Arrangement.spacedBy(Space.lg)) {
             Text(if (resplit) "Edit split" else "Split purchase", style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.semantics { heading() })
-            Text("Divide ${money(total)} across up to $MAX_SPLIT_LINES lines. The total, date, account and review status stay the same." +
+            Text("Divide ${money(total, currency)} across up to $MAX_SPLIT_LINES lines. The total, date, account and review status stay the same." +
                 if (anchor.captureId != null || !anchor.identifiers.isNullOrEmpty()) " Line 1 keeps this transaction's capture details." else "",
                 style = MaterialTheme.typography.bodyMedium, color = muted)
             lines.indices.forEach { index ->
@@ -65,7 +66,7 @@ internal fun SplitEditorSheet(rows: List<Transaction>, categories: List<Category
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Line ${index + 1}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f).semantics { heading() })
                         if (remaining != null && remaining > 0) TextButton(onClick = {
-                            amounts = amounts.toMutableList().also { it[index] = amountText((parsed[index] ?: 0L) + remaining) }
+                            amounts = amounts.toMutableList().also { it[index] = amountText((parsed[index] ?: 0L) + remaining, currency) }
                         }) { Text("Use remaining") }
                         if (index > 0 && lines.size > minimum) TextButton(onClick = {
                             amounts = amounts.filterIndexed { i, _ -> i != index }
@@ -75,7 +76,7 @@ internal fun SplitEditorSheet(rows: List<Transaction>, categories: List<Category
                         }) { Text("Remove") }
                     }
                     MoneyField(amounts[index], { value -> amounts = amounts.toMutableList().also { it[index] = value } },
-                        label = { Text("Line ${index + 1} amount") }, modifier = Modifier.fillMaxWidth())
+                        currency = currency, label = { Text("Line ${index + 1} amount") }, modifier = Modifier.fillMaxWidth())
                     CategoryField(names[index], choices.map { it.name },
                         choices.mapNotNull { c -> parentNames[c.parentId]?.let { c.name to it } }.toMap(),
                         choices.associate { it.name to it.id }, suggestionIds = emptySet()) { name ->
@@ -91,8 +92,8 @@ internal fun SplitEditorSheet(rows: List<Transaction>, categories: List<Category
             val summary = when {
                 remaining == null -> "Remaining: enter every amount"
                 remaining == 0L -> "Fully allocated"
-                remaining > 0 -> "Remaining ${money(remaining)}"
-                else -> "Over by ${money(-remaining)}"
+                remaining > 0 -> "Remaining ${money(remaining, currency)}"
+                else -> "Over by ${money(-remaining, currency)}"
             }
             Text(summary, style = MaterialTheme.typography.titleMedium.tabular(),
                 color = if (remaining == 0L) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,

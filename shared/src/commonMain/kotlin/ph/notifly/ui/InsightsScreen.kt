@@ -8,6 +8,7 @@ import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.*
 
 import androidx.compose.animation.core.Animatable
+import ph.notifly.domain.model.Currencies
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -108,10 +109,18 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
     } + listOf((if (tab == 0) w.categories else w.incomeCategories).map { it.category }), MaterialTheme.accents.categories.size)
     if (picking) RangePickerDialog(s.range as? InsightRange.Custom, w, today, onDismiss = { picking = false }) { model.select(it) }
     val full = StaggeredGridItemSpan.FullLine
+    CompositionLocalProvider(LocalInsightCurrency provides s.currency) {
     LazyVerticalStaggeredGrid(StaggeredGridCells.Adaptive(360.dp), Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = Space.lg + LocalBottomNavigationClearance.current),
         verticalItemSpacing = Space.md, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
         if (read.failed) item(span = full) { ReadErrorBanner(true, model::retryRead) }
+        if (s.otherCurrencies.isNotEmpty()) item(span = full) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                (listOf(Currencies.DEFAULT) + s.otherCurrencies).forEach { code ->
+                    FilterChip(selected = s.currency == code, onClick = { model.selectCurrency(code) }, label = { Text(code) })
+                }
+            }
+        }
         item(span = full) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 FilterChip(selected = s.range == InsightRange.CalendarMonth,
@@ -170,7 +179,7 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
         if (tab == 0) {
             item { Box(Modifier.padding(top = 12.dp)) {
                 CategoryCard("Spending by category", span, compared, w.categories, w.current.spent, "spending", "spent", lowerIsBetter = true, hidden, grow, categorySlots,
-                    s.parentIds) { model.navigate("insights/category/$it?start=${w.start.toEpochDays()}&end=${w.end.toEpochDays()}${w.previousStart?.let { p -> "&prev=${p.toEpochDays()}" }.orEmpty()}") }
+                    s.parentIds) { model.navigate("insights/category/$it?start=${w.start.toEpochDays()}&end=${w.end.toEpochDays()}${w.previousStart?.let { p -> "&prev=${p.toEpochDays()}" }.orEmpty()}&cur=${s.currency}") }
             } }
             item { Box(Modifier.padding(top = 12.dp)) {
                 DailyBarsCard(barCadence(w.days), "spending", barBuckets(w.daily, w.start), shortDate(w.start), bucketEnd, "No spending in $span",
@@ -189,7 +198,7 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
         } else {
             item { Box(Modifier.padding(top = 12.dp)) {
                 CategoryCard("Income by category", span, compared, w.incomeCategories, w.current.income, "income", "received", lowerIsBetter = false, hidden, grow, categorySlots,
-                    s.incomeParentIds) { model.navigate("insights/category/$it?start=${w.start.toEpochDays()}&end=${w.end.toEpochDays()}${w.previousStart?.let { p -> "&prev=${p.toEpochDays()}" }.orEmpty()}") }
+                    s.incomeParentIds) { model.navigate("insights/category/$it?start=${w.start.toEpochDays()}&end=${w.end.toEpochDays()}${w.previousStart?.let { p -> "&prev=${p.toEpochDays()}" }.orEmpty()}&cur=${s.currency}") }
             } }
             item { Box(Modifier.padding(top = 12.dp)) {
                 DailyBarsCard(barCadence(w.days), "income", barBuckets(w.dailyIncome, w.start), shortDate(w.start), bucketEnd, "No income in $span",
@@ -199,7 +208,7 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
             items(w.largestIncome, key = { it.id }, span = { full }) { t -> TransactionRow(t, appLabels, { model.navigate("edit/${t.id}") }, hideAmount = hidden) }
         }
         item(span = full) { SectionHeader("More stats", topPadding = Space.md) }
-        item(span = full) {
+        if (s.currency == Currencies.DEFAULT) item(span = full) {
             ListItem(
                 onClick = { model.navigate("weekly-summary") },
                 modifier = Modifier.clip(MaterialTheme.shapes.large),
@@ -211,12 +220,19 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
         if (w.current.income > 0L || w.current.spent > 0L) item(span = full) {
             IncomeExpenseFlowCard(w, span, hidden)
         }
-        s.netPosition?.takeIf { it.items.isNotEmpty() }?.let { net -> item(span = full) { NetPositionCard(net, hidden, grow) } }
+        s.netPosition?.takeIf { it.items.isNotEmpty() && s.currency == Currencies.DEFAULT }?.let { net -> item(span = full) { NetPositionCard(net, hidden, grow) } }
         if (s.accounts.isNotEmpty()) item { AccountsCard(s.accounts, hidden) }
-        if (s.years.isNotEmpty()) item(span = full) { YearCard(s.years, s.yearConfirmed, today) { model.navigate("year/$it") } }
+        if (s.years.isNotEmpty() && s.currency == Currencies.DEFAULT) item(span = full) { YearCard(s.years, s.yearConfirmed, today) { model.navigate("year/$it") } }
 
     }
+    }
 }
+
+private val LocalInsightCurrency = compositionLocalOf { Currencies.DEFAULT }
+
+/** Insights reports one currency at a time; every amount on these screens is in [LocalInsightCurrency]. */
+@Composable
+private fun insightMoney(minor: Long) = money(minor, LocalInsightCurrency.current)
 
 /** Shows confirmed income flowing through the selected period into spending and any remainder. */
 @Composable
@@ -235,17 +251,18 @@ internal fun IncomeExpenseFlowCard(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Column(Modifier.weight(1f)) {
                     Text("Income", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(money(window.current.income), style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden))
+                    Text(insightMoney(window.current.income), style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden))
                 }
                 Column(Modifier.weight(1f)) {
                     Text("Spent", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(money(window.current.spent), style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden))
+                    Text(insightMoney(window.current.spent), style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden))
                 }
                 if (window.current.income > window.current.spent) Column(Modifier.weight(1f)) {
                     Text("Left over", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(money(window.current.income - window.current.spent), style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden))
+                    Text(insightMoney(window.current.income - window.current.spent), style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden))
                 }
             }
+            val currency = LocalInsightCurrency.current
             DrafterTheme(dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f) {
                 SankeyChart(
                     renderer = renderer,
@@ -253,7 +270,7 @@ internal fun IncomeExpenseFlowCard(
                         contentDescription = "Income to spending flow for $span. " +
                             (if (hidden) "Amounts hidden. " else "") +
                             flow.legend.joinToString { item ->
-                                if (hidden) item.label else "${item.label} ${money(item.amount)}"
+                                if (hidden) item.label else "${item.label} ${money(item.amount, currency)}"
                             }
                     },
                     animate = true,
@@ -271,7 +288,7 @@ internal fun IncomeExpenseFlowCard(
                         Spacer(Modifier.width(Space.sm))
                         Column(Modifier.weight(1f)) {
                             Text(item.label, style = MaterialTheme.typography.labelSmall)
-                            Text(money(item.amount), style = MaterialTheme.typography.bodySmall.tabular(),
+                            Text(insightMoney(item.amount), style = MaterialTheme.typography.bodySmall.tabular(),
                                 modifier = hiddenMoneyModifier(hidden))
                         }
                     }
@@ -413,8 +430,8 @@ private fun CategoryBreakdownScreenContent(model: CategoryBreakdownModel) {
             }
             if (end != today || days !in INSIGHT_WINDOWS) FilterChip(selected = true, onClick = {}, label = { Text(span) })
         } }
-        item { CategoryCard(s.parent, span, compared, s.shares, s.total, if (s.income) "income" else "spending",
-            if (s.income) "received" else "spent", lowerIsBetter = !s.income, s.hideAmounts, { growth.value }, slots) }
+        item { CompositionLocalProvider(LocalInsightCurrency provides s.currency) { CategoryCard(s.parent, span, compared, s.shares, s.total, if (s.income) "income" else "spending",
+            if (s.income) "received" else "spent", lowerIsBetter = !s.income, s.hideAmounts, { growth.value }, slots) } }
     }
 }
 
@@ -482,9 +499,9 @@ private fun PayPeriodCard(pay: PayPeriod, w: WindowInsights, today: LocalDate, h
                 }
                 TextButton(onClick = edit) { Text("Edit schedule") }
             }
-            Text("Spent since ${shortDate(pay.start)}: ${money(w.current.spent)}", style = MaterialTheme.typography.bodySmall.tabular(),
+            Text("Spent since ${shortDate(pay.start)}: ${insightMoney(w.current.spent)}", style = MaterialTheme.typography.bodySmall.tabular(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = hiddenMoneyModifier(hidden))
-            if (left > 0L) Text("${money(left)} left · about ${money(left / daysLeft)}/day until payday",
+            if (left > 0L) Text("${insightMoney(left)} left · about ${insightMoney(left / daysLeft)}/day until payday",
                 style = MaterialTheme.typography.bodyMedium.tabular(), modifier = hiddenMoneyModifier(hidden))
         }
     }
@@ -562,19 +579,19 @@ private fun CashFlowCard(w: WindowInsights, span: String, compared: String, hidd
                 else -> MaterialTheme.colorScheme.onSurface
             }
             CountUpMoney(net, "insights-net", loaded, hidden, color.copy(alpha = 0.55f), MaterialTheme.typography.balance,
-                prefix = if (net > 0) "+" else "", color = color)
-            Text("Net for $compared: ${signedMoney(w.previous.net)}", style = MaterialTheme.typography.bodySmall.tabular(),
+                prefix = if (net > 0) "+" else "", color = color, currency = LocalInsightCurrency.current)
+            Text("Net for $compared: ${signedMoney(w.previous.net, LocalInsightCurrency.current)}", style = MaterialTheme.typography.bodySmall.tabular(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = hiddenMoneyModifier(hidden))
             HorizontalDivider(Modifier.padding(vertical = Space.md))
             Row(horizontalArrangement = Arrangement.spacedBy(Space.lg)) {
                 Column(Modifier.weight(1f)) {
                     Text("Money in", style = MaterialTheme.typography.labelMedium)
-                    Text(money(w.current.income), style = MaterialTheme.typography.titleMedium.tabular(), modifier = hiddenMoneyModifier(hidden))
+                    Text(insightMoney(w.current.income), style = MaterialTheme.typography.titleMedium.tabular(), modifier = hiddenMoneyModifier(hidden))
                     Change(w.current.income, w.previous.income, null, lowerIsBetter = false)
                 }
                 Column(Modifier.weight(1f)) {
                     Text("Money out", style = MaterialTheme.typography.labelMedium)
-                    Text(money(w.current.spent), style = MaterialTheme.typography.titleMedium.tabular(), modifier = hiddenMoneyModifier(hidden))
+                    Text(insightMoney(w.current.spent), style = MaterialTheme.typography.titleMedium.tabular(), modifier = hiddenMoneyModifier(hidden))
                     Change(w.current.spent, w.previous.spent, null)
                 }
             }
@@ -600,9 +617,9 @@ private fun DailyBarsCard(cadence: String, noun: String, bars: List<Bar>, startL
     val average = values.sum() / days
     val unit = when (cadence) { "Daily" -> "day"; "Weekly" -> "week"; else -> "month" }
     fun span(bucket: Bar) = if (bucket.from == bucket.to) shortDate(bucket.from) else "${shortDate(bucket.from)} – ${shortDate(bucket.to)}"
-    val detail = picked?.let { "${span(bars[it])}: ${money(values[it])}" }
+    val detail = picked?.let { "${span(bars[it])}: ${insightMoney(values[it])}" }
         ?: if (peak == 0L) emptyText
-        else "Average ${money(average)} per $unit (dashed line) · peak ${money(peak)} ${if (unit == "day") "on" else "in"} ${span(bars[values.indexOf(peak)])}"
+        else "Average ${insightMoney(average)} per $unit (dashed line) · peak ${insightMoney(peak)} ${if (unit == "day") "on" else "in"} ${span(bars[values.indexOf(peak)])}"
     val showsAmount = peak > 0L || picked != null
     val empty = MaterialTheme.colorScheme.surfaceContainerHighest
     val guide = MaterialTheme.colorScheme.outline
@@ -703,11 +720,11 @@ private fun PaceCard(windows: List<WindowInsights>, selected: Int, select: (Int)
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text("Last ${w.days} days", style = MaterialTheme.typography.bodyLarge)
-                        Text("${money(w.dailyAverage)}/day", style = MaterialTheme.typography.bodySmall.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Text("${insightMoney(w.dailyAverage)}/day", style = MaterialTheme.typography.bodySmall.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = hiddenMoneyModifier(hidden))
                     }
                     Column(horizontalAlignment = Alignment.End) {
-                        Text(money(w.current.spent), style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden))
+                        Text(insightMoney(w.current.spent), style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden))
                         Change(w.current.spent, w.previous.spent, "the previous ${w.days} days")
                     }
                 }
@@ -741,8 +758,8 @@ private fun BudgetCard(m: MonthInsights, budget: Long?, carry: Long, cadence: Bu
                 TextButton(onClick = edit) { Text(if (budget == null) "Set budget" else "Edit") }
             }
             if (budget == null) {
-                Text("You've spent ${money(spent)} so far $soFar.", style = LocalTextStyle.current.tabular(), modifier = amount)
-                Text("At this pace: ${money(m.projected)} by $end. Set a budget to see what's left per day.",
+                Text("You've spent ${insightMoney(spent)} so far $soFar.", style = LocalTextStyle.current.tabular(), modifier = amount)
+                Text("At this pace: ${insightMoney(m.projected)} by $end. Set a budget to see what's left per day.",
                     style = MaterialTheme.typography.bodySmall.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = amount)
             } else {
                 val over = spent > budget || budget < 0L
@@ -750,21 +767,21 @@ private fun BudgetCard(m: MonthInsights, budget: Long?, carry: Long, cadence: Bu
                 // A meter would show carried-over deficits even with figures hidden.
                 if (!hidden) Meter(if (budget <= 0L && over) 1f else ratio(spent, budget), if (over || trendingOver) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary, grow = grow)
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-                    Text("${money(spent)} spent", style = MaterialTheme.typography.titleSmall.tabular(), modifier = amount)
-                    Text("of ${money(budget)}", style = LocalTextStyle.current.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = amount)
+                    Text("${insightMoney(spent)} spent", style = MaterialTheme.typography.titleSmall.tabular(), modifier = amount)
+                    Text("of ${insightMoney(budget)}", style = LocalTextStyle.current.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = amount)
                 }
                 // Hidden amounts keep one layout, so carry-over can't show through which rows appear.
                 if (carry != 0L && !hidden) Text(carryText(carry), style = MaterialTheme.typography.bodySmall.tabular(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = amount)
-                Text(if (over) "Over budget by ${money(satSub(spent, budget))}."
-                    else "${money(satSub(budget, spent))} left · about ${money(m.perDayLeft(budget))}/day for ${m.daysLeft} day${if (m.daysLeft == 1) "" else "s"}",
+                Text(if (over) "Over budget by ${insightMoney(satSub(spent, budget))}."
+                    else "${insightMoney(satSub(budget, spent))} left · about ${insightMoney(m.perDayLeft(budget))}/day for ${m.daysLeft} day${if (m.daysLeft == 1) "" else "s"}",
                     style = LocalTextStyle.current.tabular(), modifier = amount)
-                Text(if (trendingOver) "At this pace: ${money(m.projected)} by $end, ${money(satSub(m.projected, budget))} over."
-                    else "At this pace: ${money(m.projected)} by $end, within budget.",
+                Text(if (trendingOver) "At this pace: ${insightMoney(m.projected)} by $end, ${insightMoney(satSub(m.projected, budget))} over."
+                    else "At this pace: ${insightMoney(m.projected)} by $end, within budget.",
                     style = MaterialTheme.typography.bodySmall.tabular(), modifier = amount,
                     color = if (trendingOver && !hidden) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text("Income $soFar: ${money(m.flow.income)}", style = MaterialTheme.typography.bodySmall.tabular(),
+            Text("Income $soFar: ${insightMoney(m.flow.income)}", style = MaterialTheme.typography.bodySmall.tabular(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = amount)
         }
     }
@@ -798,7 +815,7 @@ private fun CategoryCard(title: String, span: String, compared: String, categori
                             if (parentId != null) Icon(painterResource(Res.drawable.symbol_keyboard_arrow_right), null, modifier = mirroredIconModifier(),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text(money(c.spent), style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden))
+                        Text(insightMoney(c.spent), style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden))
                     }
                     Meter(ratio(c.spent, total), categoryColor(c.category, categorySlots), grow = grow)
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -829,7 +846,7 @@ private fun TagSpendCard(rows: List<TagSpend>, span: String, hidden: Boolean, op
             rows.forEach { (tag, spent) ->
                 ListItem(headlineContent = { Text(tag.name) },
                     leadingContent = { Icon(painterResource(Res.drawable.symbol_sell), null) },
-                    trailingContent = { Text(money(spent), style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden)) },
+                    trailingContent = { Text(insightMoney(spent), style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden)) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable(onClickLabel = "Show ${tag.name} transactions", role = Role.Button) { open(tag.id) }
                         .padding(horizontal = Space.sm))
@@ -856,14 +873,14 @@ private fun AccountsCard(balances: List<AccountBalance>, hidden: Boolean) {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                         Text(a.account.name, style = MaterialTheme.typography.bodyLarge)
-                        Text(money(a.netValue), style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden))
+                        Text(insightMoney(a.netValue), style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden))
                     }
                     Meter(ratio(a.netValue, total), sliceColor(i))
                     Text("${a.netValue * 100 / total}% of balances${if (a.account.archived) " · Archived" else ""}${if (a.account.excludedFromBalance) " · Locked" else ""}", style = MaterialTheme.typography.bodySmall.tabular(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            if (owing.isNotEmpty()) Text("Not shown: ${money(owing.sumOf { -it.netValue })} owed on " +
+            if (owing.isNotEmpty()) Text("Not shown: ${insightMoney(owing.sumOf { -it.netValue })} owed on " +
                 if (owing.size == 1) owing.single().account.name else "${owing.size} accounts",
                 style = MaterialTheme.typography.bodySmall.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = hiddenMoneyModifier(hidden))
@@ -936,7 +953,7 @@ private fun ShareDonut(shares: List<Pair<String, Long>>, caption: String, chart:
         forceCenteredPie = true,
         pieAnimationSpec = KoalaPlotTheme.animationSpec,
     )
-    Text(money(amount), style = MaterialTheme.typography.titleMedium.tabular(), textAlign = TextAlign.Center,
+    Text(insightMoney(amount), style = MaterialTheme.typography.titleMedium.tabular(), textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().then(hiddenMoneyModifier(hidden)))
 }
 
@@ -962,12 +979,12 @@ private fun CategoryBudgetCard(m: MonthInsights, budgets: Map<String, Long>, car
                 Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                         Text(category, style = MaterialTheme.typography.bodyLarge)
-                        Text("${money(spent)} of ${money(budget)}", style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden))
+                        Text("${insightMoney(spent)} of ${insightMoney(budget)}", style = MaterialTheme.typography.titleSmall.tabular(), modifier = hiddenMoneyModifier(hidden))
                         if (carry != 0L && !hidden) Text(carryText(carry), style = MaterialTheme.typography.bodySmall.tabular(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = hiddenMoneyModifier(hidden))
                     }
                     if (!hidden) Meter(if (budget <= 0L && over) 1f else ratio(spent, budget), if (over) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary, grow = grow)
-                    Text(if (over) "Over by ${money(satSub(spent, budget))}" else "${money(satSub(budget, spent))} left",
+                    Text(if (over) "Over by ${insightMoney(satSub(spent, budget))}" else "${insightMoney(satSub(budget, spent))} left",
                         style = MaterialTheme.typography.bodySmall.tabular(), modifier = hiddenMoneyModifier(hidden),
                         color = if (over && !hidden) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }

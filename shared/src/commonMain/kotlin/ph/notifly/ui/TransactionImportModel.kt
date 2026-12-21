@@ -29,7 +29,7 @@ internal data class PreviewRow(val index: Int, val transaction: Transaction, val
 }
 
 /** Keeps the selected file, choices and atomic import alive across Activity recreation. */
-internal class TransactionImportModel(private val repository: TransactionRepository, ledger: LedgerRepository) : ViewModel() {
+internal class TransactionImportModel(private val repository: TransactionRepository, private val ledger: LedgerRepository) : ViewModel() {
     private var importJob: Job? = null
     val accounts = ledger.observeAccounts()
     var entries by mutableStateOf<List<TransactionCsv.Entry>>(emptyList())
@@ -50,6 +50,9 @@ internal class TransactionImportModel(private val repository: TransactionReposit
     var draftMapping by mutableStateOf(ColumnMapping("", "", "", amount = ""))
         private set
     var invalidRows by mutableStateOf<List<String>>(emptyList())
+        private set
+    /** Rows left out of the preview because their currency differs from their account's. */
+    var currencyRejected by mutableStateOf<List<String>>(emptyList())
         private set
     val savedMappings = repository.observeColumnMappings()
     var preview by mutableStateOf<List<PreviewRow>?>(null)
@@ -75,6 +78,7 @@ internal class TransactionImportModel(private val repository: TransactionReposit
         mappedCsv = null
         mappedHeaders = emptyList()
         invalidRows = emptyList()
+        currencyRejected = emptyList()
         preview = null
         excluded = emptySet()
         outcome = null
@@ -117,7 +121,12 @@ internal class TransactionImportModel(private val repository: TransactionReposit
         if (saving) return
         error = null
         try {
-            val rows = withContext(Dispatchers.Default) { MappedCsv.decode(csv, draftMapping) }
+            // Provisional: the account is chosen later, and buildPreview re-reads the file at its currency. Zero- and
+            // three-decimal files only parse at their own scale, so try those when the peso scale reads nothing.
+            val rows = withContext(Dispatchers.Default) {
+                listOf("PHP", "JPY", "KWD").map { MappedCsv.decode(csv, draftMapping, currency = it) }
+                    .let { all -> all.firstOrNull { r -> r.any { it.entry != null } } ?: all.first() }
+            }
             val valid = rows.mapNotNull { it.entry }
             invalidRows = rows.mapNotNull { it.problem }
             if (valid.isEmpty()) { error = "No rows could be read with these columns. Check the date format and amount column."; return }
@@ -131,13 +140,40 @@ internal class TransactionImportModel(private val repository: TransactionReposit
     suspend fun buildPreview(assignments: Map<ImportAccountKey, Long?>) {
         if (saving || entries.isEmpty()) return
         val existing = repository.observeAll().first()
-        val rows = withContext(Dispatchers.Default) {
-            entries.mapIndexed { index, entry ->
-                val t = entry.transaction.copy(accountId = requireNotNull(assignments[importAccountKey(entry, false)]),
-                    toAccountId = if (entry.transaction.type == TransactionType.TRANSFER) requireNotNull(assignments[importAccountKey(entry, true)]) else null)
-                PreviewRow(index, t, classifyImport(t, existing))
+        val currencies = ledger.observeAccounts().first().associate { it.id to it.currency }
+        val csv = mappedCsv
+        if (csv != null) {
+            // A bank CSV has no currency column; read its amounts at the scale of the account they go to.
+            val target = currencies[assignments[importAccountKey(entries.first(), false)]] ?: Currencies.DEFAULT
+            if (entries.first().transaction.currency != target) {
+                val rows = try { withContext(Dispatchers.Default) { MappedCsv.decode(csv, draftMapping, currency = target) } }
+                    catch (e: IllegalArgumentException) { error = e.message ?: "These columns don't fit this file."; return }
+                val valid = rows.mapNotNull { it.entry }
+                invalidRows = rows.mapNotNull { it.problem }
+                if (valid.isEmpty()) { error = "No rows could be read as $target. Check the account's currency and the amount column."; return }
+                entries = valid
             }
         }
+        val rejected = mutableListOf<String>()
+        val rows = withContext(Dispatchers.Default) {
+            entries.mapIndexedNotNull { index, entry ->
+                val t = entry.transaction.copy(accountId = requireNotNull(assignments[importAccountKey(entry, false)]),
+                    toAccountId = if (entry.transaction.type == TransactionType.TRANSFER) requireNotNull(assignments[importAccountKey(entry, true)]) else null)
+                val accountCurrency = currencies[t.accountId] ?: Currencies.DEFAULT
+                val destinationCurrency = t.toAccountId?.let { currencies[it] ?: Currencies.DEFAULT }
+                when {
+                    t.currency != accountCurrency -> {
+                        rejected += "Transaction ${index + 1} is in ${t.currency}, but its account is in $accountCurrency."; null
+                    }
+                    destinationCurrency != null && destinationCurrency != accountCurrency -> {
+                        rejected += "Transaction ${index + 1} moves money between ${accountCurrency} and $destinationCurrency accounts."; null
+                    }
+                    else -> PreviewRow(index, t, classifyImport(t, existing))
+                }
+            }
+        }
+        currencyRejected = rejected
+        if (rows.isEmpty()) { error = "No rows match their account's currency. Choose accounts in the file's currency."; return }
         excluded = rows.filter { it.match.kind == ImportMatchKind.POSSIBLE_DUPLICATE }.map { it.index }.toSet()
         preview = rows
     }

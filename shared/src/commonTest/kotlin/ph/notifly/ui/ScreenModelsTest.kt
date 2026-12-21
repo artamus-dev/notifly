@@ -390,12 +390,13 @@ class ScreenModelsTest {
             val zone = TimeZone.currentSystemDefault()
             val today = kotlin.time.Clock.System.now().toLocalDateTime(zone).date
             val first = kotlinx.datetime.LocalDate(today.year, today.month, 1)
-            fun row(id: Long, minor: Long, on: kotlinx.datetime.LocalDate, status: TransactionStatus) = ph.notifly.domain.model.Transaction(id = id,
-                title = "[TEST] spend", amountMinor = minor, type = TransactionType.EXPENSE, status = status, category = "Food",
+            fun row(id: Long, minor: Long, on: kotlinx.datetime.LocalDate, status: TransactionStatus, currency: String = "PHP") = ph.notifly.domain.model.Transaction(id = id,
+                title = "[TEST] spend", amountMinor = minor, currency = currency, type = TransactionType.EXPENSE, status = status, category = "Food",
                 occurredAt = on.atStartOfDayIn(zone) + kotlin.time.Duration.parse("12h"), sourceApp = null, captureId = null, accountId = 1)
             val lastMonth = first.minus(10, kotlinx.datetime.DateTimeUnit.DAY)
             val transactions = DemoTransactions(listOf(row(1, 100_000, lastMonth, TransactionStatus.CONFIRMED),
-                row(2, 30_000, lastMonth, TransactionStatus.NEEDS_REVIEW), row(3, 50_000, today, TransactionStatus.CONFIRMED)))
+                row(2, 30_000, lastMonth, TransactionStatus.NEEDS_REVIEW), row(3, 50_000, today, TransactionStatus.CONFIRMED),
+                row(4, 7_000, lastMonth, TransactionStatus.CONFIRMED, "USD")))
             val model = BudgetsModel(DemoLedger(transactions), transactions = transactions, computeDispatcher = StandardTestDispatcher(testScheduler))
             val collect = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.lastMonth.collect {} }
             runCurrent()
@@ -405,6 +406,19 @@ class ScreenModelsTest {
             model.viewModelScope.cancel()
             runCurrent()
         } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun searchMatchesAmountsAtEachRowsOwnCurrencyScale() {
+        fun row(minor: Long, currency: String) = ph.notifly.domain.model.Transaction(title = "[TEST] row", amountMinor = minor, currency = currency,
+            type = TransactionType.EXPENSE, status = TransactionStatus.CONFIRMED, category = "Food", occurredAt = kotlin.time.Clock.System.now(),
+            sourceApp = null, captureId = null, accountId = 1)
+        val yen = row(1_500, "JPY")
+        assertTrue(transactionSearch("1500", emptyMap())(yen))
+        assertTrue(transactionSearch("1500", emptyMap())(row(1_500, "PHP")).not())
+        assertTrue(transactionSearch("JPY 1,500", emptyMap())(yen))
+        assertTrue(transactionSearch("1500", emptyMap())(row(1_500_00, "PHP")))
+        assertTrue(transactionSearch("1500.00", emptyMap())(row(150_000, "USD")))
+        assertTrue(transactionSearch("1500.50", emptyMap())(yen).not())
     }
 
     @Test fun hideRewardsFilterHidesOnlyInterestAndCashbackIncome() {

@@ -232,7 +232,7 @@ class TodoEditorModel(private val planner: PlannerRepository, ledger: LedgerRepo
             combine(ledger.observeCategories(), ledger.observeAccounts(), ::Pair).collect { (categories, accounts) ->
                 mutableState.value = mutableState.value.copy(
                     categories = categories.filter { it.type == TransactionType.EXPENSE && !it.archived },
-                    accounts = accounts.filterNot { it.archived }.associate { it.id to it.name })
+                    accounts = accounts.filter { !it.archived && it.currency == Currencies.DEFAULT }.associate { it.id to it.name })
             }
         }
         work {

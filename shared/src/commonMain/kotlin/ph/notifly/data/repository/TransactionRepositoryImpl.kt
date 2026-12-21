@@ -62,6 +62,7 @@ class TransactionRepositoryImpl(
         debt.validate()
         val purchase = requireNotNull(dao.byId(purchaseId)) { "Purchase no longer exists." }
         require(dao.sharedPaymentLinks(purchaseId) == 0) { "A shared-debt return cannot be used as a purchase." }
+        require(purchase.currency == "PHP") { "Shared expenses and refunds are available for peso purchases only." }
         require(purchase.type == "EXPENSE" && purchase.status == "CONFIRMED") { "Choose a confirmed purchase." }
         require(debt.id == 0L && debt.direction == DebtDirection.OWED_TO_ME && debt.kind == DebtKind.OPEN && debt.disbursementTransactionId == null && debt.paidBeforeMinor == 0L && debt.principalMinor == debt.totalPayableMinor && debt.feeMinor == 0L) { "Enter a new shared expense debt." }
         require(dao.shareForPurchase(purchaseId) == null) { "This purchase is already shared." }
@@ -105,13 +106,14 @@ class TransactionRepositoryImpl(
     }
 
     /**
-     * Saves a PHP transaction and applies the corresponding local sync-queue update.
+     * Saves a transaction in a supported currency and applies the corresponding local sync-queue update.
+     * The ledger refuses a currency that differs from its account's.
      *
-     * @throws IllegalArgumentException if [transaction] uses another currency.
+     * @throws IllegalArgumentException if [transaction] uses an unsupported currency.
      */
     override suspend fun upsert(transaction: Transaction): Long {
         ledger?.initialize()
-        require(transaction.currency == "PHP") { "Only PHP transactions are supported" }
+        require(ph.notifly.domain.model.Currencies.isSupported(transaction.currency)) { "Unsupported currency ${transaction.currency}" }
         return dao.saveLocally(transaction.toEntity())
     }
 

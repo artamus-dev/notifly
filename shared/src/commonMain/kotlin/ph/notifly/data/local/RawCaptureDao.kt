@@ -100,6 +100,9 @@ interface RawCaptureDao : LedgerDao {
         return id.takeIf { accountById(it)?.lastFour == hint }
     }
 
+    /** Captures are peso rows, so only a live peso account can receive one. */
+    suspend fun capturable(id: Long): Boolean = accountById(id)?.let { !it.archived && it.currency == "PHP" } == true
+
     @androidx.room.Transaction
     suspend fun recordDraft(capture: RawCaptureEntity, draft: CapturedDraftEntity): Long {
         require(draft.amountMinor > 0 && draft.type in listOf("INCOME", "EXPENSE", "TRANSFER"))
@@ -108,8 +111,8 @@ interface RawCaptureDao : LedgerDao {
         if (captureId == -1L) return -1L
         val incoming = draft.copy(captureId = captureId,
             identifiers = draft.identifiers ?: capture.identifiers,
-            accountId = ruleAccount(draft) ?: draft.accountId?.takeIf { accountById(it)?.archived == false },
-            toAccountId = draft.toAccountId?.takeIf { accountById(it)?.archived == false })
+            accountId = ruleAccount(draft)?.takeIf { capturable(it) } ?: draft.accountId?.takeIf { capturable(it) },
+            toAccountId = draft.toAccountId?.takeIf { capturable(it) })
         val accountId = incoming.accountId
         val inbound = incoming.inbound
         val references = decodeIdentifiers(incoming.identifiers).duplicateReferences()
@@ -123,12 +126,12 @@ interface RawCaptureDao : LedgerDao {
             // Confirming a member of an unresolved group is rejected, which would roll back this unrelated capture.
             .filterNot { candidate -> duplicateGroupFor(candidate).map { it.toDomain() }.requiresDuplicateResolution() }
             .map { it.toDomain() }.filter {
-            it.captureId != null && (it.sourceApp != incoming.sourceApp || it.type == TransactionType.TRANSFER && incoming.type == "TRANSFER") && it.accountId != accountId && accountById(it.accountId)?.archived == false && it.inboundLeg == !inbound &&
+            it.captureId != null && (it.sourceApp != incoming.sourceApp || it.type == TransactionType.TRANSFER && incoming.type == "TRANSFER") && it.accountId != accountId && capturable(it.accountId) && it.inboundLeg == !inbound &&
                 (it.occurredAt.toEpochMilliseconds() - incoming.occurredAtMillis) in -window..window
         }
         val pending = if (referenceMatch || accountId == null || inbound == null || incoming.toAccountId != null) emptyList()
         else drafts().filter { (it.sourceApp != incoming.sourceApp || it.type == "TRANSFER" && incoming.type == "TRANSFER") && it.accountId != null && it.accountId != accountId && it.inbound == !inbound &&
-            it.toAccountId == null && accountById(it.accountId!!)?.archived == false && it.amountMinor == incoming.amountMinor &&
+            it.toAccountId == null && capturable(it.accountId!!) && it.amountMinor == incoming.amountMinor &&
             (it.occurredAtMillis - incoming.occurredAtMillis) in -window..window }
         if (candidates.size + pending.size == 1) {
             val other = candidates.singleOrNull()

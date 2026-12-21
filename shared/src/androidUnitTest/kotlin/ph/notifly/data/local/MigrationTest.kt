@@ -11,17 +11,59 @@ import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import ph.notifly.domain.model.Account
+import ph.notifly.domain.model.AccountType
 import ph.notifly.domain.model.BudgetPeriod
 import ph.notifly.domain.model.NotificationTemplate
 import ph.notifly.domain.model.Rollover
 import ph.notifly.domain.model.TransactionType
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 class MigrationTest {
+    @Test fun upgradeFrom47DefaultsAccountsToPesosAndLocksCurrencyOnceUsed() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-47-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/47.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO accounts(id,name,nameKey,type,freeTransfer,balanceMinor,balanceAsOfMillis,archived,preferencesImported,excludedFromBalance) VALUES (1,'[TEST] Wallet','[test] wallet','WALLET',0,0,0,0,0,0)")
+            sqlite.execSQL("INSERT INTO transactions(id,title,amountMinor,currency,type,status,category,occurredAtMillis,createdAtMillis,note,accountId,revision) VALUES (7,'[TEST] Purchase',500,'PHP','EXPENSE','CONFIRMED','Food',100,100,'',1,3)")
+            sqlite.version = 47
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val ledger = db.ledgerDao()
+            assertEquals("PHP", ledger.accounts().single().currency)
+            assertEquals(500L, db.transactionDao().byId(7)!!.amountMinor)
+            val pesoWallet = ledger.accounts().single().toDomain(emptyList())
+            assertEquals("Currency can't change once the account has transactions or is used by bills, goals or plans.",
+                assertFailsWith<IllegalArgumentException> { ledger.saveAccount(pesoWallet.copy(currency = "USD")) }.message)
+            val usd = ledger.saveAccount(Account(name = "[TEST] Dollars", type = AccountType.BANK, currency = "USD"))
+            val usd2 = ledger.saveAccount(Account(name = "[TEST] More dollars", type = AccountType.BANK, currency = "USD"))
+            fun row(account: Long, currency: String, to: Long? = null) = TransactionEntity(title = "[TEST] Row", amountMinor = 1250, currency = currency,
+                type = if (to == null) "EXPENSE" else "TRANSFER", status = "CONFIRMED", category = "Food", occurredAtMillis = 200,
+                sourceApp = null, captureId = null, note = "", accountId = account, toAccountId = to)
+            assertFailsWith<IllegalArgumentException> { db.transactionDao().saveLocally(row(usd, "PHP")) }
+            assertFailsWith<IllegalArgumentException> { db.transactionDao().saveLocally(row(1, "USD")) }
+            assertFailsWith<IllegalArgumentException> { db.transactionDao().saveLocally(row(usd, "USD", to = 1)) }
+            db.transactionDao().saveLocally(row(usd, "USD", to = usd2))
+            assertFailsWith<IllegalArgumentException> { ledger.saveAccount(ledger.accounts().first { it.id == usd2 }.toDomain(emptyList()).copy(currency = "EUR")) }
+            assertFailsWith<IllegalArgumentException> { ledger.saveAccount(Account(name = "[TEST] Card", type = AccountType.CARD, currency = "USD")) }
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
     @Test fun upgradeFrom46KeepsTransactionsAndAddsTagsThatFollowDeletes() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-46-${System.nanoTime()}.db"

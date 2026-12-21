@@ -94,13 +94,15 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 - **Status:** Open
 - **Severity:** Low
 - **Area:** sync
-- **Affects:** Self-hosted server sync (unreleased), transactions in other currencies
+- **Affects:** Self-hosted server sync (unreleased), transactions on accounts in other currencies
 - **Found:** 2026-11-07
 - **Tracking:** none
 
 **Symptoms:** Confirmed transactions in a currency other than PHP never reach the server.
 
 **Cause:** First pair queues only confirmed `PHP` rows, and a row that is no longer a confirmed PHP transaction is sent as a delete (`AndroidServerSync.kt`).
+
+**Plan:** [ADR 0016](docs/adr/0016-native-currency-accounts-without-implicit-conversion.md) specifies the server contract and backfill required before the gate lifts.
 
 **Workaround:** None.
 

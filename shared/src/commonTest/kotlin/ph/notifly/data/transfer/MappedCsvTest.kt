@@ -40,4 +40,18 @@ class MappedCsvTest {
         val e = runCatching { MappedCsv.decode("Date,Details\n", signed, TimeZone.UTC) }.exceptionOrNull()
         assertTrue(e is IllegalArgumentException)
     }
+
+    @Test fun parsesAtTheAccountCurrencyScale() {
+        fun one(v: String, currency: String) = MappedCsv.decode("Date,Details,Amount,Ref\n2026-03-10,A,\"$v\",", signed, TimeZone.UTC, currency).single()
+        val usd = one("USD 1,250.50", "USD").entry!!.transaction
+        assertEquals(125_050L, usd.amountMinor); assertEquals("USD", usd.currency)
+        assertEquals(1_500L, one("-1,500", "JPY").entry!!.transaction.amountMinor)
+        assertEquals(12_345L, one("12.345", "KWD").entry!!.transaction.amountMinor)
+        assertEquals(12_300L, one("12.3", "KWD").entry!!.transaction.amountMinor)
+        assertEquals(-5_000L, MappedCsv.parseMinor("(5.000)", "KWD"))
+        listOf("1.5" to "JPY", "1.001" to "USD", "12.3456" to "KWD", "PHP 5.00" to "USD", "₱5.00" to "USD", "USD 5.00" to "PHP").forEach { (v, c) ->
+            assertNull(one(v, c).entry, "$v $c")
+        }
+        assertEquals("PHP", one("₱5.00", "PHP").entry!!.transaction.currency)
+    }
 }

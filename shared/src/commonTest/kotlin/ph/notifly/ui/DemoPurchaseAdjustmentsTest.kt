@@ -75,4 +75,14 @@ class DemoPurchaseAdjustmentsTest {
         assertFailsWith<IllegalArgumentException> { repo.sharePurchase(3, debt(100)) }
         assertFailsWith<IllegalArgumentException> { repo.linkPurchaseRefund(3, 6, 100, 0) }
     }
+
+    @Test fun nonPesoPurchasesCannotBeSharedOrRefunded() = runTest {
+        val usd = transaction(1, TransactionType.EXPENSE, 10_000).copy(currency = "USD")
+        val receipt = transaction(2, TransactionType.INCOME, 2_000).copy(currency = "USD")
+        val repo = DemoTransactions(listOf(usd, receipt), debts = DemoDebts())
+        val debt = Debt(name = "[TEST] purchase", counterparty = "[TEST] friend", direction = DebtDirection.OWED_TO_ME,
+            kind = DebtKind.OPEN, principalMinor = 4_000, totalPayableMinor = 4_000, createdAt = now)
+        assertFailsWith<IllegalArgumentException> { repo.sharePurchase(1, debt) }
+        assertFailsWith<IllegalArgumentException> { repo.linkPurchaseRefund(1, 2, 2_000, 0) }
+    }
 }

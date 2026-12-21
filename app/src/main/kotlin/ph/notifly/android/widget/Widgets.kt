@@ -101,6 +101,7 @@ import ph.notifly.domain.model.Bill
 import ph.notifly.domain.model.CapturedDraft
 import ph.notifly.domain.model.CardStatement
 import ph.notifly.domain.model.PaySchedule
+import ph.notifly.domain.model.inCurrency
 import ph.notifly.domain.model.Transaction
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.TransactionType
@@ -581,7 +582,7 @@ internal fun Budget(config: BudgetWidgetConfig?, data: BudgetData, today: LocalD
             p.cap?.let { cap ->
                 val zone = zone()
                 fun LocalDate.inPeriod() = this >= p.period.start && this < p.period.next
-                val pending = data.rows.filter { it.status == TransactionStatus.NEEDS_REVIEW && it.type == TransactionType.EXPENSE &&
+                val pending = data.rows.inCurrency().filter { it.status == TransactionStatus.NEEDS_REVIEW && it.type == TransactionType.EXPENSE &&
                     it.occurredAt.toLocalDateTime(zone).date.inPeriod() }.sumOf { it.amountMinor } +
                     data.drafts.filter { it.type == TransactionType.EXPENSE && it.occurredAt.toLocalDateTime(zone).date.inPeriod() }.sumOf { it.amountMinor }
                 BudgetLeft(p.period, cap.effectiveMinor, cap.spentMinor, pending, today)
