@@ -95,16 +95,17 @@ actual fun rememberAppBackup(onMessage: suspend (String) -> Unit): AppBackupFile
                 consumed = true
                 staged = null
                 // Once the live database is closed the app must restart, so finish even if the screen goes away.
-                withContext(NonCancellable + Dispatchers.IO) {
+                // Holding the lock until the process exits keeps a waiting weekly backup from starting and being cut short.
+                withContext(NonCancellable + Dispatchers.IO) { scheduler.exclusive {
                     var replaced = false
                     try {
-                        replaced = runCatching { scheduler.exclusive { serverSync.restore(chosen) } }.getOrDefault(false)
+                        replaced = runCatching { serverSync.restore(chosen) }.getOrDefault(false)
                         if (!replaced) {
                             AppBackup.discard(chosen)
                             runCatching { preferences.restore(previous) }
                         }
                     } finally { AppBackup.restart(context, activity, failed = !replaced) }
-                }
+                } }
             }
         } finally { if (!consumed) { staged = null; AppBackup.discard(chosen) } }
         busy = false
