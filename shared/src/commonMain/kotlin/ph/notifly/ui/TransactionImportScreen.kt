@@ -155,6 +155,9 @@ internal fun TransactionImportScreen(model: TransactionImportModel, demo: Boolea
         if (total > 0 && model.mappedHeaders.isNotEmpty() && model.preview == null && !model.saving && model.importedCount == null) item {
             TextButton(onClick = model::changeMapping) { Text("Change columns") }
         }
+        if (total > 0 && model.notes.isNotEmpty() && model.importedCount == null) item {
+            model.notes.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
         if (total > 0 && model.invalidRows.isNotEmpty() && model.importedCount == null) item {
             Text("${model.invalidRows.size} ${if (model.invalidRows.size == 1) "row" else "rows"} can't be read and won't be imported.", color = MaterialTheme.colorScheme.error)
             model.invalidRows.take(5).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }

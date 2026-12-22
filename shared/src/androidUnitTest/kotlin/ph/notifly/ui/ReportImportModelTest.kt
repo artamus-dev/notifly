@@ -39,7 +39,6 @@ class ReportImportModelTest {
         val m = model(emptyList())
         m.readReport(ReportPdfRows(emptyList(), listOf("Row 1: no readable amount.")))
         assertTrue(m.entries.isEmpty())
-        assertNotNull(m.error)
-        assertEquals(1, m.invalidRows.size)
+        assertTrue(m.error!!.contains("Row 1: no readable amount."), "the reason is part of the message: ${m.error}")
     }
 }

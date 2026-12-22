@@ -147,6 +147,21 @@ class ReportPdfImportTest {
         assertFailsWith<PdfUnsupported> { PdfText.pages(loop.toByteArray(), ::inflate) }
     }
 
+    @Test fun refusesStreamsThatNameThemselvesOrRepeatInContents() {
+        fun file(contents: String, stream: String) = ("%PDF-1.4\n1 0 obj << /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] >> endobj\n" +
+            "3 0 obj << /Type /Page /MediaBox [0 0 595 842] /Contents $contents /Resources << >> >> endobj\n$stream\ntrailer << /Root 1 0 R >>").toByteArray()
+        assertFailsWith<PdfUnsupported> { PdfText.pages(file("4 0 R", "4 0 obj << /Filter 4 0 R /Length 0 >>\nstream\n\nendstream endobj"), ::inflate) }
+        assertFailsWith<PdfUnsupported> { PdfText.pages(file("[${"4 0 R ".repeat(50)}]", "4 0 obj << /Length 0 >>\nstream\n\nendstream endobj"), ::inflate) }
+    }
+
+    @Test fun reportsATableTheReportItselfCutShort() {
+        val short = report(listOf(row(1, "Rent", "Home", "BDO", 100, ReportRowKind.EXPENSE))).copy(rowCount = 5_400)
+        val read = ReportPdfImport.read(PdfText.pages(pdf(layoutReport(short, ReportSections(), LocalDate(2027, 1, 2)), true), ::inflate), zone)
+        assertEquals(1, read.entries.size)
+        assertEquals(listOf("The report lists only its first 1 of 5400 rows. The rest can't be imported."), read.notes)
+        assertTrue(read.problems.isEmpty())
+    }
+
     @Test fun refusesAFlateStreamThatInflatesPastTheCap() {
         val bomb = Deflater().let { d -> d.setInput(ByteArray(50_000_000)); d.finish(); ByteArrayOutputStream().also { o -> val b = ByteArray(65_536); while (!d.finished()) o.write(b, 0, d.deflate(b)) }.toByteArray() }
         assertFailsWith<PdfUnsupported> { inflateCapped(bomb) }

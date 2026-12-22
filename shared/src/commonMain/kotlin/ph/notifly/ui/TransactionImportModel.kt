@@ -52,6 +52,9 @@ internal class TransactionImportModel(private val repository: TransactionReposit
         private set
     var invalidRows by mutableStateOf<List<String>>(emptyList())
         private set
+    /** Facts about a whole report file, such as a table the report itself cut short. */
+    var notes by mutableStateOf<List<String>>(emptyList())
+        private set
     /** Rows left out of the preview because their currency differs from their account's. */
     var currencyRejected by mutableStateOf<List<String>>(emptyList())
         private set
@@ -79,6 +82,7 @@ internal class TransactionImportModel(private val repository: TransactionReposit
         mappedCsv = null
         mappedHeaders = emptyList()
         invalidRows = emptyList()
+        notes = emptyList()
         currencyRejected = emptyList()
         preview = null
         excluded = emptySet()
@@ -108,9 +112,15 @@ internal class TransactionImportModel(private val repository: TransactionReposit
     fun readReport(report: ReportPdfRows) {
         if (saving) return
         clearFile()
-        if (report.entries.isEmpty()) { invalidRows = report.problems; error = "No transactions could be read from this report. Choose another file."; return }
+        if (report.entries.isEmpty()) {
+            // No rows means no row list on screen, so the reasons go into the message itself.
+            val why = (report.notes + report.problems).take(3).joinToString(" ")
+            error = "No transactions could be read from this report. $why Choose another file.".replace("  ", " ")
+            return
+        }
         entries = report.entries
         invalidRows = report.problems
+        notes = report.notes
     }
 
     fun editMapping(mapping: ColumnMapping) { if (!saving) { draftMapping = mapping; error = null } }

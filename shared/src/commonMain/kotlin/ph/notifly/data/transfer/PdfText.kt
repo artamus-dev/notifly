@@ -174,7 +174,13 @@ private class PdfFile(private val bytes: ByteArray, private val inflate: (ByteAr
         offsets = Regex("(?<![0-9])(\\d{1,9})\\s+(\\d{1,5})\\s+obj\\b").findAll(text).associate { it.groupValues[1].toInt() to it.range.last + 1 }
     }
 
-    private fun body(id: Int): Body? = objects[id] ?: offsets[id]?.let { parse(it) }?.also { objects[id] = it }
+    private val loading = HashSet<Int>()
+
+    private fun body(id: Int): Body? = objects[id] ?: offsets[id]?.let { start ->
+        // A stream whose filter names itself would otherwise recurse until the stack overflows.
+        if (!loading.add(id)) throw PdfUnsupported("This PDF could not be read.")
+        try { parse(start) } finally { loading.remove(id) }
+    }?.also { objects[id] = it }
 
     private fun parse(start: Int): Body {
         val lexer = Lexer(text, start)
@@ -256,6 +262,9 @@ private class PdfFile(private val bytes: ByteArray, private val inflate: (ByteAr
             else -> listOf((page.map["Contents"] as? Ref)?.let { body(it.id)?.stream })
         }
         if (contents.any { it == null }) throw PdfUnsupported("This PDF could not be read.")
+        // Listing one stream many times would copy its text into the combined source each time.
+        val refs = (resolve(page.map["Contents"]) as? Arr)?.items
+        if (refs != null && refs.distinct().size != refs.size || contents.sumOf { it!!.size.toLong() } > MAX_INFLATED_TOTAL / 2) throw PdfUnsupported("This PDF has too much text.")
         val resources = dict(page.map["Resources"])
         val fontDict = dict(resources?.map?.get("Font"))
         val fonts = HashMap<String, Font?>()

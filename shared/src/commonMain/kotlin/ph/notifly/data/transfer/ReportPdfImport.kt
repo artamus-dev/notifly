@@ -6,8 +6,8 @@ import kotlinx.datetime.atStartOfDayIn
 import kotlin.math.roundToInt
 import ph.notifly.domain.model.*
 
-/** What a Notifly monthly report PDF yields: draft rows, and one line per row or group of rows that could not be read. */
-data class ReportPdfRows(val entries: List<TransactionCsv.Entry>, val problems: List<String>)
+/** What a Notifly monthly report PDF yields: draft rows, one line per row that could not be read, and [notes] about the report as a whole. */
+data class ReportPdfRows(val entries: List<TransactionCsv.Entry>, val problems: List<String>, val notes: List<String> = emptyList())
 
 /**
  * Reads the transaction table of Notifly's own monthly report, the only PDF layout supported. The layout is
@@ -18,6 +18,8 @@ object ReportPdfImport {
     private const val FOOTER = "Notifly monthly report · "
     private val PAGE = Regex("Page (\\d+) of (\\d+)")
     private val DATE = Regex("([A-Z][a-z]{2}) (\\d{1,2})")
+    private const val TRUNCATED = "Showing the first "
+    private val TRUNCATION = Regex("Showing the first (\\d+) of (\\d+) rows")
     private const val FEE_PREFIX = "Transfer fee · "
     private const val NOT_A_REPORT = "This PDF isn't a Notifly monthly report. Only reports saved from Notifly can be imported."
     private const val COLUMN_TOLERANCE = 0.75f
@@ -35,6 +37,7 @@ object ReportPdfImport {
 
         val entries = mutableListOf<TransactionCsv.Entry>()
         val problems = mutableListOf<String>()
+        val notes = mutableListOf<String>()
         var tables = 0
         var rowNumber = 0
         for (page in pages) {
@@ -42,7 +45,13 @@ object ReportPdfImport {
             tables++
             page.filter { it.y > header + 1f && !it.text.startsWith(FOOTER) && !PAGE.matches(it.text) }
                 .groupBy { (it.y * 2f).roundToInt() }.toSortedMap().values.forEach { row ->
-                    if (row.size == 1 && row[0].text.startsWith("Showing the first ")) return@forEach
+                    if (row.size == 1 && row[0].text.startsWith(TRUNCATED)) {
+                        // The report stops its table at a row limit while its totals count every row.
+                        val counts = TRUNCATION.find(row[0].text)?.destructured
+                        notes += if (counts != null) "The report lists only its first ${counts.component1()} of ${counts.component2()} rows. The rest can't be imported."
+                            else "The report lists only part of its rows. The rest can't be imported."
+                        return@forEach
+                    }
                     if (++rowNumber > TransactionCsv.MAX_ROWS) throw PdfUnsupported("Import up to 10,000 transactions at a time.")
                     when (val parsed = parse(row, year, zone)) {
                         is Parsed.Draft -> entries += parsed.entry
@@ -51,7 +60,7 @@ object ReportPdfImport {
                 }
         }
         if (tables == 0) throw PdfUnsupported("This report has no transaction table. Export it again with transactions included.")
-        return ReportPdfRows(entries, problems)
+        return ReportPdfRows(entries, problems, notes.distinct())
     }
 
     private fun headerY(page: List<PdfRun>): Float? = page.filter { it.text == "Date" && near(it.x, DATE_X) }.map { it.y }.firstOrNull { y ->
