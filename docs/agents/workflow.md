@@ -373,3 +373,29 @@ Report implementation separately from verification. `python tools/test_summary.p
 results per module after a Gradle test run. Record measured test counts,
 skips, warnings, missing checks and known limitations; no performance claims without
 measurements. For monitoring, use T3's watcher rather than custom polling loops.
+
+### Actions minutes
+
+The organization's free plan includes 2,000 Linux minutes a month, shared by all its private
+repositories, and every job rounds up to a full minute. When they run out, jobs fail within seconds
+with no steps and no log; that is not a code failure.
+
+Before opening a PR or marking one ready, read the minutes used this month (needs an organization
+owner's login) and the current variable:
+
+```sh
+gh api organizations/artamus-dev/settings/billing/usage --jq '[.usageItems[] | select(.unitType == "Minutes" and (.date | startswith(now | strftime("%Y-%m")))) | .quantity] | add // 0'
+gh variable list
+```
+
+- Over 1,700 used: run `gh variable set SKIP_UI_EVIDENCE --body true`, which turns off the emulator
+  on every PR, and list the emulator checks under "Not run" in the PR body.
+- 1,700 or less with the variable set: run `gh variable delete SKIP_UI_EVIDENCE`.
+- 2,000 used: jobs cannot start without a paid budget. Put local results in the PR body and tell the user.
+
+To spend fewer minutes:
+
+- Keep work in progress as a draft PR: Android CI and the security scan skip drafts. Push in batches.
+- Pushes to master run only unit tests and the debug build. Lint and the emulator run on PRs.
+- Before tagging a release, run every check on master: `gh workflow run ci.yml` and
+  `gh workflow run security-scan.yml`. Keep about 60 minutes for these and the release build.

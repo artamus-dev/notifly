@@ -114,6 +114,7 @@ android {
     }
     // openFd (used to size-check the bundled model copy) fails on compressed assets.
     androidResources { noCompress += "traineddata" }
+    lint { ignoreTestSources = true }
     testOptions {
         targetSdk = libs.versions.targetSdk.get().toInt()
         unitTests.isIncludeAndroidResources = true

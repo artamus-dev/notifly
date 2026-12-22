@@ -2,6 +2,7 @@ name: Security scan
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches:
       - master
     paths:
@@ -10,15 +11,8 @@ on:
       - 'shared/src/commonMain/**'
       - '.mobsf'
       - '.github/workflows/security-scan.yml'
-  push:
-    branches:
-      - master
-    paths:
-      - 'app/src/main/**'
-      - 'shared/src/androidMain/**'
-      - 'shared/src/commonMain/**'
-      - '.mobsf'
-      - '.github/workflows/security-scan.yml'
+  # The PR run already scans the merge result, so pushes to master do not repeat it. Run by hand before a release.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -30,6 +24,7 @@ concurrency:
 jobs:
   mobsfscan:
     name: mobsfscan
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     # Linux is required: libsast skips semgrep code rules on native Windows.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -41,7 +36,8 @@ jobs:
 
       # Scans shipped source sets only; suppressions live in .mobsf and as // mobsf-ignore: comments.
       # libsast calls `semgrep` from PATH and mobsfscan exits 0 when it cannot, so put the venv on PATH
-      # and fail on any scanner error.
+      # and fail on scanner errors such as timeouts. Semgrep's Kotlin grammar lags the compiler, so valid
+      # code it cannot fully parse (PartialParsing) only warns; the rest of that file is still scanned.
       - name: Scan
         env:
           # The 5 s default per rule and file times out at random on the largest UI files.
@@ -52,5 +48,8 @@ jobs:
           python -m pip install mobsfscan==1.0.1
           mobsfscan --config .mobsf --exit-warning --json -o mobsfscan.json \
             app/src/main shared/src/androidMain shared/src/commonMain || status=$?
-          python -c 'import json, sys; report = json.load(open("mobsfscan.json")); print(json.dumps({key: report[key] for key in ("errors", "results")}, indent=2)); sys.exit(bool(report["errors"]))'
+          jq '{errors, results}' mobsfscan.json
+          jq -r '.errors[] | select([.type] | flatten | first == "PartialParsing")
+            | "::warning file=\(.path)::\(.message | gsub("\n"; " "))"' mobsfscan.json
+          jq -e 'all(.errors[]; [.type] | flatten | first == "PartialParsing")' mobsfscan.json
           exit "${status:-0}"

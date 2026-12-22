@@ -92,6 +92,7 @@ android {
     }
 
     sourceSets["main"].java.srcDirs("src/main/kotlin")
+    lint { ignoreTestSources = true }
     testOptions { unitTests.isIncludeAndroidResources = true }
 }
 

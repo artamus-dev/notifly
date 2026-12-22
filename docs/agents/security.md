@@ -206,12 +206,15 @@ that enforces it. Each line gives the control, where it lives, and why it exists
 
 ## CI and supply chain
 
-- `pr-labeler` passes the PR title through `env` (`PR_TITLE`) and never interpolates it into
-  `run:`, which prevents script injection.
+- `conventions.yml` passes the PR title through `env` (`PR_TITLE`) and never interpolates it into
+  `run:`, which prevents script injection. Its label steps hold the only write token and run before the
+  checkout. Keep it on `pull_request`: `pull_request_target` would run PR code with that token.
 - `.github/rulesets/tag-creation.json` lets only repository admins create tags, and tags
   trigger releases. `tag-immutability.json` stops tags from being moved.
 - `tools/fetch_model.sh` checks the downloaded model's SHA-256 before using it.
-- `security-scan.yml` runs mobsfscan on shipped source sets and fails on WARNING or ERROR. It runs on
+- `security-scan.yml` runs mobsfscan on shipped source sets and fails on WARNING or ERROR, and on
+  scanner errors such as timeouts. Kotlin that semgrep cannot fully parse only raises a warning.
+  It runs on ready PRs and by hand (`gh workflow run security-scan.yml`), not on pushes to master, on a
   GitHub-hosted Ubuntu runner because libsast skips its code rules on native Windows.
   The job creates an isolated Python environment with the pinned scanner.
   Suppress only a reviewed false

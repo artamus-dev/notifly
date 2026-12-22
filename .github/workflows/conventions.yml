@@ -3,18 +3,65 @@ name: Conventions
 on:
   pull_request:
     branches: [master]
-    types: [opened, edited, synchronize, reopened, ready_for_review]
+    types: [opened, edited, synchronize, reopened]
 
 permissions:
   contents: read
+  pull-requests: write
 
 jobs:
   conventions:
-    # Dependabot titles and branches are fixed by its config.
+    # Dependabot titles and branches are fixed by its config, and its token cannot write labels.
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      # Labels share this job because billing rounds every job up to a minute. Only these two steps get the
+      # write token, and they run before the checkout of PR code.
+      - name: Add release-notes label
+        # Retargeting a stacked PR to master is its first event here, so a base change labels it too.
+        if: github.event.action != 'synchronize' && (github.event.action != 'edited' || github.event.changes.title || github.event.changes.base)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if grep -qE '^feat(\([^)]*\))?!?:' <<< "$PR_TITLE"; then
+            gh pr edit "$PR_NUMBER" --add-label enhancement
+          elif grep -qE '^fix(\([^)]*\))?!?:' <<< "$PR_TITLE"; then
+            gh pr edit "$PR_NUMBER" --add-label bug
+          elif grep -qE '^docs(\([^)]*\))?!?:' <<< "$PR_TITLE"; then
+            gh pr edit "$PR_NUMBER" --add-label documentation
+          fi
+          if grep -qE '^[a-z]+(\([^)]*\))?!:' <<< "$PR_TITLE"; then
+            gh pr edit "$PR_NUMBER" --add-label breaking-change
+          fi
+      # Size comes from the event payload's line counts, so no PR code is checked out.
+      - name: Estimate PR size
+        if: github.event.action != 'edited' || github.event.changes.base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_ADDITIONS: ${{ github.event.pull_request.additions }}
+          PR_DELETIONS: ${{ github.event.pull_request.deletions }}
+        run: |
+          changed=$((PR_ADDITIONS + PR_DELETIONS))
+          if   [ "$changed" -lt 10 ];   then size=XS
+          elif [ "$changed" -lt 50 ];   then size=S
+          elif [ "$changed" -lt 250 ];  then size=M
+          elif [ "$changed" -lt 1000 ]; then size=L
+          else size=XL
+          fi
+          for s in XS S M L XL; do
+            gh label create "size/$s" --color 5319e7 --description "Pull request size $s" --force
+          done
+          remove=()
+          for s in XS S M L XL; do
+            [ "$s" = "$size" ] || remove+=(--remove-label "size/$s")
+          done
+          gh pr edit "$PR_NUMBER" --add-label "size/$size" "${remove[@]}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
