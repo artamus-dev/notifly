@@ -1,7 +1,7 @@
 # Notifications
 
-Android Settings has separate channels for bill and debt reminders, review reminders,
-goal reminders, capture alerts, budget alerts, and weekly summaries. The existing bill/debt channel
+Android Settings has separate channels for bill, debt and card reminders, review reminders,
+goal reminders, capture alerts, budget alerts, and weekly summaries. The existing due reminder channel
 ID is preserved so Android keeps its saved sound and blocking choices.
 
 Notifications have their own page, opened from the Notifications row in Notifly Settings. New notification types start off;
@@ -11,6 +11,8 @@ The page also links to Android's notification settings, offers "Send test remind
 
 - Due reminders (bills, debt installments, card dues) post once when the due date
   enters the lead time, and once more on the due date if the first came earlier.
+  A card reminder names the amount still due on its current statement; without a
+  current statement it names no amount. A paid statement is not reminded.
   When several are posted they are grouped under a silent "Payments due" summary and
   posted and sort-keyed soonest due first; Android's shade decides the final order. "Snooze 1 hour" and "Remind tomorrow" (the next 09:00 check;
   not offered on the due date) hide the reminder until then. Snoozing never marks
@@ -60,7 +62,7 @@ ledger, Review or the account's comparison. Amounts follow the hide-amounts sett
 Choose a local daily time for reviews, budgets and summaries (default 18:00). They
 share a maximum of one notification per local day: weekly summary first, then budget
 alerts, then review reminders. An eligible budget alert can follow on a later day.
-Existing bill/debt reminders retain their lead-time setting and 09:00 check. Capture
+Bill, debt and card reminders retain their lead-time setting and 09:00 check. Capture
 alerts are independent of the daily routine limit. Android alarms are inexact and
 may arrive late, especially under battery restrictions. No exact-alarm permission is used.
 

@@ -2,6 +2,13 @@ package ph.notifly.android.service
 
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import ph.notifly.domain.model.Account
+import ph.notifly.domain.model.AccountType
+import ph.notifly.domain.model.CardDuePayment
+import ph.notifly.domain.model.CardOwed
+import ph.notifly.domain.model.CardStatement
+import ph.notifly.domain.model.StatementStatus
+import ph.notifly.domain.model.duePayments
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Instant
@@ -55,6 +62,24 @@ class DueRemindersTest {
         assertEquals(Instant.parse("2026-12-20T16:30:00Z"), snoozeUntil(DueSnooze.HOUR, now, manila))
         assertEquals(Instant.parse("2026-12-21T01:00:00Z"), snoozeUntil(DueSnooze.TOMORROW, now, manila))
         assertEquals(Instant.parse("2026-12-21T01:00:00Z"), snoozeUntil(DueSnooze.TOMORROW, Instant.parse("2026-12-19T23:00:00Z"), manila))
+    }
+
+    private val card = Account(id = 7, name = "[TEST] Card", type = AccountType.CARD, dueDate = 25, statementDate = 5)
+
+    private fun cardDue(vararg statements: StatementStatus) =
+        duePayments(emptyList(), emptyList(), listOf(CardOwed(card, 1_248_000)), statements.toList(), today).single() as CardDuePayment
+
+    @Test fun cardReminderNamesWhatItsStatementStillAsksFor() {
+        val due = LocalDate(2026, 12, 22)
+        val statement = CardStatement(cardAccountId = 7, closingOn = LocalDate(2026, 12, 5), closingBalanceMinor = 1_000_050,
+            minimumDueMinor = 0, dueOn = due)
+        val partlyPaid = cardDue(StatementStatus(statement, paidMinor = 400_000, paymentsThrough = due, current = true))
+        assertEquals("₱6,000.50 still due · Tap to pay it", cardReminderText(partlyPaid, quiet = false))
+        assertEquals("Tap to pay it", cardReminderText(partlyPaid, quiet = true))
+    }
+
+    @Test fun cardWithoutACurrentStatementGetsNoAmount() {
+        assertEquals("Tap to pay it", cardReminderText(cardDue(), quiet = false))
     }
 
     private fun LocalDate.plusDays(days: Int) = LocalDate.fromEpochDays(toEpochDays() + days)

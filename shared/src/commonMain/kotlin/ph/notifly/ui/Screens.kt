@@ -2151,9 +2151,9 @@ internal fun BillReminderRow(days: Int?, notificationsAllowed: Boolean, requestN
     val options = listOf<Int?>(null, 0, 1, 3)
     fun label(d: Int?) = when (d) { null -> "Off"; 0 -> "On the day"; 1 -> "1 day before"; else -> "$d days before" }
     var open by remember { mutableStateOf(false) }
-    SettingsRow("Bill and debt reminders", label(days) + if (!notificationsAllowed && days != null) " · Notifications blocked" else "",
+    SettingsRow("Bill, debt and card reminders", label(days) + if (!notificationsAllowed && days != null) " · Notifications blocked" else "",
         onClick = { open = true })
-    if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text("Bill and debt reminders") },
+    if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text("Bill, debt and card reminders") },
         text = { Column(Modifier.selectableGroup()) {
             options.forEach { option ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(

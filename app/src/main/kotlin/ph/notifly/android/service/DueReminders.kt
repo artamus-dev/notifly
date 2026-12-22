@@ -80,9 +80,13 @@ internal fun dueRemindersToPost(candidates: List<DueReminder>, snoozes: Map<Stri
 
 private fun dueWhen(days: Long) = when (days) { 0L -> "today"; 1L -> "tomorrow"; else -> "in $days days" }
 
+/** Names an amount only when the bank asked for one: a card with no current statement has just a balance estimate. */
+internal fun cardReminderText(card: CardDuePayment, quiet: Boolean): String =
+    if (quiet || card.owed) "Tap to pay it" else "${money(card.amountMinor)} still due · Tap to pay it"
+
 /**
  * Confirmed bills, debt installments and card dues from today through [lead] days, including those already reminded.
- * A billing window counts from its first day. [quiet] omits amounts.
+ * A billing window counts from its first day. [quiet] omits amounts, and so does a card with no current statement.
  */
 internal suspend fun loadDueReminders(bills: BillRepository, debts: DebtRepository, transactions: TransactionRepository,
     ledger: LedgerRepository, statementRepo: CardStatementRepository, preferences: AppPreferences,
@@ -122,7 +126,7 @@ internal suspend fun loadDueReminders(bills: BillRepository, debts: DebtReposito
         val whenText = dueWhen(days)
         add(DueReminder(DueKind.CARD, account.id, card.dueOn, days, reminded[account.id] == card.dueOn,
             BillReminderService.CARD_NOTIFICATION_OFFSET + account.id.toInt(), "${account.name} payment due $whenText",
-            if (quiet) "Tap to pay it" else "${money(card.amountMinor)} ${if (card.owed) "owed" else "still due"} · Tap to pay it",
+            cardReminderText(card, quiet),
             "A card payment is due $whenText", "bills"))
     }
 }

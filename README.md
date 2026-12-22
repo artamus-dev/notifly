@@ -55,7 +55,7 @@ You already get a notification for every GCash send, Maya top-up and bank transf
 | **Savings goals** | Targets with a deadline or a regular set-aside amount. Record set-asides and withdrawals, get payday reminders, and add a cover photo. Progress is what you set aside, never an account balance. |
 | **Missions & notes** | Daily, weekly and monthly missions you tick off by hand, or that complete from confirmed expenses and linked transfers. Notes stay on the device. |
 | **Stats** | Income-to-spending flow, category breakdowns and spending trends. View a pay period or custom range, or look back with a year in review. |
-| **Notifications** | Opt-in review reminders, goal reminders, capture alerts, budget alerts and weekly summaries, alongside bill and debt reminders. See [`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md). |
+| **Notifications** | Opt-in review reminders, goal reminders, capture alerts, budget alerts and weekly summaries, alongside bill, debt and card reminders. See [`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md). |
 | **Home screen widgets** | Today's captures, bills due soon, remaining budget, one or all savings goals, and missions. |
 | **Notification log** | See every captured notification, how it was parsed, or why it wasn't recognized. Clear it whenever you want. |
 | **CSV import / export** | Move your ledger in and out as plain CSV; Budge exports and Notifly monthly report PDFs import too. Imported income and expenses go to review first. See [`docs/TRANSACTION_CSV.md`](docs/TRANSACTION_CSV.md). |
