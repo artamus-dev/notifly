@@ -43,6 +43,9 @@ jobs:
       # libsast calls `semgrep` from PATH and mobsfscan exits 0 when it cannot, so put the venv on PATH
       # and fail on any scanner error.
       - name: Scan
+        env:
+          # The 5 s default per rule and file times out at random on the largest UI files.
+          SEMGREP_TIMEOUT: "30"
         run: |
           python -m venv "$RUNNER_TEMP/mobsfscan"
           source "$RUNNER_TEMP/mobsfscan/bin/activate"
