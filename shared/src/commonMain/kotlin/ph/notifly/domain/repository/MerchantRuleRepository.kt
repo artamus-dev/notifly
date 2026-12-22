@@ -11,8 +11,8 @@ interface MerchantRuleRepository {
     fun observe(): Flow<List<MerchantRule>>
 
     /**
-     * Saves a hand-set rule, or a learned rule's enabled state. A rule with the same pattern, match and type is
-     * replaced in place, so setting a rule by hand takes over a learned one.
+     * Saves a hand-set rule, or a learned rule's enabled state. A rule with the same pattern, match, type and app is
+     * replaced in place, so a hand-set rule that names no app takes over a learned one.
      * @throws IllegalArgumentException if the pattern is blank, the type is a transfer or the category's type differs.
      */
     suspend fun save(rule: MerchantRule): Long

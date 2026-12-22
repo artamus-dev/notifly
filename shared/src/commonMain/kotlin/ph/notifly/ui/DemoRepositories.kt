@@ -978,7 +978,7 @@ class DemoMerchantRules : ph.notifly.domain.repository.MerchantRuleRepository {
     override fun observe() = rows
     override suspend fun save(rule: ph.notifly.domain.model.MerchantRule): Long {
         val id = if (rule.id != 0L) rule.id else (rows.value.maxOfOrNull { it.id } ?: 0) + 1
-        rows.value = rows.value.filterNot { it.id == id || (it.pattern == rule.pattern && it.match == rule.match && it.type == rule.type) } + rule.copy(id = id)
+        rows.value = rows.value.filterNot { it.id == id || (it.pattern == rule.pattern && it.match == rule.match && it.type == rule.type && it.sourceApp == rule.sourceApp) } + rule.copy(id = id)
         return id
     }
     override suspend fun delete(id: Long) { rows.value = rows.value.filterNot { it.id == id } }

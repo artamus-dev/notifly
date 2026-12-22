@@ -104,6 +104,14 @@ class AccountPickerTest {
         assertEquals(accounts[0], historyGuess(accounts, txs, "com.maya", "Grab"))
     }
 
+    @Test fun historyIgnoresAccountsInAnotherCurrency() {
+        val peso = account(1)
+        val dollar = account(2).copy(currency = "USD")
+        assertEquals(peso, historyGuess(listOf(peso, dollar), listOf(tx(1), tx(2), tx(2)), "com.maya", "Grab"))
+        assertEquals(listOf(peso), historyLeaders(listOf(peso, dollar), listOf(tx(1), tx(2)), "com.maya", "Grab"))
+        assertNull(historyGuess(listOf(dollar), listOf(tx(2)), "com.maya", "Grab"))
+    }
+
     @Test fun historyGuessIgnoresOtherSourceApps() {
         val accounts = listOf(account(1), account(2))
         val txs = listOf(tx(1, sourceApp = "com.gcash"), tx(1, sourceApp = "com.gcash"), tx(1, sourceApp = "com.gcash"), tx(2))
