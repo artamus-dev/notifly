@@ -445,6 +445,7 @@ class DemoCaptures : CaptureRepository {
     private val transactions = DemoTransactions()
     override suspend fun recordDraft(capture: RawCapture, draft: CapturedDraft): Long = record(capture)
     override suspend fun recordBill(capture: RawCapture, bill: Bill): Long = record(capture)
+    override suspend fun recordStatement(capture: RawCapture, draft: StatementDraft): Long = record(capture)
     override suspend fun recordParsed(capture: RawCapture, transaction: Transaction): Long {
         val id = record(capture)
         if (id == -1L) return id
@@ -940,7 +941,16 @@ class DemoPlanner : PlannerRepository {
 }
 
 /** One current statement for the demo card; edits are discarded with the demo. */
-class DemoCardStatements : CardStatementRepository {
+class DemoCardStatements(waiting: List<StatementDraft> = emptyList()) : CardStatementRepository {
+    private val drafts = MutableStateFlow(waiting)
+    override fun observeDrafts() = drafts
+    override suspend fun confirmDraft(draftId: Long, statement: CardStatement, today: LocalDate): Long {
+        val draft = requireNotNull(drafts.value.find { it.id == draftId }) { "This statement draft no longer exists." }
+        require(statement.id == 0L && statement.cardAccountId == draft.cardAccountId) { "Choose the draft's card." }
+        return save(statement, today).also { deleteDraft(draftId) }
+    }
+    override suspend fun restoreDraft(draft: StatementDraft) { drafts.value = drafts.value.filterNot { it.id == draft.id } + draft }
+    override suspend fun deleteDraft(id: Long) { drafts.value = drafts.value.filterNot { it.id == id } }
     private val rows = MutableStateFlow(demoClosingOn(Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date).let { closing ->
         listOf(CardStatement(1, DEMO_CARD_ID, closing, 1_420_050, 71_000, suggestedDueOn(closing, DEMO_DUE_DAY) ?: closing.plus(20, DateTimeUnit.DAY)))
     })
@@ -956,7 +966,10 @@ class DemoCardStatements : CardStatementRepository {
     }
     override suspend fun delete(id: Long) { rows.value = rows.value.filterNot { it.id == id } }
     fun hasStatements(cardAccountId: Long) = rows.value.any { it.cardAccountId == cardAccountId }
-    fun deleteForCard(cardAccountId: Long) { rows.value = rows.value.filterNot { it.cardAccountId == cardAccountId } }
+    fun deleteForCard(cardAccountId: Long) {
+        rows.value = rows.value.filterNot { it.cardAccountId == cardAccountId }
+        drafts.value = drafts.value.filterNot { it.cardAccountId == cardAccountId }
+    }
 }
 
 /** Demo rules start empty, learn nothing and are discarded with the demo. */

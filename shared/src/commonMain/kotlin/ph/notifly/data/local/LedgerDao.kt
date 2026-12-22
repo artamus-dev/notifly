@@ -238,6 +238,8 @@ interface LedgerDao : TransactionDao {
     @Query("SELECT COUNT(*) FROM debts WHERE cardAccountId = :id") suspend fun cardPlans(id: Long): Int
     @Query("SELECT COUNT(*) FROM card_statements WHERE cardAccountId = :id") suspend fun cardStatements(id: Long): Int
     @Query("DELETE FROM card_statements WHERE cardAccountId = :id") suspend fun clearStatements(id: Long)
+    @Query("SELECT COUNT(*) FROM card_statement_drafts WHERE cardAccountId = :id") suspend fun statementDrafts(id: Long): Int
+    @Query("DELETE FROM card_statement_drafts WHERE cardAccountId = :id") suspend fun clearStatementDrafts(id: Long)
     @Query("DELETE FROM captured_drafts WHERE id = :id") suspend fun deleteDraft(id: Long)
     @Insert suspend fun insertDraft(draft: CapturedDraftEntity): Long
     @Query("UPDATE transactions SET category = :name, revision = revision + 1 WHERE categoryId = :id AND category != :name")
@@ -251,7 +253,7 @@ interface LedgerDao : TransactionDao {
      * Database errors, including duplicate normalized names, propagate.
      *
      * @throws IllegalArgumentException if [Account.validate] fails, an account with transactions changes
-     * between assets and card debt, a card with installment plans or statements stops being a card, or a new app
+     * between assets and card debt, a card with installment plans, statements or statement drafts stops being a card, or a new app
      * link is not a finance app, or an account with transactions or plan references changes currency. Existing links may be retained.
      */
     @androidx.room.Transaction
@@ -264,6 +266,8 @@ interface LedgerDao : TransactionDao {
             "Installment plans are billed to this card. Move or delete them before changing its type." }
         require(previous?.type != "CARD" || account.type == AccountType.CARD || cardStatements(account.id) == 0) {
             "Statements are saved for this card. Delete them before changing its type." }
+        require(previous?.type != "CARD" || account.type == AccountType.CARD || statementDrafts(account.id) == 0) {
+            "A statement draft for this card is in review. Confirm or dismiss it before changing its type." }
         require(previous == null || previous.currency == account.currency || (references(account.id) == 0 && planReferences(account.id) == 0)) {
             "Currency can't change once the account has transactions or is used by bills, goals or plans." }
         account.linkedApps.forEach { pkg ->
@@ -287,6 +291,7 @@ interface LedgerDao : TransactionDao {
         require(cardPlans(id) == 0) { "Archive cards that have installment plans billed to them." }
         clearLinks(id)
         clearStatements(id) // no foreign key: a deleted card's statements go with it
+        clearStatementDrafts(id)
         removeAccount(id)
     }
 

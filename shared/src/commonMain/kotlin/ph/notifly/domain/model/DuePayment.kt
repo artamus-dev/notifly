@@ -99,10 +99,10 @@ fun List<DuePayment>.summary(today: LocalDate): DueSummary {
 
 /**
  * What the Bills tab badges: overdue bills (charged-to-card ones included) and card statements, plus detected bills
- * awaiting review. Overdue installments badge the Debts tab instead, so one late payment never badges two tabs.
+ * and [statementDrafts] awaiting review. Overdue installments badge the Debts tab instead, so one late payment never badges two tabs.
  */
-fun dueNeedingAttention(payments: List<DuePayment>, bills: List<Bill>, today: LocalDate): Int =
-    payments.count { it !is InstallmentDuePayment && it.overdue(today) } +
+fun dueNeedingAttention(payments: List<DuePayment>, bills: List<Bill>, today: LocalDate, statementDrafts: Int = 0): Int =
+    statementDrafts + payments.count { it !is InstallmentDuePayment && it.overdue(today) } +
         bills.count { it.status == TransactionStatus.NEEDS_REVIEW && it.replacedByDebtId == null }
 
 /** One calendar entry. [paid]: settled. [carried]: an older card statement whose unpaid part moved into the next statement; never due, never paid. */

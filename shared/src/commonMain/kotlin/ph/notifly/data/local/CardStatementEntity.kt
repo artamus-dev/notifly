@@ -9,6 +9,7 @@ import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 import kotlinx.datetime.LocalDate
 import ph.notifly.domain.model.CardStatement
+import ph.notifly.domain.model.StatementDraft
 import ph.notifly.domain.model.validate
 
 // No foreign key: like DebtEntity.cardAccountId, deleting a card clears its statements in LedgerDao.deleteAccount.
@@ -34,6 +35,31 @@ fun CardStatementEntity.toDomain() = CardStatement(id, cardAccountId, LocalDate.
 fun CardStatement.toEntity() = CardStatementEntity(id, cardAccountId, closingOn.toEpochDays(), closingBalanceMinor,
     minimumDueMinor, dueOn.toEpochDays())
 
+// A separate table, so an unconfirmed draft can never be read as a statement. No foreign key, as above.
+@Entity(tableName = "card_statement_drafts", indices = [Index(value = ["cardAccountId"])])
+data class StatementDraftEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val cardAccountId: Long,
+    val closingDay: Long?,
+    val closingBalanceMinor: Long?,
+    val minimumDueMinor: Long?,
+    val dueDay: Long?,
+    val noticedDay: Long,
+    val sourceApp: String,
+)
+
+/**
+ * Restores dates from epoch days.
+ *
+ * @throws IllegalArgumentException if a stored date is invalid.
+ */
+fun StatementDraftEntity.toDomain() = StatementDraft(id, cardAccountId, closingDay?.let(LocalDate::fromEpochDays),
+    closingBalanceMinor, minimumDueMinor, dueDay?.let(LocalDate::fromEpochDays), LocalDate.fromEpochDays(noticedDay), sourceApp)
+
+/** Encodes dates as epoch days. */
+fun StatementDraft.toEntity() = StatementDraftEntity(id, cardAccountId, closingOn?.toEpochDays(), closingBalanceMinor,
+    minimumDueMinor, dueOn?.toEpochDays(), noticedOn.toEpochDays(), sourceApp)
+
 @Dao
 interface CardStatementDao {
     @Query("SELECT * FROM card_statements ORDER BY cardAccountId, closingDay DESC") fun observe(): Flow<List<CardStatementEntity>>
@@ -58,5 +84,33 @@ interface CardStatementDao {
         require(duplicates(entity.cardAccountId, entity.closingDay, entity.id) == 0) { "This card already has a statement for that closing date." }
         val rowId = upsert(entity)
         return if (rowId == -1L) entity.id else rowId
+    }
+
+    @Query("SELECT * FROM card_statements WHERE cardAccountId = :card") suspend fun forCard(card: Long): List<CardStatementEntity>
+    @Query("SELECT * FROM card_statement_drafts ORDER BY noticedDay DESC, id DESC") fun observeDrafts(): Flow<List<StatementDraftEntity>>
+    @Query("SELECT * FROM card_statement_drafts WHERE id = :id") suspend fun draft(id: Long): StatementDraftEntity?
+    @Query("SELECT * FROM card_statement_drafts WHERE cardAccountId = :card ORDER BY id") suspend fun draftsForCard(card: Long): List<StatementDraftEntity>
+    @Upsert suspend fun upsertDraft(entity: StatementDraftEntity): Long
+    @Query("DELETE FROM card_statement_drafts WHERE id = :id") suspend fun deleteDraft(id: Long)
+
+    /**
+     * Adds a draft for the notice. A repeat of a waiting draft only fills figures that draft is missing, and a notice
+     * for a statement already saved adds nothing. Storage failures propagate.
+     */
+    @androidx.room.Transaction
+    suspend fun recordDraft(draft: StatementDraft) {
+        if (forCard(draft.cardAccountId).map { it.toDomain() }.any { draft.names(it.closingOn, it.dueOn) }) return
+        val waiting = draftsForCard(draft.cardAccountId).map { it.toDomain() }.firstOrNull { it.repeats(draft) }
+        upsertDraft((waiting?.filledFrom(draft) ?: draft.copy(id = 0)).toEntity())
+    }
+
+    /** [save]s the statement and removes the draft together, so a rejected statement leaves the draft waiting. */
+    @androidx.room.Transaction
+    suspend fun confirmDraft(draftId: Long, statement: CardStatement, today: LocalDate): Long {
+        val draft = requireNotNull(draft(draftId)) { "This statement draft no longer exists." }
+        require(statement.id == 0L && statement.cardAccountId == draft.cardAccountId) { "Choose the draft's card." }
+        val id = save(statement, today)
+        deleteDraft(draftId)
+        return id
     }
 }

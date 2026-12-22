@@ -32,6 +32,7 @@ class NotificationTransactionSource(
     private val parser: ModelNotificationParser,
     private val ledger: ph.notifly.domain.repository.LedgerRepository,
     private val billParser: ph.notifly.data.parser.BillReminderParser,
+    private val statementParser: ph.notifly.data.parser.CardStatementParser,
     private val metrics: TransactionMetrics = TransactionMetrics.None,
     private val packageLastUpdateTimeMillis: Long = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime,
 ) : TransactionSource {
@@ -51,6 +52,8 @@ class NotificationTransactionSource(
      * the repository may merge matching transfer legs. Only a new capture increments the app's count.
      * Bill reminders are logged and proposed as one-time bills awaiting review before transaction parsing;
      * matching reminder captures do not become transaction drafts.
+     * A card statement notice comes first of all: it proposes a statement draft for the one card it names, or is only
+     * logged when the app's linked cards leave that unclear. With no linked card it is treated like any other notice.
      * App-label lookup failures fall back to the package name; content, parser, and storage failures propagate.
      */
     override suspend fun capture(event: NotificationEvent) = capture(event) {}
@@ -82,6 +85,25 @@ class NotificationTransactionSource(
         val fingerprint = digest("${event.key}\u0000${event.postedAtMillis}\u0000$body")
         // Before the model parser: it would class a due notice as "other" and drop it. Relative to when it was posted.
         val today = kotlinx.datetime.TimeZone.currentSystemDefault().let { occurredAt.toLocalDateTime(it).date }
+        statementParser.parse(body, today)?.let { notice ->
+            val accounts = ledger.observeAccounts().first()
+            val card = ph.notifly.domain.model.resolveStatementCard(accounts, event.sourceApp, body)
+            fun log(reason: String) = RawCapture(sourceApp = sourceAppLabel, capturedAt = now, body = body, extras = content.extras,
+                identifiers = identifiers, result = CaptureResult.STATEMENT, reason = reason, fingerprint = fingerprint)
+            val captured = when {
+                card != null -> captures.recordStatement(log("Statement notice for ${card.name}. If you haven't saved this statement yet, review it in Bills."),
+                    ph.notifly.domain.model.StatementDraft(cardAccountId = card.id, closingOn = notice.closingOn,
+                        closingBalanceMinor = notice.closingBalanceMinor, minimumDueMinor = notice.minimumDueMinor,
+                        dueOn = notice.dueOn, noticedOn = today, sourceApp = event.sourceApp))
+                accounts.any { it.type == ph.notifly.domain.model.AccountType.CARD && !it.archived && event.sourceApp in it.linkedApps } ->
+                    captures.record(log("Couldn't tell which of your cards this statement is for. Add it from the card on Home."))
+                else -> null
+            }
+            if (captured != null) {
+                if (captured != -1L) allowList.incrementCapturedCount(event.sourceApp)
+                return
+            }
+        }
         billParser.parse(sourceAppLabel, body, today)?.let { found ->
             val due = found.dueOn.month.name.lowercase().replaceFirstChar { it.uppercase() } + " " + found.dueOn.day
             // The capture and its bill commit together, so a crash between them can't leave a receipt that hides the bill forever.

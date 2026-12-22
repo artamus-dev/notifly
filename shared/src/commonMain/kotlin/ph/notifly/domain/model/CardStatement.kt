@@ -3,11 +3,12 @@ package ph.notifly.domain.model
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.daysUntil
 import kotlinx.datetime.number
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 
-/** What a card's bank asked for one billing cycle, entered by the person from the statement. Money in centavos. */
+/** What a card's bank asked for one billing cycle, entered or confirmed by the person. Money in centavos. */
 data class CardStatement(
     val id: Long = 0,
     val cardAccountId: Long,
@@ -16,6 +17,36 @@ data class CardStatement(
     val minimumDueMinor: Long,
     val dueOn: LocalDate,
 )
+
+/**
+ * What a bank's notice said about a card's statement, waiting for the person to confirm it. It counts nowhere until
+ * then. A null field means the notice didn't say; it is never guessed. [noticedOn] is the day the notice was posted.
+ */
+data class StatementDraft(
+    val id: Long = 0,
+    val cardAccountId: Long,
+    val closingOn: LocalDate?,
+    val closingBalanceMinor: Long?,
+    val minimumDueMinor: Long?,
+    val dueOn: LocalDate?,
+    val noticedOn: LocalDate,
+    val sourceApp: String,
+) {
+    /** Whether a notice's dates name the statement closing or due on these days. */
+    fun names(closing: LocalDate?, due: LocalDate?): Boolean =
+        (dueOn != null && dueOn == due) || (closingOn != null && closingOn == closing)
+
+    /** Whether [other] is a repeat of this notice: a shared date, or the same figures again within one billing cycle. */
+    fun repeats(other: StatementDraft): Boolean = cardAccountId == other.cardAccountId &&
+        (names(other.closingOn, other.dueOn) || (closingOn == other.closingOn && dueOn == other.dueOn &&
+            closingBalanceMinor == other.closingBalanceMinor && minimumDueMinor == other.minimumDueMinor &&
+            noticedOn.daysUntil(other.noticedOn) in -27..27))
+
+    /** Keeps this draft's figures and takes only the missing ones from [other]. */
+    fun filledFrom(other: StatementDraft): StatementDraft = copy(closingOn = closingOn ?: other.closingOn,
+        closingBalanceMinor = closingBalanceMinor ?: other.closingBalanceMinor,
+        minimumDueMinor = minimumDueMinor ?: other.minimumDueMinor, dueOn = dueOn ?: other.dueOn)
+}
 
 /** How an older statement ended once the next statement day passed; its unpaid part is in the next statement. */
 enum class StatementOutcome { DUE, PAID, PARTLY_PAID, UNPAID }

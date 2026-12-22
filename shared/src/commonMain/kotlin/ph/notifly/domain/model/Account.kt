@@ -117,6 +117,13 @@ fun resolveAccount(accounts: List<Account>, sourceApp: String, body: String, pri
     return matchAccount(candidates, body, candidates.defaultFor(sourceApp, primaryFallback))
 }
 
+/**
+ * The one card a statement notice is about, or null when it could be none or several. An app's primary card never
+ * counts here: a statement on the wrong card is worse than no draft.
+ */
+fun resolveStatementCard(accounts: List<Account>, sourceApp: String, body: String): Account? =
+    resolveAccount(accounts.filter { it.type == AccountType.CARD }.map { it.copy(primaryApps = emptySet()) }, sourceApp, body)
+
 /** The account that catches [pkg] alerts naming no account: the only linked one, else (if [primary]) the one marked primary. */
 fun List<Account>.defaultFor(pkg: String, primary: Boolean = true): Account? {
     val linked = filter { !it.archived && pkg in it.linkedApps }

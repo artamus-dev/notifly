@@ -74,6 +74,7 @@ private fun CaptureResult.label() = when (this) {
     CaptureResult.UNRECOGNIZED -> "Not recognized"
     CaptureResult.IGNORED -> "Ignored"
     CaptureResult.BILL -> "Bill"
+    CaptureResult.STATEMENT -> "Card statement"
 }
 
 private fun CaptureResult?.icon() = when (this) {
@@ -83,6 +84,7 @@ private fun CaptureResult?.icon() = when (this) {
     CaptureResult.UNRECOGNIZED -> Res.drawable.symbol_help
     CaptureResult.IGNORED -> Res.drawable.symbol_clear
     CaptureResult.BILL -> Res.drawable.symbol_event_upcoming
+    CaptureResult.STATEMENT -> Res.drawable.symbol_credit_card
 }
 
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
@@ -143,7 +145,7 @@ fun LogScreen(model: LogModel, appLabels: Map<String, String> = emptyMap(), isDe
                     CaptureResult.NEEDS_REVIEW -> MaterialTheme.colorScheme.tertiary
                     CaptureResult.UNRECOGNIZED -> MaterialTheme.colorScheme.error
                     CaptureResult.IGNORED -> MaterialTheme.colorScheme.onSurfaceVariant
-                    CaptureResult.BILL -> MaterialTheme.colorScheme.tertiary
+                    CaptureResult.BILL, CaptureResult.STATEMENT -> MaterialTheme.colorScheme.tertiary
                 }
                 val isSelected = selectedCaptureId == capture.id
                 val isExpanded = !twoPane && (expanded == capture.id || selectedCaptureId == capture.id)
@@ -260,4 +262,5 @@ private fun CaptureResult.exportName() = when (this) {
     CaptureResult.UNRECOGNIZED -> "unrecognized"
     CaptureResult.IGNORED -> "ignored"
     CaptureResult.BILL -> "bill"
+    CaptureResult.STATEMENT -> "statement"
 }

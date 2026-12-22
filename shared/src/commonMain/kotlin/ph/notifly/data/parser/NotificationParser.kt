@@ -148,7 +148,7 @@ class NotificationParser {
             runCatching { toMinorUnits(match.groupValues[1] + match.groupValues.getOrNull(2).orEmpty()) }.getOrNull()
         }
 
-    private fun supportedCurrency(text: String, match: MatchResult): Boolean {
+    internal fun supportedCurrency(text: String, match: MatchResult): Boolean {
         if (Regex("(?i)^(?:USD|EUR|GBP|\\$|€|£)").containsMatchIn(match.value)) return false
         val before = text.substring(0, match.range.first)
         val after = text.substring(match.range.last + 1)

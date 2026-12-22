@@ -11,6 +11,7 @@ import kotlinx.datetime.LocalDate
 import org.junit.Test
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.model.CardStatement
+import ph.notifly.domain.model.StatementDraft
 import ph.notifly.domain.repository.CardStatementRepository
 import kotlin.test.*
 
@@ -24,6 +25,10 @@ class HomeStatementSaveTest {
         override fun observeStatements() = flowOf(emptyList<CardStatement>())
         override suspend fun save(statement: CardStatement, today: LocalDate): Long { failure?.let { throw it }; saves++; return 1 }
         override suspend fun delete(id: Long) {}
+        override fun observeDrafts() = flowOf(emptyList<StatementDraft>())
+        override suspend fun confirmDraft(draftId: Long, statement: CardStatement, today: LocalDate) = save(statement, today)
+        override suspend fun restoreDraft(draft: StatementDraft) {}
+        override suspend fun deleteDraft(id: Long) {}
     }
 
     private fun TestScope.saveWith(repo: CardStatementRepository?): List<Boolean> {

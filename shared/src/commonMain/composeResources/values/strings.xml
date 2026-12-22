@@ -206,6 +206,10 @@
     <string name="review_discard_draft_title">Discard draft?</string>
     <string name="review_discard">Discard</string>
     <string name="bills_review_intro">Long-press to select detected bills. Assigning an account leaves them in review; confirming a bill does not record a payment.</string>
+    <string name="statement_draft_title">%1$s statement</string>
+    <string name="statement_draft_from">From %1$s</string>
+    <string name="statement_draft_due">Due %1$s</string>
+    <string name="statement_draft_no_total">Total not stated</string>
     <string name="bills_review_empty">No bills need review.</string>
     <string name="bills_confirm_selected">Confirm selected bills</string>
     <string name="bills_assign_account">Assign account to bills</string>

@@ -6,6 +6,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -30,10 +31,14 @@ import ph.notifly.ui.theme.Space
 
 internal data class ReviewQueueItem(val id: Long, val title: String, val subtitle: String, val sourceApp: String? = null)
 
-/** Shares the transaction list's contextual selection pattern across non-transaction review rows. */
+/**
+ * Shares the transaction list's contextual selection pattern across non-transaction review rows. [before] adds rows
+ * above the queue that take no part in selection; a null [intro] or [empty] shows nothing.
+ */
 @Composable
-internal fun ReviewQueue(rows: List<ReviewQueueItem>, busy: Boolean, intro: String, empty: String,
+internal fun ReviewQueue(rows: List<ReviewQueueItem>, busy: Boolean, intro: String?, empty: String?,
     open: (Long) -> Unit, rowActions: (@Composable (ReviewQueueItem) -> Unit)? = null,
+    before: LazyListScope.() -> Unit = {},
     actions: @Composable RowScope.(Set<Long>, () -> Unit) -> Unit) {
     var selected by rememberSaveable(stateSaver = IdSetSaver) { mutableStateOf<Set<Long>>(emptySet()) }
     val locked = LocalAppLocked.current
@@ -60,8 +65,9 @@ internal fun ReviewQueue(rows: List<ReviewQueueItem>, busy: Boolean, intro: Stri
             }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceVariant))
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(Space.lg),
             verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-            item { Text(intro, style = MaterialTheme.typography.bodyMedium) }
-            if (rows.isEmpty()) item { Text(empty) }
+            before()
+            if (intro != null) item { Text(intro, style = MaterialTheme.typography.bodyMedium) }
+            if (rows.isEmpty()) { if (empty != null) item { Text(empty) } }
             else if (selected.isEmpty()) item { TextButton(enabled = !busy && !locked,
                 onClick = { selected = rows.map { it.id }.toSet() }) { Text(stringResource(Res.string.select_all)) } }
             items(rows, key = { it.id }) { row ->
@@ -163,15 +169,18 @@ fun AccountReviewScreen(model: LedgerSettingsModel) {
 }
 
 @Composable
-fun BillReviewScreen(model: BillsModel) {
+fun BillReviewScreen(model: BillsModel, appLabels: Map<String, String> = emptyMap()) {
     val s by model.state.collectAsState()
     val busy by model.reviewBusy.collectAsState()
     val accounts by model.reviewAccounts.collectAsState()
     val amountHidden = stringResource(Res.string.amount_hidden)
+    var reviewing by rememberSaveable { mutableStateOf<Long?>(null) }
+    val onlyDrafts = s.detected.isEmpty() && s.statementDrafts.isNotEmpty()
     ReadContent(model, Modifier.fillMaxSize()) {
         ReviewQueue(s.detected.map { ReviewQueueItem(it.id, it.name, if (s.hideAmounts) amountHidden else money(it.amountMinor), it.sourceApp) }, busy,
-            stringResource(Res.string.bills_review_intro),
-            stringResource(Res.string.bills_review_empty), open = { model.navigate("bill/$it") }) { ids, clear ->
+            stringResource(Res.string.bills_review_intro).takeUnless { onlyDrafts },
+            stringResource(Res.string.bills_review_empty).takeUnless { onlyDrafts }, open = { model.navigate("bill/$it") },
+            before = { statementDraftRows(s, appLabels) { reviewing = it } }) { ids, clear ->
             var assigning by remember { mutableStateOf(false) }
             var deleting by remember { mutableStateOf(false) }
             val confirmSelected = stringResource(Res.string.bills_confirm_selected)
@@ -194,4 +203,5 @@ fun BillReviewScreen(model: BillsModel) {
             }
         }
     }
+    StatementDraftReview(s, model, appLabels, reviewing) { reviewing = null }
 }

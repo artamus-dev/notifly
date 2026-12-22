@@ -179,7 +179,9 @@ private fun UpcomingTab(model: BillsModel, s: BillsState, appLabels: Map<String,
     val active = s.duePayments
     val showPrompt = s.reminderDays == null && !s.promptDismissed && active.isNotEmpty()
     if (!s.loaded) return
-    if (active.isEmpty() && s.detected.isEmpty() && s.setAsides.isEmpty() && s.suggestions.isEmpty() && s.priceChanges.isEmpty()) {
+    var reviewing by rememberSaveable { mutableStateOf<Long?>(null) }
+    StatementDraftReview(s, model, appLabels, reviewing) { reviewing = null }
+    if (active.isEmpty() && s.detected.isEmpty() && s.statementDrafts.isEmpty() && s.setAsides.isEmpty() && s.suggestions.isEmpty() && s.priceChanges.isEmpty()) {
         EmptyState("Nothing due.", "Add a bill, or let Notifly spot due notices from your allowed apps.", Modifier.fillMaxSize())
         return
     }
@@ -196,8 +198,9 @@ private fun UpcomingTab(model: BillsModel, s: BillsState, appLabels: Map<String,
             }
         }
         if (active.isNotEmpty()) item { SummaryCard(s) }
-        if (s.detected.isNotEmpty()) {
+        if (s.detected.isNotEmpty() || s.statementDrafts.isNotEmpty()) {
             item { SectionHeader("Detected · Needs review") }
+            statementDraftRows(s, appLabels) { reviewing = it }
             items(s.detected.size, key = { "detected:" + s.detected[it].id }) { i ->
                 DetectedRow(s.detected[i], appLabels, s.hideAmounts, model)
             }

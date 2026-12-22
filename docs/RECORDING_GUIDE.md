@@ -226,6 +226,20 @@ statement and due days. The form shows Notifly's own estimate for the closing da
 with **Use estimate**, but the bank's figure is the one to enter: Notifly never sees
 interest, fees or charges it missed. The card needs a **Monthly statement day**.
 
+If the bank's app is allowed and its notification says the total or minimum due, Notifly
+prepares a **statement draft** instead: Bills → **Detected · Needs review**, or **Review →
+Bills** on Home. Tap it, check the figures, fill in any the notification left out, then
+**Confirm**. Nothing counts until you do, and Notifly never fills in a missing amount. A
+missing closing or due date is suggested from the card's statement and due days.
+**Dismiss draft** removes it without saving. Reminders for the same statement don't add
+a second draft.
+
+The notification must point to exactly one card: by network and last four digits, or by
+being from an app linked to only one card. If the app has several linked cards and the
+notification doesn't say which one, it is only recorded in the notification log; add
+**Last four digits** to your cards to avoid this. If the app has no linked card, the notice
+stays a detected bill.
+
 | What you do | What the statement shows |
 |---|---|
 | Transfer into the card after the closing date | **Paid since** goes up, **Still due** goes down |

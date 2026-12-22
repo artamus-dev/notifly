@@ -100,4 +100,84 @@ class CardStatementPersistenceTest {
             ledger.saveAccount(Account(card, "[TEST] Card", AccountType.WALLET))
         }
     }
+
+    private fun draft(card: Long, dueOn: LocalDate? = LocalDate(2030, 11, 25), balance: Long? = 500_000, minimum: Long? = null,
+                      noticedOn: LocalDate = LocalDate(2030, 11, 6)) = StatementDraft(cardAccountId = card, closingOn = null,
+        closingBalanceMinor = balance, minimumDueMinor = minimum, dueOn = dueOn, noticedOn = noticedOn, sourceApp = "[TEST] bank")
+
+    private suspend fun CardStatementDao.drafts() = observeDrafts().first().map { it.toDomain() }
+
+    @Test fun aDraftIsNoStatementUntilConfirmedAndARejectedOneStays() = runTest {
+        withDb { db ->
+            val dao = db.cardStatementDao()
+            val card = db.card("[TEST] Card")
+            dao.recordDraft(draft(card))
+            assertTrue(dao.observe().first().isEmpty())
+            val waiting = dao.drafts().single()
+            assertNull(waiting.minimumDueMinor)
+
+            assertFailsWith<IllegalArgumentException> { dao.confirmDraft(waiting.id, statement(card).copy(minimumDueMinor = 500_001), today) }
+            assertFailsWith<IllegalArgumentException> { dao.confirmDraft(waiting.id, statement(db.card("[TEST] Other card")), today) }
+            assertEquals(listOf(waiting), dao.drafts())
+            assertTrue(dao.observe().first().isEmpty())
+
+            dao.confirmDraft(waiting.id, statement(card), today)
+            assertTrue(dao.drafts().isEmpty())
+            assertEquals(500_000L, dao.observe().first().single().closingBalanceMinor)
+            assertFailsWith<IllegalArgumentException> { dao.confirmDraft(waiting.id, statement(card), today) }
+        }
+    }
+
+    @Test fun repeatNoticesFillBlanksButNeverAddOrOverwrite() = runTest {
+        withDb { db ->
+            val dao = db.cardStatementDao()
+            val card = db.card("[TEST] Card")
+            dao.recordDraft(draft(card))
+            dao.recordDraft(draft(card, balance = 400_000, minimum = 25_000, noticedOn = LocalDate(2030, 11, 20)))
+            val merged = dao.drafts().single()
+            assertEquals(500_000L, merged.closingBalanceMinor)
+            assertEquals(25_000L, merged.minimumDueMinor)
+            assertEquals(LocalDate(2030, 11, 6), merged.noticedOn)
+
+            // Another due date is another statement, and so is another card.
+            dao.recordDraft(draft(card, dueOn = LocalDate(2030, 12, 25)))
+            dao.recordDraft(draft(db.card("[TEST] Other card")))
+            assertEquals(3, dao.drafts().size)
+        }
+    }
+
+    @Test fun undatedNoticesRepeatOnlyWithinOneCycle() = runTest {
+        withDb { db ->
+            val dao = db.cardStatementDao()
+            val card = db.card("[TEST] Card")
+            dao.recordDraft(draft(card, dueOn = null))
+            dao.recordDraft(draft(card, dueOn = null, noticedOn = LocalDate(2030, 11, 8)))
+            assertEquals(1, dao.drafts().size)
+            dao.recordDraft(draft(card, dueOn = null, noticedOn = LocalDate(2030, 12, 6)))
+            dao.recordDraft(draft(card, dueOn = null, balance = 1))
+            assertEquals(3, dao.drafts().size)
+        }
+    }
+
+    @Test fun aNoticeForASavedStatementAddsNoDraft() = runTest {
+        withDb { db ->
+            val dao = db.cardStatementDao()
+            val card = db.card("[TEST] Card")
+            dao.save(statement(card), today)
+            dao.recordDraft(draft(card))
+            dao.recordDraft(draft(card, dueOn = null).copy(closingOn = LocalDate(2030, 11, 5)))
+            assertTrue(dao.drafts().isEmpty())
+        }
+    }
+
+    @Test fun draftsFollowTheirCard() = runTest {
+        withDb { db ->
+            val dao = db.cardStatementDao()
+            val card = db.card("[TEST] Card")
+            dao.recordDraft(draft(card))
+            assertFailsWith<IllegalArgumentException> { db.ledgerDao().saveAccount(Account(card, "[TEST] Card", AccountType.WALLET)) }
+            db.ledgerDao().deleteAccount(card)
+            assertTrue(dao.drafts().isEmpty())
+        }
+    }
 }

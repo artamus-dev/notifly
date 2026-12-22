@@ -15,6 +15,7 @@ val sharedModule: Module = module {
     single<ph.notifly.domain.repository.ReconciliationRepository> { ph.notifly.data.repository.ReconciliationRepositoryImpl(get<AppDatabase>().reconciliationDao()) }
     single { NotificationParser() }
     single { ph.notifly.data.parser.BillReminderParser(get()) }
+    single { ph.notifly.data.parser.CardStatementParser(get(), get()) }
     single<ph.notifly.domain.repository.LedgerRepository> { ph.notifly.data.repository.LedgerRepositoryImpl(get<AppDatabase>().ledgerDao(), get()) }
     single<TransactionRepository> { TransactionRepositoryImpl(get<AppDatabase>().transactionDao(), get(), get<AppDatabase>().billDao(), get()) }
     single<CaptureRepository> {

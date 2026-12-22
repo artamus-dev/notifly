@@ -15,6 +15,11 @@ interface CaptureRepository {
      * and no bill is added.
      */
     suspend fun recordBill(capture: RawCapture, bill: ph.notifly.domain.model.Bill): Long
+    /**
+     * Atomically saves the capture and the statement draft it proposes, like [recordBill]. A repeat of a waiting draft or
+     * of a saved statement adds no second one. -1 means already captured.
+     */
+    suspend fun recordStatement(capture: RawCapture, draft: ph.notifly.domain.model.StatementDraft): Long
     /** Atomically save the capture and its unconfirmed draft; -1 means already captured. */
     suspend fun recordParsed(capture: RawCapture, transaction: ph.notifly.domain.model.Transaction): Long
     suspend fun clearLog()

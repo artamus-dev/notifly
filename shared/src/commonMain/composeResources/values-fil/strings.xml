@@ -206,6 +206,10 @@
     <string name="review_discard_draft_title">Itapon ang draft?</string>
     <string name="review_discard">Itapon</string>
     <string name="bills_review_intro">Pindutin nang matagal para pumili ng nakitang bills. Mananatili sa review ang mga ito kapag nag-assign ng account; hindi nagtatala ng bayad ang pag-confirm ng bill.</string>
+    <string name="statement_draft_title">Statement ng %1$s</string>
+    <string name="statement_draft_from">Mula sa %1$s</string>
+    <string name="statement_draft_due">Due sa %1$s</string>
+    <string name="statement_draft_no_total">Walang nakasaad na total</string>
     <string name="bills_review_empty">Walang bill na kailangang i-review.</string>
     <string name="bills_confirm_selected">I-confirm ang napiling bills</string>
     <string name="bills_assign_account">Mag-assign ng account sa bills</string>
