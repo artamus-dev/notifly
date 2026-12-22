@@ -180,6 +180,14 @@ that enforces it. Each line gives the control, where it lives, and why it exists
 - Self-hosted sync (Settings > Self-hosted server) sends only the confirmed PHP fields in
   `SyncTransaction`. On first pair all confirmed PHP rows are queued; a queue entry is
   acknowledged only after the server's 200, so a failure keeps it.
+- Two-way sync (ADR 0017, `SyncLedger`) runs only when the server reports `TWO_WAY` for this device.
+  Server rows are untrusted input: `TwoWayProtocol` refuses fractions, strings and out-of-range
+  integers, `syncContentProblem` checks type, currency, text limits and dates, and a row that fails is
+  kept as a reason without its content. Nothing received writes to `transactions`; only the person's
+  decision does, through the ordinary save and delete paths, and it fails if either side changed
+  since it was shown. A page and its cursor commit together. A cursor or revision that moves
+  backward stops sync. A device that has used two-way sync never returns to the upload-only protocol
+  on that pairing. After pairing or a restore, uploads wait for the person to approve a preview.
 - Transport is HTTPS only; `usesCleartextTraffic=false` stays. `ServerHttp` first calls
   `GET /api/discovery` with no secret, records the presented certificate and shows its SPKI
   SHA-256 fingerprint (first 96 bits). The person compares it with `notifly pair` or the server
