@@ -165,7 +165,7 @@ that enforces it. Each line gives the control, where it lives, and why it exists
   or images, so they cannot reach the file. Titles, categories and account names do appear.
 - Report PDF import (`PdfText`, `ReportPdfImport`, `TransactionFiles.android.kt`) reads only Notifly's own report layout:
   a file starting `%PDF-` is held in memory (10 MB cap, Flate output capped at 40 MB), never written to disk, logged or
-  echoed in messages, and anything unrecognised is refused with `PdfUnsupported`. Encrypted, object-stream and non-Flate
+  echoed in messages, and anything unrecognized is refused with `PdfUnsupported`. Encrypted, object-stream and non-Flate
   PDFs are refused. Rows become `NEEDS_REVIEW` drafts through the same preview and batch undo as CSV; transfer rows are left out.
 - Every PendingIntent uses `FLAG_IMMUTABLE`.
 - Self-hosted sync (Settings > Self-hosted server) sends only the confirmed PHP fields in

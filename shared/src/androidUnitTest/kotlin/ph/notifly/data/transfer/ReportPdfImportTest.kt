@@ -140,6 +140,13 @@ class ReportPdfImportTest {
         assertFailsWith<PdfUnsupported> { PdfText.pages(ByteArray(PdfText.MAX_BYTES + 1), ::inflate) }
     }
 
+    @Test fun refusesFilesBuiltToExhaustTheStackOrTheClock() {
+        val nested = "%PDF-1.4\n1 0 obj ${"[".repeat(100_000)} endobj\ntrailer << /Root 1 0 R >>"
+        assertFailsWith<PdfUnsupported> { PdfText.pages(nested.toByteArray(), ::inflate) }
+        val loop = "%PDF-1.4\n1 0 obj << /Pages 2 0 R >> endobj\n2 0 obj << /Kids [${"2 0 R ".repeat(500)}] >> endobj\ntrailer << /Root 1 0 R >>"
+        assertFailsWith<PdfUnsupported> { PdfText.pages(loop.toByteArray(), ::inflate) }
+    }
+
     @Test fun refusesAFlateStreamThatInflatesPastTheCap() {
         val bomb = Deflater().let { d -> d.setInput(ByteArray(50_000_000)); d.finish(); ByteArrayOutputStream().also { o -> val b = ByteArray(65_536); while (!d.finished()) o.write(b, 0, d.deflate(b)) }.toByteArray() }
         assertFailsWith<PdfUnsupported> { inflateCapped(bomb) }

@@ -11,7 +11,7 @@ data class ReportPdfRows(val entries: List<TransactionCsv.Entry>, val problems: 
 
 /**
  * Reads the transaction table of Notifly's own monthly report, the only PDF layout supported. The layout is
- * recognised by its title, its footer on every page and its table header at fixed columns; anything else is
+ * recognized by its title, its footer on every page and its table header at fixed columns; anything else is
  * rejected with [PdfUnsupported]. Rows come back as `NEEDS_REVIEW` drafts with the account's name and no reference.
  */
 object ReportPdfImport {

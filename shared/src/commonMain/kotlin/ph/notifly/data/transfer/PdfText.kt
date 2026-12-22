@@ -22,6 +22,9 @@ object PdfText {
     }
 }
 
+private const val MAX_NESTING = 32
+private const val MAX_INFLATED_TOTAL = 64_000_000L
+
 private val LIGATURES = listOf("\uFB00" to "ff", "\uFB01" to "fi", "\uFB02" to "fl", "\uFB03" to "ffi", "\uFB04" to "ffl", "\uFB05" to "st", "\uFB06" to "st")
 
 private sealed interface Obj
@@ -34,6 +37,7 @@ private data class Dict(val map: Map<String, Obj>) : Obj
 private data class Keyword(val value: String) : Obj
 
 private class Lexer(private val s: String, var pos: Int = 0) {
+    private var depth = 0
     private fun space(c: Char) = c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == '\u000c' || c == '\u0000'
     private fun delimiter(c: Char) = c in "()<>[]{}/%"
 
@@ -53,9 +57,9 @@ private class Lexer(private val s: String, var pos: Int = 0) {
         return when {
             c == '/' -> { pos++; Name(token().let(::unescapeName)) }
             c == '(' -> literal()
-            c == '<' && s.getOrNull(pos + 1) == '<' -> { pos += 2; dict() }
+            c == '<' && s.getOrNull(pos + 1) == '<' -> { pos += 2; nested { dict() } }
             c == '<' -> hex()
-            c == '[' -> { pos++; array() }
+            c == '[' -> { pos++; nested { array() } }
             c == ']' || c == '>' || c == ')' || c == '{' || c == '}' -> { pos++; Keyword(c.toString()) }
             else -> {
                 val t = token()
@@ -63,6 +67,12 @@ private class Lexer(private val s: String, var pos: Int = 0) {
                 t.toDoubleOrNull()?.takeIf { t[0].isDigit() || t[0] in "+-." }?.let { Num(it) } ?: Keyword(t)
             }
         }
+    }
+
+    /** Bounds recursion so a crafted file can't overflow the stack, which no caller could catch. */
+    private fun nested(parse: () -> Obj): Obj {
+        if (++depth > MAX_NESTING) throw PdfUnsupported("This PDF could not be read.")
+        try { return parse() } finally { depth-- }
     }
 
     private fun token(): String {
@@ -154,6 +164,7 @@ private class PdfFile(private val bytes: ByteArray, private val inflate: (ByteAr
     private val text = String(CharArray(bytes.size) { (bytes[it].toInt() and 0xFF).toChar() })
     private class Body(val dict: Dict?, val value: Obj?, val stream: ByteArray?)
     private val objects = HashMap<Int, Body>()
+    private var inflated = 0L
     private val offsets: Map<Int, Int>
 
     init {
@@ -198,7 +209,10 @@ private class PdfFile(private val bytes: ByteArray, private val inflate: (ByteAr
         var data = raw
         for (name in names) {
             data = when (name) {
-                "FlateDecode", "Fl" -> inflate(data)
+                "FlateDecode", "Fl" -> inflate(data).also {
+                    inflated += it.size
+                    if (inflated > MAX_INFLATED_TOTAL) throw PdfUnsupported("This PDF has too much text.")
+                }
                 else -> throw PdfUnsupported("This PDF uses a layout Notifly can't read.")
             }
         }
@@ -218,8 +232,10 @@ private class PdfFile(private val bytes: ByteArray, private val inflate: (ByteAr
             ?: throw PdfUnsupported("This PDF could not be read.")
         val pages = dict(dict(Ref(root))?.map?.get("Pages")) ?: throw PdfUnsupported("This PDF could not be read.")
         val out = mutableListOf<Dict>()
+        var visits = 0
         fun walk(node: Dict, inherited: Map<String, Obj>, depth: Int) {
-            if (depth > 16 || out.size > 200) throw PdfUnsupported("This PDF has too many pages.")
+            // A node that lists itself as a kid would otherwise fan out exponentially within the depth limit.
+            if (depth > 16 || out.size > 200 || ++visits > 1_000) throw PdfUnsupported("This PDF has too many pages.")
             val merged = inherited + node.map.filterKeys { it == "Resources" || it == "MediaBox" }
             val kids = (resolve(node.map["Kids"]) as? Arr)?.items
             if (kids != null) kids.forEach { dict(it)?.let { k -> walk(k, merged, depth + 1) } }
