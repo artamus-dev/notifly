@@ -399,8 +399,8 @@
         <item quantity="other">%1$d transaction mula sa iba mong device ang ililista para i-review</item>
     </plurals>
     <plurals name="sync_merge_matches">
-        <item quantity="one">%1$d ang magkapareho sa dalawang panig. Ituring na iisang transaction.</item>
-        <item quantity="other">%1$d ang magkapareho sa dalawang panig. Ituring na iisang transaction.</item>
+        <item quantity="one">%1$d ang magkapareho sa dalawang panig. Ituring na iisang transaction. Kung hindi, ia-upload din ang nasa phone na ito.</item>
+        <item quantity="other">%1$d ang magkapareho sa dalawang panig. Ituring na iisang transaction. Kung hindi, ia-upload din ang nasa phone na ito.</item>
     </plurals>
     <string-array name="month_short">
         <item>Ene</item>

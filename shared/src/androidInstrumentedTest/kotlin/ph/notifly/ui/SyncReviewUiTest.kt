@@ -106,7 +106,7 @@ class SyncReviewUiTest {
         reviews.refuse = "[TEST] linked"
         compose.onNodeWithText("[TEST] Coffee").performClick()
         compose.onNodeWithText("Delete on this phone").performClick()
-        compose.waitForIdle()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("[TEST] linked").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Decide later").assertIsDisplayed()
         assertTrue(reviews.calls.isEmpty())
     }

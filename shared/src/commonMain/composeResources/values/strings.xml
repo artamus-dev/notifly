@@ -399,8 +399,8 @@
         <item quantity="other">Lists %1$d transactions from your other devices for review</item>
     </plurals>
     <plurals name="sync_merge_matches">
-        <item quantity="one">%1$d is identical on both sides. Treat it as the same transaction.</item>
-        <item quantity="other">%1$d are identical on both sides. Treat them as the same transactions.</item>
+        <item quantity="one">%1$d is identical on both sides. Treat it as the same transaction. Otherwise it uploads as a second one.</item>
+        <item quantity="other">%1$d are identical on both sides. Treat them as the same transactions. Otherwise they upload as second ones.</item>
     </plurals>
     <string-array name="month_short">
         <item>Jan</item>

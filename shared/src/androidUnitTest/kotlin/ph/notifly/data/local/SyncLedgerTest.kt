@@ -234,6 +234,16 @@ class SyncLedgerTest {
         assertNull(server.rows.values.single().content)
     }
 
+    @Test fun copyMovedBackToReviewIsNotDuplicated() = phones { a, b, _ ->
+        val (mine, theirs) = shared(a, b)
+        b.dao.saveLocally(b.dao.byId(theirs)!!.copy(status = "NEEDS_REVIEW")); a.edit(mine, 2_000); a.sync(); b.sync()
+        assertFailsWith<IllegalArgumentException> { b.ledger.useTheirs(b.items().single()) }
+        b.edit(theirs, 1_000).also { b.dao.saveLocally(b.dao.byId(theirs)!!.copy(status = "CONFIRMED")) }
+        assertEquals(SyncReviewKind.BOTH_CHANGED, b.items().single().kind)
+        b.ledger.useTheirs(b.items().single())
+        assertEquals(2_000, b.dao.all().single().amountMinor)
+    }
+
     @Test fun lostReplyIsNotMistakenForAnotherDevice() = phones { a, _, server ->
         val id = a.add(); a.download(); a.upload(loseReply = true)
         a.edit(id, 2_000)
@@ -316,7 +326,7 @@ class SyncLedgerTest {
             b.pair(); b.sync()
             assertEquals(3, server.head)
             val preview = assertNotNull(b.ledger.observeMerge().first())
-            assertEquals(MergePreview(3, 1_790_000_000_000, 1_790_000_000_000, 500, 1_300, 3, 1, 0), preview)
+            assertEquals(MergePreview(2, 1_790_000_000_000, 1_790_000_000_000, 500, 300, 2, 1, 0), preview)
             b.add(1, "[TEST] Later")
             assertFailsWith<IllegalArgumentException> { b.ledger.approveMerge(preview, true) }
             b.approve(); b.sync()

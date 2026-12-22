@@ -215,11 +215,12 @@ class SyncLedger(private val database: AppDatabase, private val transactions: Tr
         val items = items(sync.waiting(), rows, pending)
         val matches = matches(rows, records)
         val queued = pending.filter { it.operation == "UPSERT" }.map { it.transactionId }.toSet()
-        val uploads = rows.filter { it.id in queued && it.id !in blocked }.mapNotNull { it.syncContent() }
+        val matched = matches.map { it.second.id }.toSet()
+        val uploads = rows.filter { it.id in queued && it.id !in blocked && it.id !in matched }.mapNotNull { it.syncContent() }
         fun total(type: TransactionType) = uploads.filter { it.type == type }.fold(0L as Long?) { sum, row ->
             sum?.takeIf { it <= Long.MAX_VALUE - row.amountMinor }?.plus(row.amountMinor) }
         return MergePreview(uploads.size, uploads.minOfOrNull { it.occurredAtMillis }, uploads.maxOfOrNull { it.occurredAtMillis },
-            total(TransactionType.INCOME), total(TransactionType.EXPENSE), items.count { it.kind == SyncReviewKind.NEW }, matches.size,
+            total(TransactionType.INCOME), total(TransactionType.EXPENSE), items.count { it.kind == SyncReviewKind.NEW } - matches.size, matches.size,
             items.count { it.kind != SyncReviewKind.NEW })
     }
 
@@ -298,6 +299,10 @@ class SyncLedger(private val database: AppDatabase, private val transactions: Tr
                 settleAgreed()
             }
             SyncReviewKind.DELETED_HERE_CHANGED_THERE -> {
+                // A copy moved back to review here would end up beside the returning one.
+                require(record.transactionId?.let { dao.byId(it) } == null) {
+                    "This phone still has it in review. Confirm or delete it there first."
+                }
                 // It comes back as a new transaction, because its account here is no longer known.
                 record.transactionId?.let { sync.pendingFor(it) }?.let { dao.acknowledge(it.id) }
                 sync.update(record.copy(transactionId = null))

@@ -11,8 +11,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
@@ -37,7 +39,7 @@ internal data class SyncAttention(val incoming: Int = 0, val differences: Int = 
     val any get() = incoming + differences > 0 || merge
 }
 
-internal val LocalSyncAttention = staticCompositionLocalOf { SyncAttention() }
+internal val LocalSyncAttention = compositionLocalOf { SyncAttention() }
 
 internal fun SyncReviewRepository.observeAttention(): Flow<SyncAttention> = combine(observeItems(), observeMerge()) { items, merge ->
     val incoming = items.count { it.kind == SyncReviewKind.NEW }
@@ -53,6 +55,10 @@ class SyncReviewModel(private val repository: SyncReviewRepository, ledger: Ledg
         .flowOn(Dispatchers.Default).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SyncReviewState())
     private val mutableBusy = MutableStateFlow(false)
     val busy = mutableBusy.asStateFlow()
+    private val mutableProblem = MutableStateFlow<String?>(null)
+    /** Why the last decision was refused. */
+    val problem = mutableProblem.asStateFlow()
+    fun clearProblem() { mutableProblem.value = null }
 
     fun approve(preview: MergePreview, link: Boolean) = decide(send = true) { repository.approveMerge(preview, link) }
     fun accept(items: List<SyncReviewItem>, account: Long, to: Long? = null, onDone: () -> Unit = {}) = decide(onDone) { repository.accept(items, account, to) }
@@ -62,7 +68,11 @@ class SyncReviewModel(private val repository: SyncReviewRepository, ledger: Ledg
 
     private fun decide(onDone: () -> Unit = {}, send: Boolean = false, block: suspend () -> Unit) {
         if (!mutableBusy.compareAndSet(false, true)) return
-        work { block(); onDone() }.invokeOnCompletion { mutableBusy.value = false }
+        mutableProblem.value = null
+        work {
+            // Shown where the decision was made; a snackbar would sit behind the open dialog.
+            try { block(); onDone() } catch (error: IllegalArgumentException) { mutableProblem.value = error.message }
+        }.invokeOnCompletion { mutableBusy.value = false }
             .also { if (send) sendAfterApproval() }
     }
 
@@ -96,6 +106,7 @@ fun SyncReviewScreen(model: SyncReviewModel) {
     val locked = LocalAppLocked.current
     var openId by rememberSaveable { mutableStateOf<Long?>(null) }
     LaunchedEffect(locked) { if (locked) openId = null }
+    LaunchedEffect(openId) { model.clearProblem() }
     val hidden = stringResource(Res.string.amount_hidden)
     val typeLabels = TransactionType.entries.associateWith { stringResource(it.typeLabel) }
     val date = rememberSyncDate()
@@ -109,7 +120,10 @@ fun SyncReviewScreen(model: SyncReviewModel) {
             empty = stringResource(Res.string.sync_review_empty).takeIf { s.items.isEmpty() && s.merge == null },
             open = { openId = it },
             before = {
-                s.merge?.let { merge -> item(key = "merge") { MergeCard(merge, s.hideAmounts, busy || locked) { model.approve(merge, it) } } }
+                s.merge?.let { merge -> item(key = "merge") { Column {
+                    MergeCard(merge, s.hideAmounts, busy || locked) { model.approve(merge, it) }
+                    ProblemText(model)
+                } } }
                 if (differences.isNotEmpty()) {
                     item(key = "differences") { Column {
                         SectionHeader(stringResource(Res.string.sync_needs_reconciliation), topPadding = 0.dp)
@@ -137,7 +151,8 @@ fun SyncReviewScreen(model: SyncReviewModel) {
             } }
             if (assigning) {
                 val rows = chosen.filter { it.theirs!!.type != TransactionType.TRANSFER }
-                ReviewAccountDialog(s.accounts, busy, bulkNote(rows.mapNotNull { it.theirs }, chosen.size - rows.size, s.hideAmounts, date),
+                val problem by model.problem.collectAsState()
+                ReviewAccountDialog(s.accounts, busy, listOfNotNull(problem, bulkNote(rows.mapNotNull { it.theirs }, chosen.size - rows.size, s.hideAmounts, date)).joinToString("\n"),
                     stringResource(Res.string.sync_add), { assigning = false }, canApply = rows.isNotEmpty()) { account ->
                     model.accept(rows, account) { assigning = false; clear() }
                 }
@@ -247,6 +262,7 @@ private fun IncomingDialog(item: SyncReviewItem, s: SyncReviewState, busy: Boole
             item.possibleDuplicate?.let { Text(stringResource(Res.string.sync_duplicate_named, it), color = MaterialTheme.colorScheme.tertiary) }
             AccountPicker(stringResource(if (transfer) Res.string.sync_from_account else Res.string.account), from, choices(s.accounts)) { from = it }
             if (transfer) AccountPicker(stringResource(Res.string.sync_to_account), to, choices(s.accounts, from)) { to = it }
+            ProblemText(model)
         } },
         confirmButton = { TextButton(enabled = ready && !busy, onClick = { model.accept(listOf(item), account!!.id, to.takeIf { transfer }, dismiss) }) {
             Text(stringResource(Res.string.sync_add)) } },
@@ -276,6 +292,7 @@ private fun DifferenceDialog(item: SyncReviewItem, s: SyncReviewState, busy: Boo
                 deletedThere -> Res.string.sync_choice_deleted_there
                 else -> Res.string.sync_choice_versions
             }), style = MaterialTheme.typography.bodySmall)
+            ProblemText(model)
             // Stacked full-width: the two outcomes are equal choices with labels too long to share a row.
             if (item.kind != SyncReviewKind.INVALID) OutlinedButton(enabled = !busy && (!needsAccount || to != null), modifier = Modifier.fillMaxWidth(),
                 onClick = { model.useTheirs(item, to.takeIf { needsAccount }, dismiss) },
@@ -293,6 +310,12 @@ private fun DifferenceDialog(item: SyncReviewItem, s: SyncReviewState, busy: Boo
             }
         } },
         confirmButton = { TextButton(enabled = !busy, onClick = dismiss) { Text(stringResource(Res.string.sync_decide_later)) } })
+}
+
+@Composable
+private fun ProblemText(model: SyncReviewModel) {
+    val problem by model.problem.collectAsState()
+    problem?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error) }
 }
 
 /** Lists only the fields that differ, this phone first. */

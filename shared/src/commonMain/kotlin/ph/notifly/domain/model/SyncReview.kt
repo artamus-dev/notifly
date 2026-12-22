@@ -48,7 +48,7 @@ data class SyncReviewItem(
     val reason: String? = null,
 )
 
-/** What joining the server's ledger would do. Uploads wait until the person approves it. */
+/** What joining the server's ledger would do, with [matches] linked and so left out of the other counts and totals. */
 data class MergePreview(
     val uploads: Int,
     val firstMillis: Long?,
