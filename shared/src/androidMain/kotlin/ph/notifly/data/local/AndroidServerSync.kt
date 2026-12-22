@@ -241,6 +241,7 @@ class AndroidServerSync internal constructor(
         val url = saved.getString("url")
         val token = saved.getString("token")
         val pin = saved.getString("pin")
+        ledger.connected(saved.getString("serverId"))
         do {
             currentCoroutineContext().ensureActive()
             val after = ledger.cursor()

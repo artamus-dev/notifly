@@ -13,9 +13,10 @@ data class SyncContent(
     val occurredAtMillis: Long,
     val feeMinor: Long,
 ) {
-    /** The server trims text, and a transfer's category is always this app's own label. */
     fun sameAs(other: SyncContent): Boolean = normalized() == other.normalized()
-    private fun normalized() = copy(title = title.trim(), category = if (type == TransactionType.TRANSFER) "" else category.trim())
+
+    /** The server trims text, this app matches categories ignoring case, and a transfer's category is its own label. */
+    fun normalized() = copy(title = title.syncTrim(), category = if (type == TransactionType.TRANSFER) "" else category.syncTrim().lowercase())
 }
 
 fun SyncTransaction.content() = SyncContent(title, amountMinor, currency, type, category, occurredAtMillis, feeMinor)
@@ -81,11 +82,14 @@ fun syncContentProblem(title: String, amountMinor: Long, currency: String, type:
 
 private val presentationSequences = Regex("[^\uFE0E\uFE0F][\uFE0E\uFE0F]")
 
-/** Counts text as the server does: JavaScript String.trim, then validator.js MaxLength. */
+/** Trims as the server does: JavaScript String.trim. */
+private fun String.syncTrim() = trim { char ->
+    char in '\u0009'..'\u000D' || char in '\u2000'..'\u200A' || char in " \u00A0\u1680\u2028\u2029\u202F\u205F\u3000\uFEFF"
+}
+
+/** Counts text as the server does: trimmed, then validator.js MaxLength. */
 fun syncTextLength(text: String): Int {
-    val trimmed = text.trim { char ->
-        char in '\u0009'..'\u000D' || char in '\u2000'..'\u200A' || char in " \u00A0\u1680\u2028\u2029\u202F\u205F\u3000\uFEFF"
-    }
+    val trimmed = text.syncTrim()
     val pairs = (1 until trimmed.length).count { trimmed[it].isLowSurrogate() && trimmed[it - 1].isHighSurrogate() }
     return trimmed.length - pairs - presentationSequences.findAll(trimmed).count()
 }

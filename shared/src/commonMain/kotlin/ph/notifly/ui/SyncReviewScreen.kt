@@ -33,6 +33,7 @@ import ph.notifly.domain.repository.LedgerRepository
 import ph.notifly.domain.repository.ServerSync
 import ph.notifly.domain.repository.SyncReviewRepository
 import ph.notifly.ui.theme.Space
+import ph.notifly.ui.theme.tabular
 
 /** What the rest of the app shows about versions waiting for a decision. */
 internal data class SyncAttention(val incoming: Int = 0, val differences: Int = 0, val merge: Boolean = false, val reconcileIds: Set<Long> = emptySet()) {
@@ -146,7 +147,7 @@ fun SyncReviewScreen(model: SyncReviewModel) {
                 Icon(painterResource(Res.drawable.symbol_account_balance_wallet), add)
             } }
             val ignore = stringResource(Res.string.sync_ignore_selected)
-            IconTooltip(ignore) { IconButton(enabled = !busy, onClick = { ignoring = true }) {
+            IconTooltip(ignore) { IconButton(enabled = !busy, onClick = { model.clearProblem(); ignoring = true }) {
                 Icon(painterResource(Res.drawable.symbol_visibility_off), ignore)
             } }
             if (assigning) {
@@ -157,7 +158,7 @@ fun SyncReviewScreen(model: SyncReviewModel) {
                     model.accept(rows, account) { assigning = false; clear() }
                 }
             }
-            if (ignoring) IgnoreDialog(chosen.size, busy, { ignoring = false }) { model.ignore(chosen) { ignoring = false; clear() } }
+            if (ignoring) IgnoreDialog(chosen.size, busy, model, { ignoring = false }) { model.ignore(chosen) { ignoring = false; clear() } }
         }
     }
     // Keyed by revision: a newer version from the server replaces what the dialog was deciding about.
@@ -221,8 +222,8 @@ private fun MergeCard(merge: MergePreview, hide: Boolean, busy: Boolean, approve
             Text(pluralStringResource(Res.plurals.sync_merge_uploads, outcome.uploads, outcome.uploads))
             outcome.firstMillis?.let { first ->
                 Text(stringResource(Res.string.sync_date_range, date(first), date(outcome.lastMillis ?: first)))
-                Text(stringResource(Res.string.sync_total_income, totalText(outcome.inMinor, hide)))
-                Text(stringResource(Res.string.sync_total_expense, totalText(outcome.outMinor, hide)))
+                Text(stringResource(Res.string.sync_total_income, totalText(outcome.inMinor, hide)), style = LocalTextStyle.current.tabular())
+                Text(stringResource(Res.string.sync_total_expense, totalText(outcome.outMinor, hide)), style = LocalTextStyle.current.tabular())
             }
             if (merge.deletions > 0) Text(pluralStringResource(Res.plurals.sync_merge_deletions, merge.deletions, merge.deletions))
             Text(pluralStringResource(Res.plurals.sync_merge_incoming, outcome.incoming, outcome.incoming))
@@ -238,9 +239,9 @@ private fun MergeCard(merge: MergePreview, hide: Boolean, busy: Boolean, approve
 }
 
 @Composable
-private fun IgnoreDialog(count: Int, busy: Boolean, dismiss: () -> Unit, ignore: () -> Unit) {
+private fun IgnoreDialog(count: Int, busy: Boolean, model: SyncReviewModel, dismiss: () -> Unit, ignore: () -> Unit) {
     AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text(pluralStringResource(Res.plurals.sync_ignore_title, count, count)) },
-        text = { Text(stringResource(Res.string.sync_ignore_body)) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(Space.md)) { Text(stringResource(Res.string.sync_ignore_body)); ProblemText(model) } },
         confirmButton = { TextButton(enabled = !busy, onClick = ignore) { Text(stringResource(Res.string.sync_ignore)) } },
         dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { Text(stringResource(Res.string.cancel)) } })
 }
@@ -254,14 +255,14 @@ private fun IncomingDialog(item: SyncReviewItem, s: SyncReviewState, busy: Boole
     var from by rememberSaveable { mutableStateOf<Long?>(null) }
     var to by rememberSaveable { mutableStateOf<Long?>(null) }
     var ignoring by rememberSaveable { mutableStateOf(false) }
-    if (ignoring) return IgnoreDialog(1, busy, { ignoring = false }) { model.ignore(listOf(item), dismiss) }
+    if (ignoring) return IgnoreDialog(1, busy, model, { ignoring = false }) { model.ignore(listOf(item), dismiss) }
     val account = choices(s.accounts).find { it.id == from }
     val ready = account != null && (!transfer || choices(s.accounts, from).any { it.id == to })
     AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text(theirs.title) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             Text(listOfNotNull(if (s.hideAmounts) stringResource(Res.string.amount_hidden) else money(theirs.amountMinor),
-                stringResource(theirs.type.typeLabel), theirs.category.takeUnless { transfer }, date(theirs.occurredAtMillis)).joinToString(" · "))
-            if (theirs.feeMinor > 0) Text("${stringResource(Res.string.sync_field_fee)}: ${if (s.hideAmounts) stringResource(Res.string.amount_hidden) else money(theirs.feeMinor)}")
+                stringResource(theirs.type.typeLabel), theirs.category.takeUnless { transfer }, date(theirs.occurredAtMillis)).joinToString(" · "), style = LocalTextStyle.current.tabular())
+            if (theirs.feeMinor > 0) Text("${stringResource(Res.string.sync_field_fee)}: ${if (s.hideAmounts) stringResource(Res.string.amount_hidden) else money(theirs.feeMinor)}", style = LocalTextStyle.current.tabular())
             item.possibleDuplicate?.let { Text(stringResource(Res.string.sync_duplicate_named, it), color = MaterialTheme.colorScheme.tertiary) }
             AccountPicker(stringResource(if (transfer) Res.string.sync_from_account else Res.string.account), from, choices(s.accounts)) { from = it }
             if (transfer) AccountPicker(stringResource(Res.string.sync_to_account), to, choices(s.accounts, from)) { to = it }
@@ -269,7 +270,7 @@ private fun IncomingDialog(item: SyncReviewItem, s: SyncReviewState, busy: Boole
         } },
         confirmButton = { TextButton(enabled = ready && !busy, onClick = { model.accept(listOf(item), account!!.id, to.takeIf { transfer }, dismiss) }) {
             Text(stringResource(Res.string.sync_add)) } },
-        dismissButton = { TextButton(enabled = !busy, onClick = { ignoring = true }) { Text(stringResource(Res.string.sync_ignore)) } })
+        dismissButton = { TextButton(enabled = !busy, onClick = { model.clearProblem(); ignoring = true }) { Text(stringResource(Res.string.sync_ignore)) } })
 }
 
 @Composable
@@ -287,7 +288,7 @@ private fun DifferenceDialog(item: SyncReviewItem, s: SyncReviewState, busy: Boo
             if (mine != null && theirs != null) Differences(mine, theirs, s.hideAmounts, date)
             else (theirs?.let { listOf(it.amountMinor, it.type, it.occurredAtMillis) } ?: mine?.let { listOf(it.amountMinor, it.type, it.occurredAt.toEpochMilliseconds()) })
                 ?.let { (amount, type, time) -> Text(listOf(if (s.hideAmounts) stringResource(Res.string.amount_hidden) else money(amount as Long),
-                    stringResource((type as TransactionType).typeLabel), date(time as Long)).joinToString(" · ")) }
+                    stringResource((type as TransactionType).typeLabel), date(time as Long)).joinToString(" · "), style = LocalTextStyle.current.tabular()) }
             if (needsAccount) AccountPicker(stringResource(Res.string.sync_to_account), to, choices(s.accounts, mine.accountId)) { to = it }
             Text(stringResource(when {
                 item.kind == SyncReviewKind.DELETED_HERE_CHANGED_THERE -> Res.string.sync_choice_deleted_here
@@ -344,8 +345,8 @@ private fun Differences(mine: Transaction, theirs: SyncContent, hide: Boolean, d
             val thereText = stringResource(Res.string.sync_other_device, there)
             Column(Modifier.semantics(mergeDescendants = true) {}) {
                 Text(label, style = MaterialTheme.typography.labelLarge)
-                Text(hereText)
-                Text(thereText)
+                Text(hereText, style = LocalTextStyle.current.tabular())
+                Text(thereText, style = LocalTextStyle.current.tabular())
             }
         }
 }

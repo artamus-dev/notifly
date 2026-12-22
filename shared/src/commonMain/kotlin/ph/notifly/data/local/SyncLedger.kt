@@ -65,6 +65,11 @@ class SyncLedger(private val database: AppDatabase, private val transactions: Tr
     /** Hides the first-sync approval. Versions already received can still be decided on this phone. */
     suspend fun endPairing() = atomically { sync.saveState(sync.state().copy(comparing = true, compared = false)) }
 
+    /** Names the server of a pairing older than two-way sync, so pairing with it again keeps what was ignored. */
+    suspend fun connected(serverId: String) = atomically {
+        sync.state().let { if (it.serverId == null) sync.saveState(it.copy(serverId = serverId)) }
+    }
+
     suspend fun cursor(): Long = sync.state().cursor
 
     suspend fun awaitsApproval(): Boolean = sync.state().comparing
@@ -112,7 +117,7 @@ class SyncLedger(private val database: AppDatabase, private val transactions: Tr
             .copy(remoteRevision = row.revision, reason = row.problem))
         val waiting = record.waiting(row.revision, row.content)
         if (agrees(waiting, mine)) settle(waiting)
-        else sync.update(if (mine == null && pending == null) waiting.copy(transactionId = null) else waiting)
+        else sync.update(if (pending == null && record.transactionId?.let { dao.byId(it) } == null) waiting.copy(transactionId = null) else waiting)
     }
 
     private suspend fun mine(record: SyncRecordEntity) = record.transactionId?.let { dao.byId(it) }?.syncContent()
@@ -236,12 +241,10 @@ class SyncLedger(private val database: AppDatabase, private val transactions: Tr
     /** Pairs each unknown server row with at most one identical local row the server has never seen. */
     private fun matches(rows: List<TransactionEntity>, records: List<SyncRecordEntity>): List<Pair<SyncRecordEntity, TransactionEntity>> {
         val linked = records.filter { it.transactionId != null }.associateBy { it.transactionId }
-        fun key(content: SyncContent) = content.copy(title = content.title.trim(),
-            category = if (content.type == TransactionType.TRANSFER) "" else content.category.trim())
         val unknown = rows.filter { row -> linked[row.id].let { it == null || it.baseRevision == 0L && it.remoteRevision == null } }
-            .mapNotNull { row -> row.syncContent()?.let { key(it) to row } }.groupBy({ it.first }, { it.second }).mapValues { it.value.toMutableList() }
+            .mapNotNull { row -> row.syncContent()?.let { it.normalized() to row } }.groupBy({ it.first }, { it.second }).mapValues { it.value.toMutableList() }
         return records.filter { it.state == SyncRecordEntity.WAITING && it.transactionId == null && !it.remoteDeleted }.mapNotNull { record ->
-            unknown[key(record.content()!!)]?.removeFirstOrNull()?.let { record to it }
+            unknown[record.content()!!.normalized()]?.removeFirstOrNull()?.let { record to it }
         }
     }
 
@@ -263,12 +266,17 @@ class SyncLedger(private val database: AppDatabase, private val transactions: Tr
         return record
     }
 
+    /** A copy moved back to review here would end up beside the one being added. */
+    private suspend fun requireNoCopy(record: SyncRecordEntity, title: String) =
+        require(record.transactionId?.let { dao.byId(it) } == null) { "This phone still has $title in review. Confirm or delete it there first." }
+
     override suspend fun accept(items: List<SyncReviewItem>, accountId: Long, toAccountId: Long?) = transactions.atomically {
         items.forEach { item ->
             val record = current(item)
             val theirs = requireNotNull(item.theirs?.takeIf { item.kind == SyncReviewKind.NEW }) { "Only new transactions can be added." }
             val transfer = theirs.type == TransactionType.TRANSFER
             require(!transfer || items.size == 1) { "Add transfers one at a time." }
+            requireNoCopy(record, theirs.title)
             val id = dao.saveLocally(TransactionEntity(title = theirs.title, amountMinor = theirs.amountMinor, currency = theirs.currency,
                 type = theirs.type.name, status = "CONFIRMED", category = theirs.category, occurredAtMillis = theirs.occurredAtMillis,
                 createdAtMillis = kotlin.time.Clock.System.now().toEpochMilliseconds(), sourceApp = null, captureId = null, note = "",
@@ -318,10 +326,7 @@ class SyncLedger(private val database: AppDatabase, private val transactions: Tr
                 settleAgreed()
             }
             SyncReviewKind.DELETED_HERE_CHANGED_THERE -> {
-                // A copy moved back to review here would end up beside the returning one.
-                require(record.transactionId?.let { dao.byId(it) } == null) {
-                    "This phone still has it in review. Confirm or delete it there first."
-                }
+                requireNoCopy(record, item.theirs?.title.orEmpty())
                 // It comes back as a new transaction, because its account here is no longer known.
                 record.transactionId?.let { sync.pendingFor(it) }?.let { dao.acknowledge(it.id) }
                 sync.update(record.copy(transactionId = null))

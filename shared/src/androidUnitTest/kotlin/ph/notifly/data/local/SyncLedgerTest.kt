@@ -401,6 +401,36 @@ class SyncLedgerTest {
         assertEquals(before, b.dao.all())
     }
 
+    @Test fun rowMovedBackToReviewIsNotAddedTwice() = phones { a, b, _ ->
+        val (mine, theirs) = shared(a, b)
+        b.edit(theirs, 2_000)
+        a.dao.saveLocally(a.dao.byId(mine)!!.copy(status = "NEEDS_REVIEW")); a.sync()
+        b.sync(); b.ledger.keepMine(b.items().single()); b.sync(); a.sync()
+        assertFailsWith<IllegalArgumentException> { a.ledger.accept(a.items(), 1) }
+        assertEquals(1, a.dao.all().size)
+        a.dao.saveLocally(a.dao.byId(mine)!!.copy(status = "CONFIRMED"))
+        a.ledger.useTheirs(a.items().single()); a.sync(); b.sync()
+        assertEquals(2_000, a.dao.all().single().amountMinor)
+        assertTrue(a.items().isEmpty() && b.items().isEmpty() && a.dao.pendingChanges().isEmpty())
+    }
+
+    @Test fun categoryCaseAndServerTrimmingAreNotDifferences() = phones { a, _, server ->
+        val content = SyncContent("[TEST] Lunch", 1_000, "PHP", TransactionType.EXPENSE, "OTHER", 1_790_000_000_000, 0)
+        server.put("00000000-0000-4000-8000-000000000001", content); a.sync()
+        a.ledger.accept(a.items(), 1); a.sync()
+        assertEquals(1, server.head)
+        assertTrue(a.dao.pendingChanges().isEmpty())
+        assertTrue(content.copy(title = "[TEST] Lunch\uFEFF").sameAs(content))
+    }
+
+    @Test fun olderPairingKeepsIgnoredTransactionsWhenPairedAgain() = phones { a, b, _ ->
+        b.db.syncDao().saveState(b.db.syncDao().state().copy(serverId = null)) // Paired before two-way sync existed.
+        b.ledger.connected("server")
+        a.add(); a.sync(); b.sync(); b.ledger.discard(b.items())
+        b.ledger.endPairing(); b.pair(); b.sync()
+        assertTrue(b.items().isEmpty())
+    }
+
     @Test fun oneSplitLineCannotRenameTheRest() = phones { a, b, _ ->
         shared(a, b)
         val id = b.dao.all().single().id

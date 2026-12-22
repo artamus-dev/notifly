@@ -28,6 +28,7 @@ import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import ph.notifly.domain.model.*
 import ph.notifly.ui.theme.Space
+import ph.notifly.ui.theme.tabular
 
 internal data class ReviewQueueItem(val id: Long, val title: String, val subtitle: String, val sourceApp: String? = null)
 
@@ -86,7 +87,7 @@ internal fun ReviewQueue(rows: List<ReviewQueueItem>, busy: Boolean, intro: Stri
                 }
                 val supporting: @Composable () -> Unit = { Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     if (unverified) UnverifiedSourceBadge(Modifier.clearAndSetSemantics {})
-                    Text(row.subtitle)
+                    Text(row.subtitle, style = LocalTextStyle.current.tabular())
                 } }
                 val colors = ListItemDefaults.colors(containerColor = color, selectedContainerColor = color)
                 if (selected.isNotEmpty()) ListItem(checked = checked, onCheckedChange = { toggle() }, modifier = modifier,
@@ -107,7 +108,7 @@ internal fun ReviewAccountDialog(accounts: List<Account>, busy: Boolean, note: S
     val account = accounts.find { it.id == selected && !it.archived }
     AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text(stringResource(Res.string.review_assign_account)) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.md)) {
-            Text(note)
+            Text(note, style = LocalTextStyle.current.tabular())
             ChoiceField(stringResource(Res.string.account), account?.name ?: stringResource(Res.string.review_choose_active_account), accounts.filter { !it.archived && it.currency == Currencies.DEFAULT }, label = { it.name }) { selected = it.id }
         } }, confirmButton = { TextButton(enabled = account != null && !busy && canApply, onClick = { account?.let { apply(it.id) } }) { Text(confirm) } },
         dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { Text(stringResource(Res.string.cancel)) } })
