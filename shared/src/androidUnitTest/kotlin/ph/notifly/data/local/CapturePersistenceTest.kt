@@ -103,21 +103,44 @@ class CapturePersistenceTest {
         } finally { db.close() }
     }
 
-    @Test fun passcodeNoticePersistsRawCaptureButNoExtractedIdentifiers() = runTest {
+    @Test fun retentionKeepsOrdinaryTextButNeverPasscodeText() = runTest {
+        val file = java.io.File.createTempFile("retain-secret", ".preferences_pb").also { it.delete() }
+        val storeJob = kotlinx.coroutines.SupervisorJob()
+        val storeScope = kotlinx.coroutines.CoroutineScope(storeJob + kotlinx.coroutines.Dispatchers.IO)
+        val preferences = AppPreferences(androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(scope = storeScope) { file })
         val db = Room.inMemoryDatabaseBuilder<AppDatabase>(ApplicationProvider.getApplicationContext())
             .setDriver(AndroidSQLiteDriver()).build()
         try {
-            val body = "Ref: ABC789. One-time passcode: 123456."
-            val capture = RawCapture(sourceApp = "wallet", capturedAt = Clock.System.now(), body = body,
-                result = CaptureResult.IGNORED, reason = "Secret content", identifiers = NotificationIdentifiers.extract(body))
-            assertNull(capture.identifiers)
+            db.seedTestAccounts()
+            preferences.setKeepRawText(true)
+            val repository = CaptureRepositoryImpl(db.rawCaptureDao(), preferences = preferences, database = db)
+            val now = Clock.System.now()
+            fun capture(id: String, body: String) = RawCapture(sourceApp = "wallet", capturedAt = now, body = body,
+                extras = mapOf("text" to body), result = CaptureResult.UNRECOGNIZED, reason = "Not recognized", fingerprint = id,
+                identifiers = NotificationIdentifiers.extract(body))
+            val secret = "[TEST] Ref: ABC789. One-time passcode: 123456."
+            repository.record(capture("plain", "[TEST] Order shipped"))
+            repository.record(capture("record", secret))
+            repository.recordDraft(capture("draft", secret), CapturedDraft(title = "[TEST] Shop", amountMinor = 100,
+                type = TransactionType.EXPENSE, inbound = false, occurredAt = now, sourceApp = "wallet", accountId = 1))
+            repository.recordBill(capture("bill", secret), Bill(name = "[TEST] Bill", amountMinor = 100,
+                startsOn = kotlinx.datetime.LocalDate(2026, 12, 1), repeat = BillRepeat.ONCE,
+                status = TransactionStatus.NEEDS_REVIEW, detected = true, createdAt = now))
+            repository.recordParsed(capture("parsed", secret), Transaction(title = "[TEST] Parsed", amountMinor = 200,
+                type = TransactionType.EXPENSE, status = TransactionStatus.NEEDS_REVIEW, category = "Other",
+                occurredAt = now, sourceApp = "wallet", captureId = null, accountId = 1))
 
-            db.rawCaptureDao().record(capture.toEntity())
-
-            val saved = db.rawCaptureDao().observeLog(null).first().single().toDomain()
-            assertEquals(body, saved.body)
-            assertNull(saved.identifiers)
-        } finally { db.close() }
+            val stored = db.rawCaptureDao().observeLog(null).first().map { it.toDomain() }.associateBy { it.fingerprint }
+            assertEquals(setOf("plain", "record", "draft", "bill", "parsed"), stored.keys)
+            assertEquals("[TEST] Order shipped", stored.getValue("plain").body)
+            (stored - "plain").values.forEach {
+                assertNull(it.body, it.fingerprint)
+                assertTrue(it.extras.isEmpty(), it.fingerprint)
+                assertNull(it.identifiers, it.fingerprint)
+            }
+            assertEquals(2, db.transactionDao().all().size + db.ledgerDao().drafts().size)
+            assertEquals(1, db.billDao().observeBills().first().size)
+        } finally { db.close(); storeJob.cancel(); storeJob.join(); file.delete() }
     }
 
     @Test fun revokingRetentionHidesAndErasesBodiesAndPreventsNewRetention() = runTest {

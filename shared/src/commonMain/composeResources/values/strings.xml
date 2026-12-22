@@ -17,6 +17,8 @@
     <string name="bug_count">%1$d / 4096 characters</string>
     <string name="bug_privacy_title">Before you send</string>
     <string name="bug_privacy">Your description and basic app/device diagnostics go to Sentry. No screenshots, notification text or transaction records are attached. Do not include account numbers, balances or other personal details in your description.</string>
+    <string name="privacy_responsible">Notifly’s developer is responsible for this data and is the Data Protection Officer. The privacy policy has contact details and your rights.</string>
+    <string name="privacy_policy">Privacy policy</string>
     <string name="bug_enable">To send a report, turn on “Send crash reports” in Settings.</string>
     <string name="bug_unavailable">Bug reporting is not configured in this build.</string>
     <string name="bug_settings">Back to Settings</string>

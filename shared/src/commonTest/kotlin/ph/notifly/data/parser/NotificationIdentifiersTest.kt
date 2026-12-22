@@ -33,6 +33,19 @@ class NotificationIdentifiersTest {
                 NotificationIdentifiers.extract("Ref: ABC789. $lookalike"), lookalike)
     }
 
+    @Test fun secretMentionsCoverCommonWordingWithoutMatchingOrdinaryAlerts() {
+        for (text in listOf("Your OTP is 123456", "OTPs expire in 5 minutes", "Enter your MPIN", "New PIN set",
+            "one-time password: 123456", "One\u2011time passwords", "One time code 123456", "Passcode 123456",
+            "Verification code: 123456", "Security codes", "Log-in code 123456", "CVV 123",
+            "123456 is your GCash code", "Use this code to sign in", "Paid PHP 100.00. Never share your OTP.")) {
+            assertTrue(NotificationIdentifiers.mentionsSecret(text), text)
+        }
+        for (text in listOf("", "You paid PHP 100.00 to SHOP. Ref: ABC789", "Shopping with spinning rewards",
+            "Approval code 123456 for PHP 50.00", "Opinion poll", "Order number: 000123 has shipped.")) {
+            assertFalse(NotificationIdentifiers.mentionsSecret(text), text)
+        }
+    }
+
     @Test fun excludesUnlabeledOtherIdentifiersMasksMissingAndMalformedValues() {
         for (text in listOf("", "123456", "Order confirmed", "Order has shipped", "Ref: ****1234",
             "Reference: xxxx1234", "Transaction ID: pending", "Reference:", "Order ID: AB@123", "Ref: N/A",

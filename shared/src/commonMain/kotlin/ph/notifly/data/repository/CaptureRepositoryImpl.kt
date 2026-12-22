@@ -13,6 +13,7 @@ import ph.notifly.domain.model.Transaction
 import ph.notifly.data.local.RawCaptureDao
 import ph.notifly.data.local.toDomain
 import ph.notifly.data.local.toEntity
+import ph.notifly.data.parser.NotificationIdentifiers
 import ph.notifly.domain.model.CaptureResult
 import ph.notifly.domain.model.RawCapture
 import ph.notifly.domain.repository.CaptureRepository
@@ -66,7 +67,8 @@ class CaptureRepositoryImpl(
     }
 
     private suspend fun retained(capture: RawCapture) =
-        if (preferences?.keepRawText?.first() == true) capture else capture.copy(body = null, extras = emptyMap())
+        if (preferences?.keepRawText?.first() == true && !NotificationIdentifiers.mentionsSecret(capture.body.orEmpty())) capture
+        else capture.copy(body = null, extras = emptyMap())
 
     override suspend fun clearLog() =
         dao.clearLog()

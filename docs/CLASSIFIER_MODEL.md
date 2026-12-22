@@ -84,6 +84,7 @@ Account/card, tracking, and invoice numbers are excluded when carrying only thei
 Standalone, case-insensitive `OTP` or `PIN` cues, including `one time pin` and `one-time PIN`,
 reject the entire identifier collection. Spelled-out one-time passwords and verification-code
 notices also reject extraction. Substrings such as `shopping` do not trigger rejection.
+Raw-text retention uses a wider check, `mentionsSecret`: when it matches, the body is not stored.
 
 Identifiers survive raw-body redaction. Amountless/order-only notifications remain captures with
 no invented transaction and follow the existing seven-day capture retention. Identifiers on

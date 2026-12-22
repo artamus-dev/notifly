@@ -37,7 +37,8 @@ app. `app/proguard-rules.pro` keeps the JNI classes because the AAR ships no rul
 
 - **OCR text is as sensitive as a notification body.** Never log it, never send
   it to Sentry or sync. Store it in `RawCapture.body` only under "Keep raw text on
-  device", and purge or redact it on the same schedule.
+  device", and purge or redact it on the same schedule. Text that mentions a
+  one-time password, PIN or verification code is never stored.
 - **Never write the image to storage.** Decode in memory, run OCR, recycle the
   bitmap. Keep no URI or file path after reading. The one exception is a detected
   loan: its bitmap stays in memory (`ReviewImageStore`) for **Review loan** and is

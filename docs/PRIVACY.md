@@ -2,7 +2,7 @@
 
 **Effective date:** [DATE OF PUBLICATION]
 
-**Last updated:** 17 November 2026
+**Last updated:** 22 December 2026
 
 **Personal information controller:** [DEVELOPER'S LEGAL NAME], an independent app
 developer in the Philippines
@@ -51,9 +51,11 @@ data handling.
 
 Notifly processes the information you enter, import, or choose to capture:
 accounts and balances; transaction amounts, dates, merchants, categories, notes,
-payment references and account identifiers where present; budgets; bills;
-debts and repayments; savings goals, their set-asides and optional cover photos;
-daily, weekly and monthly missions and the notes you write; pay schedules; the apps you allow and the categories you assign them; and app
+payment references and account identifiers where present; tags; links between a
+purchase and its refunds, split lines or shared costs; expected income; budgets;
+bills; card statement details; saved statement comparisons; debts and repayments; savings goals, their set-asides and optional cover photos;
+daily, weekly and monthly missions and the notes you write; pay schedules; the apps you allow and the categories you assign them; merchant rules; notification templates;
+sender names you block; saved CSV column layouts; and app
 preferences, recent searches and the saved views you name.
 
 These records are used on your device to maintain your ledger, calculate
@@ -64,12 +66,17 @@ accounts are an exception.
 
 The app may keep a local queue of confirmed transaction changes, including
 deletion records. Only if you pair with a self-hosted server (Settings >
-Self-hosted server), Notifly sends confirmed transaction titles, amounts,
+Self-hosted server), Notifly sends confirmed peso (PHP) transaction titles, amounts,
 currency, type, category, date and transfer fee to the server you enter. That
 server is your own: its owner receives the data, not the app developer. Account
-ids, notes, notification text, capture ids, images, drafts and unconfirmed
-transactions are not sent. When you first pair, all your confirmed transactions
-are queued for upload.
+ids, notes, tags, merchant rules, notification templates, notification text,
+capture ids, images, drafts, unconfirmed transactions and transactions in other
+currencies are not sent. When you first pair, all your confirmed peso
+transactions are queued for upload.
+
+If you restore a backup that this phone made while paired with the same server,
+Notifly keeps the pairing and queues the restored confirmed peso transactions
+again. If you restore any other backup while paired, uploads stay paused.
 
 The connection uses HTTPS only. Before you pair, Notifly contacts the server
 without sending any secret and shows its certificate fingerprint for you to
@@ -112,9 +119,25 @@ text and stores nothing about the notification.
 Notifly does not extract reference numbers from notifications that mention a
 one-time password, PIN or verification code, and does not treat an amount next
 to a one-time password or verification code as a payment. Like all notification
-text, these notifications are never sent off your device. If you turn on raw-text
-retention (below), their text is kept on your device under the same seven-day
-rule as other retained text.
+text, these notifications are never sent off your device. Even if you turn on
+raw-text retention (below), Notifly does not keep the text of a notification or
+shared image that it recognizes as mentioning a one-time password, PIN or
+verification code. It recognizes them by common English wording, so an unusual or
+non-English message could still be kept for up to the seven-day window. The log
+still records that the notification arrived, without its text.
+
+For messaging apps, you can block senders by name. If you block any sender for an
+app, Notifly compares the sender names in that app's notifications with your list
+on your device, before reading the message text, and ignores a notification that
+matches. The names you block are stored until you remove them.
+
+You can write notification templates that tell Notifly how to read an app's
+alerts. A template stores the wording you type, the app, the direction and an
+optional merchant name. Notifly does not copy a captured notification into a
+template, and the example you use to test one is not saved. Templates stay on
+this device until you delete them and are not included in backups. Merchant rules
+store merchant names with the category or account to suggest. Notifly can learn a
+rule from your category choices, and you can edit or delete rules.
 
 Notifly reads amounts with on-device rules and uses an on-device text
 classifier to suggest whether a notification is income, an expense or neither.
@@ -212,8 +235,8 @@ Sentry's own privacy practices.
 
 You can export transaction CSV files, save a monthly report PDF, or use **Settings > Your data > Back up
 all data**. Backup files contain financial records, savings goals and their cover
-photos, missions and notes, supported preferences and capture metadata, including app identifiers and duplicate-detection fingerprints.
-They exclude raw notification bodies and the app PIN. Usage-statistics consent
+photos, missions and notes, tags, merchant rules, blocked sender names, saved statement comparisons, supported preferences and capture metadata, including app identifiers and duplicate-detection fingerprints.
+They exclude raw notification bodies, notification templates and the app PIN. Usage-statistics consent
 is not backed up; the crash-report preference is included.
 
 New backup files use authenticated AES-256-GCM encryption with a separate
@@ -221,7 +244,7 @@ password of at least 12 characters. Keep this password separately; it cannot be
 recovered. Notifly keeps the time of your last verified backup on the device to
 show its age and, if you turn on backup reminders, to remind you after 30 days.
 That time is not included in backup files and is not sent anywhere. Older unencrypted backups require an explicit legacy-restore choice.
-**CSV exports and report PDFs are not encrypted** and are labeled as readable files. Report PDFs list amounts, titles, categories and account names for one month, and never notes, tags, notification text or images. Exports and
+**CSV exports and report PDFs are not encrypted** and are labeled as readable files. CSV exports list each transaction with its notes, tags, account names and source app. Report PDFs list amounts, titles, categories and account names for one month, and never notes, tags, notification text or images. Exports and
 restores require a fresh app PIN check when a PIN is set. Files are saved to the
 location you choose. If you select cloud storage or share a file with another app or
 person, that recipient receives it under its own privacy practices. Android's
@@ -258,13 +281,15 @@ information that exists only on your device.
 ## 8. Retention and deletion
 
 - **Local financial records and settings:** remain until you remove them or
-  clear the app's storage. Deleting a transaction removes its ledger row, but
+  clear the app's storage. This includes tags, merchant rules, notification
+  templates and blocked sender names. Deleting a transaction removes its ledger row, but
   related capture logs, duplicate-detection fingerprints or local deletion
   records may remain separately.
 - **Capture logs and retained raw text:** have a seven-day retention window.
   Expired entries are removed during maintenance and when capture or log viewing
   resumes; Android scheduling or an inactive app can delay removal. You can
-  clear the log sooner. Disabling raw-text retention erases stored bodies.
+  clear the log sooner. Disabling raw-text retention erases stored bodies. Text
+  recognized as mentioning a one-time password, PIN or verification code is not stored.
 - **Duplicate-detection fingerprints:** contain no raw text and remain after
   clearing the log or deleting a transaction to prevent duplicate captures.
   Clear app storage or uninstall to remove the app's copies.
