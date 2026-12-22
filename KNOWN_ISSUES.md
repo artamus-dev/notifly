@@ -96,7 +96,7 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 - **Area:** sync
 - **Affects:** Self-hosted server sync (unreleased), transactions on accounts in other currencies
 - **Found:** 2026-11-07
-- **Tracking:** none
+- **Tracking:** #291
 
 **Symptoms:** Confirmed transactions in a currency other than PHP never reach the server.
 
@@ -113,7 +113,7 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 - **Area:** sync
 - **Affects:** Self-hosted server sync (unreleased), Settings > Self-hosted server
 - **Found:** 2026-11-07
-- **Tracking:** none
+- **Tracking:** #292
 
 **Symptoms:** The app does not find servers on the network. The person enters the HTTPS URL by hand.
 
@@ -128,7 +128,7 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 - **Area:** parser
 - **Affects:** Apps with several linked accounts, such as a wallet, savings and credit in one app
 - **Found:** 2026-10-20
-- **Tracking:** none
+- **Tracking:** #293
 
 **Symptoms:** An alert that has no last-four digits and no account name lands on the app's primary
 account, so a savings alert can show under the wallet. The row is still `NEEDS_REVIEW` and editable. The
