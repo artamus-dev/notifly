@@ -214,6 +214,10 @@ _Avoid_: Notification log
 **Verified backup**:
 A backup file Notifly read back and authenticated after saving it. Only a verified backup counts as the person's last backup.
 
+**Scheduled backup**:
+A verified backup Notifly saves by itself about once a week to a folder the person chose. The app calls it a weekly backup.
+_Avoid_: Auto backup, sync
+
 **Backup reminder**:
 A reminder that the person has gone 30 days without a verified backup.
 

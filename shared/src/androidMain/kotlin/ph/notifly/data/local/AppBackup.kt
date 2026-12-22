@@ -3,6 +3,7 @@ package ph.notifly.data.local
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.room.Room
 import androidx.room.useReaderConnection
 import androidx.sqlite.SQLiteConnection
@@ -41,6 +42,7 @@ object AppBackup {
     private const val MAX_ARCHIVE_BYTES = MAX_DATABASE_BYTES + MAX_PREFERENCES_BYTES + 2 * 1024 * 1024
     private const val STAGED_PREFIX = "restore-"
     private val stagedName = Regex("restore-\\d+\\.db(-wal|-shm|-journal)?")
+    private val snapshotName = Regex("backup-\\d+\\.db(-wal|-shm|-journal)?")
     private val discard = object : OutputStream() {
         override fun write(value: Int) {}
         override fun write(bytes: ByteArray, offset: Int, length: Int) {}
@@ -84,6 +86,12 @@ object AppBackup {
         BackupEncryption.decrypt(boundedBackupInput(raw, MAX_ARCHIVE_BYTES), password).use { it.copyCapped(discard, MAX_ARCHIVE_BYTES) }
     }
 
+    /** Writes [file] and reads it back: a provider can fail or truncate silently, so only a file that verifies counts. */
+    fun save(context: Context, preferences: String, file: Uri, password: CharArray) {
+        export(context, preferences, checkNotNull(context.contentResolver.openOutputStream(file, "wt")), password)
+        verify(checkNotNull(context.contentResolver.openInputStream(file)), password)
+    }
+
     suspend fun summary(database: AppDatabase): LedgerSummary = database.useReaderConnection { connection ->
         connection.usePrepared("SELECT (SELECT COUNT(*) FROM transactions), (SELECT COUNT(*) FROM accounts), " +
             "(SELECT MIN(createdAtMillis) FROM transactions), (SELECT MAX(createdAtMillis) FROM transactions)") { row ->
@@ -94,11 +102,12 @@ object AppBackup {
     }
 
     /**
-     * Deletes staged restore copies a killed process left behind. Call once at process start, before any
-     * restore can stage: a later call could delete a copy another open preview still owns.
+     * Deletes staged restore copies and export snapshots a killed process left behind. Call once at process
+     * start, before any restore can stage: a later call could delete a copy another open preview still owns.
      */
     fun clearAbandoned(context: Context) {
         context.getDatabasePath(DATABASE_NAME).parentFile?.listFiles { file -> stagedName.matches(file.name) }?.forEach { it.delete() }
+        context.cacheDir.listFiles { file -> snapshotName.matches(file.name) }?.forEach { it.delete() }
     }
 
     class Staged internal constructor(internal val database: File, val preferences: String, val summary: LedgerSummary,

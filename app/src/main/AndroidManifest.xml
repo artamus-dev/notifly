@@ -164,6 +164,10 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
         <service
+            android:name=".service.ScheduledBackupService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service
             android:name=".service.NotificationCaptureService"
             android:exported="false"
             android:label="@string/notification_service_label"

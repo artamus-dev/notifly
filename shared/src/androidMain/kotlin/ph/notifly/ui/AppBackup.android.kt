@@ -1,6 +1,9 @@
 package ph.notifly.ui
 
+import android.Manifest
+import android.app.NotificationManager
 import android.content.ComponentName
+import android.os.Build
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -16,7 +19,9 @@ import ph.notifly.data.local.AndroidServerSync
 import ph.notifly.data.local.AppBackup
 import ph.notifly.data.local.AppDatabase
 import ph.notifly.data.local.AppPreferences
+import ph.notifly.data.local.ScheduledBackupRunner
 import ph.notifly.domain.model.LedgerSummary
+import ph.notifly.domain.model.ScheduledBackupIssue
 import ph.notifly.domain.repository.ServerSync
 import kotlin.time.Clock
 
@@ -27,6 +32,9 @@ actual fun rememberAppBackup(onMessage: suspend (String) -> Unit): AppBackupFile
     val database = koinInject<AppDatabase>()
     val serverSync = koinInject<ServerSync>() as AndroidServerSync
     val preferences = koinInject<AppPreferences>()
+    val scheduler = koinInject<ScheduledBackupRunner>()
+    val schedule by preferences.scheduledBackup.collectAsState(null)
+    var scheduling by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val message by rememberUpdatedState(onMessage)
     var busy by remember { mutableStateOf(false) }
@@ -49,9 +57,7 @@ actual fun rememberAppBackup(onMessage: suspend (String) -> Unit): AppBackupFile
             val saved = try {
                 val prefs = preferences.backup()
                 withContext(Dispatchers.IO) {
-                    AppBackup.export(context, prefs, checkNotNull(context.contentResolver.openOutputStream(uri, "wt")), secret)
-                    // The provider can fail or truncate silently, so only a file that reads back counts.
-                    AppBackup.verify(checkNotNull(context.contentResolver.openInputStream(uri)), secret)
+                    AppBackup.save(context, prefs, uri, secret)
                 }
                 // The write can commit before a cancelled caller hears of it, so it must finish and be remembered.
                 withContext(NonCancellable) { preferences.setLastBackup(Clock.System.now()); recorded = true }
@@ -68,6 +74,25 @@ actual fun rememberAppBackup(onMessage: suspend (String) -> Unit): AppBackupFile
                 else "Couldn't save a verified backup. Don't rely on that file. Try again.")
         } }
     }
+    val alertsBlocked = "Android is blocking notifications, so check here to see whether a weekly backup failed."
+    val alertPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (!allowed) scope.launch { message(alertsBlocked) }
+    }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { folder ->
+        if (folder == null) { password.fill('\u0000'); busy = false }
+        if (folder != null) authorize { val secret = password.copyOf(); scope.launch {
+            val failed = try { scheduler.enable(folder, secret) }
+                finally { secret.fill('\u0000'); password.fill('\u0000'); busy = false }
+            val blocked = failed == null && !context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+            if (blocked && Build.VERSION.SDK_INT >= 33) alertPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            message(when (failed) {
+                null -> "Weekly backups are on. The first one is saved and checked."
+                ScheduledBackupIssue.FOLDER -> "Couldn't use that folder. Weekly backup settings were not changed. Try another folder."
+                else -> "Couldn't save a verified backup there. Weekly backup settings were not changed. Try again."
+            })
+            if (blocked && Build.VERSION.SDK_INT < 33) message(alertsBlocked)
+        } }
+    }
     suspend fun replace(chosen: AppBackup.Staged) {
         // The screen owns the staged copy until the replacement below takes it; every earlier exit discards it.
         var consumed = false
@@ -80,7 +105,8 @@ actual fun rememberAppBackup(onMessage: suspend (String) -> Unit): AppBackupFile
                 consumed = true
                 staged = null
                 // Once the live database is closed the app must restart, so finish even if the screen goes away.
-                withContext(NonCancellable + Dispatchers.IO) {
+                // Holding the lock until the process exits keeps a waiting weekly backup from starting and being cut short.
+                withContext(NonCancellable + Dispatchers.IO) { scheduler.exclusive {
                     var replaced = false
                     try {
                         replaced = runCatching { serverSync.restore(chosen) }.getOrDefault(false)
@@ -89,7 +115,7 @@ actual fun rememberAppBackup(onMessage: suspend (String) -> Unit): AppBackupFile
                             runCatching { preferences.restore(previous) }
                         }
                     } finally { AppBackup.restart(context, activity, failed = !replaced) }
-                }
+                } }
             }
         } finally { if (!consumed) { staged = null; AppBackup.discard(chosen) } }
         busy = false
@@ -138,8 +164,26 @@ actual fun rememberAppBackup(onMessage: suspend (String) -> Unit): AppBackupFile
             else restorer.launch(arrayOf("application/octet-stream", "application/zip"))
         } catch (_: Exception) { password.fill('\u0000'); busy = false; scope.launch { message("No file picker is available on this device.") } }
     })
+    if (scheduling) BackupPasswordDialog(exporting = true, scheduled = true, onDismiss = { scheduling = false }, onContinue = { secret, _ ->
+        scheduling = false
+        password.fill('\u0000'); password = secret; busy = true
+        try { folderPicker.launch(null) }
+        catch (_: Exception) { password.fill('\u0000'); busy = false; scope.launch { message("No folder picker is available on this device.") } }
+    })
     return AppBackupFiles(available = true, busy = busy,
         export = { passwordRequest = true },
         restore = { passwordRequest = false },
-        lastBackup = lastBackup, firstAdded = device?.firstAdded, preview = preview)
+        lastBackup = lastBackup, firstAdded = device?.firstAdded, preview = preview,
+        schedule = schedule, setUpSchedule = { scheduling = true },
+        stopSchedule = {
+            busy = true
+            scope.launch {
+                val stopped = try { scheduler.disable(); true }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { false }
+                    finally { busy = false }
+                message(if (stopped) "Weekly backups are off and the stored password is erased. Saved files stay in the folder."
+                    else "Couldn't turn off weekly backups. Try again.")
+            }
+        })
 }

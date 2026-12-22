@@ -26,6 +26,8 @@ import ph.notifly.domain.model.PaySchedule
 import ph.notifly.domain.model.withValidExceptions
 import ph.notifly.domain.model.TransactionType
 import ph.notifly.domain.model.NotificationSettings
+import ph.notifly.domain.model.ScheduledBackup
+import ph.notifly.domain.model.ScheduledBackupIssue
 import ph.notifly.domain.model.WeekendRule
 import ph.notifly.ui.theme.NotiflyPalette
 import ph.notifly.ui.theme.ThemeMode
@@ -360,6 +362,13 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     private val backupRemindersKey = booleanPreferencesKey("backup_reminders")
     private val backupReminderSentKey = booleanPreferencesKey("notification_backup_reminder_sent")
     private val lastBackupKey = longPreferencesKey("last_verified_backup_ms")
+    private val scheduledFolderKey = stringPreferencesKey("scheduled_backup_folder")
+    private val scheduledPasswordKey = stringPreferencesKey("scheduled_backup_password")
+    private val scheduledSavedKey = longPreferencesKey("scheduled_backup_saved_ms")
+    private val scheduledFilesKey = stringPreferencesKey("scheduled_backup_files")
+    private val scheduledIssueKey = stringPreferencesKey("scheduled_backup_issue")
+    private val scheduledPendingKey = stringPreferencesKey("scheduled_backup_pending")
+    private val scheduledAlertSentKey = booleanPreferencesKey("notification_scheduled_backup_sent")
     private val payScheduleKey = stringPreferencesKey("pay_schedule")
     private val payScheduleExceptionsKey = stringPreferencesKey("pay_schedule_exceptions")
     private val setupGuideDismissedKey = booleanPreferencesKey("setup_guide_dismissed")
@@ -434,6 +443,19 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     val backupReminderSent = data.map { it[backupReminderSentKey] ?: false }
     /** When this installation last saved a backup file it then read back. Not backed up, so a restore never changes it. */
     val lastBackup = data.map { prefs -> prefs[lastBackupKey]?.let(Instant::fromEpochMilliseconds) }.distinctUntilChanged()
+    /** Null while scheduled backups are off. Not backed up: the password opens only with this device's key. */
+    val scheduledBackup: Flow<ScheduledBackup?> = data.map { prefs ->
+        ScheduledBackup(
+            folder = prefs[scheduledFolderKey] ?: return@map null,
+            sealedPassword = prefs[scheduledPasswordKey].orEmpty(),
+            lastSavedAt = Instant.fromEpochMilliseconds(prefs[scheduledSavedKey] ?: 0),
+            files = prefs[scheduledFilesKey]?.lines()?.filter(String::isNotEmpty).orEmpty(),
+            issue = prefs[scheduledIssueKey]?.let { name -> ScheduledBackupIssue.entries.firstOrNull { it.name == name } },
+        )
+    }.distinctUntilChanged()
+    /** The file being written now, or the one a killed process left unfinished. */
+    val scheduledBackupPending = data.map { it[scheduledPendingKey] }
+    val scheduledBackupAlertSent = data.map { it[scheduledAlertSentKey] ?: false }
     /** Null until the user sets a pay schedule, or when the stored value cannot be read. */
     val paySchedule = data.map { prefs -> prefs[payScheduleKey]?.let { decodePaySchedule(it, prefs[payScheduleExceptionsKey]) } }
     // Setup guide progress is per device and deliberately left out of backups: a restored phone re-derives it from real state.
@@ -572,6 +594,39 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     }
     /** Call only after the saved file was read back; a new backup also re-arms the reminder. */
     suspend fun setLastBackup(at: Instant) { store.edit { it[lastBackupKey] = at.toEpochMilliseconds(); it[backupReminderSentKey] = false } }
+    suspend fun setScheduledBackupPending(file: String?) {
+        store.edit { if (file == null) it.remove(scheduledPendingKey) else it[scheduledPendingKey] = file }
+    }
+    /** Call only after [file] was read back. It also turns scheduled backups on, or moves them to a new [folder]. */
+    suspend fun saveScheduledBackup(folder: String, sealedPassword: String, file: String, at: Instant) {
+        store.edit {
+            val earlier = it[scheduledFilesKey]?.takeIf { _ -> it[scheduledFolderKey] == folder }
+            it[scheduledFolderKey] = folder
+            it[scheduledPasswordKey] = sealedPassword
+            it[scheduledSavedKey] = at.toEpochMilliseconds()
+            it[scheduledFilesKey] = listOfNotNull(file, earlier).joinToString("\n")
+            it.remove(scheduledIssueKey)
+            it.remove(scheduledPendingKey)
+            it.remove(scheduledAlertSentKey)
+            it[lastBackupKey] = at.toEpochMilliseconds()
+            it[backupReminderSentKey] = false
+        }
+    }
+    suspend fun retainScheduledBackupFiles(files: List<String>) { store.edit { it[scheduledFilesKey] = files.joinToString("\n") } }
+    suspend fun failScheduledBackup(issue: ScheduledBackupIssue) {
+        store.edit {
+            it.remove(scheduledPendingKey)
+            if (it[scheduledFolderKey] != null) it[scheduledIssueKey] = issue.name
+        }
+    }
+    suspend fun setScheduledBackupAlertSent(value: Boolean) { store.edit { it[scheduledAlertSentKey] = value } }
+    /** Turns scheduled backups off and erases the stored password with them. */
+    suspend fun clearScheduledBackup() {
+        store.edit { prefs ->
+            listOf(scheduledFolderKey, scheduledPasswordKey, scheduledSavedKey, scheduledFilesKey, scheduledIssueKey,
+                scheduledPendingKey, scheduledAlertSentKey).forEach { prefs.remove(it) }
+        }
+    }
     suspend fun setSetupGuideDismissed(value: Boolean) { store.edit { it[setupGuideDismissedKey] = value } }
     suspend fun setSetupStepSkipped(id: String, skipped: Boolean) { store.edit { it[setupGuideSkippedKey] = it[setupGuideSkippedKey].idSet().let { s -> if (skipped) s + id else s - id }.joinToString("|") } }
     suspend fun markSetupStepRead(id: String) { store.edit { it[setupGuideReadKey] = (it[setupGuideReadKey].idSet() + id).joinToString("|") } }

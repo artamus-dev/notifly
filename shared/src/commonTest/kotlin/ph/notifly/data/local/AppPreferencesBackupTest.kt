@@ -43,6 +43,22 @@ class AppPreferencesBackupTest {
         assertEquals(NotiflyPalette.Evergreen, prefs.palette.first())
     }
 
+    @Test fun scheduledBackupSetupStaysOnTheDeviceAndSurvivesARestore() = runTest {
+        val at = kotlin.time.Instant.fromEpochMilliseconds(1_700_000_000_000)
+        val prefs = AppPreferences(store())
+        prefs.saveScheduledBackup("[TEST] folder", "[TEST] sealed", "[TEST] file", at)
+        val before = prefs.scheduledBackup.first()
+        val backup = prefs.backup()
+        assertFalse("scheduled_backup" in backup)
+        prefs.restore(backup + "\nscheduled_backup_folder=${Base64.encode("elsewhere".encodeToByteArray())}")
+        assertNotNull(before)
+        assertEquals(before, prefs.scheduledBackup.first())
+
+        val other = AppPreferences(store())
+        other.restore(backup + "\nscheduled_backup_folder=${Base64.encode("elsewhere".encodeToByteArray())}")
+        assertNull(other.scheduledBackup.first())
+    }
+
     @Test fun lastBackupStaysOnTheDeviceWhileTheReminderChoiceTravels() = runTest {
         val at = kotlin.time.Instant.fromEpochMilliseconds(1_700_000_000_000)
         val source = AppPreferences(store())

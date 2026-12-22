@@ -22,6 +22,9 @@ import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.symbol_info
 import org.jetbrains.compose.resources.painterResource
 import ph.notifly.domain.model.LedgerSummary
+import ph.notifly.domain.model.ScheduledBackup
+import ph.notifly.domain.model.ScheduledBackupIssue
+import ph.notifly.domain.model.problem
 import ph.notifly.ui.theme.Space
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -32,7 +35,8 @@ data class RestorePreview(val backup: LedgerSummary, val device: LedgerSummary, 
 
 data class AppBackupFiles(val available: Boolean, val busy: Boolean = false,
     val export: () -> Unit = {}, val restore: () -> Unit = {},
-    val lastBackup: Instant? = null, val firstAdded: Instant? = null, val preview: RestorePreview? = null)
+    val lastBackup: Instant? = null, val firstAdded: Instant? = null, val preview: RestorePreview? = null,
+    val schedule: ScheduledBackup? = null, val setUpSchedule: () -> Unit = {}, val stopSchedule: () -> Unit = {})
 
 @Composable
 expect fun rememberAppBackup(onMessage: suspend (String) -> Unit): AppBackupFiles
@@ -56,6 +60,15 @@ fun backupStatus(lastBackup: Instant?, firstAdded: Instant?, now: Instant): Back
         else -> "Last backup $days days ago"
     }
     return BackupStatus(text, days >= BACKUP_STALE_DAYS)
+}
+
+internal fun scheduledBackupText(schedule: ScheduledBackup?, now: Instant): String = when (schedule?.problem(now)) {
+    null -> if (schedule == null) "Save an encrypted file to a folder you choose, every week"
+        else "Saves to your folder about once a week and keeps the newest 3"
+    ScheduledBackupIssue.FOLDER -> "Last weekly backup failed. Reconnect the folder, or choose it again below."
+    ScheduledBackupIssue.PASSWORD -> "Last weekly backup failed. The stored password can't be read. Set it again below."
+    ScheduledBackupIssue.SAVE -> "Last weekly backup failed. Notifly tries again daily. Check that the folder has free space."
+    ScheduledBackupIssue.LATE -> "Weekly backup is late. Android hasn't run it. Charge the phone and allow Notifly to run in the background."
 }
 
 @Composable
@@ -82,6 +95,19 @@ internal fun AppBackupControls(
         onClick = if (enabled) files.export else null,
         // The words carry the state; the icon keeps it from being color-only.
         trailingContent = if (stale) { { Icon(painterResource(Res.drawable.symbol_info), null, tint = MaterialTheme.colorScheme.error) } } else null)
+    val failing = unavailable == null && files.schedule?.problem(now) != null
+    SettingsRow("Weekly backup", unavailable ?: scheduledBackupText(files.schedule, now),
+        subtitleColor = if (failing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        checked = files.schedule != null,
+        onCheckedChange = if (enabled) { on -> if (on) files.setUpSchedule() else files.stopSchedule() } else null,
+        trailingContent = if (failing) { {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+                Icon(painterResource(Res.drawable.symbol_info), null, tint = MaterialTheme.colorScheme.error)
+                Switch(checked = true, onCheckedChange = null)
+            }
+        } } else null)
+    if (files.schedule != null) SettingsRow("Change backup folder or password", unavailable,
+        onClick = if (enabled) files.setUpSchedule else null)
     SettingsRow("Restore from backup", unavailable ?: "Check a backup file, or replace everything in Notifly with it",
         onClick = if (enabled) files.restore else null)
     if (files.busy) Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {

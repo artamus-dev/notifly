@@ -18,6 +18,8 @@ import ph.notifly.ui.theme.NotiflyTheme
 import ph.notifly.ui.theme.ThemeMode
 import androidx.compose.ui.unit.dp
 import ph.notifly.domain.model.LedgerSummary
+import ph.notifly.domain.model.ScheduledBackup
+import ph.notifly.domain.model.ScheduledBackupIssue
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
@@ -74,6 +76,28 @@ class AppBackupControlsTest {
             screenshot.compress(Bitmap.CompressFormat.PNG, 100, it)
         }
         screenshot.recycle()
+    }
+
+    @Test fun weeklyBackupRowTurnsOnOffAndNamesAFailure() {
+        val now = Instant.parse("2026-11-17T04:00:00Z")
+        var setups = 0
+        var stops = 0
+        val saved = ScheduledBackup("[TEST] folder", "[TEST] sealed", now - 2.days)
+        var files by mutableStateOf(AppBackupFiles(true, setUpSchedule = { setups++ }, stopSchedule = { stops++ }))
+        var theme by mutableStateOf(ThemeMode.LIGHT)
+        compose.setContent { NotiflyTheme(themeMode = theme) { Surface { Column { AppBackupControls(false, {}, files, now) } } } }
+        compose.onNodeWithText("Change backup folder or password").assertDoesNotExist()
+        compose.onNodeWithText("Weekly backup").assertIsOff().performClick()
+        compose.runOnIdle { assertEquals(1, setups); files = files.copy(lastBackup = now - 2.days, schedule = saved) }
+        capture(compose.onRoot(), "weekly-backup-on.png")
+        compose.onNodeWithText("Change backup folder or password").performClick()
+        compose.runOnIdle { assertEquals(2, setups); files = files.copy(schedule = saved.copy(issue = ScheduledBackupIssue.FOLDER)) }
+        compose.onNodeWithText("Last weekly backup failed. Reconnect the folder, or choose it again below.").assertIsDisplayed()
+        capture(compose.onRoot(), "weekly-backup-failed.png")
+        compose.runOnIdle { theme = ThemeMode.DARK }
+        capture(compose.onRoot(), "weekly-backup-failed-dark.png")
+        compose.onNodeWithText("Weekly backup").assertIsOn().performClick()
+        compose.runOnIdle { assertEquals(1, stops) }
     }
 
     @Test fun rowShowsBackupAgeAndPreviewDecidesTheRestore() {

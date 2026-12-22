@@ -47,7 +47,12 @@ that enforces it. Each line gives the control, where it lives, and why it exists
 - Export copies the database into a separately encrypted SQLCipher snapshot, blanks
   `raw_captures.body` and `extras`, removes local notification templates, and vacuums it. The portable file has a versioned, ordered,
   chunk-authenticated AES-256-GCM envelope with a required final tag and a PBKDF2-SHA256
-  password key (600,000 rounds). Passwords are separate from the app PIN and never saved.
+  password key (600,000 rounds). Passwords are separate from the app PIN. A manual backup's password is never saved.
+- Scheduled backups (`ScheduledBackupRunner`, off by default) are the one exception: the backup password is stored,
+  sealed by `StorageEncryption` under its own purpose, in device-local preferences outside the `backup*` lists.
+  Turning them off erases it in the same edit. The device key never affects the file, which restores with the password
+  alone. A run counts only after `AppBackup.verify`, and only files this installation recorded creating are ever pruned.
+  Setup needs the PIN check. See [the decision](../adr/0019-scheduled-backups-keep-a-wrapped-password.md).
 - New backups contain no plaintext database temporary file. Explicit legacy ZIP restore must
   temporarily stage the supplied plaintext SQLite file in app-private cache; it deletes that
   file on success or failure and reencrypts the restored database with the destination device key.
