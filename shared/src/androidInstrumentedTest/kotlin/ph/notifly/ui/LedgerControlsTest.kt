@@ -151,8 +151,8 @@ class LedgerControlsTest {
         compose.onNodeWithText("1 transaction · 1 bill attached.").assertIsDisplayed()
         compose.onNodeWithText("Records will be moved to the selected category.", substring = true).assertExists()
         compose.onNodeWithText("Move and delete").assertExists()
-        compose.onNodeWithText(destination.name).performClick()
-        compose.onNodeWithText("Move and delete").performClick()
+        compose.onNodeWithText(destination.name).performScrollTo().performClick()
+        compose.onNodeWithText("Move and delete").performScrollTo().performClick()
         compose.waitUntil { runBlocking { ledger.observeCategories().first().none { it.id == sourceId } } }
         Assert.assertEquals(destination.id, runBlocking { transactions.byId(transactionId)!!.categoryId })
         Assert.assertEquals(destination.name, runBlocking { bills.observeBills().first().single { it.name == "[TEST] Dining bill" }.category })
