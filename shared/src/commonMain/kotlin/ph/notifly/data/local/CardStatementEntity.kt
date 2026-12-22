@@ -100,7 +100,7 @@ interface CardStatementDao {
     @androidx.room.Transaction
     suspend fun recordDraft(draft: StatementDraft) {
         if (accountType(draft.cardAccountId) != "CARD") return
-        if (forCard(draft.cardAccountId).map { it.toDomain() }.any { draft.names(it.closingOn, it.dueOn) }) return
+        if (forCard(draft.cardAccountId).any { draft.isFor(it.toDomain()) }) return
         val waiting = draftsForCard(draft.cardAccountId).map { it.toDomain() }.firstOrNull { it.repeats(draft) }
         upsertDraft((waiting?.filledFrom(draft) ?: draft.copy(id = 0)).toEntity())
     }

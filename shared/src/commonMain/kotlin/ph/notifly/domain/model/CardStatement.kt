@@ -32,15 +32,29 @@ data class StatementDraft(
     val noticedOn: LocalDate,
     val sourceApp: String,
 ) {
-    /** Whether a notice's dates name the statement closing or due on these days. */
-    fun names(closing: LocalDate?, due: LocalDate?): Boolean =
+    private val undated get() = closingOn == null && dueOn == null
+
+    private fun sharesDate(closing: LocalDate?, due: LocalDate?): Boolean =
         (dueOn != null && dueOn == due) || (closingOn != null && closingOn == closing)
 
-    /** Whether [other] is a repeat of this notice: a shared date, or the same figures again within one billing cycle. */
+    /** At least one figure agrees and none differs; a figure either side left out decides nothing. */
+    private fun agrees(balance: Long?, minimum: Long?): Boolean {
+        val stated = listOf(closingBalanceMinor to balance, minimumDueMinor to minimum).filter { (a, b) -> a != null && b != null }
+        return stated.isNotEmpty() && stated.all { (a, b) -> a == b }
+    }
+
+    /**
+     * Whether [other] is a repeat of this notice: a shared date or, when either gives no dates, the same figures
+     * within one billing cycle.
+     */
     fun repeats(other: StatementDraft): Boolean = cardAccountId == other.cardAccountId &&
-        (names(other.closingOn, other.dueOn) || (closingOn == other.closingOn && dueOn == other.dueOn &&
-            closingBalanceMinor == other.closingBalanceMinor && minimumDueMinor == other.minimumDueMinor &&
-            noticedOn.daysUntil(other.noticedOn) in -27..27))
+        (sharesDate(other.closingOn, other.dueOn) || ((undated || other.undated) &&
+            agrees(other.closingBalanceMinor, other.minimumDueMinor) && noticedOn.daysUntil(other.noticedOn) in -27..27))
+
+    /** Whether this notice is about the already saved [statement], by the same rule as [repeats]. */
+    fun isFor(statement: CardStatement): Boolean = cardAccountId == statement.cardAccountId &&
+        (sharesDate(statement.closingOn, statement.dueOn) || (undated &&
+            agrees(statement.closingBalanceMinor, statement.minimumDueMinor) && statement.closingOn.daysUntil(noticedOn) in 0..27))
 
     /** Keeps this draft's figures and takes only the missing ones from [other]. */
     fun filledFrom(other: StatementDraft): StatementDraft = copy(closingOn = closingOn ?: other.closingOn,

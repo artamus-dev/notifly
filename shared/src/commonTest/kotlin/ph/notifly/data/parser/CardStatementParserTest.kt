@@ -37,6 +37,28 @@ class CardStatementParserTest {
         assertNull(parse("Card statement ready. Remaining amount due PHP 300.00. Overdue amount due PHP 50.00."))
     }
 
+    @Test fun aMinimumIsNeverReadAsTheTotal() {
+        listOf("Minimum payment amount due", "Minimum monthly amount due", "Minimum required amount due", "Min. amt. due", "Minimum payment").forEach {
+            val notice = assertNotNull(parse("Card statement ready. $it: PHP 500.00."), it)
+            assertNull(notice.closingBalanceMinor, it)
+            assertEquals(50_000L, notice.minimumDueMinor, it)
+        }
+        listOf("Minimum late fee amount due", "Past monthly amount due", "Installment amount due").forEach {
+            assertNull(parse("Card statement ready. $it: PHP 500.00."), it)
+        }
+    }
+
+    @Test fun joinedLabelsKeepTheirOwnAmountsButNeverShareOne() {
+        listOf("Total amount due is PHP 5,000.00 and minimum amount due is PHP 500.00.",
+            "The minimum amount due is PHP 500.00 and the total amount due is PHP 5,000.00.").forEach {
+            val notice = assertNotNull(parse("Card statement ready. $it"), it)
+            assertEquals(500_000L, notice.closingBalanceMinor, it)
+            assertEquals(50_000L, notice.minimumDueMinor, it)
+        }
+        listOf("The total and the minimum amount due: PHP 5,000.00 and PHP 500.00.", "Total amount due, minimum amount due: PHP 5,000.00, PHP 500.00.",
+            "Minimum amount due / Total amount due: PHP 500.00 / PHP 5,000.00.").forEach { assertNull(parse("Card statement ready. $it"), it) }
+    }
+
     @Test fun conflictingForeignAndCreditAmountsStayMissing() {
         assertNull(parse("Card statement. Total amount due PHP 5,000.00. Total amount due PHP 6,000.00."))
         assertNull(parse("Card statement. Total amount due USD 50.00."))

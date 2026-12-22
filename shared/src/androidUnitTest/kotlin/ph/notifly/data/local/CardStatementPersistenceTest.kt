@@ -166,7 +166,24 @@ class CardStatementPersistenceTest {
             dao.save(statement(card), today)
             dao.recordDraft(draft(card))
             dao.recordDraft(draft(card, dueOn = null).copy(closingOn = LocalDate(2030, 11, 5)))
+            // A reminder without dates is the saved statement again when its figures agree within the cycle.
+            dao.recordDraft(draft(card, dueOn = null))
             assertTrue(dao.drafts().isEmpty())
+            dao.recordDraft(draft(card, dueOn = null, balance = 1))
+            dao.recordDraft(draft(card, dueOn = null, noticedOn = LocalDate(2030, 12, 6)))
+            assertEquals(2, dao.drafts().size)
+        }
+    }
+
+    @Test fun anUndatedReminderJoinsTheDatedDraftWithItsFigures() = runTest {
+        withDb { db ->
+            val dao = db.cardStatementDao()
+            val card = db.card("[TEST] Card")
+            dao.recordDraft(draft(card))
+            dao.recordDraft(draft(card, dueOn = null, minimum = 25_000, noticedOn = LocalDate(2030, 11, 20)))
+            assertEquals(25_000L, dao.drafts().single().minimumDueMinor)
+            dao.recordDraft(draft(card, dueOn = null, minimum = 30_000, noticedOn = LocalDate(2030, 11, 21)))
+            assertEquals(2, dao.drafts().size)
         }
     }
 

@@ -18,12 +18,12 @@ class CardStatementParser(private val amounts: NotificationParser = Notification
         """(?i)\bpayment\b[^\n]{0,60}\b(?:received|posted|successful|processed|credited)\b|\breceived\b[^\n]{0,30}\bpayment\b|""" +
             """\bthank you for\b[^\n]{0,20}\bpayment\b|\b(?:you|fully|was|been)\s+paid\b""",
     )
-    private val minimumLabel = Regex("""(?i)\bmin(?:imum|\.)?\s+(?:(?:(?:amount|amt\.?|payment)\s+)?due|payment)\b""")
+    private val minimumLabel = Regex("""(?i)\bmin(?:imum|\.)?\s+(?:(?:required|monthly|total|amount|amt\.?|balance|payment)\s+){0,3}(?:due|payment(?:\s+amount)?)\b""")
     private val totalLabel = Regex("""(?i)\b(?:total\s+(?:(?:amount|amt\.?|balance|payment)\s+)?due|statement\s+balance|closing\s+balance|(?:amount|amt\.?)\s+due)\b""")
-    /** "Minimum amount due" is not the total, and neither is what an older statement or a partial payment left. */
-    private val otherAmount = Regex("""(?i)\b(?:min(?:imum|\.)?|past|previous|overdue|remaining)\s*$""")
-    /** "Total and minimum amount due: A and B" pairs two amounts with one label, so neither can be told apart. */
-    private val sharedLabel = Regex("""(?i)(?:\band|\bor|&|/)\s*$""")
+    /** "Minimum monthly amount due" is not the total, and neither is an installment or what an older statement or a partial payment left. */
+    private val otherAmount = Regex("""(?i)\b(?:min(?:imum|\.)?|past|previous|overdue|remaining|unpaid|installment|monthly)(?:\s+[a-z]+){0,2}\s*$""")
+    /** "Total and minimum amount due: A and B" pairs two amounts with one label, so neither can be told apart. A joiner after an amount shares nothing. */
+    private val sharedLabel = Regex("""(?i)\b(?:total|min(?:imum|\.)?|amount|amt\.?|balance|payment|due)\s*(?:\band\b|\bor\b|[,&/|+])\s*(?:(?:the|your)\s+)?$""")
     private val afterLabel = Regex("""(?i)[\s:=–—-]*(?:(?:is|of|ay|na)\b[\s:]*)?""")
     private val credit = Regex("""(?i)^\s*CR\b""")
     private val dueLabel = Regex("""(?i)(?:\bdue(?:\s+date)?|\bon or before|\bbago|\bhuling araw|\bpay(?:ment)?\s+by)\W*(?:(?:on|by|is|ay|sa|ng)\W+)?$""")
