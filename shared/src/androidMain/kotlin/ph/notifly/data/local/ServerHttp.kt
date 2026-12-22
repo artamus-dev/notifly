@@ -68,7 +68,7 @@ internal class ServerHttp(
         send(baseUrl, path, PinnedTrustManager(pin), token, body, network)
 
     private fun send(baseUrl: String, path: String, trustManager: X509TrustManager, token: String?, body: JSONObject?, network: Network? = null): JSONObject {
-        require(path in allowedPaths) { "Unsupported server path" }
+        require(path in allowedPaths || feedPage.matches(path)) { "Unsupported server path" }
         val url = URL(normalizeUrl(baseUrl) + path)
         val connection = openConnection(url, network)
         try {
@@ -87,7 +87,7 @@ internal class ServerHttp(
                 connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             }
             val status = connection.responseCode
-            if (status !in 200..299 || (path == "/api/v1/sync/changes" && status != 200)) throw ServerHttpException(status)
+            if (status !in 200..299 || (path in uploads && status != 200)) throw ServerHttpException(status)
             val bytes = connection.inputStream.use { input ->
                 val out = java.io.ByteArrayOutputStream()
                 val buffer = ByteArray(8192)
@@ -107,7 +107,9 @@ internal class ServerHttp(
 
     private companion object {
         const val MAX_RESPONSE = 1024 * 1024
-        val allowedPaths = setOf("/api/discovery", "/api/v1/devices", "/api/v1/devices/me", "/api/v1/sync/changes")
+        val allowedPaths = setOf("/api/discovery", "/api/v1/devices", "/api/v1/devices/me", "/api/v1/sync/changes", TwoWayProtocol.CHANGES)
+        val uploads = setOf("/api/v1/sync/changes", TwoWayProtocol.CHANGES)
+        val feedPage = Regex("/api/v3/sync/changes\\?after=\\d{1,16}&limit=\\d{1,3}")
     }
 }
 

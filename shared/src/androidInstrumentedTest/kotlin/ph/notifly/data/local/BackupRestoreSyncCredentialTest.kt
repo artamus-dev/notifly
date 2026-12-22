@@ -95,6 +95,30 @@ class BackupRestoreSyncCredentialTest {
         } finally { restored.close() }
     }
 
+    @Test fun twoWayRestoreComparesAgainAndQueuesOnlyWhatTheServerMayLack(): Unit = runBlocking(Dispatchers.IO) {
+        pair()
+        val live = EncryptedDatabase.open(context)
+        live.ledgerDao().saveAccount(Account(1, "[TEST] Wallet", AccountType.WALLET))
+        val agreed = live.insert()
+        val unsent = live.insert()
+        val dao = live.transactionDao()
+        dao.acknowledge(dao.pendingChanges().single { it.transactionId == agreed }.id)
+        live.syncDao().insert(SyncRecordEntity(syncId = "00000000-0000-4000-8000-000000000001", transactionId = agreed, baseRevision = 7))
+        live.syncDao().saveState(SyncStateEntity(serverId = "synthetic-server", cursor = 9, comparing = false, compared = true))
+        val snapshot = backup()
+        live.insert()
+        val highChange = dao.pendingChanges().maxOf { it.id }
+        assertTrue(AndroidServerSync(context, live).restore(stage(snapshot)))
+        val restored = EncryptedDatabase.open(context)
+        try {
+            assertEquals(SyncStateEntity(serverId = "synthetic-server", ownChangeFloor = highChange), restored.syncDao().savedState())
+            assertEquals(7L, restored.syncDao().byTransaction(agreed)!!.baseRevision)
+            val pending = restored.transactionDao().pendingChanges().single()
+            assertEquals(unsent, pending.transactionId)
+            assertTrue(pending.id > highChange)
+        } finally { restored.close() }
+    }
+
     @Test fun unverifiedRestorePausesAcrossRestartAndVerifiedRestoreCanResume(): Unit = runBlocking(Dispatchers.IO) {
         val live = EncryptedDatabase.open(context)
         live.ledgerDao().saveAccount(Account(1, "[TEST] Wallet", AccountType.WALLET))

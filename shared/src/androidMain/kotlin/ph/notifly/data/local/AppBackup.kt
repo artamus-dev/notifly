@@ -212,7 +212,17 @@ object AppBackup {
                         while (query.step()) add(query.getLong(0))
                     }
                 } else emptyList()
+                val pendingEdits = if (resume) connection.prepare(
+                    "SELECT transactionId FROM pending_changes WHERE operation = 'UPSERT' ORDER BY id",
+                ).use { query -> buildList { while (query.step()) add(query.getLong(0)) } } else emptyList()
                 connection.execSQL("DELETE FROM pending_changes") // mobsf-ignore: android_kotlin_sql_raw_query
+                // The restored ledger may lack anything this device uploaded since the backup, so read the server's
+                // ledger again from the start and wait for approval before uploading.
+                connection.execSQL("INSERT OR IGNORE INTO sync_state(id) VALUES (1)") // mobsf-ignore: android_kotlin_sql_raw_query
+                connection.prepare("UPDATE sync_state SET cursor = 0, comparing = 1, compared = 0, ownChangeFloor = ?").use {
+                    it.bindLong(1, sequence(connection, "pending_changes"))
+                    it.step()
+                }
                 if (resume) {
                     pendingDeletes.forEach { transactionId ->
                         connection.prepare("INSERT INTO pending_changes(transactionId, operation) VALUES (?, 'DELETE')").use {
@@ -220,8 +230,17 @@ object AppBackup {
                             it.step()
                         }
                     }
+                    pendingEdits.forEach { transactionId ->
+                        connection.prepare("INSERT INTO pending_changes(transactionId, operation) VALUES (?, 'UPSERT')").use {
+                            it.bindLong(1, transactionId)
+                            it.step()
+                        }
+                    }
+                    // A row with an agreed revision was unchanged at the backup; queueing it would look like an edit.
                     connection.execSQL("INSERT INTO pending_changes(transactionId, operation) " +
-                        "SELECT id, 'UPSERT' FROM transactions WHERE status = 'CONFIRMED' AND currency = 'PHP'") // mobsf-ignore: android_kotlin_sql_raw_query
+                        "SELECT id, 'UPSERT' FROM transactions WHERE status = 'CONFIRMED' AND currency = 'PHP' " +
+                        "AND id NOT IN (SELECT transactionId FROM pending_changes) " +
+                        "AND id NOT IN (SELECT transactionId FROM sync_records WHERE transactionId IS NOT NULL AND baseRevision > 0)") // mobsf-ignore: android_kotlin_sql_raw_query
                 }
                 connection.execSQL("COMMIT") // mobsf-ignore: android_kotlin_sql_raw_query
             } catch (error: Throwable) {

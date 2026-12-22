@@ -20,11 +20,15 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import javax.net.ssl.SSLException
 import org.json.JSONObject
+import ph.notifly.data.repository.TransactionRepositoryImpl
+import ph.notifly.domain.model.MAX_SYNC_INTEGER
+import ph.notifly.domain.model.syncTextLength
 import ph.notifly.domain.model.toSyncTransaction
 import ph.notifly.domain.repository.ServerIdentity
 import ph.notifly.domain.repository.RejectedSyncTransaction
 import ph.notifly.domain.repository.ServerSync
 import ph.notifly.domain.repository.ServerSyncState
+import ph.notifly.domain.repository.SyncMode
 
 /**
  * Delivers the existing durable queue; credentials never enter backups or telemetry.
@@ -39,6 +43,7 @@ class AndroidServerSync internal constructor(
     constructor(context: Context, database: AppDatabase) : this(context, database, ServerHttp())
 
     private val dao = database.transactionDao()
+    private val ledger = SyncLedger(database, TransactionRepositoryImpl(dao, bills = database.billDao(), database = database))
     private val encryption = StorageEncryption(context)
     private val file = AtomicFile(File(context.noBackupFilesDir, CREDENTIAL_FILE))
     private val mutex = Mutex()
@@ -76,7 +81,8 @@ class AndroidServerSync internal constructor(
                 val paused = saved.optBoolean("restorePaused")
                 mutableState.value = ServerSyncState(true, http.normalizeUrl(saved.getString("url")), saved.getString("name"),
                     if (paused) "Uploads are paused. Restore a backup verified for this pairing to resume." else "Paired · ready to sync",
-                    serverName = identity.name, fingerprint = identity.displayFingerprint, restorePaused = paused)
+                    serverName = identity.name, fingerprint = identity.displayFingerprint, restorePaused = paused,
+                    mode = if (saved.optBoolean(TWO_WAY)) SyncMode.TWO_WAY else SyncMode.UNKNOWN)
             }
         } catch (_: Exception) {
             credential = null
@@ -132,13 +138,15 @@ class AndroidServerSync internal constructor(
             .put("pin", server.fingerprint).put("serverId", server.serverId).put("serverName", server.name)
         // Queue a full first upload without discarding tombstones for deleted rows.
         transaction {
+            ledger.beginPairing(server.serverId)
             dao.all().filter { it.status == "CONFIRMED" && it.currency == "PHP" }.forEach {
                 dao.enqueue(PendingChangeEntity(transactionId = it.id, operation = "UPSERT"))
             }
         }
         saveCredential(saved)
         mutableState.update { it.copy(paired = true, serverUrl = url, deviceName = name, serverName = server.name,
-            fingerprint = server.displayFingerprint, message = "Paired. Approve this device on a managed server, then sync.") }
+            fingerprint = server.displayFingerprint, message = "Paired. Approve this device on a managed server, then sync.",
+            mode = SyncMode.UNKNOWN) }
         if (started) ServerSyncJob.keepScheduled(context)
         }
     }
@@ -161,9 +169,18 @@ class AndroidServerSync internal constructor(
         val url = saved.getString("url")
         val token = saved.getString("token")
         val pin = saved.getString("pin")
-        // Also checks revocation when the queue is empty.
-        if (!background || dao.pendingChanges().isNotEmpty()) http.request(url, "/api/v1/devices/me", pin, token, network = network)
-        else return@operation
+        // Checks revocation and the sync mode; an empty queue still has to receive other devices' changes.
+        val mode = when (http.request(url, "/api/v1/devices/me", pin, token, network = network).optString("syncMode")) {
+            "TWO_WAY" -> SyncMode.TWO_WAY
+            "WAITING" -> SyncMode.WAITING_FOR_APPROVAL
+            else -> SyncMode.UPLOAD_ONLY
+        }
+        mutableState.update { it.copy(mode = mode) }
+        if (mode == SyncMode.TWO_WAY) return@operation twoWay(saved, network)
+        require(!saved.optBoolean(TWO_WAY) || mode == SyncMode.WAITING_FOR_APPROVAL) {
+            "This server no longer offers two-way sync, so nothing was sent. Disconnect and pair again to continue."
+        }
+        require(mode != SyncMode.WAITING_FOR_APPROVAL) { "Waiting for approval. Approve this device in the server dashboard, then sync." }
         var delivered = 0
         val skipped = mutableSetOf<Long>()
         while (true) {
@@ -217,8 +234,43 @@ class AndroidServerSync internal constructor(
         return retry
     }
 
+    /** Receives first, so an upload is always based on what the server holds now. */
+    private suspend fun twoWay(saved: JSONObject, network: Network?) {
+        // The server refuses the upload-only protocol from the first request on.
+        if (!saved.optBoolean(TWO_WAY)) saveCredential(JSONObject(saved.toString()).put(TWO_WAY, true))
+        val url = saved.getString("url")
+        val token = saved.getString("token")
+        val pin = saved.getString("pin")
+        do {
+            currentCoroutineContext().ensureActive()
+            val after = ledger.cursor()
+            val page = TwoWayProtocol.page(http.request(url, TwoWayProtocol.pagePath(after), pin, token, network = network))
+            require(page.nextAfter == null || page.nextAfter == page.rows.lastOrNull()?.revision) {
+                "The server sent changes this app cannot read. Nothing was changed." }
+            ledger.receive(after, page.rows, page.headRevision, last = page.nextAfter == null)
+        } while (page.nextAfter != null)
+        var delivered = 0
+        val skipped = mutableSetOf<Long>()
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val batch = ledger.outgoing(TwoWayProtocol.PAGE) { change, row -> (rejection(change, row) != null).also { if (it) skipped += change.id } }
+            if (batch.isEmpty()) break
+            val results = TwoWayProtocol.results(http.request(url, TwoWayProtocol.CHANGES, pin, token, TwoWayProtocol.request(batch), network), batch)
+            ledger.delivered(results)
+            delivered += results.count { it.second is OutgoingResult.Applied }
+        }
+        val approval = ledger.awaitsApproval()
+        mutableState.update { it.copy(certificateChanged = false, message = when {
+            approval -> "Compared with the server. Check the first sync before anything is uploaded."
+            skipped.isNotEmpty() -> "Synced $delivered changes; ${skipped.size} transaction(s) exceed server limits and stay queued"
+            delivered == 0 -> "Connected · up to date"
+            else -> "Synced $delivered changes to the server"
+        }) }
+    }
+
     override suspend fun disconnect() {
         operation {
+            ledger.endPairing()
             forgetCredential(context)
             credential = null
             if (started) ServerSyncJob.cancel(context)
@@ -269,8 +321,9 @@ class AndroidServerSync internal constructor(
                 onFailure(error)
                 mutableState.update { it.copy(message = when (error.status) {
                     401 -> "Device access was revoked. Disconnect and pair again."
-                    403 -> "Server refused access. Check the pairing code or device approval; only the primary device can upload."
+                    403 -> "Server refused access. Check the pairing code or device approval. Without an administrator, only the primary device can upload."
                     400 -> "Server rejected these changes. Pending changes were kept."
+                    409 -> "The server refused an out-of-date upload. Pending changes were kept."
                     429 -> "Too many requests. Wait a minute and try again."
                     else -> "Server unavailable. Pending changes were kept."
                 }) }
@@ -308,12 +361,12 @@ class AndroidServerSync internal constructor(
 
     private fun rejection(change: PendingChangeEntity, row: TransactionEntity?): RejectedSyncTransaction? {
         val reason = when {
-            change.id !in 1..MAX_SAFE || change.transactionId !in 1..MAX_SAFE -> "The change or transaction ID exceeds the server limit."
+            change.id !in 1..MAX_SYNC_INTEGER || change.transactionId !in 1..MAX_SYNC_INTEGER -> "The change or transaction ID exceeds the server limit."
             change.operation != "DELETE" && change.operation != "UPSERT" -> "The server cannot accept this change."
             change.operation == "DELETE" || row == null || row.status != "CONFIRMED" || row.currency != "PHP" -> return null
-            serverTextLength(row.title) !in 1..1000 -> "The server requires a title of 1–1,000 characters."
-            serverTextLength(row.category) !in 1..200 -> "The server requires a category of 1–200 characters."
-            row.amountMinor !in 1..MAX_SAFE || row.feeMinor !in 0..MAX_SAFE || row.amountMinor > MAX_SAFE - row.feeMinor ->
+            syncTextLength(row.title) !in 1..1000 -> "The server requires a title of 1–1,000 characters."
+            syncTextLength(row.category) !in 1..200 -> "The server requires a category of 1–200 characters."
+            row.amountMinor !in 1..MAX_SYNC_INTEGER || row.feeMinor !in 0..MAX_SYNC_INTEGER || row.amountMinor > MAX_SYNC_INTEGER - row.feeMinor ->
                 "The amount, including any fee, is outside the server's exact range."
             row.occurredAtMillis !in 0..8_640_000_000_000_000L -> "The date is outside the server's supported range."
             runCatching { row.toDomain().toSyncTransaction() }.isFailure -> "The server cannot accept these transaction details."
@@ -322,17 +375,8 @@ class AndroidServerSync internal constructor(
         return RejectedSyncTransaction(change.transactionId, row?.title, reason)
     }
 
-    // The server trims with JavaScript String.trim and counts with validator.js MaxLength.
-    private fun serverTextLength(text: String): Int {
-        val trimmed = text.trim { char ->
-            char in '\u0009'..'\u000D' || char in '\u2000'..'\u200A' ||
-                char in " \u00A0\u1680\u2028\u2029\u202F\u205F\u3000\uFEFF"
-        }
-        return Character.codePointCount(trimmed, 0, trimmed.length) - presentationSequences.findAll(trimmed).count()
-    }
-
     private fun safe(value: Long, positive: Boolean = false) {
-        require(value in (if (positive) 1L else 0L)..MAX_SAFE) { "A transaction exceeds the server's exact integer limit. Pending changes were kept." }
+        require(value in (if (positive) 1L else 0L)..MAX_SYNC_INTEGER) { "A transaction exceeds the server's exact integer limit. Pending changes were kept." }
     }
 
     private fun exactId(json: JSONObject, key: String): Long {
@@ -342,10 +386,9 @@ class AndroidServerSync internal constructor(
     }
 
     companion object {
-        private const val MAX_SAFE = 9_007_199_254_740_991L
+        private const val TWO_WAY = "twoWay"
         private const val CREDENTIAL_FILE = "server-connection.v2"
         private const val LEGACY_CREDENTIAL_FILE = "server-connection.v1"
-        private val presentationSequences = Regex("[^\uFE0E\uFE0F][\uFE0E\uFE0F]")
         private val credentialLock = Any()
 
         private fun readCredential(context: Context): JSONObject = synchronized(credentialLock) {
