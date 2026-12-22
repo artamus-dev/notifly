@@ -6,7 +6,7 @@ on:
     branches:
       - master
     # Include everything, subtract what cannot affect the Android build, then add ci.yml back (order matters).
-    paths:
+    paths: &android-paths
       - '**'
       - '!**.md'
       - '!docs/**'
@@ -32,18 +32,9 @@ on:
     branches:
       - master
     # Release Metadata commits only CHANGELOG.md and VERSION after the release already shipped.
-    paths:
-      - '**'
-      - '!**.md'
-      - '!docs/**'
-      - '!.serena/**'
-      - '!.codex/**'
-      - '!.claude/**'
-      - '!.mcp.json'
-      - '!.impeccable/**'
-      - '!.github/**'
-      - '!VERSION'
-      - '.github/workflows/ci.yml'
+    paths: *android-paths
+  # Every check on the chosen branch; run it on master before tagging a release.
+  workflow_dispatch:
 
 env:
   NOTIFLY_SOURCE_REF: ${{ github.head_ref || github.ref_name }}
@@ -52,27 +43,61 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-ci-${{ github.workflow }}-${{ github.ref }}
+  # The event name keeps a push to master from cancelling a manual run there.
+  group: android-ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
+# One job on purpose: billing rounds every job up to a minute, and a separate UI job repeats setup and
+# the shared module compile. PRs run every check. Pushes to master only test and build, which also writes
+# the Gradle caches that PRs read; run this workflow by hand on master before a release.
 jobs:
   test:
     name: Test, Build & Lint
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       HAS_MODEL: ${{ secrets.NOTIFLY_MODEL_TOKEN != '' }}
       # Tame heap on 7 GB CI runners to avoid OOM.
       GRADLE_OPTS: >-
         -Dorg.gradle.jvmargs=-Xmx2560M
         -Dkotlin.daemon.jvmargs=-Xmx2048M
+      # API 37+ images are published with a minor version (android-37.0), not android-37.
+      SYSTEM_IMAGE: system-images;android-37.0;google_apis;x86_64
 
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The scope step diffs the PR merge commit against its base parent.
+          fetch-depth: 2
           persist-credentials: false
+
+      # PRs skip the emulator only when every changed file is outside the shared androidTest APK
+      # (the only APK it installs) and the UI check scripts; anything unlisted runs it.
+      # Set the repository variable SKIP_UI_EVIDENCE to true to save minutes for a release.
+      - name: Decide whether UI evidence can change
+        id: scope
+        env:
+          SKIP_UI_EVIDENCE: ${{ vars.SKIP_UI_EVIDENCE }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            echo "ui=true" | tee -a "$GITHUB_OUTPUT"
+            exit 0
+          elif [[ "$GITHUB_EVENT_NAME" == push || "$SKIP_UI_EVIDENCE" == true ]]; then
+            echo "ui=false" | tee -a "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed="$(git diff --no-renames --name-only HEAD^1 HEAD)"
+          printf '%s\n' "$changed"
+          keep='^(\.github/workflows/ci\.yml|tools/(run_android_checks\.py|android_device_claim\.py|agent_avds\.json))$'
+          skip='^(app/|shared/src/(commonTest|androidUnitTest|iosMain)/|tools/|docs/|web/|\.github/|\.(serena|codex|claude|impeccable)/)|^(\.mcp\.json|VERSION|mkdocs\.yml)$|\.md$'
+          if grep -qE "$keep" <<< "$changed" || grep -qvE "$skip" <<< "$changed"; then
+            ui=true
+          else
+            ui=false
+          fi
+          echo "ui=$ui" | tee -a "$GITHUB_OUTPUT"
 
       - name: Agent tooling and exact-money guard
         run: |
@@ -120,7 +145,7 @@ jobs:
       # Separate invocation so lint still reports when tests fail. Running lint and Robolectric
       # workers in one build risks OOM on the 7 GB runner. Skip when setup failed before Gradle ran.
       - name: Lint
-        if: ${{ !cancelled() && steps.unit.conclusion != 'skipped' }}
+        if: ${{ !cancelled() && github.event_name != 'push' && steps.unit.conclusion != 'skipped' }}
         run: ./gradlew :app:lintDebug :shared:lintDebug
 
       - name: Upload test reports
@@ -145,72 +170,27 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  scope:
-    name: UI evidence scope
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      ui: ${{ steps.diff.outputs.ui }}
-    steps:
-      - if: github.event_name == 'pull_request'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-      # PRs skip the emulator only when every changed file is outside the shared androidTest APK
-      # (the only APK it installs) and the UI check scripts; anything unlisted runs it.
-      # Pushes always run it.
-      - name: Decide whether UI evidence can change
-        id: diff
-        run: |
-          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
-            echo "ui=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          changed="$(git diff --no-renames --name-only HEAD^1 HEAD)"
-          printf '%s\n' "$changed"
-          keep='^(\.github/workflows/ci\.yml|tools/(run_android_checks\.py|android_device_claim\.py|agent_avds\.json))$'
-          skip='^(app/|shared/src/(commonTest|androidUnitTest|iosMain)/|tools/|docs/|web/|\.github/|\.(serena|codex|claude|impeccable)/)|^(\.mcp\.json|VERSION|mkdocs\.yml)$|\.md$'
-          if grep -qE "$keep" <<< "$changed" || grep -qvE "$skip" <<< "$changed"; then
-            ui=true
-          else
-            ui=false
-          fi
-          echo "ui=$ui" | tee -a "$GITHUB_OUTPUT"
-
-  # PRs run UI evidence alongside unit tests for wall time; master pushes wait for unit tests
-  # (ui-push) so a red build does not spend emulator minutes. Both share the steps below.
-  ui:
-    name: Exact money and UI evidence
-    if: github.event_name == 'pull_request' && needs.scope.outputs.ui == 'true'
-    needs: scope
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env: &ui-env
-      GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx2560M -Dkotlin.daemon.jvmargs=-Xmx2048M
-      # API 37+ images are published with a minor version (android-37.0), not android-37.
-      SYSTEM_IMAGE: system-images;android-37.0;google_apis;x86_64
-    steps: &ui-steps
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      # Everything below runs only after the checks above pass, so a red build spends no emulator minutes.
       - name: Make room for Android 37 userdata
+        if: steps.scope.outputs.ui == 'true'
         # Disposable hosted runner: these preinstalled toolchains are unused by the Android build.
         run: sudo rm -rf -- /usr/share/dotnet /usr/local/.ghcup
-      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+
+      - name: Install emulator
+        if: steps.scope.outputs.ui == 'true'
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
-      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        with:
-          packages: platform-tools emulator ${{ env.SYSTEM_IMAGE }}
+          packages: emulator ${{ env.SYSTEM_IMAGE }}
+
       - name: Build test APK
+        if: steps.scope.outputs.ui == 'true'
         run: |
           ./gradlew :shared:assembleDebugAndroidTest
           ./gradlew --stop
+
       - name: Boot isolated emulator, verify requested tests and collect synthetic captures
+        id: emulator
+        if: steps.scope.outputs.ui == 'true'
         run: |
           mkdir -p temp/android-checks
           df -h > temp/android-checks/disk.txt
@@ -282,20 +262,12 @@ jobs:
           echo "bootSeconds=$((SECONDS - started))" | tee temp/android-checks/boot.txt
           python tools/android_device_claim.py bind --serial "$serial"
           python tools/run_android_checks.py --serial "$serial" --no-build
+
       - name: Upload UI results and screenshots
-        if: always()
+        if: ${{ !cancelled() && steps.emulator.conclusion != 'skipped' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ui-evidence
           path: temp/android-checks/
           retention-days: 7
           if-no-files-found: error
-
-  ui-push:
-    name: Exact money and UI evidence (master)
-    if: github.event_name != 'pull_request'
-    needs: [scope, test]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env: *ui-env
-    steps: *ui-steps

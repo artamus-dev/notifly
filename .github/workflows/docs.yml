@@ -4,8 +4,19 @@ on:
   pull_request:
     branches:
       - master
+    # Published Markdown is built with --strict on push; PRs build only when the site itself changes.
+    paths:
+      - web/**
+      - mkdocs.yml
+      - tools/stage_docs.py
+      - tools/mkdocs_hooks.py
+      - tools/docs-requirements.txt
+      - .github/workflows/docs.yml
+  push:
+    branches:
+      - master
     # Mirror PUBLIC in tools/stage_docs.py so edits to published files redeploy.
-    paths: &docs-paths
+    paths:
       - README.md
       - CHANGELOG.md
       - KNOWN_ISSUES.md
@@ -18,10 +29,6 @@ on:
       - tools/mkdocs_hooks.py
       - tools/docs-requirements.txt
       - .github/workflows/docs.yml
-  push:
-    branches:
-      - master
-    paths: *docs-paths
   # Release Metadata commits CHANGELOG.md with GITHUB_TOKEN, which does not trigger push.
   workflow_run:
     workflows:

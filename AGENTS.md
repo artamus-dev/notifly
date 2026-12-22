@@ -35,6 +35,8 @@ Notifications are parsed on-device only from explicitly allowed apps.
   whether another session's handoff already claims it; name the KI IDs you take in your handoff.
 - Run `python tools/setup_agent.py` before the first commit in a worktree; it sets
   repository-local verified GitHub noreply identity. Run with `--check` before committing.
+- Before opening a PR or marking one ready, check the Actions minutes used this month and set
+  `SKIP_UI_EVIDENCE` to match: steps under Actions minutes in `docs/agents/workflow.md`.
 - Follow session handoff rules supplied by the environment. Keep one authoritative
   current-state section; put superseded history below it. Recovery and delegation
   status criteria are in `docs/agents/workflow.md`.

@@ -1,6 +1,6 @@
 <!--
 Title: conventional commit with the GitHub issue last, never in the scope, e.g. `feat: … (#123)`, `fix(parser): … (#124)`.
-pr-labeler.yml labels from the prefix and adds a `size/*` label from lines changed (XS <10, S <50, M <250, L <1000, else XL); add `!` (e.g. `feat!:`) for breaking changes.
+conventions.yml labels from the prefix and adds a `size/*` label from lines changed (XS <10, S <50, M <250, L <1000, else XL); add `!` (e.g. `feat!:`) for breaking changes.
 Delete any section or checklist line that does not apply.
 -->
 

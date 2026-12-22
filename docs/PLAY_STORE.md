@@ -236,6 +236,8 @@ migrations: follow [Database worktrees](agents/workflow.md#database-worktrees) f
 - Supply signing credentials through the existing CI secrets; never commit a keystore.
 - Enrol in Play App Signing so Google holds the app signing key. Keep the upload key
   offline except when CI or a release needs it.
+- Before tagging, run the full checks on master and confirm that enough
+  [Actions minutes](agents/workflow.md#actions-minutes) remain.
 - Verify the artifact's [release numbering](#release-numbering) before publishing.
 - Install and run the minified release on a real device. Verify Room, DataStore,
   Koin initialization, CRUD, permission return, listener rebind, and app upgrades.

@@ -1,5 +1,5 @@
 # Sections for generated release notes. PRs are sorted by label into the first
-# matching section; pr-labeler.yml labels them from the conventional-commit title.
+# matching section; conventions.yml labels them from the conventional-commit title.
 changelog:
   exclude:
     labels: [skip-changelog]
