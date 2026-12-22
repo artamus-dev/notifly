@@ -93,7 +93,7 @@ Privacy is part of the architecture. You can't switch it off in settings.
 - Notification text is parsed **on-device** and is **never** sent over the network or written to logs.
 - Text from apps that aren't allow-listed is never read, and nothing about those notifications is stored.
 - Shared images are read on-device, held in memory only and never saved.
-- Keeping raw notification text is **off** by default. If you turn it on, the text stays on the device for troubleshooting only.
+- Keeping raw notification text is **off** by default. If you turn it on, the text stays on the device for troubleshooting only, and text that mentions a one-time password, PIN or verification code is not kept.
 - Outside opt-in Sentry and an optional self-hosted server you pair yourself, notifly makes two network requests, and neither carries app data: a daily fetch of the app catalog from GitHub, and a one-time download of the accurate text recognition model, only if you turn it on. A paired server receives only confirmed transaction fields.
 - Sentry has two separate settings, both **off** by default. *Send crash reports* sends stack traces without exception messages or breadcrumbs. *Send usage statistics* sends counts. *Report a bug* sends your description with basic app and device diagnostics, and needs crash reports on. Performance tracing is disabled; before v0.11.0, builds sent unscrubbed traces to opted-in users ([KI-028](KNOWN_ISSUES.md)).
 - The Android database, app preferences and saved budget-widget settings are encrypted with device-bound keys.

@@ -132,6 +132,10 @@ that enforces it. Each line gives the control, where it lives, and why it exists
   This is exact label filtering, not identity verification: another person can spoof the displayed
   name. Review rows from marked apps carry an unverified-source badge and still require confirmation
   (KI-030). Sender labels and settings remain local; no notification text is logged or uploaded.
+- `CaptureRepositoryImpl.retained` is the one place that decides whether a capture's text is stored.
+  It drops the body and extras when raw-text retention is off or `NotificationIdentifiers.mentionsSecret`
+  matches (one-time passwords, PINs, verification codes), for notifications and OCR text alike. The
+  check is deliberately broad and English-keyed; a false match only costs troubleshooting text.
 - User notification templates are local, source-package scoped, and declarative: one literal
   message pattern with one numeric amount slot and a user-selected income/expense direction.
   They are excluded from portable backups, do not run user code, match transfers, upload message

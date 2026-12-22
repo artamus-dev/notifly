@@ -12,6 +12,16 @@ object NotificationIdentifiers {
     private val masked = Regex("(?i)x{2,}")
     private val missing = setOf("none", "null", "unknown", "pending", "unavailable", "n/a", "na", "not", "see", "is", "number", "code", "id")
 
+    private const val gap = "[\\s\\u00a0\\u2010-\\u2015-]"
+    // Wider than [secret]: over-matching here only costs troubleshooting text, never an identifier.
+    private val sensitive = Regex("(?i)(?<![\\p{L}\\p{N}_])(?:otps?|m?pins?|passcodes?|cvv2?|cvc2?|" +
+        "one$gap*time$gap*(?:passwords?|codes?)|" +
+        "(?:verification|security|authentication|confirmation|activation|access|log$gap*in|sign$gap*in)$gap+codes?|" +
+        "(?:your|use|enter)$gap+(?:[\\p{L}\\p{N}]+$gap+){0,3}codes?)(?![\\p{L}\\p{N}_])")
+
+    /** Whether [text] mentions a one-time password, PIN or similar code, so it must never be stored. */
+    fun mentionsSecret(text: String): Boolean = sensitive.containsMatchIn(text)
+
     fun extract(text: String): List<NotificationIdentifier>? {
         if (text.isBlank() || text.length > 8192 || secret.containsMatchIn(text)) return null
         val labels = label.findAll(text).toList()

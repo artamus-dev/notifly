@@ -1835,6 +1835,7 @@ private fun RecentValueChips(label: String, values: List<String>, onSelect: (Int
 }
 
 private const val RELEASE_NOTES_URL = "https://github.com/kryoware/notifly/releases"
+internal const val PRIVACY_POLICY_URL = "https://notifly.bsumatra.dev/privacy"
 private const val HELP_URL = "https://www.google.com/search?q=notifly+help"
 
 @Composable
@@ -2065,7 +2066,7 @@ fun SettingsScreen(
                     SettingsRow("Send usage statistics", "Not available in this build")
                 }
                 SettingsRow("Privacy policy", "What Notifly collects and how it is used",
-                    onClick = { uriHandler.openUri("https://notifly.bsumatra.dev/privacy") }, external = true)
+                    onClick = { uriHandler.openUri(PRIVACY_POLICY_URL) }, external = true)
             }
             if (pinDialog && s.pinSet) PinDialog(onDismiss = { pinDialog = false }) { pinDialog = false; model.clearPin(it) }
             if (pinDialog && !s.pinSet) PinSetupScreen(onDismiss = { pinDialog = false }) { pinDialog = false; model.setPin(it) }
@@ -2116,6 +2117,7 @@ private const val AMOUNT_ERROR = "Enter an amount above zero, with at most two d
 @Composable
 private fun TelemetryRow(title: String, details: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true) {
     var open by remember { mutableStateOf(false) }
+    val uriHandler = LocalUriHandler.current
     SettingsRow(title, if (enabled) "Tap to learn more" else "Switch off demo mode to change diagnostic settings",
         onClick = { open = true }, trailingContent = {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
@@ -2127,7 +2129,16 @@ private fun TelemetryRow(title: String, details: String, checked: Boolean, onChe
     })
     if (open) AlertDialog(onDismissRequest = { open = false },
         icon = { Icon(painterResource(Res.drawable.symbol_info), contentDescription = null) },
-        title = { Text(title) }, text = { Text(details) },
+        title = { Text(title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+                Text(details)
+                Text(stringResource(Res.string.privacy_responsible))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { uriHandler.openUri(PRIVACY_POLICY_URL) }) { Text(stringResource(Res.string.privacy_policy)) }
+        },
         confirmButton = { TextButton(onClick = { open = false }) { Text("Done") } })
 }
 

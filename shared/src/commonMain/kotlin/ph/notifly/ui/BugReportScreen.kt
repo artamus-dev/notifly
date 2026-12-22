@@ -12,6 +12,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -86,6 +87,7 @@ internal fun BugReportScreen(model: BugReportModel, available: Boolean, enabled:
     val scroll = rememberScrollState()
     val focus = remember { FocusRequester() }
     val input = LocalInputModeManager.current
+    val uriHandler = LocalUriHandler.current
     LaunchedEffect(model.error) {
         if (model.error == BugReportError.DESCRIPTION) {
             scroll.animateScrollTo(0)
@@ -129,6 +131,11 @@ internal fun BugReportScreen(model: BugReportModel, available: Boolean, enabled:
                         Text(stringResource(Res.string.bug_privacy_title), style = MaterialTheme.typography.titleSmall)
                         Text(stringResource(Res.string.bug_privacy), style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(Res.string.privacy_responsible), style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = { uriHandler.openUri(PRIVACY_POLICY_URL) }) {
+                            Text(stringResource(Res.string.privacy_policy))
+                        }
                     }
                 }
                 if (!available || !enabled) {

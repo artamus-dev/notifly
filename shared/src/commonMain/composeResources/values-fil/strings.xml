@@ -17,6 +17,8 @@
     <string name="bug_count">%1$d / 4096 na character</string>
     <string name="bug_privacy_title">Bago ka magpadala</string>
     <string name="bug_privacy">Mapupunta sa Sentry ang paglalarawan mo at ang basic na diagnostics ng app at device. Walang screenshot, text ng notification o record ng transaction na isasama. Huwag isama ang account numbers, balances o iba pang personal na detalye sa paglalarawan mo.</string>
+    <string name="privacy_responsible">Ang developer ng Notifly ang responsable sa data na ito at siya ang Data Protection Officer. Nasa privacy policy ang contact details at ang mga karapatan mo.</string>
+    <string name="privacy_policy">Privacy policy</string>
     <string name="bug_enable">Para magpadala ng report, i-on ang “Send crash reports” sa Settings.</string>
     <string name="bug_unavailable">Hindi naka-configure ang bug reporting sa build na ito.</string>
     <string name="bug_settings">Bumalik sa Settings</string>

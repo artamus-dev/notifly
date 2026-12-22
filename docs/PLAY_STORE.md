@@ -180,18 +180,23 @@ extension (Advisory 2021-01 Section 5(E)) and the 72-hour breach notice (Circula
 - [ ] **Just-in-time notices.** Circular 2023-04 Sections 3(B) and 9(C) make
   just-in-time and layered notices the default, carrying the controller's identity,
   DPO contact and a brief description, and withdrawal must use the same interface
-  (Section 13). The diagnostics switches already describe the data and recipient
-  and withdraw in place, but name neither the controller nor the DPO. Check the
-  notification-access disclosure and the bug form the same way.
+  (Section 13). The diagnostics dialogs and the bug form describe the data and
+  recipient, say the developer is responsible and is the DPO, and link to the
+  policy for contact details. Still open: the policy's name and DPO contact are
+  bracketed, so the notices are complete only once those are filled in and the
+  policy is published at the linked address. Confirm in legal review that a link
+  is enough. The notification-access disclosure carries no such notice because
+  that data never reaches the developer.
 - [ ] **Target audience.** The policy now says Notifly is for adults (under 18
   only with a parent's or guardian's permission). Set the Play Console target
   audience to 18+ to match. The NPC sets no lower digital age of consent.
   Advisory 2024-03 covers services "likely to be accessed by children", so a
   stated adult audience does not settle it: record that judgment, or a child
   privacy impact assessment (Section 2(A)), before publication.
-- [ ] **Retained secrets.** With raw-text retention on, bodies that mention a
-  one-time password or PIN are stored on the device for seven days. Decide whether
-  retention should redact or skip them (code change).
+- [x] **Retained secrets.** With raw-text retention on, text that mentions a
+  one-time password, PIN or verification code is not stored
+  (`NotificationIdentifiers.mentionsSecret`). Matching uses English wording, which
+  the policy states.
 - [ ] **Language.** Notices must be understandable to the average member of the
   target audience (Circular 2023-04 Section 3(E)). English is not prohibited;
   consider a Filipino summary if the audience needs it.
