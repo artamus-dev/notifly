@@ -21,6 +21,7 @@ import ph.notifly.domain.diagnostics.ErrorReporter
 import ph.notifly.domain.diagnostics.ErrorSite
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.GoalStatus
+import ph.notifly.domain.model.problem
 import ph.notifly.domain.repository.BillRepository
 import ph.notifly.domain.repository.CardStatementRepository
 import ph.notifly.domain.repository.DebtRepository
@@ -79,12 +80,14 @@ class BillReminderService : JobService() {
         scheduleBillReminders(this, settings.minuteOfDay)
         createNotificationChannels(this)
         checkCaptureAlert()
+        checkScheduledBackup(Clock.System.now())
         if (!canPostReminders(this)) return
         val quiet = preferences.hideAmounts.first() || preferences.pinSet.first()
         val now = Clock.System.now()
         val zone = TimeZone.currentSystemDefault()
         val today = now.toLocalDateTime(zone).date
-        if (settings.backupReminders && reminderSlotPassed(now, zone)) checkBackupReminder(now)
+        if (!settings.backupReminders) getSystemService(NotificationManager::class.java).cancel(NotificationChannelType.BACKUP.id, BACKUP_NOTIFICATION_ID)
+        else if (reminderSlotPassed(now, zone)) checkBackupReminder(now)
         if ((settings.reviewReminders || settings.budgetAlerts || settings.weeklySummary) &&
             reminderSlotPassed(now, zone, settings.minuteOfDay / 60, settings.minuteOfDay % 60) &&
             preferences.routineNotificationSent.first() != today.toString()) {
@@ -152,6 +155,18 @@ class BillReminderService : JobService() {
         }
     }
 
+    /** Alerts once per stretch of failed or skipped weekly backups, whether or not backup reminders are on. */
+    internal suspend fun checkScheduledBackup(now: kotlin.time.Instant) {
+        if (preferences.scheduledBackup.first()?.problem(now) == null) {
+            preferences.setScheduledBackupAlertSent(false)
+            getSystemService(NotificationManager::class.java).cancel(NotificationChannelType.BACKUP.id, SCHEDULED_BACKUP_NOTIFICATION_ID)
+        } else if (!preferences.scheduledBackupAlertSent.first() && postReminder(this, SCHEDULED_BACKUP_NOTIFICATION_ID,
+                "Weekly backup didn't run", "Open Settings to see why.",
+                "Notifly needs attention", "settings", NotificationChannelType.BACKUP)) {
+            preferences.setScheduledBackupAlertSent(true)
+        }
+    }
+
     /** One reminder per stale period: a verified backup re-arms it, and it never names amounts, counts or dates. */
     private suspend fun checkBackupReminder(now: kotlin.time.Instant) {
         val last = preferences.lastBackup.first()
@@ -184,6 +199,7 @@ class BillReminderService : JobService() {
         private const val ROUTINE_NOTIFICATION_ID = -10
         private const val CAPTURE_NOTIFICATION_ID = -11
         private const val BACKUP_NOTIFICATION_ID = -12
+        private const val SCHEDULED_BACKUP_NOTIFICATION_ID = -14
 
         private fun channelFor(kind: RoutineNotificationKind) = when (kind) {
             RoutineNotificationKind.REVIEW -> NotificationChannelType.REVIEW

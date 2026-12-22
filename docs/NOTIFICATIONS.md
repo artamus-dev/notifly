@@ -37,6 +37,9 @@ The page also links to Android's notification settings, offers "Send test remind
   becoming eligible again after access recovers. Listener disconnection alone and a
   quiet transaction history are not evidence of missed transactions. Checks run on
   app resume, daily notification checks, and the existing six-hour maintenance job.
+- Weekly backup alerts post on the backup reminders channel when a weekly backup failed or
+  Android has not run one for ten days, once until one succeeds. They need weekly backups on,
+  not backup reminders, and turning weekly backups off removes them.
 - Budget alerts use confirmed spending in the current budget period, including transfer
   fees but excluding transfer principal and debt disbursements, with the same category
   rollups as Stats. The overall cap, category and group budgets are eligible, measured

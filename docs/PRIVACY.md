@@ -244,7 +244,18 @@ New backup files use authenticated AES-256-GCM encryption with a separate
 password of at least 12 characters. Keep this password separately; it cannot be
 recovered. Notifly keeps the time of your last verified backup on the device to
 show its age and, if you turn on backup reminders, to remind you after 30 days.
-That time is not included in backup files and is not sent anywhere. Older unencrypted backups require an explicit legacy-restore choice.
+That time is not included in backup files and is not sent anywhere.
+
+Weekly backups are **off** by default. If you turn them on, Notifly saves an
+encrypted backup to a folder you choose about once a week and keeps the newest
+three. To do that without you, it stores your backup password on the device,
+encrypted with a device-bound key. The password, the folder and the backup
+history are not included in backup files and are not sent to the developer.
+Turning weekly backups off erases the stored password; files already saved stay
+in the folder until you delete them. If a cloud or other storage app provides
+the folder, that provider receives the encrypted files.
+
+Older unencrypted backups require an explicit legacy-restore choice.
 **CSV exports and report PDFs are not encrypted** and are labeled as readable files. CSV exports list each transaction with its notes, tags, account names and source app. Report PDFs list amounts, titles, categories and account names for one month, and never notes, tags, notification text or images. Exports and
 restores require a fresh app PIN check when a PIN is set. Files are saved to the
 location you choose. If you select cloud storage or share a file with another app or

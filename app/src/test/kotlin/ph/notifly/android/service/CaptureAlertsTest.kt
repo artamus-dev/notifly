@@ -24,7 +24,10 @@ import ph.notifly.domain.model.RawCapture
 import ph.notifly.domain.repository.AllowListRepository
 import ph.notifly.domain.source.NotificationEvent
 import ph.notifly.domain.source.TransactionSource
+import ph.notifly.domain.model.ScheduledBackupIssue
 import kotlin.test.*
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [27], application = Application::class)
@@ -83,6 +86,39 @@ class CaptureAlertsTest {
         access = false
         service.checkCaptureAlert()
         assertEquals(1, manager.activeNotifications.size)
+    }
+
+    @Test fun failedWeeklyBackupAlertsOncePerStretchWithRemindersOff() = runBlocking {
+        val now = Clock.System.now()
+        prefs.saveScheduledBackup("[TEST] folder", "[TEST] sealed", "[TEST] file", now)
+        service.checkScheduledBackup(now)
+        assertTrue(manager.activeNotifications.isEmpty())
+        prefs.failScheduledBackup(ScheduledBackupIssue.FOLDER)
+        service.checkScheduledBackup(now)
+        assertEquals(NotificationChannelType.BACKUP.id, manager.activeNotifications.single().notification.channelId)
+        manager.cancelAll()
+        prefs.failScheduledBackup(ScheduledBackupIssue.SAVE)
+        service.checkScheduledBackup(now)
+        assertTrue(manager.activeNotifications.isEmpty())
+        prefs.saveScheduledBackup("[TEST] folder", "[TEST] sealed", "[TEST] file", now)
+        service.checkScheduledBackup(now)
+        service.checkScheduledBackup(now + 10.days)
+        assertEquals(1, manager.activeNotifications.size)
+        prefs.clearScheduledBackup()
+        service.checkScheduledBackup(now + 10.days)
+        assertTrue(manager.activeNotifications.isEmpty())
+    }
+
+    @Test fun jobIsScheduledOnceAndCancelledWhenOff() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val scheduler = context.getSystemService(android.app.job.JobScheduler::class.java)
+        reconcileScheduledBackup(context, on = true)
+        val first = scheduler.allPendingJobs.single()
+        assertTrue(first.isPersisted && first.isRequireBatteryNotLow)
+        reconcileScheduledBackup(context, on = true)
+        assertSame(first, scheduler.allPendingJobs.single())
+        reconcileScheduledBackup(context, on = false)
+        assertTrue(scheduler.allPendingJobs.isEmpty())
     }
 
     @Test fun disconnectedListenerAloneAndNoAllowedAppsDoNotProveFailure() = runBlocking {

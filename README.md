@@ -60,7 +60,7 @@ You already get a notification for every GCash send, Maya top-up and bank transf
 | **Notification log** | See every captured notification, how it was parsed, or why it wasn't recognized. Clear it whenever you want. |
 | **CSV import / export** | Move your ledger in and out as plain CSV; Budge exports and Notifly monthly report PDFs import too. Imported income and expenses go to review first. See [`docs/TRANSACTION_CSV.md`](docs/TRANSACTION_CSV.md). |
 | **Monthly report** | Preview a month and save a designed PDF with totals, transfers, categories and transactions. See [`docs/MONTHLY_REPORT.md`](docs/MONTHLY_REPORT.md). |
-| **Backup & restore** | Save a backup file from Settings > Your data and restore it later. |
+| **Backup & restore** | Save a backup file from Settings > Your data and restore it later, or turn on weekly backups to a folder you choose. |
 | **App lock** | Protect the app with a PIN or biometrics. It locks again whenever you leave it. |
 | **Look & feel** | Four palettes plus your wallpaper colors, in light, dark or system mode, with live previews and themed launcher icons. |
 | **Demo mode** | Explore the app with sample data, kept apart from your ledger. |
@@ -98,6 +98,7 @@ Privacy is part of the architecture. You can't switch it off in settings.
 - Sentry has two separate settings, both **off** by default. *Send crash reports* sends stack traces without exception messages or breadcrumbs. *Send usage statistics* sends counts. *Report a bug* sends your description with basic app and device diagnostics, and needs crash reports on. Performance tracing is disabled; before v0.11.0, builds sent unscrubbed traces to opted-in users ([KI-028](KNOWN_ISSUES.md)).
 - The Android database, app preferences and saved budget-widget settings are encrypted with device-bound keys.
 - Android backup and device transfer are disabled. A manual backup file (Settings > Your data) holds your accounts, transactions, bills, debts, savings goals with their photos, and settings, but no notification text and no app PIN. It uses a separate password and authenticated encryption. Notifly reads each saved file back before counting it as a backup, and Settings shows how long ago that was.
+- Weekly backups are **off** by default. They write the same kind of file to a folder you choose and keep the newest three. Notifly then stores the backup password on the device, encrypted with a device-bound key, and erases it when you turn them off. Google Drive does not offer its folders to other apps, so choose phone storage, a memory card, a USB drive or a storage app that does ([decision](docs/adr/0019-scheduled-backups-keep-a-wrapped-password.md)).
 - To restore on a new installation, choose **Restore from backup**, pick the file and enter its password. Notifly shows what the file holds beside what is on the device before anything is replaced; canceling there changes nothing. The password cannot be recovered, so a backup without it cannot be restored. A device paired with a self-hosted server must be paired again after a restore ([KI-043](KNOWN_ISSUES.md)).
 
 Read the [privacy policy](https://notifly.bsumatra.dev/privacy) (source: [`docs/PRIVACY.md`](docs/PRIVACY.md)) and the [security controls](docs/agents/security.md).

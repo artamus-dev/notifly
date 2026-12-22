@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.first
@@ -51,6 +52,7 @@ class NotiflyApplication : Application(), KoinComponent {
             modules(sharedModule, androidModule)
         }
         scope.launch { getKoin().get<ph.notifly.domain.repository.ServerSync>() }
+        scope.launch { getKoin().get<ph.notifly.data.local.ScheduledBackupRunner>().recoverInterrupted() }
         val scheduler = getSystemService(android.app.job.JobScheduler::class.java)
         scheduler.schedule(android.app.job.JobInfo.Builder(1,
             android.content.ComponentName(this, ph.notifly.android.service.CaptureMaintenanceService::class.java))
@@ -59,7 +61,9 @@ class NotiflyApplication : Application(), KoinComponent {
             .build())
         ph.notifly.android.service.createNotificationChannels(this)
         scope.launch {
-            preferences.notificationSettings.combine(preferences.billReminderDays, ::Pair).collect { (settings, lead) ->
+            val scheduledBackups = preferences.scheduledBackup.map { it != null }.distinctUntilChanged()
+            combine(preferences.notificationSettings, preferences.billReminderDays, scheduledBackups, ::Triple).collect { (settings, lead, backsUp) ->
+                ph.notifly.android.service.reconcileScheduledBackup(this@NotiflyApplication, backsUp)
                 val enabled = setOfNotNull(
                     ph.notifly.android.service.NotificationChannelType.DUE.takeIf { lead != null },
                     ph.notifly.android.service.NotificationChannelType.REVIEW.takeIf { settings.reviewReminders },
@@ -68,7 +72,7 @@ class NotiflyApplication : Application(), KoinComponent {
                     ph.notifly.android.service.NotificationChannelType.CAPTURE.takeIf { settings.captureAlerts },
                     ph.notifly.android.service.NotificationChannelType.BUDGET.takeIf { settings.budgetAlerts },
                     ph.notifly.android.service.NotificationChannelType.SUMMARY.takeIf { settings.weeklySummary },
-                    ph.notifly.android.service.NotificationChannelType.BACKUP.takeIf { settings.backupReminders },
+                    ph.notifly.android.service.NotificationChannelType.BACKUP.takeIf { settings.backupReminders || backsUp },
                 ).map { it.id }.toSet()
                 ph.notifly.android.service.CaptureNotifications.reconcilePrivacy {
                     if (!settings.captureActions) ph.notifly.android.service.CaptureNotifications.invalidateAll(this@NotiflyApplication)
