@@ -14,6 +14,7 @@ import org.robolectric.RobolectricTestRunner
 import ph.notifly.domain.model.Account
 import ph.notifly.domain.model.AccountType
 import ph.notifly.domain.model.BudgetPeriod
+import ph.notifly.domain.model.FinancialConfiguration
 import ph.notifly.domain.model.NotificationTemplate
 import ph.notifly.domain.model.Rollover
 import ph.notifly.domain.model.TransactionType
@@ -48,6 +49,8 @@ class MigrationTest {
             assertEquals(kept, ledger.categoryById(4))
             ledger.saveCategory(kept.toDomain().copy(countsAsFees = true))
             assertEquals(kept.copy(countsAsFees = true), ledger.categoryById(4))
+            ledger.saveBudgetPlan(FinancialConfiguration(), mapOf(4L to 60_000L), emptyList())
+            assertEquals(kept.copy(countsAsFees = true, budgetMinor = 60_000), ledger.categoryById(4))
         } finally { db.close(); context.deleteDatabase(name) }
     }
 

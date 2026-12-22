@@ -13,6 +13,10 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
@@ -23,6 +27,8 @@ import ph.notifly.ui.theme.NotiflyTheme
 import ph.notifly.ui.theme.ThemeMode
 import java.io.File
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class FeeInsightsUiTest {
     @get:Rule val compose = createComposeRule()
@@ -86,6 +92,25 @@ class FeeInsightsUiTest {
         list.performScrollToNode(hasText("[TEST] Salary loan"))
         compose.onNodeWithText("Fee ${money(50_000)}", substring = true).assertDoesNotExist()
         capture("dark-2.0-hidden-planned")
+    }
+
+    @Test fun subCategoryFollowsAMarkedParentButKeepsItsOwnMark() {
+        val ledger = DemoLedger(DemoTransactions())
+        fun categories() = runBlocking { ledger.observeCategories().first() }
+        val parent = categories().single { it.countsAsFees }
+        val child = runBlocking { ledger.saveCategory(Category(name = "[TEST] Late fees", type = TransactionType.EXPENSE, parentId = parent.id)) }
+        val model = LedgerSettingsModel(ledger, DemoAllowList())
+        try {
+            compose.setContent { NotiflyTheme { CategoryEditorScreen(model, child, TransactionType.EXPENSE) } }
+            compose.waitUntil { model.state.value.loaded }
+            compose.onNodeWithText("On because it is on for ${parent.name}", useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithText("Name").performTextReplacement("[TEST] Penalties")
+            compose.onNodeWithText("Save category").performClick()
+            compose.waitUntil { categories().any { it.name == "[TEST] Penalties" } }
+            val saved = categories().single { it.id == child }
+            assertFalse(saved.countsAsFees)
+            assertTrue(saved in feeCategories(categories()))
+        } finally { model.viewModelScope.cancel() }
     }
 
     @Test fun emptySpanExplainsHowToCountFees() {
