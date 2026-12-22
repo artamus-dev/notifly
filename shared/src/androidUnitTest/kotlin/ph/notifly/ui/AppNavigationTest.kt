@@ -240,6 +240,16 @@ class AppNavigationTest {
         assertSame(form, nav.controller.previousBackStackEntry)
     }
 
+    @Test fun alternatingShortcutsNeverDropTheFormUnderneath() {
+        val nav = navigation()
+        nav.navigate("edit/7")
+        val form = nav.controller.currentBackStackEntry
+        for (target in listOf("transactions?filter=review", "bills", "transactions?filter=review")) {
+            nav.launch(target)
+            assertSame(form, nav.controller.previousBackStackEntry)
+        }
+    }
+
     @Test fun shortcutsStackOverAnOpenBillOrSettingsPane() {
         for ((list, pane) in listOf("bills" to "bill/4", "settings" to "budgets")) {
             val nav = navigation(wide = true)

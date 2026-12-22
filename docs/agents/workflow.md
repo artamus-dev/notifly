@@ -267,6 +267,7 @@ commit as any Open or Accepted entry.
 
 | KI | Status | Expect |
 |---|---|---|
+| 046 | Open | On wide screens, leaving Transactions drops an unsaved side-pane form. |
 | 044 | Open | A count-based mission created after a purchase is split counts each line. |
 | 042 | Open | Self-hosted sync does not download server-side entries. |
 | 041 | Open | Only PHP transactions sync to the self-hosted server. |
