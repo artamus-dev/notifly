@@ -207,8 +207,9 @@ that enforces it. Each line gives the control, where it lives, and why it exists
 ## CI and supply chain
 
 - `conventions.yml` passes the PR title through `env` (`PR_TITLE`) and never interpolates it into
-  `run:`, which prevents script injection. Its label steps hold the only write token and run before the
-  checkout. Keep it on `pull_request`: `pull_request_target` would run PR code with that token.
+  `run:`, which prevents script injection. The job's token can write to pull requests. Only the label
+  steps and the checkout receive it, and the checkout does not keep it; never pass it to the step that
+  runs PR code. Keep it on `pull_request`: `pull_request_target` would run PR code from forks too.
 - `.github/rulesets/tag-creation.json` lets only repository admins create tags, and tags
   trigger releases. `tag-immutability.json` stops tags from being moved.
 - `tools/fetch_model.sh` checks the downloaded model's SHA-256 before using it.

@@ -16,8 +16,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      # Labels share this job because billing rounds every job up to a minute. Only these two steps get the
-      # write token, and they run before the checkout of PR code.
+      # Labels share this job, and its write token, because billing rounds every job up to a minute.
+      # Only these two steps and the checkout receive the token. Never pass it to a step that runs PR code.
       - name: Add release-notes label
         # A push can be the first event here: GitHub starts no pull_request run while a PR has merge conflicts.
         # So can a base change, when a stacked PR is retargeted to master.
