@@ -44,6 +44,21 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 
 ## Open
 
+### KI-046: Leaving Transactions on a wide screen drops an unsaved side-pane form
+
+- **Status:** Open
+- **Severity:** Medium
+- **Area:** ui
+- **Affects:** Tablets, unfolded foldables and other windows wide enough for the Transactions side pane
+- **Found:** 2026-12-22
+- **Tracking:** none
+
+**Symptoms:** Start or edit a transaction in the side pane, then open Review from the app icon or a widget, or choose another tab. The unsaved fields are lost without a prompt. The same loss happens on any screen when Review was opened over a form and a bottom tab is chosen instead of Back. Identified by source review; not reproduced on a device.
+
+**Cause:** Tab and list navigation pops the entry that owns the form (`AppNavigation.navigate`). The selected pane is one slot shared by every Transactions entry (`transactionPane`), so a second list can't be stacked over it.
+
+**Workaround:** Save the transaction first, or use Back to return to a covered form.
+
 ### KI-045: Most screens stay in English when the app language is Filipino
 
 - **Status:** Open
