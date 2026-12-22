@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The system can't resolve app resources in these intents, so each build type names its package literally.
+     Keep in step with src/main/res/xml/shortcuts.xml. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="add"
+        android:icon="@mipmap/ic_shortcut_add"
+        android:shortcutShortLabel="@string/shortcut_add"
+        android:shortcutLongLabel="@string/shortcut_add_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="ph.notifly.android.debug"
+            android:targetClass="ph.notifly.android.ShortcutActivity">
+            <extra android:name="route" android:value="edit/0" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="review"
+        android:icon="@mipmap/ic_shortcut_review"
+        android:shortcutShortLabel="@string/shortcut_review">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="ph.notifly.android.debug"
+            android:targetClass="ph.notifly.android.ShortcutActivity">
+            <extra android:name="route" android:value="transactions?filter=review" />
+        </intent>
+    </shortcut>
+</shortcuts>

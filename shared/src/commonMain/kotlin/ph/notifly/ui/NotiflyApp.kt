@@ -161,7 +161,8 @@ internal fun rememberDemoData(demo: Boolean, initialAppearance: Appearance? = nu
  * [demo] selects the initial data mode; demo repositories and an isolated in-memory [AppPreferences] replace real data
  * while lock, onboarding, and setup-guide state stay backed by real preferences.
  * [permissionAvailable] reports notification-listener access; [notificationsAllowed] reports permission to post reminders.
- * A non-null [launchRoute] requests navigation only after onboarding; [launchRouteKey] can repeat the request.
+ * A non-null [launchRoute] opens once the app is unlocked, or is dropped before onboarding ends; either way
+ * [onLaunchRouteHandled] then reports it so the host can clear it.
  * [messages] are held while the app is locked; [onDemoChanged] reports the current data mode.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3AdaptiveNavigationSuiteApi::class, ExperimentalMaterial3AdaptiveApi::class)
@@ -190,7 +191,7 @@ fun NotiflyApp(
     sharedLoanDraft: androidx.savedstate.SavedState? = null,
     onSharedLoanConsumed: (String) -> Unit = {},
     launchRoute: String? = null,
-    launchRouteKey: Int = 0,
+    onLaunchRouteHandled: (String) -> Unit = {},
     onDarkChanged: (Boolean) -> Unit = {},
     messages: kotlinx.coroutines.flow.Flow<String> = kotlinx.coroutines.flow.emptyFlow(),
     onDemoChanged: (Boolean) -> Unit = {},
@@ -306,7 +307,6 @@ fun NotiflyApp(
         guide.progress(permissionAvailable && captureConnection == "Connected", batteryExempt)
     }
     val endTour = { demoModel.clear(); demo = false }
-    val railSecondary = listOf("setup-guide", "appearance", "notifications", "settings", "debt/{id}", "debt-payoff", "goals", "goal/{id}", "planner", "accounts", "categories", "tags", "merchant-rules", "notification-templates", "budgets", "pay-schedule", "spendable", "allow-list", "finance-apps", "licenses", "log", "capture-health")
     // No default-palette frame while the persisted theme or security state is still loading.
     val loadedAppearance = appearance ?: return
     if (onboarded == null || pinState == null) return
@@ -320,7 +320,7 @@ fun NotiflyApp(
             route in topLevelRoutes -> adaptiveType
             route?.startsWith("onboarding") == true || route == "choose-apps" -> NavigationSuiteType.None
             // A rail stays put on read-only secondary screens so it can't skip an editor's discard prompt.
-            adaptiveType != NavigationSuiteType.NavigationBar && route in railSecondary -> adaptiveType
+            adaptiveType != NavigationSuiteType.NavigationBar && route in readOnlyRoutes -> adaptiveType
             else -> NavigationSuiteType.None
         }
         val settingsPaneBodies: Map<String, @Composable (() -> Unit) -> Unit> = mapOf(
@@ -811,12 +811,18 @@ fun NotiflyApp(
                 }
             }
         }
-        LaunchedEffect(launchRoute, launchRouteKey) { if (launchRoute != null && onboarded == true) navigation.navigate(launchRoute) }
+        val locked = pinState.let { it != null && it != PinState.None } && !session.unlocked
+        // Behind the lock, a route could raise an unsaved-changes dialog over the lock screen.
+        LaunchedEffect(launchRoute, locked) {
+            if (launchRoute != null && !locked) {
+                if (onboarded == true) navigation.launch(launchRoute)
+                onLaunchRouteHandled(launchRoute)
+            }
+        }
         // Any way out of a demo the guide started (its button, the Settings switch, or the process ending) lands back on the guide.
         LaunchedEffect(navigation, demo, guide.tour) {
             if (!demo && guide.tour && onboarded == true) { setupGuide.endTour(); navigation.navigate("setup-guide") }
         }
-        val locked = pinState.let { it != null && it != PinState.None } && !session.unlocked
         SideEffect { onUnlockedChanged(!locked && pinState != null) }
         val navItems = listOf(
             Triple("home", "Home", Res.drawable.symbol_home to Res.drawable.symbol_home_filled),

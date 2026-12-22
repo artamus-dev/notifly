@@ -63,8 +63,10 @@ fun backupStatus(lastBackup: Instant?, firstAdded: Instant?, now: Instant): Back
 }
 
 internal fun scheduledBackupText(schedule: ScheduledBackup?, now: Instant): String = when (schedule?.problem(now)) {
-    null -> if (schedule == null) "Save an encrypted file to a folder you choose, every week"
+    null -> {
+        if (schedule == null) "Save an encrypted file to a folder you choose, every week"
         else "Saves to your folder about once a week and keeps the newest 3"
+    }
     ScheduledBackupIssue.FOLDER -> "Last weekly backup failed. Reconnect the folder, or choose it again below."
     ScheduledBackupIssue.PASSWORD -> "Last weekly backup failed. The stored password can't be read. Set it again below."
     ScheduledBackupIssue.SAVE -> "Last weekly backup failed. Notifly tries again daily. Check that the folder has free space."

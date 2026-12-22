@@ -85,6 +85,7 @@ class BugReportUiTest {
         val dependencies = module {
             single { preferences }
             single { db }
+            single { ph.notifly.data.local.ScheduledBackupRunner(androidx.test.core.app.ApplicationProvider.getApplicationContext(), db, preferences) }
             single<ErrorReporter> { reporter }
             single<ph.notifly.domain.source.TransactionSource> {
                 object : ph.notifly.domain.source.TransactionSource {

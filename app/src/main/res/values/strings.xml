@@ -2,6 +2,9 @@
 <resources>
     <string name="app_name">Notifly</string>
     <string name="notification_service_label">Notifly transaction capture</string>
+    <string name="shortcut_add">Add</string>
+    <string name="shortcut_add_long">Add transaction</string>
+    <string name="shortcut_review">Review</string>
     <string name="widget_captures_label">Today’s captures</string>
     <string name="widget_captures_description">The latest pings captured today, with what still needs review</string>
     <string name="widget_bills_label">Upcoming bills</string>

@@ -29,6 +29,9 @@
         <receiver android:name=".service.CaptureDismissReceiver" android:exported="false" />
         <activity android:name=".CaptureActionActivity" android:exported="false"
             android:taskAffinity="" android:excludeFromRecents="true" />
+        <!-- Launchers start this as Notifly itself, so it stays private. -->
+        <activity android:name=".ShortcutActivity" android:exported="false"
+            android:taskAffinity="" android:excludeFromRecents="true" android:theme="@android:style/Theme.NoDisplay" />
 
         <activity
             android:name=".MainActivity"
@@ -45,6 +48,7 @@
             android:targetActivity=".MainActivity" android:exported="true" android:enabled="true"
             android:icon="@mipmap/ic_launcher_ube_system"
             android:roundIcon="@mipmap/ic_launcher_ube_system">
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -54,6 +58,7 @@
             android:targetActivity=".MainActivity" android:exported="true" android:enabled="false"
             android:icon="@mipmap/ic_launcher_ube_light"
             android:roundIcon="@mipmap/ic_launcher_ube_light">
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -63,6 +68,7 @@
             android:targetActivity=".MainActivity" android:exported="true" android:enabled="false"
             android:icon="@mipmap/ic_launcher_ube_dark"
             android:roundIcon="@mipmap/ic_launcher_ube_dark">
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -72,6 +78,7 @@
             android:targetActivity=".MainActivity" android:exported="true" android:enabled="false"
             android:icon="@mipmap/ic_launcher_evergreen_system"
             android:roundIcon="@mipmap/ic_launcher_evergreen_system">
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -81,6 +88,7 @@
             android:targetActivity=".MainActivity" android:exported="true" android:enabled="false"
             android:icon="@mipmap/ic_launcher_evergreen_light"
             android:roundIcon="@mipmap/ic_launcher_evergreen_light">
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -90,6 +98,7 @@
             android:targetActivity=".MainActivity" android:exported="true" android:enabled="false"
             android:icon="@mipmap/ic_launcher_evergreen_dark"
             android:roundIcon="@mipmap/ic_launcher_evergreen_dark">
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -99,6 +108,7 @@
             android:targetActivity=".MainActivity" android:exported="true" android:enabled="false"
             android:icon="@mipmap/ic_launcher_slate_system"
             android:roundIcon="@mipmap/ic_launcher_slate_system">
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -108,6 +118,7 @@
             android:targetActivity=".MainActivity" android:exported="true" android:enabled="false"
             android:icon="@mipmap/ic_launcher_slate_light"
             android:roundIcon="@mipmap/ic_launcher_slate_light">
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -117,6 +128,7 @@
             android:targetActivity=".MainActivity" android:exported="true" android:enabled="false"
             android:icon="@mipmap/ic_launcher_slate_dark"
             android:roundIcon="@mipmap/ic_launcher_slate_dark">
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -126,6 +138,7 @@
             android:targetActivity=".MainActivity" android:exported="true" android:enabled="false"
             android:icon="@mipmap/ic_launcher_clay_system"
             android:roundIcon="@mipmap/ic_launcher_clay_system">
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -135,6 +148,7 @@
             android:targetActivity=".MainActivity" android:exported="true" android:enabled="false"
             android:icon="@mipmap/ic_launcher_clay_light"
             android:roundIcon="@mipmap/ic_launcher_clay_light">
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -144,6 +158,7 @@
             android:targetActivity=".MainActivity" android:exported="true" android:enabled="false"
             android:icon="@mipmap/ic_launcher_clay_dark"
             android:roundIcon="@mipmap/ic_launcher_clay_dark">
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

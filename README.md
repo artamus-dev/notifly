@@ -57,6 +57,7 @@ You already get a notification for every GCash send, Maya top-up and bank transf
 | **Stats** | Income-to-spending flow, category breakdowns and spending trends. View a pay period or custom range, or look back with a year in review. |
 | **Notifications** | Opt-in review reminders, goal reminders, capture alerts, budget alerts and weekly summaries, alongside bill, debt and card reminders. See [`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md). |
 | **Home screen widgets** | Today's captures, bills due soon, remaining budget, one or all savings goals, and missions. |
+| **App icon shortcuts** | On Android, press and hold the app icon to add a transaction or open your review queue. |
 | **Notification log** | See every captured notification, how it was parsed, or why it wasn't recognized. Clear it whenever you want. |
 | **CSV import / export** | Move your ledger in and out as plain CSV; Budge exports and Notifly monthly report PDFs import too. Imported income and expenses go to review first. See [`docs/TRANSACTION_CSV.md`](docs/TRANSACTION_CSV.md). |
 | **Monthly report** | Preview a month and save a designed PDF with totals, transfers, categories and transactions. See [`docs/MONTHLY_REPORT.md`](docs/MONTHLY_REPORT.md). |

@@ -15,7 +15,7 @@ from android_device_claim import require_claim
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "ph.notifly.shared.test"
 DEFAULT_CLASSES = ["ph.notifly.ui." + name for name in
-                   ("ExactMoneyTest", "DynamicColorTest", "HomeAccountsTest", "HomeEvidenceTest", "BugReportUiTest")]
+                   ("ExactMoneyTest", "DynamicColorTest", "HomeAccountsTest", "HomeEvidenceTest", "BugReportUiTest", "LaunchRouteLockTest")]
 
 
 def parse_result(output, selector):

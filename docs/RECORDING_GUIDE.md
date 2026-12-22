@@ -139,6 +139,13 @@ own payment is untouched. Saving explicitly confirms the new entry. While an
 existing transaction has unsaved edits, save or discard them before duplicating.
 The duplicate copies the saved row.
 
+On Android, press and hold the Notifly icon and choose **Add transaction** for a new
+manual entry or **Review** for transactions waiting for review. With app lock on, unlock
+first; the chosen screen opens after that. Opening either one records nothing. If a form
+with unsaved changes is already open, Add and Review open on top of it, and Back returns
+to it. An unsaved new entry stays as it is. On a wide screen, save a transaction open in the
+side pane before choosing Review, which replaces it.
+
 In **Transactions**, long-press a row, select more rows, then choose **Change
 category** in the action bar. Choose a category and **Apply category**. A mixed
 selection first lets you choose Expense or Income and shows the affected count;
