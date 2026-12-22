@@ -10,7 +10,8 @@ settings remain authoritative. Turning a type off removes its posted notificatio
 The page also links to Android's notification settings, offers "Send test reminder" (a sample bill reminder), and shows a "Notifications blocked" row while Android blocks them.
 
 - Due reminders (bills, debt installments, card dues) post once when the due date
-  enters the lead time, and once more on the due date if the first came earlier.
+  enters the lead time. Bills and debts post once more on the due date if the first
+  came earlier; a card is reminded only once per due date.
   A card reminder names the amount still due on its current statement; without a
   current statement it names no amount. A paid statement is not reminded.
   When several are posted they are grouped under a silent "Payments due" summary and
