@@ -4,6 +4,7 @@ import androidx.compose.runtime.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import ph.notifly.data.transfer.ReportPdfRows
 import ph.notifly.data.transfer.TransactionCsv
 import ph.notifly.domain.model.*
 import ph.notifly.domain.repository.LedgerRepository
@@ -15,6 +16,7 @@ data class TransactionFiles(val available: Boolean, val busy: Boolean = false,
 @Composable
 expect fun rememberTransactionFiles(
     onImport: suspend (String) -> Unit,
+    onImportReport: suspend (ReportPdfRows) -> Unit = {},
     exportCsv: suspend () -> String,
     onMessage: suspend (String) -> Unit,
 ): TransactionFiles
@@ -39,7 +41,7 @@ internal fun TransactionDataControls(repository: TransactionRepository, demo: Bo
         files.busy -> "Working…"
         else -> null
     }
-    SettingsRow("Import transactions", unavailable ?: "Choose a CSV and assign each account once. Rows wait for review.",
+    SettingsRow("Import transactions", unavailable ?: "Choose a CSV or a Notifly report PDF and assign each account once. Rows wait for review.",
         onClick = if (enabled) onImport else null)
     SettingsRow("Export transactions", unavailable ?: "Save a readable CSV containing financial records. Anyone with the file can read it. To move data, use an encrypted backup.",
         onClick = if (enabled) files.export else null)
