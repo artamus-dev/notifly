@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 import ph.notifly.data.transfer.MappedCsv
+import ph.notifly.data.transfer.ReportPdfRows
 import ph.notifly.data.transfer.TransactionCsv
 import ph.notifly.domain.model.*
 import ph.notifly.domain.repository.ImportUndo
@@ -101,6 +102,15 @@ internal class TransactionImportModel(private val repository: TransactionReposit
                 mappedCsv = csv; mappedHeaders = headers; draftMapping = MappedCsv.guess(headers)
             } catch (e2: IllegalArgumentException) { error = e2.message ?: "Invalid transaction CSV. Choose another file." }
         }
+    }
+
+    /** A report PDF has no columns to map: its rows are already drafts at their own currency, and only accounts are left to choose. */
+    fun readReport(report: ReportPdfRows) {
+        if (saving) return
+        clearFile()
+        if (report.entries.isEmpty()) { invalidRows = report.problems; error = "No transactions could be read from this report. Choose another file."; return }
+        entries = report.entries
+        invalidRows = report.problems
     }
 
     fun editMapping(mapping: ColumnMapping) { if (!saving) { draftMapping = mapping; error = null } }

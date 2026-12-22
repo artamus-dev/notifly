@@ -28,6 +28,14 @@ Income, spending and categories match the Stats screen for the same dates:
 The transaction table lists date, title, category, account and amount, oldest first. It stops after 5,000 rows;
 the PDF says so, and the totals still count every row.
 
+## Import a report back
+
+Import transactions also accepts a report PDF saved from Notifly. Only that layout is read; any other PDF,
+an edited one or one without the transaction table is refused. Choose the account for each name in the file,
+and the same preview, review and undo steps as a CSV apply. Rows match existing transactions on date,
+amount, merchant, account and currency, since a report carries no reference. Transfers, their fees and rows
+with text cut off by the report's ellipsis are left out and listed. The PDF is read in memory and not kept.
+
 ## Privacy
 
 The PDF is plaintext. Anyone who has the file can read the amounts, titles, categories and account names it lists.

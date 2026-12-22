@@ -45,7 +45,7 @@ internal fun TransactionImportScreen(model: TransactionImportModel, demo: Boolea
         }
     }
     val scope = rememberCoroutineScope()
-    val files = rememberTransactionFiles(onImport = model::readCsv, exportCsv = { "" }, onMessage = model::fileError)
+    val files = rememberTransactionFiles(onImport = model::readCsv, onImportReport = model::readReport, exportCsv = { "" }, onMessage = model::fileError)
     val canChoose = files.available && !files.busy && !model.saving && !demo
     val total = model.entries.size
     val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
@@ -68,14 +68,14 @@ internal fun TransactionImportScreen(model: TransactionImportModel, demo: Boolea
         if (total == 0) item {
             Text("Bring your transactions into Notifly", style = MaterialTheme.typography.headlineSmall)
             Spacer(Modifier.height(Space.sm))
-            Text("Choose a Notifly, Budge or bank CSV. Assign each account once, then import its transactions for review.")
+            Text("Choose a Notifly, Budge or bank CSV, or a monthly report PDF saved from Notifly. Assign each account once, then import its transactions for review.")
         }
         item {
             if (demo) Text("Switch off demo mode to import your transactions.")
             else if (!files.available) Text("File import is available on Android.")
-            else if (files.busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Reading CSV…") }
+            else if (files.busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Reading file…") }
             else if (!model.saving) OutlinedButton(onClick = files.import, enabled = canChoose, modifier = Modifier.fillMaxWidth()) {
-                Text(if (total == 0 || model.importedCount != null) "Choose CSV file" else "Choose a different CSV")
+                Text(if (total == 0 || model.importedCount != null) "Choose file" else "Choose a different file")
             }
         }
         model.error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }

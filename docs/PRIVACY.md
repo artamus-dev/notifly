@@ -157,8 +157,9 @@ metadata, and stores it in the app's local database. It is not uploaded. The
 original photo remains wherever you stored it, and deleting the goal or the
 photo removes Notifly's copy.
 
-CSV and backup files you choose to import are processed on your device.
-Notifly does not upload their contents to an import service.
+CSV, backup and monthly report PDF files you choose to import are processed on your device.
+Notifly does not upload their contents to an import service. A report PDF is read in memory and
+never saved or logged; Notifly keeps only the transactions you then import.
 
 ## 5. Optional diagnostics and bug reports
 

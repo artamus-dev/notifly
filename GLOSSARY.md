@@ -132,7 +132,10 @@ A transaction waiting for the person to confirm it, such as one drafted from a c
 The transactions and captured drafts waiting for the person's review, including those that need a financial account or duplicate resolution. Correcting a draft does not confirm it.
 
 **Import batch**:
-The transactions added by one CSV import. Until the person touches them, the whole batch can be undone; rows already confirmed, linked or edited stay.
+The transactions added by one CSV or report PDF import. Until the person touches them, the whole batch can be undone; rows already confirmed, linked or edited stay.
+
+**Report PDF import**:
+Reading the transaction table of a monthly report PDF saved from Notifly back in as an import. It is the only PDF layout supported; any other PDF is refused rather than guessed. Rows carry no reference, so they match on date, amount, merchant, account and currency, and transfers and their fees are left out.
 
 **Column mapping**:
 The person's saved choice of which CSV column holds the date, description, amount and reference, so the same bank export imports the same way next time. It holds column names only, never amounts.

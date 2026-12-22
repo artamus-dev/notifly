@@ -113,7 +113,7 @@ class TransactionDataControlsTest {
             val initial = runBlocking { destination.observeAll().first() }
             compose.runOnIdle { repository = importer }
             compose.onNodeWithText("Import transactions").performClick()
-            compose.onNodeWithText("Choose CSV file").performClick()
+            compose.onNodeWithText("Choose file").performClick()
             compose.waitUntil(10_000) { compose.onAllNodesWithText("Preview import").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("4 transactions · 0 / 2 accounts assigned").assertExists()
             compose.onNodeWithText("Preview import").assertIsNotEnabled()
