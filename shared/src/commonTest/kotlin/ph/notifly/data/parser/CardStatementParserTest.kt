@@ -56,7 +56,8 @@ class CardStatementParserTest {
             assertEquals(50_000L, notice.minimumDueMinor, it)
         }
         listOf("The total and the minimum amount due: PHP 5,000.00 and PHP 500.00.", "Total amount due, minimum amount due: PHP 5,000.00, PHP 500.00.",
-            "Minimum amount due / Total amount due: PHP 500.00 / PHP 5,000.00.").forEach { assertNull(parse("Card statement ready. $it"), it) }
+            "Minimum amount due / Total amount due: PHP 500.00 / PHP 5,000.00.",
+            "Total Amount Due:\nMinimum Amount Due:\nPHP 5,000.00\nPHP 500.00", "Total Amount Due Minimum Amount Due PHP 5,000.00 PHP 500.00").forEach { assertNull(parse("Card statement ready. $it"), it) }
     }
 
     @Test fun conflictingForeignAndCreditAmountsStayMissing() {

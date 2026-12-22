@@ -179,15 +179,18 @@ private fun StatementDraftRow(draft: StatementDraft, card: String, source: Strin
         draft.dueOn?.let { stringResource(Res.string.statement_draft_due, localDate(it)) },
         if (draft.closingBalanceMinor == null) stringResource(Res.string.statement_draft_no_total) else null).joinToString(" · ")
     val unverified = draft.sourceApp in LocalUnverifiedMessagingPackages.current
+    val stacked = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f
+    val amount: (@Composable () -> Unit)? = draft.closingBalanceMinor?.let { { Text(money(it), style = MaterialTheme.typography.titleMedium.tabular(), modifier = hiddenMoneyModifier(hidden)) } }
     ListItem(
         onClick = open,
         leadingContent = { AppIcon(draft.sourceApp, source) },
         supportingContent = { Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            if (stacked) amount?.invoke()
             if (unverified) UnverifiedSourceBadge()
             Text(details, style = MaterialTheme.typography.bodySmall)
             Text(stringResource(Res.string.needs_review), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
         } },
-        trailingContent = draft.closingBalanceMinor?.let { { Text(money(it), style = MaterialTheme.typography.titleMedium.tabular(), modifier = hiddenMoneyModifier(hidden)) } },
+        trailingContent = amount.takeUnless { stacked },
         content = { Text(title, style = MaterialTheme.typography.titleMedium) },
     )
 }

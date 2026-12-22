@@ -22,8 +22,8 @@ class CardStatementParser(private val amounts: NotificationParser = Notification
     private val totalLabel = Regex("""(?i)\b(?:total\s+(?:(?:amount|amt\.?|balance|payment)\s+)?due|statement\s+balance|closing\s+balance|(?:amount|amt\.?)\s+due)\b""")
     /** "Minimum monthly amount due" is not the total, and neither is an installment or what an older statement or a partial payment left. */
     private val otherAmount = Regex("""(?i)\b(?:min(?:imum|\.)?|past|previous|overdue|remaining|unpaid|installment|monthly)(?:\s+[a-z]+){0,2}\s*$""")
-    /** "Total and minimum amount due: A and B" pairs two amounts with one label, so neither can be told apart. A joiner after an amount shares nothing. */
-    private val sharedLabel = Regex("""(?i)\b(?:total|min(?:imum|\.)?|amount|amt\.?|balance|payment|due)\s*(?:\band\b|\bor\b|[,&/|+])\s*(?:(?:the|your)\s+)?$""")
+    /** "Total and minimum amount due: A and B" pairs two amounts with one label, so neither can be told apart. Labels stacked above their amounts are the same. */
+    private val sharedLabel = Regex("""(?i)\b(?:total|min(?:imum|\.)?|amount|amt\.?|balance|payment|due)\s*(?:\band\b|\bor\b|[,&/|+:–—-])?\s*(?:(?:the|your)\s+)?$""")
     private val afterLabel = Regex("""(?i)[\s:=–—-]*(?:(?:is|of|ay|na)\b[\s:]*)?""")
     private val credit = Regex("""(?i)^\s*CR\b""")
     private val dueLabel = Regex("""(?i)(?:\bdue(?:\s+date)?|\bon or before|\bbago|\bhuling araw|\bpay(?:ment)?\s+by)\W*(?:(?:on|by|is|ay|sa|ng)\W+)?$""")
