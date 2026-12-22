@@ -30,7 +30,9 @@ internal class AppNavigation(
     var beforeNavigate: ((() -> Unit) -> Boolean)? = null
     private val route get() = controller.currentDestination?.route?.substringBefore('?')
 
-    val canClosePane get() = when (route) {
+    val canClosePane get() = hasPane(route)
+
+    private fun hasPane(route: String?) = when (route) {
         "bills" -> billPane.value != null
         "debts" -> debtPane.value != null
         "settings" -> settingsPane.value != null
@@ -66,10 +68,10 @@ internal class AppNavigation(
     }
 
     private fun isForm(entry: NavBackStackEntry?) = entry?.destination?.route?.substringBefore('?')
-        .let { it != null && it !in topLevelRoutes && it !in readOnlyRoutes }
+        .let { hasPane(it) || it != null && it !in topLevelRoutes && it !in readOnlyRoutes }
 
     /**
-     * Opens a shortcut, widget, reminder or share [target]. Over a form it stacks, so Back returns to the unsaved
+     * Opens a shortcut, widget, reminder or share [target]. Over a form or side pane it stacks, so Back returns to the unsaved
      * fields instead of dropping them, and a form already open for [target] stays as it is.
      */
     fun launch(target: String) {

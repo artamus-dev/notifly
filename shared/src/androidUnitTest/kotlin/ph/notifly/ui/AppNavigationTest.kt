@@ -214,6 +214,25 @@ class AppNavigationTest {
         }
     }
 
+    @Test fun shortcutsStackOverAnOpenBillOrSettingsPane() {
+        for ((list, pane) in listOf("bills" to "bill/4", "settings" to "budgets")) {
+            val nav = navigation(wide = true)
+            nav.navigate(list)
+            nav.open(pane)
+            val owner = nav.controller.currentBackStackEntry
+            repeat(2) {
+                nav.launch("transactions?filter=review")
+                assertEquals("transactions", nav.route)
+                assertSame(owner, nav.controller.previousBackStackEntry)
+            }
+            nav.controller.popBackStack()
+            nav.launch("edit/0")
+            nav.open("transactions")
+            assertSame(owner, nav.controller.currentBackStackEntry)
+            assertEquals(pane, if (list == "bills") nav.billPane.value else nav.settingsPane.value)
+        }
+    }
+
     @Test fun shortcutsFromListsAndDetailsNavigateNormally() {
         for (from in listOf("home", "goals", "goal/4", "transactions")) {
             val nav = navigation()
