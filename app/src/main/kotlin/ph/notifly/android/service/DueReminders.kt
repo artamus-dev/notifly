@@ -69,13 +69,15 @@ internal fun snoozeUntil(option: DueSnooze, now: Instant, zone: TimeZone): Insta
 
 /**
  * The [candidates] to post now: a first reminder, the due-day reminder after an earlier one, or an ended snooze.
+ * Cards get no due-day repeat: a statement is reminded once.
  * An active snooze holds everything for its payment. Soonest due posts first, matching the sort key;
  * the system shade still has the final say over order within the group.
  */
 internal fun dueRemindersToPost(candidates: List<DueReminder>, snoozes: Map<String, Long>, dueDaySent: Set<String>,
     nowMillis: Long): List<DueReminder> = candidates.filter { reminder ->
     val until = snoozes[reminder.key]
-    if (until != null) until <= nowMillis else !reminder.reminded || (reminder.days == 0L && reminder.key !in dueDaySent)
+    if (until != null) until <= nowMillis else !reminder.reminded ||
+        (reminder.kind != DueKind.CARD && reminder.days == 0L && reminder.key !in dueDaySent)
 }.sortedWith(compareBy<DueReminder> { it.days }.thenBy { it.key })
 
 private fun dueWhen(days: Long) = when (days) { 0L -> "today"; 1L -> "tomorrow"; else -> "in $days days" }

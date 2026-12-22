@@ -32,6 +32,14 @@ class DueRemindersTest {
         assertEquals(emptyList(), dueRemindersToPost(listOf(due), emptyMap(), setOf(due.key), 0))
     }
 
+    @Test fun cardIsRemindedOnceWithNoDueDayRepeat() {
+        val first = reminder(1, days = 0, reminded = false, kind = DueKind.CARD)
+        assertEquals(listOf(first), dueRemindersToPost(listOf(first), emptyMap(), emptySet(), 0))
+        val sent = first.copy(reminded = true)
+        assertEquals(emptyList(), dueRemindersToPost(listOf(sent), emptyMap(), emptySet(), 0))
+        assertEquals(listOf(sent), dueRemindersToPost(listOf(sent), mapOf(sent.key to 500L), emptySet(), 500))
+    }
+
     @Test fun activeSnoozeHoldsAndEndedSnoozeReposts() {
         val due = reminder(1, days = 0, reminded = true)
         assertEquals(emptyList(), dueRemindersToPost(listOf(due), mapOf(due.key to 500L), emptySet(), 499))
