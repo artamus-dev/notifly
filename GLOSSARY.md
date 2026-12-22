@@ -25,7 +25,7 @@ A confirmed transaction a person explicitly chose to contribute to a household l
 _Avoid_: Synced transaction
 
 **Server pairing**:
-The connection that lets one Notifly installation upload confirmed transactions to a self-hosted server under its registered device identity.
+The connection that lets one Notifly installation sync confirmed transactions with a self-hosted server under its registered device identity.
 _Avoid_: Login
 
 **Server owner**:
@@ -33,8 +33,16 @@ The person who runs a self-hosted Notifly server. They can read the confirmed tr
 _Avoid_: Admin, host
 
 **Incoming transaction**:
-A confirmed transaction from another approved device that waits in the review queue until the person accepts it on this device. It never moves the headline balance before then.
+A confirmed transaction from another approved device that waits under Synced changes until the person accepts it on this device. It never moves the headline balance before then.
 _Avoid_: Downloaded transaction, remote transaction
+
+**Needs reconciliation**:
+The state of a transaction whose version on this device differs from another approved device's. This device's version counts until the person chooses one.
+_Avoid_: Sync error, merge conflict
+
+**First-sync preview**:
+A summary of what joining the server's ledger would upload and list for review. Nothing uploads until the person approves it.
+_Avoid_: Import preview
 
 **Pending upload**:
 A transaction change still waiting for acknowledgment from the self-hosted server. This includes changes the server cannot accept until corrected.

@@ -26,6 +26,32 @@ import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 class MigrationTest {
+    @Test fun upgradeFrom50AddsEmptySyncStateAndKeepsTheUploadQueue() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-50-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/50.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO pending_changes(id,transactionId,operation) VALUES (41,7,'DELETE')")
+            sqlite.version = 50
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            assertEquals(PendingChangeEntity(41, 7, "DELETE"), db.transactionDao().pendingChanges().single())
+            assertTrue(db.syncDao().records().isEmpty())
+            assertNull(db.syncDao().savedState())
+            db.syncDao().saveState(SyncStateEntity())
+            assertEquals(SyncStateEntity(), db.syncDao().state())
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
     @Test fun upgradeFrom49KeepsCategoriesAndMarksNoneAsFees() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-49-${System.nanoTime()}.db"

@@ -715,6 +715,19 @@ Each limit, and planned income, is an amount per budget period.
 - The allocation check (categories and groups must fit inside the cap) uses
   limits only, never carry-over.
 
+## Transactions from your other devices
+
+With two-way sync on a self-hosted server, transactions confirmed on another
+device wait under **Synced changes** and stay out of every total here.
+
+- Adding one assigns it to an account on this device and confirms it. A transfer
+  needs both of its accounts, so it is added one at a time.
+- Ignoring one affects only this device.
+- A change or deletion made elsewhere marks your copy **Needs reconciliation**.
+  Your copy keeps counting until you choose a version. Your account and note stay
+  as they are on this device.
+- "Possible duplicate" is only a hint. Nothing is merged for you.
+
 ## Quick reference
 
 | Situation | Type | Account(s) | Link to |

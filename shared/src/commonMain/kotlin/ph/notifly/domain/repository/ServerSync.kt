@@ -7,6 +7,16 @@ data class ServerIdentity(val serverId: String, val name: String, val fingerprin
     val displayFingerprint: String get() = fingerprint.take(24).chunked(4).joinToString(" ")
 }
 
+/** What the paired server lets this device do. */
+enum class SyncMode {
+    /** Not asked yet. */
+    UNKNOWN,
+    /** The server has no administrator to approve devices, or predates two-way sync. */
+    UPLOAD_ONLY,
+    WAITING_FOR_APPROVAL,
+    TWO_WAY,
+}
+
 data class ServerSyncState(
     val paired: Boolean = false,
     val serverUrl: String = "",
@@ -19,6 +29,7 @@ data class ServerSyncState(
     val certificateChanged: Boolean = false,
     val restorePaused: Boolean = false,
     val rejected: List<RejectedSyncTransaction> = emptyList(),
+    val mode: SyncMode = SyncMode.UNKNOWN,
 )
 
 data class RejectedSyncTransaction(val transactionId: Long, val title: String?, val reason: String)

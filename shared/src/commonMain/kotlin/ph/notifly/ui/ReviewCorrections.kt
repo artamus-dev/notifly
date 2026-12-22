@@ -90,10 +90,12 @@ internal fun reviewBatch(rows: List<Transaction>, duplicateIds: Set<Long>): Revi
 }
 
 @Composable
-internal fun ReviewFilterChips(chosen: ReviewFilter, select: (ReviewFilter) -> Unit, assignAccounts: (() -> Unit)? = null) {
+internal fun ReviewFilterChips(chosen: ReviewFilter, select: (ReviewFilter) -> Unit, assignAccounts: (() -> Unit)? = null, reviewSync: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Space.lg), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
         ReviewFilter.entries.forEach { filter -> FilterChip(selected = chosen == filter,
             onClick = { select(filter) }, label = { Text(stringResource(filter.label)) }) }
+        val sync = LocalSyncAttention.current
+        if (sync.any) reviewSync?.let { TextButton(onClick = it) { Text(stringResource(Res.string.sync_review_title)) } }
         assignAccounts?.let { TextButton(onClick = it) { Text(stringResource(Res.string.review_assign_accounts)) } }
     }
 }

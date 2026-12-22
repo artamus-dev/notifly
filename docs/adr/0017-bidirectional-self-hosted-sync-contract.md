@@ -4,7 +4,7 @@ status: accepted
 
 # Bidirectional self-hosted sync contract
 
-Notifly will make the self-hosted server two-way for confirmed transactions on the owner-readable track, not the end-to-end encrypted hosted track. This ADR settles the contract only. Nothing here is implemented: sync stays upload-only (KI-042), and the app's privacy text keeps describing the current build.
+Notifly will make the self-hosted server two-way for confirmed transactions on the owner-readable track, not the end-to-end encrypted hosted track. Follow-ups 1-5 below are implemented (#224, KI-042), except the purge and stale-device controls, which are deferred. Two-way sync needs a managed server: one with an administrator credential, where the server owner approves each device. On any other server the app stays upload-only and says why.
 
 ## Two tracks, not one
 
@@ -21,7 +21,7 @@ Confirmed transactions only, the same fields as `SyncTransaction`. Accounts, cat
 
 ## Downloaded rows are incoming transactions
 
-A downloaded row never lands as confirmed. It keeps its sync id and the revision it arrived with, so accepting it updates the server row instead of creating a duplicate. It becomes an **incoming transaction** in the review queue (`NEEDS_REVIEW`). The person assigns an account, edits if needed and confirms it on this device; only then does it move balances. This keeps the existing rule that pending rows never change the headline balance, and never invents an account. Entries written by the server owner through the v2 shared ledger or webhooks use the same path.
+A downloaded row never lands as confirmed. It keeps its sync id and the revision it arrived with, so accepting it updates the server row instead of creating a duplicate. It becomes an **incoming transaction**, held outside the transaction table and listed under Synced changes. The person assigns an account on this device, which confirms it; only then does it move balances. A transfer needs both accounts and is accepted one at a time. This keeps the existing rule that pending rows never change the headline balance, and never invents an account. Entries written by the server owner through the v2 shared ledger or webhooks use the same path.
 
 Discarding an incoming transaction is local only. It records that this device declined the row, never uploads a delete, and never creates a tombstone for the other devices. Only deleting a confirmed transaction propagates.
 
@@ -39,10 +39,11 @@ Amounts stay `Long` minor units end to end. A downloaded row that fails the loca
 
 ## Conflicts and deletes
 
-- A conflict keeps both versions on the device: the local edit and the server's current version. The row shows "Needs reconciliation"; the last agreed version stays in totals and an unconfirmed new row stays out of them (ADR 0003). The person picks a version, and the choice uploads based on the current revision.
+- A conflict keeps both versions on the device: the local edit and the server's current version. The row shows "Needs reconciliation"; this phone's version stays in totals until the person decides, and an incoming row stays out of them. Counting this phone's version replaces ADR 0003's "last agreed version" on this track: the person has already seen and confirmed it here, and swapping an older amount back into the balance would look like lost work. The person picks a version, and the choice uploads based on the current revision.
 - A delete is a tombstone with a revision. An edit based on an older revision than a tombstone, or a delete based on an older revision than an edit, is a conflict, never a silent resurrection or loss. A person's later re-confirmation of a deleted row is an explicit new change.
-- A received tombstone moves the local row to the existing deleted-transaction state through the normal delete path, so link cleanup and the transaction trash keep working.
-- The server keeps tombstones until the owner purges them. A purge must not pass the cursor of any approved device that has not caught up, unless the server owner has marked that device stale in the dashboard. A stale device, or any device that has been disconnected, must run a full compare with a merge preview and never uploads from its old state blindly.
+- A received edit or tombstone never changes a confirmed row on its own, even when this phone has no edit of its own. It waits under Synced changes until the person approves it. An approved deletion runs through the normal delete path, so link cleanup keeps working. If that path refuses, because of a linked bill, debt, share or split, the version keeps waiting and the reason is shown. Identical versions settle without a question.
+- Deleting one line of a split purchase deletes every line, so a received deletion is refused while the server still holds other lines. The lines also share a title and date, so a received change to either is refused unless every line received the same one.
+- The server keeps every tombstone; purge and stale-device controls are not built yet. When they are, a purge must not pass the cursor of any approved device that has not caught up, unless the server owner has marked that device stale in the dashboard. A stale device, or any device that has been disconnected, must run a full compare with a merge preview and never uploads from its old state blindly.
 - Two devices that independently record the same real purchase hold two sync ids. They are duplicates for review (`DUPLICATE_REVIEW.md`), merged only on a reliable reference plus matching details, otherwise flagged and never auto-collapsed.
 
 ## Existing data, restore and recovery

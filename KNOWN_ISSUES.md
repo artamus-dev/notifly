@@ -74,21 +74,6 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 
 **Workaround:** Merge the lines back into one with Edit split before creating the mission. CSV export also lists each line as its own row.
 
-### KI-042: Self-hosted sync does not download server-side entries
-
-- **Status:** Open
-- **Severity:** Low
-- **Area:** sync
-- **Affects:** Self-hosted server sync (unreleased)
-- **Found:** 2026-11-07
-- **Tracking:** #224
-
-**Symptoms:** Entries that exist only on the server never appear in the app. Sync is upload-only.
-
-**Cause:** The app only uploads its `pending_changes` queue (`AndroidServerSync.kt`). The two-way contract is decided in [ADR 0017](docs/adr/0017-bidirectional-self-hosted-sync-contract.md); the implementation is not built.
-
-**Workaround:** None. Record entries in the app.
-
 ### KI-041: Only PHP transactions sync to the self-hosted server
 
 - **Status:** Open
@@ -140,6 +125,21 @@ transaction stays editable so the user can correct the account before confirming
 **Workaround:** Review the account on the transaction. The account editor can change the primary account per linked app; catalog setup also offers an explicit Link existing choice. These controls reduce repeated corrections, but an alert with no account evidence still needs review.
 
 ## Resolved
+
+### KI-042: Self-hosted sync does not download server-side entries
+
+- **Status:** Resolved in development (issue #224)
+- **Severity:** Low
+- **Area:** sync
+- **Affects:** Self-hosted server sync (unreleased)
+- **Found:** 2026-11-07
+- **Tracking:** #224
+
+**Symptoms:** Entries that exist only on the server never appear in the app. Sync is upload-only.
+
+**Cause:** The app only uploaded its `pending_changes` queue (`AndroidServerSync.kt`).
+
+**Fix:** On a server with an administrator and an approved device, sync downloads first and then uploads against the revision both sides last agreed on ([ADR 0017](docs/adr/0017-bidirectional-self-hosted-sync-contract.md), `SyncLedger.kt`). New transactions, changes and deletions from other devices wait under Synced changes. Other servers stay upload-only, and the app says why. The server keeps deletion records indefinitely; purge and stale-device controls are not built.
 
 ### KI-031: Preference changes made in demo mode apply to your own app
 

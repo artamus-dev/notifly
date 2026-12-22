@@ -323,6 +323,89 @@
         <item quantity="one">Hindi magbabago ang %1$d pang transaction.</item>
         <item quantity="other">Hindi magbabago ang %1$d pang transaction.</item>
     </plurals>
+    <string name="sync_review_title">Mga na-sync na pagbabago</string>
+    <string name="sync_review_empty">Walang kailangang i-review mula sa iba mong device.</string>
+    <string name="sync_needs_reconciliation">Kailangang i-reconcile</string>
+    <string name="sync_incoming_title">Bago mula sa iba mong device</string>
+    <string name="sync_incoming_intro">Naitala ang mga ito sa iba mong device. Hindi pa kasama ang mga ito sa phone na ito hangga't hindi mo idinadagdag sa isang account. Pindutin nang matagal para pumili ng marami.</string>
+    <string name="sync_differences_intro">Iba ang bersyon ng mga ito sa iba mong device. Bersyon ng phone na ito ang ginagamit sa totals hangga't hindi ka pumipili.</string>
+    <string name="sync_possible_duplicate">Posibleng duplicate</string>
+    <string name="sync_duplicate_named">Posibleng duplicate ng %1$s na nasa phone na ito.</string>
+    <string name="sync_unreadable_title">Hindi mabasang transaction</string>
+    <string name="sync_attention_merge">Tingnan muna ang unang sync bago mag-upload</string>
+    <string name="sync_add_selected">Idagdag ang napili sa isang account</string>
+    <string name="sync_ignore_selected">Huwag isama ang napili</string>
+    <string name="sync_add">Idagdag</string>
+    <string name="sync_ignore">Huwag isama</string>
+    <string name="sync_ignore_body">Sa phone na ito lang ito may epekto. Mananatili ang mga ito sa iba mong device.</string>
+    <string name="sync_date_range">Mula %1$s hanggang %2$s</string>
+    <string name="sync_total_income">Income: %1$s</string>
+    <string name="sync_total_expense">Expenses: %1$s</string>
+    <string name="sync_kind_new">Bago sa ibang device</string>
+    <string name="sync_kind_changed">Binago sa ibang device</string>
+    <string name="sync_kind_deleted">Binura sa ibang device</string>
+    <string name="sync_kind_both_changed">Magkaiba ang bersyon sa phone na ito at sa ibang device</string>
+    <string name="sync_kind_changed_here_deleted_there">Binago sa phone na ito, binura sa ibang device</string>
+    <string name="sync_kind_deleted_here_changed_there">Binura sa phone na ito, binago sa ibang device</string>
+    <string name="sync_kind_invalid">Hindi magamit ang bersyon ng server</string>
+    <string name="sync_merge_title">Tingnan ang unang sync</string>
+    <string name="sync_merge_body">Wala pang na-upload. Ito ang mangyayari kapag nagsimula ka.</string>
+    <string name="sync_merge_start">Simulan ang sync</string>
+    <string name="sync_from_account">Mula sa account</string>
+    <string name="sync_to_account">Papunta sa account</string>
+    <string name="sync_choice_versions">Ang pipiliin mong bersyon ang gagamitin sa lahat ng device mo kapag nag-sync at inaprubahan doon. Mananatili ang account at note mo sa phone na ito.</string>
+    <string name="sync_choice_deleted_there">Kapag binura, mawawala ito sa phone na ito. Kapag itinabi, ibabalik ang bersyong ito sa iba mong device.</string>
+    <string name="sync_choice_deleted_here">Kapag ibinalik, pipiliin mo ulit ang account nito. Kapag binura sa lahat, hihingin sa iba mong device na aprubahan ang pagbura.</string>
+    <string name="sync_choice_invalid">Kapag itinabi ang bersyon ng phone na ito, papalitan nito ang nasa server.</string>
+    <string name="sync_delete_here">Burahin sa phone na ito</string>
+    <string name="sync_bring_back">Ibalik</string>
+    <string name="sync_use_theirs">Gamitin ang kabilang bersyon</string>
+    <string name="sync_delete_everywhere">Burahin sa lahat</string>
+    <string name="sync_keep_mine">Itabi ang bersyon ng phone na ito</string>
+    <string name="sync_decide_later">Mamaya na</string>
+    <string name="sync_field_title">Pamagat</string>
+    <string name="sync_field_amount">Halaga</string>
+    <string name="sync_field_fee">Fee</string>
+    <string name="sync_field_type">Uri</string>
+    <string name="sync_field_date">Petsa</string>
+    <string name="sync_this_phone">Phone na ito: %1$s</string>
+    <string name="sync_other_device">Ibang device: %1$s</string>
+    <plurals name="sync_attention_differences">
+        <item quantity="one">%1$d transaction ang kailangang i-reconcile</item>
+        <item quantity="other">%1$d transaction ang kailangang i-reconcile</item>
+    </plurals>
+    <plurals name="sync_attention_incoming">
+        <item quantity="one">%1$d bagong transaction mula sa iba mong device</item>
+        <item quantity="other">%1$d bagong transaction mula sa iba mong device</item>
+    </plurals>
+    <plurals name="sync_add_note">
+        <item quantity="one">Idadagdag ang %1$d transaction sa account na ito at isasama sa totals mo.</item>
+        <item quantity="other">Idadagdag ang %1$d transaction sa account na ito at isasama sa totals mo.</item>
+    </plurals>
+    <plurals name="sync_transfers_skipped">
+        <item quantity="one">%1$d transfer ang lalaktawan. Buksan ang bawat isa para piliin ang dalawang account.</item>
+        <item quantity="other">%1$d transfer ang lalaktawan. Buksan ang bawat isa para piliin ang dalawang account.</item>
+    </plurals>
+    <plurals name="sync_ignore_title">
+        <item quantity="one">Huwag isama ang %1$d transaction?</item>
+        <item quantity="other">Huwag isama ang %1$d transaction?</item>
+    </plurals>
+    <plurals name="sync_merge_uploads">
+        <item quantity="one">%1$d transaction mula sa phone na ito ang ia-upload</item>
+        <item quantity="other">%1$d transaction mula sa phone na ito ang ia-upload</item>
+    </plurals>
+    <plurals name="sync_merge_deletions">
+        <item quantity="one">%1$d transaction ang buburahin sa server</item>
+        <item quantity="other">%1$d transaction ang buburahin sa server</item>
+    </plurals>
+    <plurals name="sync_merge_incoming">
+        <item quantity="one">%1$d transaction mula sa iba mong device ang ililista para i-review</item>
+        <item quantity="other">%1$d transaction mula sa iba mong device ang ililista para i-review</item>
+    </plurals>
+    <plurals name="sync_merge_matches">
+        <item quantity="one">%1$d ang magkapareho sa dalawang panig. Ituring na iisang transaction. Kung hindi, ia-upload din ang nasa phone na ito.</item>
+        <item quantity="other">%1$d ang magkapareho sa dalawang panig. Ituring na iisang transaction. Kung hindi, ia-upload din ang nasa phone na ito.</item>
+    </plurals>
     <string-array name="month_short">
         <item>Ene</item>
         <item>Peb</item>

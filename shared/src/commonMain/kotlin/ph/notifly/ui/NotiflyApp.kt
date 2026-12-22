@@ -233,6 +233,9 @@ fun NotiflyApp(
     val rules = if (demo) demoRules else realRules
     val demoTemplates = remember(demo) { DemoNotificationTemplates() }
     val templates = if (demo) demoTemplates else realTemplates
+    val koin = org.koin.compose.getKoin()
+    val syncReviews = remember(koin, demo) { if (demo) null else koin.getOrNull<ph.notifly.domain.repository.SyncReviewRepository>() }
+    val syncAttention by remember(syncReviews) { syncReviews?.observeAttention() ?: kotlinx.coroutines.flow.flowOf(SyncAttention()) }.collectAsState(SyncAttention())
     val allowed by apps.observeAll().collectAsState(emptyList())
     val appLabels = remember(allowed) { allowed.associate { it.packageName to it.label } }
     val unverifiedMessagingPackages = remember(allowed) { allowed.filter { it.unverifiedMessagingSource }.map { it.packageName }.toSet() }
@@ -297,7 +300,6 @@ fun NotiflyApp(
     Events(setupGuide, handle)
     val guide by setupGuide.state.collectAsState()
     // Optional so hosts that never show Settings need not bind a capture source; without one, permission alone counts.
-    val koin = org.koin.compose.getKoin()
     val captureSource = remember(koin) { koin.getOrNull<ph.notifly.domain.source.TransactionSource>() }
     val captureConnection = captureSource?.connection?.collectAsState()?.value ?: "Connected"
     val setupProgress = remember(guide, permissionAvailable, captureConnection, batteryExempt) {
@@ -309,7 +311,7 @@ fun NotiflyApp(
     val loadedAppearance = appearance ?: return
     if (onboarded == null || pinState == null) return
     CompositionLocalProvider(LocalCategoryChoices provides (if (demo) emptyMap() else categoryChoices),
-        LocalUnverifiedMessagingPackages provides unverifiedMessagingPackages,
+        LocalUnverifiedMessagingPackages provides unverifiedMessagingPackages, LocalSyncAttention provides syncAttention,
         LocalAppSnackbar provides snackbar, LocalSystemBarsDark provides { barsDarkOverride = it }) {
     NotiflyTheme(loadedAppearance.palette, loadedAppearance.themeMode, { dark -> onDarkChanged(barsDarkOverride ?: dark) }) {
         SideEffect { onReady() }
@@ -614,6 +616,11 @@ fun NotiflyApp(
                     val amount = it.arguments?.read { getLong("amount") } ?: -1L
                     val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, debts = debts, planner = planner, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules, payingCardId = id, payingCardAmountMinor = amount.takeIf { it > 0 }) }; Events(m, handle)
                     EditorDestination("Pay card", snackbar, m, appLabels) { if (!nav.popBackStack()) navigation.navigate("bills") } }
+                composable("sync-review") {
+                    if (syncReviews == null) LaunchedEffect(Unit) { if (!nav.popBackStack()) navigation.navigate("home") }
+                    else { val m = viewModel { SyncReviewModel(syncReviews, ledger, preferences, koin.getOrNull()) }; Events(m, handle)
+                        AppDestination(stringResource(Res.string.sync_review_title), snackbar, maxWidth = FormWidth,
+                            onBack = { if (!nav.popBackStack()) navigation.navigate("home") }) { SyncReviewScreen(m) } } }
                 composable("bill-review") {
                     val m = viewModel { BillsModel(bills, transactions, ledger, preferences, debts, statements = cardStatements, goals = goals) }; Events(m, handle)
                     AppDestination(stringResource(Res.string.bills_review_title), snackbar, maxWidth = FormWidth,
@@ -854,6 +861,7 @@ fun NotiflyApp(
          */
         fun attention(target: String): NavAttention? = when (target) {
             "home" -> if (draftCount > 0) NavAttention("$draftCount to assign an account")
+                else if (syncAttention.any) NavAttention("Synced changes to review")
                 else if (!permissionAvailable) NavAttention("Notification access is off") else null
             "transactions" -> reviewCount.takeIf { it > 0 }?.let { NavAttention("$it to review") }
             "bills" -> billCount.takeIf { it > 0 }?.let { NavAttention("$it need attention") }
