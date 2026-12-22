@@ -4,7 +4,7 @@ status: accepted
 
 # Household ledgers share contributed transactions
 
-A household ledger is a separate, shared place where people each contribute confirmed transactions they choose to share. It is not a second view of anyone's personal ledger. This ADR settles membership, invitations, permissions, ownership and the personal/shared boundary only. Nothing here is implemented, and it cannot be until the two-way contract in [ADR 0017](0017-bidirectional-self-hosted-sync-contract.md) is built (its follow-ups 1-4). The app's privacy text keeps describing the current build.
+A household ledger is a separate, shared place where people each contribute confirmed transactions they choose to share. It is not a second view of anyone's personal ledger. This ADR settles membership, invitations, permissions, ownership and the personal/shared boundary only. No part of it is in the app, which needs the two-way contract in [ADR 0017](0017-bidirectional-self-hosted-sync-contract.md) first (its follow-ups 1-4). The server part does not: household rows carry their own ids and revisions, so it is built first and separately (see [Server decisions](#server-decisions)). The app's privacy text keeps describing the current build.
 
 ## Track and trust
 
@@ -58,9 +58,21 @@ Only an author edits a shared row, so conflicts on one row come from that author
 - **Ownership transfer in flight.** Exactly one owner exists at any time; the server rejects a second claim.
 - **Same purchase shared by two members.** Both rows stay. Duplicate review (`DUPLICATE_REVIEW.md`) may flag them for the reader but never merges across authors.
 
+## Server decisions
+
+Settled on 2026-12-22 with the project owner while building the server part. The wire contract is section 7 of `docs/PROTOCOL.md` in the server repo.
+
+- **Household-only access.** Approving a device used to let it read the server owner's whole ledger, so a member's phone would have gained that too. The server owner now chooses between full approval and household-only approval, which opens household routes and nothing else. Household routes need device approvals to be on.
+- **The inviter confirms the code.** Accepting an invitation shows a 6-digit code on both phones and admits nobody. The owner compares and confirms. A second phone is linked to a person the same way, confirmed by a phone that person already uses.
+- **Limits.** 10 members and 5 open invitations per household, 5 households and 10 phones per person. Invitations and phone links last 24 hours.
+- **Lost owner.** If an owner loses every linked phone, the server owner can make an existing full member the owner with a command on the server itself. Members see that the server owner made the change. It gives the server owner no membership. A household with no other full member cannot be recovered this way.
+- **Dissolving takes 24 hours.** "Tells members first" means the household shows when it ends. Until then members can read and remove rows, nobody can join or share, and the owner can cancel. The implementing agent chose the 24 hours (to match invitations) and the 10-phone limit.
+- **Pairing again makes a new person.** The server cannot tie a reinstalled app or a replaced only phone to the old one. The person needs a new invitation and shares again as new rows, and the owner removes the old membership and its rows. The app should suggest linking a second phone.
+- **Currency.** PHP only, as for the rest of the self-hosted server (KI-041). The app adds totals itself, because a sum can exceed what JSON numbers carry exactly.
+
 ## Consequences
 
-Required follow-up work, each its own issue and PR, after ADR 0017's follow-ups 1-4:
+Required follow-up work, each its own issue and PR. Items 2-4 come after ADR 0017's follow-ups 1-4:
 
 1. Server protocol and code: member identity, households, invitations, roles, per-request authorization, household change feed and tombstones, in the server repo's protocol document.
 2. App data model: household, membership and share bookkeeping, with a migration that preserves existing rows.
@@ -69,4 +81,4 @@ Required follow-up work, each its own issue and PR, after ADR 0017's follow-ups 
 
 Release gate: no release may download or upload household rows until the privacy text states that the server owner and every member can read what is shared, and that removal cannot recall it.
 
-Test matrix required of the implementation, using isolated synthetic data: a non-member, an expired, revoked or reused invitation, and a guessed household id all denied with identical answers; a viewer write and a member removing another's row rejected; a personal row never present in any household request or response; a personal balance, report and review queue unchanged by household rows; amounts at 2^53 - 1 and 2^53 and invalid or hostile server rows; removal and role change while a device is offline; owner removal against author edit; leaving with rows kept and with rows removed; two simultaneous ownership transfers; re-invitation after removal; a shared row deleted from the personal ledger; revoked and replaced-certificate devices; process death between download and commit. A passing automated run does not replace manual two-person, two-device verification.
+Test matrix required of the implementation, using isolated synthetic data: a non-member, an expired, revoked or reused invitation, and a guessed household id all denied with identical answers; a viewer write and a member removing another's row rejected; a personal row never present in any household request or response; a personal balance, report and review queue unchanged by household rows; amounts at 2^53 - 1 and 2^53 and invalid or hostile server rows; removal and role change while a device is offline; owner removal against author edit; leaving with rows kept and with rows removed; two simultaneous ownership transfers; re-invitation after removal; a shared row deleted from the personal ledger; revoked and replaced-certificate devices; process death between download and commit; a household-only phone refused on every personal ledger and sync route; an accepted invitation or phone link that admits nobody before the inviter confirms, and a wrong code; the member, invitation, household and phone limits; owner recovery by the server owner, and its refusal for a viewer or a member without an approved phone; a phone paired again; dissolving just before and at 24 hours, cancelled in time, and shares refused meanwhile. A passing automated run does not replace manual two-person, two-device verification.

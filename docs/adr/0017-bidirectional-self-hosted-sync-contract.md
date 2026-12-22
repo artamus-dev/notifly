@@ -68,4 +68,4 @@ Release gate: the privacy text and the sync settings copy must change before any
 
 Test matrix required of the implementation, using isolated synthetic data: offline divergence on two devices; replayed and duplicated deliveries; concurrent edits to the same row, and to different fields of it; edit against delete and delete against edit; tombstone then re-confirmation; a stale device after a purge; restore of an older backup against a newer server; a new device accepting a bulk preview; amounts at 2^53 - 1 and 2^53; invalid and hostile server rows; process death between download and commit; revoked device; changed certificate. A passing automated run does not replace manual two-device verification.
 
-Sharing with other people is a separate decision: see [ADR 0018](0018-household-ledgers-share-contributed-transactions.md). It builds on follow-ups 1-4 above.
+Sharing with other people is a separate decision: see [ADR 0018](0018-household-ledgers-share-contributed-transactions.md). Its app part builds on follow-ups 1-4 above; its server part does not.
