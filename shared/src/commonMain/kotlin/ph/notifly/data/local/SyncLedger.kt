@@ -216,12 +216,18 @@ class SyncLedger(private val database: AppDatabase, private val transactions: Tr
         val matches = matches(rows, records)
         val queued = pending.filter { it.operation == "UPSERT" }.map { it.transactionId }.toSet()
         val matched = matches.map { it.second.id }.toSet()
-        val uploads = rows.filter { it.id in queued && it.id !in blocked && it.id !in matched }.mapNotNull { it.syncContent() }
-        fun total(type: TransactionType) = uploads.filter { it.type == type }.fold(0L as Long?) { sum, row ->
-            sum?.takeIf { it <= Long.MAX_VALUE - row.amountMinor }?.plus(row.amountMinor) }
-        return MergePreview(uploads.size, uploads.minOfOrNull { it.occurredAtMillis }, uploads.maxOfOrNull { it.occurredAtMillis },
-            total(TransactionType.INCOME), total(TransactionType.EXPENSE), items.count { it.kind == SyncReviewKind.NEW } - matches.size, matches.size,
-            items.count { it.kind != SyncReviewKind.NEW })
+        val waiting = rows.filter { it.id in queued && it.id !in blocked }
+        val incoming = items.count { it.kind == SyncReviewKind.NEW }
+        fun outcome(uploading: List<TransactionEntity>, incoming: Int, separate: MergePreview?): MergePreview {
+            val uploads = uploading.mapNotNull { it.syncContent() }
+            fun total(type: TransactionType) = uploads.filter { it.type == type }.fold(0L as Long?) { sum, row ->
+                sum?.takeIf { it <= Long.MAX_VALUE - row.amountMinor }?.plus(row.amountMinor) }
+            return MergePreview(uploads.size, uploads.minOfOrNull { it.occurredAtMillis }, uploads.maxOfOrNull { it.occurredAtMillis },
+                total(TransactionType.INCOME), total(TransactionType.EXPENSE), incoming, matches.size,
+                items.count { it.kind != SyncReviewKind.NEW }, separate)
+        }
+        return outcome(waiting.filter { it.id !in matched }, incoming - matches.size,
+            if (matches.isEmpty()) null else outcome(waiting, incoming, null))
     }
 
     /** Pairs each unknown server row with at most one identical local row the server has never seen. */

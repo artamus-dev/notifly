@@ -12,7 +12,7 @@ import ph.notifly.data.repository.TransactionRepositoryImpl
 import ph.notifly.domain.model.*
 import kotlin.test.*
 
-/** Two phones and an in-memory server that follows `docs/PROTOCOL.md` section 7. */
+/** Two phones and an in-memory server that follows `docs/PROTOCOL.md` section 8. */
 @RunWith(RobolectricTestRunner::class)
 class SyncLedgerTest {
     private data class Stored(val revision: Long, val content: SyncContent?, val device: Int, val changeId: Long, val problem: String? = null)
@@ -326,7 +326,8 @@ class SyncLedgerTest {
             b.pair(); b.sync()
             assertEquals(3, server.head)
             val preview = assertNotNull(b.ledger.observeMerge().first())
-            assertEquals(MergePreview(2, 1_790_000_000_000, 1_790_000_000_000, 500, 300, 2, 1, 0), preview)
+            assertEquals(MergePreview(2, 1_790_000_000_000, 1_790_000_000_000, 500, 300, 2, 1, 0,
+                separate = MergePreview(3, 1_790_000_000_000, 1_790_000_000_000, 500, 1_300, 3, 1, 0)), preview)
             b.add(1, "[TEST] Later")
             assertFailsWith<IllegalArgumentException> { b.ledger.approveMerge(preview, true) }
             b.approve(); b.sync()

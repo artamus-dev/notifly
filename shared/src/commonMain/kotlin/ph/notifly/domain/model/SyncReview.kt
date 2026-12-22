@@ -60,6 +60,8 @@ data class MergePreview(
     /** Incoming transactions identical in every synced field to one here that the server does not know. */
     val matches: Int,
     val conflicts: Int,
+    /** What would happen with the matches kept separate; null when there are none. */
+    val separate: MergePreview? = null,
 )
 
 /** Why a value from the server cannot be used, or null when it can. */

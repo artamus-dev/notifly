@@ -74,7 +74,8 @@ class SyncReviewUiTest {
                 NotiflyTheme(themeMode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT) { Surface { Column { SyncAttentionLine {}; SyncReviewScreen(model) } } }
             }
         }
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("[TEST] Groceries").fetchSemanticsNodes().isNotEmpty() }
+        val first = if (merge == null) "[TEST] Groceries" else "Check your first sync"
+        compose.waitUntil(5_000) { compose.onAllNodesWithText(first).fetchSemanticsNodes().isNotEmpty() }
         return reviews
     }
 
@@ -131,6 +132,16 @@ class SyncReviewUiTest {
         compose.onNodeWithText("Ignore 1 transaction?").assertExists()
         compose.onNodeWithText("Ignore").performClick()
         compose.waitUntil(5_000) { reviews.calls == listOf("ignore [3]") }
+    }
+
+    @Test fun mergePreviewCountsMatchesKeptSeparate() {
+        val linked = MergePreview(1, at.toEpochMilliseconds(), at.toEpochMilliseconds(), 0, 30_000, 2, 1, 0)
+        val reviews = start(merge = linked.copy(separate = linked.copy(uploads = 2, outMinor = 130_000, incoming = 3)))
+        compose.onNodeWithText("₱300.00", substring = true).assertExists()
+        compose.onNode(isToggleable() and hasText("identical", substring = true, ignoreCase = true)).performScrollTo().performClick()
+        compose.onNodeWithText("₱1,300.00", substring = true).assertExists()
+        compose.onNodeWithText("Start syncing").performScrollTo().performClick()
+        compose.waitUntil(5_000) { reviews.calls == listOf("merge false") }
     }
 
     @Test fun mergePreviewAtLargeText() {

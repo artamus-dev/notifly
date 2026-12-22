@@ -142,7 +142,7 @@ fun SyncReviewScreen(model: SyncReviewModel) {
             var assigning by remember { mutableStateOf(false) }
             var ignoring by remember { mutableStateOf(false) }
             val add = stringResource(Res.string.sync_add_selected)
-            IconTooltip(add) { IconButton(enabled = !busy, onClick = { assigning = true }) {
+            IconTooltip(add) { IconButton(enabled = !busy, onClick = { model.clearProblem(); assigning = true }) {
                 Icon(painterResource(Res.drawable.symbol_account_balance_wallet), add)
             } }
             val ignore = stringResource(Res.string.sync_ignore_selected)
@@ -212,18 +212,19 @@ private fun kindText(kind: SyncReviewKind) = stringResource(when (kind) {
 private fun MergeCard(merge: MergePreview, hide: Boolean, busy: Boolean, approve: (Boolean) -> Unit) {
     val date = rememberSyncDate()
     var link by rememberSaveable { mutableStateOf(true) }
+    val outcome = merge.separate?.takeIf { !link } ?: merge
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
         shape = MaterialTheme.shapes.large) {
         Column(Modifier.fillMaxWidth().padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             Text(stringResource(Res.string.sync_merge_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
             Text(stringResource(Res.string.sync_merge_body), style = MaterialTheme.typography.bodyMedium)
-            Text(pluralStringResource(Res.plurals.sync_merge_uploads, merge.uploads, merge.uploads))
-            merge.firstMillis?.let { first ->
-                Text(stringResource(Res.string.sync_date_range, date(first), date(merge.lastMillis ?: first)))
-                Text(stringResource(Res.string.sync_total_income, totalText(merge.inMinor, hide)))
-                Text(stringResource(Res.string.sync_total_expense, totalText(merge.outMinor, hide)))
+            Text(pluralStringResource(Res.plurals.sync_merge_uploads, outcome.uploads, outcome.uploads))
+            outcome.firstMillis?.let { first ->
+                Text(stringResource(Res.string.sync_date_range, date(first), date(outcome.lastMillis ?: first)))
+                Text(stringResource(Res.string.sync_total_income, totalText(outcome.inMinor, hide)))
+                Text(stringResource(Res.string.sync_total_expense, totalText(outcome.outMinor, hide)))
             }
-            Text(pluralStringResource(Res.plurals.sync_merge_incoming, merge.incoming, merge.incoming))
+            Text(pluralStringResource(Res.plurals.sync_merge_incoming, outcome.incoming, outcome.incoming))
             if (merge.conflicts > 0) Text(pluralStringResource(Res.plurals.sync_attention_differences, merge.conflicts, merge.conflicts))
             if (merge.matches > 0) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(link, enabled = !busy, role = Role.Checkbox) { link = it },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {

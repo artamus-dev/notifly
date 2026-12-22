@@ -8,7 +8,7 @@ import ph.notifly.domain.model.SyncContent
 import ph.notifly.domain.model.TransactionType
 import ph.notifly.domain.model.syncContentProblem
 
-/** The v3 sync wire format. Contract: `docs/PROTOCOL.md` section 7 in the server repository. */
+/** The v3 sync wire format. Contract: `docs/PROTOCOL.md` section 8 in the server repository. */
 internal object TwoWayProtocol {
     const val CHANGES = "/api/v3/sync/changes"
     const val PAGE = 100
