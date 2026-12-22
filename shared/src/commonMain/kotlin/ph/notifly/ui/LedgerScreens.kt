@@ -789,6 +789,7 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
     var archived by rememberSaveable(id) { mutableStateOf(original?.archived ?: false) }
     var nameError by rememberSaveable(id) { mutableStateOf<String?>(null) }
     var parentId by rememberSaveable(id) { mutableStateOf(original?.parentId) }
+    var countsAsFees by rememberSaveable(id) { mutableStateOf(original?.countsAsFees ?: false) }
     val nameFocus = remember { FocusRequester() }
     val formState = rememberLazyListState()
     var saveAttempt by rememberSaveable(id) { mutableIntStateOf(0) }
@@ -805,7 +806,8 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
             s.categories.any { it.id != id && it.type == type && it.name.equals(name.trim(), true) } -> "This category already exists."
             else -> null
         }
-        if (nameError == null) model.save(Category(id, name.trim(), type, archived, original?.budgetMinor.takeIf { parentId == null }, parentId))
+        if (nameError == null) model.save(Category(id, name.trim(), type, archived, original?.budgetMinor.takeIf { parentId == null }, parentId,
+            countsAsFees = countsAsFees))
     }
     var showDelete by remember(id) { mutableStateOf(false) }
     var destinationId by remember(id) { mutableStateOf<Long?>(null) }
@@ -825,6 +827,12 @@ fun CategoryEditorScreen(model: LedgerSettingsModel, id: Long, type: Transaction
                     supporting = "Group this under another category. Its spend and budget roll up into the parent.",
                     label = { it?.name ?: "None" }) { parentId = it?.id }
             }
+            if (type == TransactionType.EXPENSE) item { SettingsGroup {
+                val feeParent = s.categories.find { it.id == parentId }?.takeIf { it.countsAsFees }
+                if (feeParent != null) SettingsRow("Counts as fees and borrowing costs", "On because it is on for ${feeParent.name}", checked = true)
+                else SettingsRow("Counts as fees and borrowing costs", "Adds its expenses to Fees and borrowing costs in Stats, such as card interest or an annual fee",
+                    checked = countsAsFees, onCheckedChange = { countsAsFees = it })
+            } }
             if (original != null) item { SettingsGroup { SettingsRow("Archived", "Preserve history and budgets; hide from new entries",
                 checked = archived, onCheckedChange = if (original.name != "Other") { { archived = it } } else null) } }
             if (original != null && original.name != "Other") item {

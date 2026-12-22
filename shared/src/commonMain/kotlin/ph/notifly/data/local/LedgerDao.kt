@@ -28,7 +28,8 @@ data class CategoryEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String, val nameKey: String, val type: String, val archived: Boolean = false,
     val budgetMinor: Long? = null, val preferencesImported: Boolean = false, val parentId: Long? = null,
     @ColumnInfo(defaultValue = "'RESET'") val rollover: String = "RESET", val rolloverStartDay: Long? = null,
-    @ColumnInfo(defaultValue = "0") val carryMinor: Long = 0)
+    @ColumnInfo(defaultValue = "0") val carryMinor: Long = 0,
+    @ColumnInfo(defaultValue = "0") val countsAsFees: Boolean = false)
 
 @Entity(tableName = "budget_groups")
 data class BudgetGroupEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val name: String,
@@ -79,7 +80,7 @@ private fun BudgetGroupEntity.withRollover(r: Rollover) = copy(rollover = r.poli
 private fun CategoryEntity.carryOnlyWithLimit() =
     if (budgetMinor == null || archived || parentId != null) withRollover(Rollover()) else this
 fun CategoryEntity.toDomain() = Category(id, name, TransactionType.valueOf(type), archived, budgetMinor, parentId,
-    rolloverOf(rollover, rolloverStartDay, carryMinor))
+    rolloverOf(rollover, rolloverStartDay, carryMinor), countsAsFees)
 fun BudgetGroupEntity.toDomain(members: List<BudgetGroupCategoryEntity>) = BudgetGroup(id, name, fixedLimitMinor,
     incomeBasisPoints, members.map { it.categoryId }.toSet(), rolloverOf(rollover, rolloverStartDay, carryMinor))
 fun FinancialConfigEntity?.toDomain(): FinancialConfiguration = if (this == null) FinancialConfiguration() else FinancialConfiguration(
@@ -299,6 +300,7 @@ interface LedgerDao : TransactionDao {
     suspend fun saveCategory(category: Category): Long {
         require(category.name.isNotBlank() && category.type != TransactionType.TRANSFER)
         require(category.budgetMinor == null || (category.type == TransactionType.EXPENSE && category.budgetMinor > 0))
+        require(!category.countsAsFees || category.type == TransactionType.EXPENSE) { "Only an expense category can count as fees." }
         val previous = categoryById(category.id)
         require(previous == null || previous.type == category.type.name)
         require(previous?.name != "Other" || (category.name == "Other" && !category.archived)) { "Keep Other available." }
@@ -316,7 +318,7 @@ interface LedgerDao : TransactionDao {
         }
         val inserted = upsertCategory(CategoryEntity(category.id, name, name.lowercase(), category.type.name,
             category.archived, category.budgetMinor.takeIf { parentId == null }, previous?.preferencesImported ?: true, parentId,
-            previous?.rollover ?: "RESET", previous?.rolloverStartDay, previous?.carryMinor ?: 0).carryOnlyWithLimit())
+            previous?.rollover ?: "RESET", previous?.rolloverStartDay, previous?.carryMinor ?: 0, category.countsAsFees).carryOnlyWithLimit())
         val id = category.id.takeIf { it != 0L } ?: inserted
         // A sub spends against its parent's budget, so it leaves any budget group.
         if (parentId != null) removeFromGroups(id)
