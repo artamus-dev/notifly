@@ -191,10 +191,10 @@ fun explainGuess(account: Account, accounts: List<Account>, sourceApp: String, a
 fun historyGuess(accounts: List<Account>, transactions: List<Transaction>, sourceApp: String?, title: String, inbound: Boolean = false): Account? =
     historyLeaders(accounts, transactions, sourceApp, title, inbound).singleOrNull()
 
-/** The accounts tied for most use by [historyGuess]'s count, by name; more than one is a tie. */
+/** The peso accounts tied for most use by [historyGuess]'s count, by name; more than one is a tie. Capture is peso-only. */
 fun historyLeaders(accounts: List<Account>, transactions: List<Transaction>, sourceApp: String?, title: String, inbound: Boolean = false): List<Account> {
     if (sourceApp == null || title.isBlank()) return emptyList()
-    val live = accounts.filter { !it.archived }.associateBy { it.id }
+    val live = accounts.filter { !it.archived && it.currency == Currencies.DEFAULT }.associateBy { it.id }
     val counts = transactions.filter { it.status == TransactionStatus.CONFIRMED && it.sourceApp == sourceApp &&
         it.title.trim().equals(title.trim(), ignoreCase = true) }
         .mapNotNull { if (inbound) it.toAccountId else it.accountId }.filter { it in live }
