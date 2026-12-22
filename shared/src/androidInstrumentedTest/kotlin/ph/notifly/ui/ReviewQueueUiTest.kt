@@ -18,7 +18,9 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
 import org.junit.Assert.*
 import org.junit.Rule
@@ -184,6 +186,64 @@ class ReviewQueueUiTest {
         compose.onNodeWithContentDescription("Confirm selected bills").performClick()
         compose.waitUntil(5_000) { model.state.value.detected.isEmpty() }
         assertTrue(runBlocking { bills.observePayments().first() }.isEmpty())
+    }
+
+    private val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+    /** Two cycles back, so it never meets the demo card's own saved statement. */
+    private fun statementDraft() = StatementDraft(id = 7, cardAccountId = 3, closingOn = null, closingBalanceMinor = null,
+        minimumDueMinor = 62_403, dueOn = null, noticedOn = today.minus(70, DateTimeUnit.DAY), sourceApp = "[TEST] bank")
+    private fun statementModel(statements: DemoCardStatements): BillsModel {
+        val source = DemoTransactions(emptyList())
+        val bills = DemoBills()
+        runBlocking { bills.observeBills().first().forEach { bills.delete(it.id) } }
+        return BillsModel(bills, source, DemoLedger(source, bills, statements = statements), prefs(), statements = statements)
+    }
+    private fun showStatementReview(model: BillsModel, theme: ThemeMode, fontScale: Float = 1f) {
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+                NotiflyTheme(themeMode = theme) { Surface { BillReviewScreen(model) } }
+            }
+        }
+        compose.waitUntil(5_000) { model.state.value.loaded && model.state.value.statementDrafts.isNotEmpty() && model.state.value.cards.isNotEmpty() }
+    }
+
+    @Test fun statementDraftAsksForItsMissingTotalBeforeItCounts() {
+        val statements = DemoCardStatements(listOf(statementDraft()))
+        val model = statementModel(statements)
+        val before = runBlocking { statements.observeStatements().first() }
+        showStatementReview(model, ThemeMode.LIGHT)
+        compose.onNodeWithText("No bills need review.").assertDoesNotExist()
+        capture("review-statement-draft-light")
+        compose.onNodeWithText("Total not stated", substring = true).performClick()
+        compose.onNodeWithText("Suggested from the card's statement day").assertExists()
+        capture("review-statement-form-light", dialog = true)
+        compose.onNodeWithText("Confirm").performClick()
+        compose.onNodeWithText("Enter an amount with at most two decimal places.").assertExists()
+        assertEquals(before, runBlocking { statements.observeStatements().first() })
+        compose.onNodeWithText("Closing balance").performTextInput("12480.50")
+        compose.onNodeWithText("Confirm").performClick()
+        compose.waitUntil(5_000) { model.state.value.statementDrafts.isEmpty() }
+        val saved = runBlocking { statements.observeStatements().first() }.single { it !in before }
+        assertEquals(1_248_050L, saved.closingBalanceMinor)
+        assertEquals(62_403L, saved.minimumDueMinor)
+        assertTrue(saved.closingOn <= statementDraft().noticedOn)
+        compose.onNodeWithText("Review statement").assertDoesNotExist()
+        compose.onNodeWithText("No bills need review.").assertExists()
+    }
+
+    @Test fun statementDraftFormFitsLargeTextAndDismissSavesNothing() {
+        val statements = DemoCardStatements(listOf(statementDraft().copy(closingBalanceMinor = 1_248_050)))
+        val model = statementModel(statements)
+        val before = runBlocking { statements.observeStatements().first() }
+        showStatementReview(model, ThemeMode.DARK, fontScale = 1.5f)
+        capture("review-statement-draft-dark-large")
+        compose.onNodeWithText("From [TEST] bank", substring = true).performClick()
+        capture("review-statement-form-dark-large", dialog = true)
+        compose.onNodeWithText("Due date").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Dismiss draft").performClick()
+        compose.waitUntil(5_000) { model.state.value.statementDrafts.isEmpty() }
+        assertEquals(before, runBlocking { statements.observeStatements().first() })
     }
 
     @Test fun largeTextBillDialogKeepsPickerReachable() {

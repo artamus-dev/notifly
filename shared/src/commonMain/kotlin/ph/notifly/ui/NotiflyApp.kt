@@ -602,7 +602,7 @@ fun NotiflyApp(
                 composable("bill-review") {
                     val m = viewModel { BillsModel(bills, transactions, ledger, preferences, debts, statements = cardStatements, goals = goals) }; Events(m, handle)
                     AppDestination(stringResource(Res.string.bills_review_title), snackbar, maxWidth = FormWidth,
-                        onBack = { if (!nav.popBackStack()) navigation.navigate("home") }) { BillReviewScreen(m) } }
+                        onBack = { if (!nav.popBackStack()) navigation.navigate("home") }) { BillReviewScreen(m, appLabels) } }
                 composable("bills") { val m = viewModel { BillsModel(bills, transactions, ledger, preferences, debts, statements = cardStatements, goals = goals) }; Events(m, handle)
                     val editors = viewModel(key = "bill-editors") { PaneEditors(createSavedStateHandle()) }
                     val listHolder = rememberSaveableStateHolder()
@@ -817,14 +817,14 @@ fun NotiflyApp(
                 bills.observeBills(),
                 combine(debts.observeDebts(), debts.observePayments(), ::Pair),
                 transactions.observeAll(),
-                combine(ledger.observeAccounts(), cardStatements.observeStatements(), ::Pair),
+                combine(ledger.observeAccounts(), cardStatements.observeStatements(), cardStatements.observeDrafts(), ::Triple),
                 localToday(),
             ) { billList, debtData, rows, cardData, today ->
                 val (debtList, payments) = debtData
-                val (accounts, statements) = cardData
+                val (accounts, statements, statementDrafts) = cardData
                 val cards = accountBalances(accounts, rows).filter { it.account.type == AccountType.CARD }.map { CardOwed(it.account, it.estimate) }
                 val current = currentStatements(accounts, statements, rows, today, TimeZone.currentSystemDefault()).values
-                dueNeedingAttention(duePayments(billList, debtStatuses(debtList, payments, rows, today), cards, current, today), billList, today)
+                dueNeedingAttention(duePayments(billList, debtStatuses(debtList, payments, rows, today), cards, current, today), billList, today, statementDrafts.size)
             }.flowOn(Dispatchers.Default)
         }.collectAsState(0)
         val debtCount by remember(debts, transactions) {

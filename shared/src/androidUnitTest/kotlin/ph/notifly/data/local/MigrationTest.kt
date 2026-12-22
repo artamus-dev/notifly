@@ -25,6 +25,29 @@ import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 class MigrationTest {
+    @Test fun upgradeFrom48KeepsStatementsAndAddsEmptyDrafts() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-48-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/48.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO card_statements(id,cardAccountId,closingDay,closingBalanceMinor,minimumDueMinor,dueDay) VALUES (3,1,20000,500000,50000,20020)")
+            sqlite.version = 48
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            assertEquals(CardStatementEntity(3, 1, 20000, 500_000, 50_000, 20020), db.cardStatementDao().byId(3))
+            assertTrue(db.cardStatementDao().observeDrafts().first().isEmpty())
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
     @Test fun upgradeFrom47DefaultsAccountsToPesosAndLocksCurrencyOnceUsed() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-47-${System.nanoTime()}.db"

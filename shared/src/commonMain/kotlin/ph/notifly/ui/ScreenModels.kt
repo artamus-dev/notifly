@@ -132,6 +132,7 @@ data class LedgerState(val rows: List<Transaction> = emptyList(), val net: Long 
     /** False until the saved hide preference arrives; the toggle stays disabled meanwhile. */
     val loaded: Boolean = false,
     val nextBill: NextBill? = null,
+    /** Detected bills and statement drafts awaiting review. */
     val detectedBills: Int = 0,
     /** Net of locked accounts; not part of [net]. */
     val locked: Long = 0L,
@@ -213,18 +214,19 @@ class HomeModel(
     } ?: flowOf(emptyMap())
     private val billLine = combine(
         combine(bills?.observeBills() ?: flowOf(emptyList()), debts?.observeDebts() ?: flowOf(emptyList()),
-            debts?.observePayments() ?: flowOf(emptyList()), statements?.observeStatements() ?: flowOf(emptyList())) { b, d, p, s ->
-            Pair(Pair(b, d), Pair(p, s))
+            debts?.observePayments() ?: flowOf(emptyList()), statements?.observeStatements() ?: flowOf(emptyList()),
+            statements?.observeDrafts() ?: flowOf(emptyList())) { b, d, p, s, drafts ->
+            Pair(Pair(b, d), Triple(p, s, drafts.size))
         },
         combine(repository.observeAll(), ledger.observeAccounts(), localToday(), ::Triple),
     ) { (billsAndDebts, linksAndStatements), (rows, accounts, today) ->
         val (all, debtList) = billsAndDebts
-        val (links, statementList) = linksAndStatements
+        val (links, statementList, statementDrafts) = linksAndStatements
         val cards = accountBalances(accounts, rows).filter { it.account.type == AccountType.CARD }.map { CardOwed(it.account, it.estimate) }
         val current = currentStatements(accounts, statementList, rows, today, TimeZone.currentSystemDefault()).values
         val next = duePayments(all, debtStatuses(debtList, links, rows, today), cards, current, today).grouped(today).all.firstOrNull()
             ?.let { NextBill(it.name, it.amountMinor, (it.dueOn.toEpochDays() - today.toEpochDays()).toInt()) }
-        next to all.count { it.status == TransactionStatus.NEEDS_REVIEW }
+        next to all.count { it.status == TransactionStatus.NEEDS_REVIEW } + statementDrafts
     }
     private val pendingOrder = MutableStateFlow<List<Long>?>(null)
     val savingOrder = pendingOrder.map { it != null }
@@ -2035,6 +2037,7 @@ data class BillsState(
     /** Every card account, archived included, with what it owes by the ledger's estimate. */
     val cards: List<CardOwed> = emptyList(),
     val statements: List<StatementStatus> = emptyList(),
+    val statementDrafts: List<StatementDraft> = emptyList(),
     val goalStatuses: List<GoalStatus> = emptyList(),
     val suggestions: List<RecurringSuggestion> = emptyList(),
     val priceChanges: List<PriceChange> = emptyList(),
@@ -2043,7 +2046,7 @@ data class BillsState(
     val duePayments = duePayments(bills, debtStatuses, cards, statements, today)
     val groups = duePayments.grouped(today)
     val dueSummary = duePayments.summary(today)
-    val attention = dueNeedingAttention(duePayments, bills, today)
+    val attention = dueNeedingAttention(duePayments, bills, today, statementDrafts.size)
     val setAsides = plannedSetAsides(goalStatuses, today, today, today.plus(31, DateTimeUnit.DAY)).distinctBy { it.goal.id }
     fun calendar(from: LocalDate, to: LocalDate) = dueCalendar(bills, payments, debtStatuses, cards, statements, today, from, to)
 }
@@ -2077,7 +2080,7 @@ enum class BillReviewAction { DELETE, CONFIRM, ACCOUNT }
 class BillsModel(private val bills: BillRepository, private val transactions: TransactionRepository,
                  private val ledger: LedgerRepository, private val preferences: AppPreferences, private val debts: DebtRepository? = null,
                  computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
-                 statements: CardStatementRepository? = null, goals: GoalRepository? = null) : ScreenModel() {
+                 private val statements: CardStatementRepository? = null, goals: GoalRepository? = null) : ScreenModel() {
     private val debtStatusFlow = debts?.let { repo ->
         combine(repo.observeDebts(), repo.observePayments(), transactions.observeAll(), localToday()) { d, p, t, today ->
             debtStatuses(d, p, t, today)
@@ -2113,6 +2116,7 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
         BillsState(bills = b, payments = p, transactions = t.filter { it.id !in unresolved }, accountNames = a.associate { it.id to it.name }, loaded = true)
     }.combine(debtStatusFlow) { s, d -> s.copy(debtStatuses = d) }
         .combine(cardData) { s, (cards, list) -> s.copy(cards = cards, statements = list) }
+        .combine(statements?.observeDrafts() ?: flowOf(emptyList())) { s, drafts -> s.copy(statementDrafts = drafts) }
         .combine(goalStatusFlow) { s, g -> s.copy(goalStatuses = g) }
         .combine(recurring) { s, (found, changes) -> s.copy(suggestions = found, priceChanges = changes) }
         .combine(preferences.hideAmounts) { s, hide -> s.copy(hideAmounts = hide) }
@@ -2141,6 +2145,26 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
             onDone()
             mutableEvents.emit(UiEvent.Message("${ids.size} bills updated"))
         }.apply { invokeOnCompletion { mutableReviewBusy.value = false } }
+    }
+
+    /** [done] reports whether the statement was stored, so the form stays open with its figures when it wasn't. */
+    fun confirmStatementDraft(draft: StatementDraft, statement: CardStatement, done: (saved: Boolean) -> Unit) {
+        val repo = statements ?: return done(false)
+        work {
+            var saved = false
+            try {
+                repo.confirmDraft(draft.id, statement, Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date)
+                saved = true
+                mutableEvents.emit(UiEvent.Message("Statement saved"))
+            } finally { done(saved) }
+        }
+    }
+    fun dismissStatementDraft(draft: StatementDraft) {
+        val repo = statements ?: return
+        work {
+            repo.deleteDraft(draft.id)
+            mutableEvents.emit(UiEvent.Message("Statement draft dismissed", onUndo = { repo.restoreDraft(draft) }))
+        }
     }
 
     /** Asynchronously confirms or merges the bill and emits a success message; non-cancellation failures become UI messages. */

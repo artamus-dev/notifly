@@ -258,8 +258,12 @@ _Avoid_: Dismiss, postpone (for the payment itself)
 A debt with a fixed payment schedule. When it is billed to a credit card, each installment counts on that card's bill by its date, and paying the card pays it.
 
 **Card statement**:
-What a credit card's bank asks the person to pay for one billing cycle: its closing date, closing balance, minimum due and due date, entered by the person from the bank's statement. Only the latest card statement can still be due, and only until the card's next statement day; an older one's unpaid part is carried into the next.
+What a credit card's bank asks the person to pay for one billing cycle: its closing date, closing balance, minimum due and due date, entered by the person from the bank's statement or confirmed from a statement draft. Only the latest card statement can still be due, and only until the card's next statement day; an older one's unpaid part is carried into the next.
 _Avoid_: Bill (a recurring charge), statement balance (alone)
+
+**Statement draft**:
+What a bank's notification said about one credit card's statement, waiting for the person to check it. Figures the notification left out stay missing, and it counts nowhere until the person confirms it as a card statement.
+_Avoid_: Detected bill, pending statement
 
 **Bill schedule**:
 The rule that gives a bill its due dates: once, weekly, biweekly, monthly on a date, the last given weekday or the last business day of each month, a number of days after the biller's monthly statement day, or yearly. A day that a short month lacks becomes that month's last day. Changing a schedule starts it after the last paid or skipped due date, so recorded history is never shown as due again.

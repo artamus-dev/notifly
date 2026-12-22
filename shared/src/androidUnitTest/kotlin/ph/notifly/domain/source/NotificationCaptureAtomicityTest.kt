@@ -25,6 +25,7 @@ import ph.notifly.data.local.AppDatabase
 import ph.notifly.data.local.toDomain
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.data.parser.BillReminderParser
+import ph.notifly.data.parser.CardStatementParser
 import ph.notifly.data.parser.ModelNotificationParser
 import ph.notifly.data.parser.NotificationParser
 import ph.notifly.data.repository.AllowListRepositoryImpl
@@ -52,7 +53,7 @@ class NotificationCaptureAtomicityTest {
     private fun source(db: AppDatabase, packageLastUpdateTimeMillis: Long = Long.MAX_VALUE) = NotificationTransactionSource(context,
         CaptureRepositoryImpl(db.rawCaptureDao(), database = db), AllowListRepositoryImpl(db.allowedAppDao()),
         ModelNotificationParser(context, NotificationParser(), asset = "absent_model.json"),
-        LedgerRepositoryImpl(db.ledgerDao(), AppPreferences(store)), BillReminderParser(), packageLastUpdateTimeMillis = packageLastUpdateTimeMillis)
+        LedgerRepositoryImpl(db.ledgerDao(), AppPreferences(store)), BillReminderParser(), CardStatementParser(), packageLastUpdateTimeMillis = packageLastUpdateTimeMillis)
 
     private fun event(key: String, app: String, body: String, postedAt: Long, senderLabels: List<String> = emptyList()) =
         NotificationEvent(key, app, postedAt, readSenderLabels = { senderLabels }) { NotificationContent("", body) }
@@ -131,6 +132,63 @@ class NotificationCaptureAtomicityTest {
             assertEquals("NEEDS_REVIEW", bill.status)
             assertEquals(1, db.rawCaptureDao().observeLog(null).first().size)
             assertEquals(1, db.allowedAppDao().observeAll().first().single().capturedCount)
+        } finally { db.close() }
+    }
+
+    private val statementNotice = "Your credit card statement is ready. Total amount due PHP 12,480.50. Minimum amount due PHP 624.03. Due date: October 25, 2030."
+    private val statementPosted = LocalDate(2030, 10, 6).atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+
+    private suspend fun AppDatabase.linkCards(vararg cards: Account) {
+        allowedAppDao().upsert(AllowedAppEntity("bank", "[TEST] Bank", "Bank", listening = true, finance = true))
+        cards.forEach { ledgerDao().saveAccount(it.copy(type = AccountType.CARD, linkedApps = setOf("bank"))) }
+    }
+
+    @Test fun aStatementNoticeBecomesADraftForItsCardAndNothingElse() = runTest {
+        val db = database()
+        try {
+            db.linkCards(Account(1, "[TEST] Visa", AccountType.CARD))
+            val notice = event("statement", "bank", statementNotice, statementPosted)
+            db.useWriterConnection { it.usePrepared("CREATE TRIGGER fail_draft BEFORE INSERT ON card_statement_drafts BEGIN SELECT RAISE(ABORT, 'disk full'); END") { s -> s.step() } }
+            assertFails { source(db).capture(notice) }
+            assertTrue(db.rawCaptureDao().observeLog(null).first().isEmpty())
+            db.useWriterConnection { it.usePrepared("DROP TRIGGER fail_draft") { s -> s.step() } }
+
+            source(db).capture(notice)
+            source(db).capture(notice)
+            val draft = db.cardStatementDao().observeDrafts().first().single().toDomain()
+            assertEquals(1L, draft.cardAccountId)
+            assertEquals(1_248_050L, draft.closingBalanceMinor)
+            assertEquals(62_403L, draft.minimumDueMinor)
+            assertNull(draft.closingOn)
+            assertTrue(db.cardStatementDao().observe().first().isEmpty())
+            assertTrue(db.billDao().observeBills().first().isEmpty())
+            assertTrue(db.transactionDao().all().isEmpty() && db.ledgerDao().drafts().isEmpty())
+            val capture = db.rawCaptureDao().observeLog(null).first().single()
+            assertEquals("STATEMENT", capture.result)
+            assertNull(capture.body)
+            assertEquals(1, db.allowedAppDao().observeAll().first().single().capturedCount)
+        } finally { db.close() }
+    }
+
+    @Test fun aStatementNoticeForAnUnclearCardIsOnlyLogged() = runTest {
+        val db = database()
+        try {
+            db.linkCards(Account(1, "[TEST] Visa", AccountType.CARD), Account(2, "[TEST] Mastercard", AccountType.CARD))
+            source(db).capture(event("statement", "bank", statementNotice, statementPosted))
+            assertEquals("STATEMENT", db.rawCaptureDao().observeLog(null).first().single().result)
+            assertTrue(db.cardStatementDao().observeDrafts().first().isEmpty())
+            assertTrue(db.billDao().observeBills().first().isEmpty())
+            assertTrue(db.ledgerDao().drafts().isEmpty())
+        } finally { db.close() }
+    }
+
+    @Test fun aStatementNoticeWithNoLinkedCardStaysADetectedBill() = runTest {
+        val db = database()
+        try {
+            db.linkCards()
+            source(db).capture(event("statement", "bank", statementNotice, statementPosted))
+            assertEquals(1_248_050L, db.billDao().observeBills().first().single().amountMinor)
+            assertTrue(db.cardStatementDao().observeDrafts().first().isEmpty())
         } finally { db.close() }
     }
 

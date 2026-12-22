@@ -782,7 +782,8 @@ the card still counts. Cards with a current statement show its amount still due
 on the statement's due date instead.
 
 **Workaround:** Add the card's statement (tap the card on Home → Statement → Add
-statement). Don't add a monthly bill for the statement amount: it shows beside the
+statement), or confirm the statement draft Notifly prepares from the bank's
+notification. Don't add a monthly bill for the statement amount: it shows beside the
 card's row, so the card appears twice.
 
 ### KI-014: Public holidays don't move paydays automatically

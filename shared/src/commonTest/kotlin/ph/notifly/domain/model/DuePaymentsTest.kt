@@ -71,6 +71,7 @@ class DuePaymentsTest {
     @Test fun `attention counts overdue charged-to-card bills and detections`() {
         val list = due(listOf(bill("Netflix", "2030-11-01", accountId = 7)), cards = listOf(CardOwed(card(), 0)))
         assertEquals(1, dueNeedingAttention(list, emptyList(), TODAY))
+        assertEquals(3, dueNeedingAttention(list, emptyList(), TODAY, statementDrafts = 2))
         val lateLoan = InstallmentDuePayment(plan(first = "2030-10-01", each = 30_000, total = 90_000), InstallmentDue(0, day("2030-10-01"), 30_000))
         assertEquals(1, dueNeedingAttention(list + lateLoan, emptyList(), TODAY))
     }

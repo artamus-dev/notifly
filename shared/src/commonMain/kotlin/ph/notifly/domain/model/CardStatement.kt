@@ -3,11 +3,12 @@ package ph.notifly.domain.model
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.daysUntil
 import kotlinx.datetime.number
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 
-/** What a card's bank asked for one billing cycle, entered by the person from the statement. Money in centavos. */
+/** What a card's bank asked for one billing cycle, entered or confirmed by the person. Money in centavos. */
 data class CardStatement(
     val id: Long = 0,
     val cardAccountId: Long,
@@ -16,6 +17,59 @@ data class CardStatement(
     val minimumDueMinor: Long,
     val dueOn: LocalDate,
 )
+
+/**
+ * What a bank's notice said about a card's statement, waiting for the person to confirm it. It counts nowhere until
+ * then. A null field means the notice didn't say; it is never guessed. [noticedOn] is the day the notice was posted.
+ */
+data class StatementDraft(
+    val id: Long = 0,
+    val cardAccountId: Long,
+    val closingOn: LocalDate?,
+    val closingBalanceMinor: Long?,
+    val minimumDueMinor: Long?,
+    val dueOn: LocalDate?,
+    val noticedOn: LocalDate,
+    val sourceApp: String,
+) {
+    private val undated get() = closingOn == null && dueOn == null
+
+    /** No date is stated twice, and a closing and due date from different notices fit one billing cycle. */
+    private fun completes(other: StatementDraft): Boolean {
+        if ((closingOn != null && other.closingOn != null) || (dueOn != null && other.dueOn != null)) return false
+        val closing = closingOn ?: other.closingOn ?: return true
+        val due = dueOn ?: other.dueOn ?: return true
+        // The next cycle's due date is at least 29 days after this closing date.
+        return closing.daysUntil(due) in 1..27
+    }
+
+    private fun sharesDate(closing: LocalDate?, due: LocalDate?): Boolean =
+        (dueOn != null && dueOn == due) || (closingOn != null && closingOn == closing)
+
+    /** At least one figure agrees and none differs; a figure either side left out decides nothing. */
+    private fun agrees(balance: Long?, minimum: Long?): Boolean {
+        val stated = listOf(closingBalanceMinor to balance, minimumDueMinor to minimum).filter { (a, b) -> a != null && b != null }
+        return stated.isNotEmpty() && stated.all { (a, b) -> a == b }
+    }
+
+    /**
+     * Whether [other] is a repeat of this notice: a shared date or, when their dates only complete each other,
+     * the same figures within one billing cycle.
+     */
+    fun repeats(other: StatementDraft): Boolean = cardAccountId == other.cardAccountId &&
+        (sharesDate(other.closingOn, other.dueOn) || (completes(other) &&
+            agrees(other.closingBalanceMinor, other.minimumDueMinor) && noticedOn.daysUntil(other.noticedOn) in -27..27))
+
+    /** Whether this notice is about the already saved [statement], by the same rule as [repeats]. */
+    fun isFor(statement: CardStatement): Boolean = cardAccountId == statement.cardAccountId &&
+        (sharesDate(statement.closingOn, statement.dueOn) || (undated &&
+            agrees(statement.closingBalanceMinor, statement.minimumDueMinor) && statement.closingOn.daysUntil(noticedOn) in 0..27))
+
+    /** Keeps this draft's figures and takes only the missing ones from [other]. */
+    fun filledFrom(other: StatementDraft): StatementDraft = copy(closingOn = closingOn ?: other.closingOn,
+        closingBalanceMinor = closingBalanceMinor ?: other.closingBalanceMinor,
+        minimumDueMinor = minimumDueMinor ?: other.minimumDueMinor, dueOn = dueOn ?: other.dueOn)
+}
 
 /** How an older statement ended once the next statement day passed; its unpaid part is in the next statement. */
 enum class StatementOutcome { DUE, PAID, PARTLY_PAID, UNPAID }

@@ -52,38 +52,49 @@ class BillReminderParser(private val amounts: NotificationParser = NotificationP
      * Accepts English month names, ISO dates, and slash dates (month first unless the first number exceeds 12).
      */
     private fun dueDate(body: String, today: LocalDate): LocalDate? {
-        val found = buildList {
-            monthFirst.findAll(body).forEach { m ->
-                add(m.range.first to date(m.groupValues[1], m.groupValues[2], m.groupValues[3], today))
-            }
-            dayFirst.findAll(body).forEach { m ->
-                add(m.range.first to date(m.groupValues[2], m.groupValues[1], m.groupValues[3], today))
-            }
-            slashed.findAll(body).forEach { m ->
-                val (a, b, y) = m.destructured
-                val dayFirstForm = a.toInt() > 12
-                add(m.range.first to date(if (dayFirstForm) b else a, if (dayFirstForm) a else b, y, today))
-            }
-            iso.findAll(body).forEach { m ->
-                add(m.range.first to date(m.groupValues[2], m.groupValues[3], m.groupValues[1], today))
-            }
-        }.filter { it.second != null }.sortedBy { it.first }
+        val found = dates(body) { month, day -> upcoming(month, day, today) }
         // Statement notices carry other dates (statement date); prefer the one the notice calls the due date.
         return (found.firstOrNull { dueCue.containsMatchIn(body.substring(0, it.first).takeLast(40)) } ?: found.firstOrNull())?.second
     }
 
     /**
-     * [month] is a name or number; invalid explicit dates such as Feb 30 return null.
-     * An empty [year] tries this year and next, accepting dates on or after [today] minus seven days.
-     * Invalid date construction is caught; failures computing that seven-day cutoff propagate.
+     * Every valid date in the text with its offset, in order. [yearless] supplies the date for a month and day printed
+     * without a year. Shared with [CardStatementParser].
      */
-    private fun date(month: String, day: String, year: String, today: LocalDate): LocalDate? {
+    internal fun dates(body: String, yearless: (month: Int, day: Int) -> LocalDate?): List<Pair<Int, LocalDate>> = buildList {
+        fun found(at: Int, date: LocalDate?) { if (date != null) add(at to date) }
+        monthFirst.findAll(body).forEach { m ->
+            found(m.range.first, date(m.groupValues[1], m.groupValues[2], m.groupValues[3], yearless))
+        }
+        dayFirst.findAll(body).forEach { m ->
+            found(m.range.first, date(m.groupValues[2], m.groupValues[1], m.groupValues[3], yearless))
+        }
+        slashed.findAll(body).forEach { m ->
+            val (a, b, y) = m.destructured
+            val dayFirstForm = a.toInt() > 12
+            found(m.range.first, date(if (dayFirstForm) b else a, if (dayFirstForm) a else b, y, yearless))
+        }
+        iso.findAll(body).forEach { m ->
+            found(m.range.first, date(m.groupValues[2], m.groupValues[3], m.groupValues[1], yearless))
+        }
+    }.sortedBy { it.first }
+
+    /** The month and day in [today]'s year or the next, whichever first falls on or after [today] minus seven days. */
+    internal fun upcoming(month: Int, day: Int, today: LocalDate): LocalDate? {
+        val earliest = today.minus(7, DateTimeUnit.DAY)
+        return listOf(today.year, today.year + 1).firstNotNullOfOrNull { y ->
+            runCatching { LocalDate(y, month, day) }.getOrNull()?.takeIf { it >= earliest }
+        }
+    }
+
+    /**
+     * [month] is a name or number; invalid explicit dates such as Feb 30 return null.
+     * An empty [year] is left to [yearless].
+     */
+    private fun date(month: String, day: String, year: String, yearless: (Int, Int) -> LocalDate?): LocalDate? {
         val m = month.toIntOrNull() ?: (months.indexOf(month.lowercase().take(3)) + 1).takeIf { it > 0 } ?: return null
         val d = day.toIntOrNull() ?: return null
         if (year.isNotEmpty()) return runCatching { LocalDate(year.toInt(), m, d) }.getOrNull()
-        val earliest = today.minus(7, DateTimeUnit.DAY)
-        return listOf(today.year, today.year + 1).firstNotNullOfOrNull { y ->
-            runCatching { LocalDate(y, m, d) }.getOrNull()?.takeIf { it >= earliest }
-        }
+        return yearless(m, d)
     }
 }

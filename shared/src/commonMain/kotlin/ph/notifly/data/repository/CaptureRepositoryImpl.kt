@@ -16,6 +16,7 @@ import ph.notifly.data.local.toEntity
 import ph.notifly.data.parser.NotificationIdentifiers
 import ph.notifly.domain.model.CaptureResult
 import ph.notifly.domain.model.RawCapture
+import ph.notifly.domain.model.StatementDraft
 import ph.notifly.domain.repository.CaptureRepository
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -58,6 +59,16 @@ class CaptureRepositoryImpl(
             connection.withTransaction(SQLiteTransactionType.IMMEDIATE) {
                 // The bill keeps the capture's id so its review screen can show the original notification.
                 dao.recordOnce(entity).also { if (it != -1L) db.billDao().recordDetected(billEntity.copy(captureId = it)) }
+            }
+        }
+    }
+
+    override suspend fun recordStatement(capture: RawCapture, draft: StatementDraft): Long = writeLock.withLock {
+        val db = checkNotNull(database) { "Recording a statement draft needs the database." }
+        val entity = retained(capture).toEntity()
+        db.useWriterConnection { connection ->
+            connection.withTransaction(SQLiteTransactionType.IMMEDIATE) {
+                dao.recordOnce(entity).also { if (it != -1L) db.cardStatementDao().recordDraft(draft) }
             }
         }
     }

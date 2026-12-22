@@ -15,6 +15,9 @@ Unresolved duplicate groups cannot be corrected or confirmed through this shortc
 The existing Assign accounts flow remains available for bulk draft assignment;
 its separate Assign and confirm action explicitly confirms the selected drafts.
 
+The Bills review screen lists statement drafts above detected bills. They open one at a time
+and have no bulk confirm, because a draft can be missing figures only the person can fill in.
+
 Unsaved corrections survive recreation and save or validation failures.
 Leaving them through navigation or switching rows asks before discarding them.
 Batch confirmation previews eligible counts, separate totals for each currency
