@@ -397,5 +397,7 @@ To spend fewer minutes:
 
 - Keep work in progress as a draft PR: Android CI and the security scan skip drafts. Push in batches.
 - Pushes to master run only unit tests and the debug build. Lint and the emulator run on PRs.
+- Retargeting a stacked PR to master starts neither Android CI nor the security scan. Before merging it,
+  push to it, or close and reopen it.
 - Before tagging a release, run every check on master: `gh workflow run ci.yml` and
   `gh workflow run security-scan.yml`. Keep about 60 minutes for these and the release build.

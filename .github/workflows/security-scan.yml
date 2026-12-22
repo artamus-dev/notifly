@@ -2,6 +2,8 @@ name: Security scan
 
 on:
   pull_request:
+    # Without `edited`, a stacked PR retargeted to master needs a push or a reopen (docs/agents/workflow.md).
+    # With it, any edit to the PR text would cancel a scan in progress.
     types: [opened, synchronize, reopened, ready_for_review]
     branches:
       - master
