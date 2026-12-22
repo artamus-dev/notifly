@@ -763,7 +763,7 @@ follow the active palette.
 - **Status:** Accepted
 - **Severity:** Low
 - **Area:** ledger
-- **Affects:** Bills tab, Upcoming bills widget and card reminders, credit cards with a due day and an owed balance but no current card statement
+- **Affects:** Bills tab and Upcoming bills widget, credit cards with a due day and an owed balance but no current card statement
 - **Found:** 2026-10-11
 - **Tracking:** #194 narrowed this to cards without a current statement
 
@@ -775,7 +775,8 @@ new statement is added.
 
 **Cause:** Without a current card statement there is no amount the bank asked
 for (`duePayments` in `shared/src/commonMain/kotlin/ph/notifly/domain/model/DuePayment.kt`), so
-the Bills tab, the widget and the card reminder label the figure "owed" rather than inventing a due amount.
+the Bills tab and the widget label the figure "owed" rather than inventing a due amount.
+The card reminder names no amount until there is a current statement (#237).
 Installments billed to the card (debts with **Billed to card**) that haven't
 billed yet are subtracted, since no statement asks for them; everything else on
 the card still counts. Cards with a current statement show its amount still due

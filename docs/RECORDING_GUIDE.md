@@ -215,7 +215,8 @@ With a due day set and debt owed, the card shows in upcoming dues on the Bills t
 its calendar, the widget and Home on its due day, and sends a due reminder.
 Until you add its statement, it shows the card's current debt labeled "owed", less
 any installments [billed to the card](#a-billed-to-card-recommended) that haven't
-billed yet. That isn't the statement amount ([KI-022](../KNOWN_ISSUES.md)).
+billed yet. That isn't the statement amount ([KI-022](../KNOWN_ISSUES.md)), so the
+reminder names no amount until the card has a current statement.
 
 ### Adding the card's statement
 

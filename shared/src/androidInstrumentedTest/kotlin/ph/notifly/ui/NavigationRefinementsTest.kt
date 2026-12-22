@@ -97,16 +97,16 @@ class NavigationRefinementsTest {
         var requests = 0
         compose.setContent { NotiflyTheme { BillReminderRow(days, false, { requests++ }) { days = it } } }
         listOf("On the day" to 0, "1 day before" to 1, "3 days before" to 3, "Off" to null).forEach { (label, value) ->
-            compose.onNodeWithText("Bill and debt reminders").performClick()
+            compose.onNodeWithText("Bill, debt and card reminders").performClick()
             compose.onNodeWithText(label).performClick()
             compose.runOnIdle { Assert.assertEquals(value, days) }
             compose.onNodeWithText("Cancel").assertDoesNotExist()
         }
         compose.runOnIdle { Assert.assertEquals(3, requests) }
-        compose.onNodeWithText("Bill and debt reminders").performClick()
+        compose.onNodeWithText("Bill, debt and card reminders").performClick()
         compose.onNodeWithText("Cancel").performClick()
         compose.runOnIdle { Assert.assertNull(days) }
-        compose.onNodeWithText("Bill and debt reminders").performClick()
+        compose.onNodeWithText("Bill, debt and card reminders").performClick()
         compose.onNodeWithText("1 day before").performClick()
         compose.onNodeWithText("1 day before · Notifications blocked").assertExists()
     }
