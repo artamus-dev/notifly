@@ -250,6 +250,28 @@ class AppNavigationTest {
         }
     }
 
+    @Test fun shortcutsStackOverBudgetDrafts() {
+        val nav = navigation()
+        nav.navigate("budgets")
+        val form = nav.controller.currentBackStackEntry
+        nav.launch("transactions?filter=review")
+        assertSame(form, nav.controller.previousBackStackEntry)
+        nav.launch("edit/0")
+        nav.open("transactions")
+        assertSame(form, nav.controller.currentBackStackEntry)
+    }
+
+    @Test fun addShortcutKeepsAPaneEditOnAListStackedOverAForm() {
+        val nav = navigation(wide = true)
+        nav.navigate("edit/7")
+        nav.launch("transactions?filter=review")
+        val list = nav.controller.currentBackStackEntry
+        nav.open("edit/3")
+        nav.launch("edit/0")
+        assertSame(list, nav.controller.previousBackStackEntry)
+        assertEquals(3L, nav.transactionPane.value)
+    }
+
     @Test fun shortcutsStackOverAnOpenBillOrSettingsPane() {
         for ((list, pane) in listOf("bills" to "bill/4", "settings" to "budgets")) {
             val nav = navigation(wide = true)

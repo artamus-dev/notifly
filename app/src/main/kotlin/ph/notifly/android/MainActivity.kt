@@ -220,7 +220,9 @@ class MainActivity : FragmentActivity() {
             ready
         }.also { content.viewTreeObserver.addOnPreDrawListener(it) }
         if (savedInstanceState == null) {
-            safeLaunchRoute(intent.getStringExtra(EXTRA_ROUTE))?.let(launchModel::openRoute)
+            // Reopening from Recents redelivers the old intent; its route was already handled.
+            if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0)
+                safeLaunchRoute(intent.getStringExtra(EXTRA_ROUTE))?.let(launchModel::openRoute)
             importSharedImage(intent)
             if (intent.getBooleanExtra(ph.notifly.data.local.AppBackup.EXTRA_RESTORE_FAILED, false))
                 messages.trySend("Couldn't restore the backup. Your data was not changed.")

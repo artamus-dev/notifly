@@ -68,7 +68,8 @@ internal class AppNavigation(
     }
 
     private fun isForm(entry: NavBackStackEntry?) = entry?.destination?.route?.substringBefore('?')
-        .let { hasPane(it) || it != null && it !in topLevelRoutes && it !in readOnlyRoutes }
+        // Budgets and Pay schedule keep the rail but hold unsaved drafts.
+        .let { hasPane(it) || it != null && it !in topLevelRoutes && (it !in readOnlyRoutes || it == "budgets" || it == "pay-schedule") }
 
     /**
      * Opens a shortcut, widget, reminder or share [target]. Over a form or side pane it stacks, so Back returns to the unsaved
@@ -81,6 +82,9 @@ internal class AppNavigation(
         when {
             isForm(controller.currentBackStackEntry) -> controller.navigate(target)
             // Back to the form first: it may be what [target] asks for, and single-top would keep the old list's filter.
+            // A transaction open in this list's side pane would be lost with the list, so Add stacks over it instead.
+            isForm(controller.previousBackStackEntry) && route == "transactions" && transactionPane.value != null &&
+                !target.startsWith("transactions") -> controller.navigate(target)
             isForm(controller.previousBackStackEntry) -> {
                 if (beforeNavigate?.invoke { launch(target) } == true) return
                 controller.popBackStack()
