@@ -94,10 +94,10 @@ class LedgerControlsTest {
         compose.onNodeWithText("Monthly statement day (1–31, optional)").assertIsFocused()
     }
 
-    @Test fun categoryEditorPreservesBudgetWhileEditingMetadata() {
+    @Test fun categoryEditorPreservesBudgetAndFeeMarkWhileEditingMetadata() {
         val ledger = DemoLedger(DemoTransactions())
         val original = runBlocking { ledger.observeCategories().first().first { it.type == TransactionType.EXPENSE && it.name != "Other" } }
-        runBlocking { ledger.saveCategory(original.copy(budgetMinor = 1_000)) }
+        runBlocking { ledger.saveCategory(original.copy(budgetMinor = 1_000, countsAsFees = true)) }
         val model = LedgerSettingsModel(ledger, DemoAllowList())
         lateinit var focusManager: FocusManager
         compose.setContent {
@@ -117,7 +117,9 @@ class LedgerControlsTest {
         compose.onNodeWithText("Monthly budget (PHP, optional)").assertDoesNotExist()
         compose.onNodeWithText("Save category").assertIsDisplayed().performClick()
         compose.waitUntil { runBlocking { ledger.observeCategories().first().any { it.name == "Coffee" } } }
-        Assert.assertEquals(1_000L, runBlocking { ledger.observeCategories().first().first { it.id == original.id }.budgetMinor })
+        val saved = runBlocking { ledger.observeCategories().first().first { it.id == original.id } }
+        Assert.assertEquals(1_000L, saved.budgetMinor)
+        Assert.assertTrue(saved.countsAsFees)
     }
     @Test fun categoryDeleteMovesTransactionsAndBillsInLightTheme() = categoryDeleteFlow(ThemeMode.LIGHT, 1f)
     @Test fun categoryDeleteMovesTransactionsAndBillsInDarkThemeAtLargeText() = categoryDeleteFlow(ThemeMode.DARK, 1.5f)
@@ -143,13 +145,14 @@ class LedgerControlsTest {
             }
         }
         compose.waitUntil { model.state.value.loaded }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Delete category"))
         compose.onNodeWithText("Delete category").performClick()
         compose.waitUntil { model.categoryDeletion.value?.usage != null }
         compose.onNodeWithText("1 transaction · 1 bill attached.").assertIsDisplayed()
         compose.onNodeWithText("Records will be moved to the selected category.", substring = true).assertExists()
         compose.onNodeWithText("Move and delete").assertExists()
-        compose.onNodeWithText(destination.name).performClick()
-        compose.onNodeWithText("Move and delete").performClick()
+        compose.onNodeWithText(destination.name).performScrollTo().performClick()
+        compose.onNodeWithText("Move and delete").performScrollTo().performClick()
         compose.waitUntil { runBlocking { ledger.observeCategories().first().none { it.id == sourceId } } }
         Assert.assertEquals(destination.id, runBlocking { transactions.byId(transactionId)!!.categoryId })
         Assert.assertEquals(destination.name, runBlocking { bills.observeBills().first().single { it.name == "[TEST] Dining bill" }.category })

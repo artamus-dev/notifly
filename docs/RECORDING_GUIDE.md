@@ -508,7 +508,7 @@ installment ₱3,000, finance charge ₱150, late fee ₱500. You pay ₱10,000.
 |---|---|
 | Purchases | Expenses on the card (usually captured as they happen) |
 | Installment amortization | Nothing, if the plan is [billed to the card](#a-billed-to-card-recommended): the purchase is already on the card. With [method B](#b-monthly-installment--debt), an expense on the card linked to the debt. |
-| Finance charge / interest, late fee, annual fee, installment add-on interest | **Expense on the card**. Create an expense category such as "Card interest and fees" so borrowing costs show up in Stats (the built-in "Interest" category is for interest **income**). |
+| Finance charge / interest, late fee, annual fee, installment add-on interest | **Expense on the card**. Create an expense category such as "Card interest and fees" and turn on **Counts as fees and borrowing costs** so it shows in [Fees and borrowing costs](#fees-and-borrowing-costs) (the built-in "Interest" category is for interest **income**). |
 | Refund, cashback, fee reversal | Income on the card |
 | Your payment (full, minimum or partial) | **One transfer** bank → card for the amount paid |
 | Previous unpaid balance | Nothing new. It's still in the card's debt from the earlier rows. |
@@ -528,6 +528,29 @@ that amount as **Left to bill**. If they differ, find the missing or
 duplicate row first. Use **Adjust balance** only for a difference you can't trace. It
 creates a "Balance adjustment" expense or income for the difference, which shows up
 in Stats.
+
+### Fees and borrowing costs
+
+**Stats → More stats → Fees and borrowing costs** adds up the fees you recorded for a
+span and opens the transactions behind each figure (`feeGroups` in `FeeInsights.kt`):
+
+- **Transfer fees**: the fee on each confirmed transfer, never the amount moved.
+- **Card charges**: confirmed expenses on a credit card in a fee category.
+- **Other fees and borrowing costs**: the same for any other account, such as a loan's
+  processing fee paid from your bank.
+
+A fee category is an expense category with **Counts as fees and borrowing costs** turned
+on (Settings → Categories). Its sub-categories count with it. No category is marked for
+you, and Notifly never guesses a fee from a transaction's title. Each transaction counts
+once; a [linked refund](#shared-expenses-and-merchant-refunds) lowers the charge it returned.
+
+Repayments linked to a debt are left out even in a fee category: they mix principal and
+interest, and nothing you recorded says how much is which.
+
+**Planned debt costs** lists the fee and interest entered on each debt you still owe. They
+are plans over the debt's whole term, not transactions, so they ignore the chosen dates
+and are never added to the recorded total. If you also record a cost as its own expense,
+such as an upfront fee, it shows in both places.
 
 ### Other installment products on a card
 
@@ -698,7 +721,7 @@ Each limit, and planned income, is an amount per budget period.
 |---|---|---|---|
 | Swipe a card at a shop | Expense | Card | (none) |
 | Pay the card bill | **Transfer** | Bank → Card | Mission (optional) |
-| Card annual fee, interest, late fee | Expense | Card | (none) |
+| Card annual fee, interest, late fee | Expense in a fee category | Card | (none) |
 | Merchant refund to a card | Income receipt | Card | Original purchase |
 | Card cashback | Income | Card | (none) |
 | Recurring subscription charged to the card | Expense | Card | Bill (optional) |

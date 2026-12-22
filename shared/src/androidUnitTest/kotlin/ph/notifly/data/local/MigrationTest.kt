@@ -14,6 +14,7 @@ import org.robolectric.RobolectricTestRunner
 import ph.notifly.domain.model.Account
 import ph.notifly.domain.model.AccountType
 import ph.notifly.domain.model.BudgetPeriod
+import ph.notifly.domain.model.FinancialConfiguration
 import ph.notifly.domain.model.NotificationTemplate
 import ph.notifly.domain.model.Rollover
 import ph.notifly.domain.model.TransactionType
@@ -25,6 +26,34 @@ import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 class MigrationTest {
+    @Test fun upgradeFrom49KeepsCategoriesAndMarksNoneAsFees() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-49-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/49.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            sqlite.execSQL("INSERT INTO categories(id,name,nameKey,type,archived,budgetMinor,preferencesImported,rollover,rolloverStartDay,carryMinor) VALUES (4,'[TEST] Card fees','[test] card fees','EXPENSE',0,50000,1,'SURPLUS',20000,1250)")
+            sqlite.version = 49
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val ledger = db.ledgerDao()
+            val kept = CategoryEntity(4, "[TEST] Card fees", "[test] card fees", "EXPENSE", false, 50_000, true, null, "SURPLUS", 20_000, 1_250)
+            assertEquals(kept, ledger.categoryById(4))
+            ledger.saveCategory(kept.toDomain().copy(countsAsFees = true))
+            assertEquals(kept.copy(countsAsFees = true), ledger.categoryById(4))
+            ledger.saveBudgetPlan(FinancialConfiguration(), mapOf(4L to 60_000L), emptyList())
+            assertEquals(kept.copy(countsAsFees = true, budgetMinor = 60_000), ledger.categoryById(4))
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
     @Test fun upgradeFrom48KeepsStatementsAndAddsEmptyDrafts() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-48-${System.nanoTime()}.db"

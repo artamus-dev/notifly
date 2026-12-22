@@ -29,6 +29,7 @@ private const val DEMO_FAMILY_PAYMENT = "GCash to Mama"
 private const val DEMO_LENT = "Sent to Jun"
 
 private const val DEMO_CARD_ID = 3L
+private const val DEMO_FEE_CATEGORY = "Card interest and fees"
 private const val DEMO_DOLLAR_ID = 5L
 private const val DEMO_STATEMENT_DAY = 5
 private const val DEMO_DUE_DAY = 25
@@ -72,7 +73,7 @@ fun demoRows(random: Random = Random.Default): List<Transaction> {
         status = TransactionStatus.NEEDS_REVIEW, category = "Income", occurredAt = ago(1), sourceApp = MAYA, captureId = null, accountId = 2)
     val transfer = Transaction(title = "GCash to Maya", amountMinor = pesos(2000, 5000), type = TransactionType.TRANSFER,
         status = TransactionStatus.CONFIRMED, category = "Transfer", occurredAt = ago(20), sourceApp = GCASH, captureId = null,
-        fromApp = GCASH, toApp = MAYA, toAccountId = 2, accountId = 1)
+        fromApp = GCASH, toApp = MAYA, toAccountId = 2, accountId = 1, feeMinor = 1_500)
     val cardPayment = Transaction(title = "GCash to credit card", amountMinor = 500_000, type = TransactionType.TRANSFER,
         status = TransactionStatus.CONFIRMED, category = "Transfer", sourceApp = GCASH, captureId = null, fromApp = GCASH,
         toAccountId = DEMO_CARD_ID, accountId = 1,
@@ -89,7 +90,9 @@ fun demoRows(random: Random = Random.Default): List<Transaction> {
         debtRow(DEMO_FAMILY_PAYMENT, 50_000, TransactionType.EXPENSE, TransactionStatus.CONFIRMED, DEBT_PAYMENTS_CATEGORY, now - 9.days),
         debtRow(DEMO_LENT, 350_000, TransactionType.EXPENSE, TransactionStatus.CONFIRMED, LOAN_CATEGORY, now - 12.days),
     )
-    val pesoRows = (expenses + pending + cashIns + salary + freelance + refund + transfer + cardPayment + debtRows + demoHistory(now, random, ::pesos))
+    val cardCharge = Transaction(title = "Finance charge", amountMinor = 18_550, type = TransactionType.EXPENSE, status = TransactionStatus.CONFIRMED,
+        category = DEMO_FEE_CATEGORY, occurredAt = now - 6.days, sourceApp = null, captureId = null, accountId = DEMO_CARD_ID)
+    val pesoRows = (expenses + pending + cashIns + salary + freelance + refund + transfer + cardPayment + cardCharge + debtRows + demoHistory(now, random, ::pesos))
         .sortedByDescending { it.occurredAt }
         .mapIndexed { index, row -> row.copy(id = index + 1L) }
     return pesoRows + demoDollarRows(now, pesoRows.size + 1L)
@@ -482,7 +485,8 @@ class DemoLedger(private val transactions: TransactionRepository, private val bi
         Account(4, "Emergency savings", AccountType.BANK, balanceMinor = 2500000, excludedFromBalance = true),
         Account(DEMO_DOLLAR_ID, "Dollar savings", AccountType.BANK, currency = "USD")))
     private val categories = MutableStateFlow((DEFAULT_EXPENSE_CATEGORIES.map { it to TransactionType.EXPENSE } +
-        (DEFAULT_INCOME_CATEGORIES + "Income").map { it to TransactionType.INCOME }).mapIndexed { i, (name, type) -> Category(i + 1L, name, type) })
+        (DEFAULT_INCOME_CATEGORIES + "Income").map { it to TransactionType.INCOME }).mapIndexed { i, (name, type) -> Category(i + 1L, name, type) }
+        .let { it + Category(it.size + 1L, DEMO_FEE_CATEGORY, TransactionType.EXPENSE, countsAsFees = true) })
     private val budgetGroups = MutableStateFlow(emptyList<BudgetGroup>())
     private val financialConfiguration = MutableStateFlow(FinancialConfiguration())
     private val drafts = MutableStateFlow(listOf(CapturedDraft(1, title = "Purchase awaiting account assignment",
@@ -518,6 +522,7 @@ class DemoLedger(private val transactions: TransactionRepository, private val bi
     }
     override suspend fun saveCategory(category: Category): Long {
         require(category.name.isNotBlank() && category.type != TransactionType.TRANSFER)
+        require(!category.countsAsFees || category.type == TransactionType.EXPENSE) { "Only an expense category can count as fees." }
         val old = categories.value.find { it.id == category.id }
         require(old?.name != "Other" || (category.name == "Other" && !category.archived))
         val name = category.name.trim()

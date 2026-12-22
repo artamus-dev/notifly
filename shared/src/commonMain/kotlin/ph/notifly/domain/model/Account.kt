@@ -54,9 +54,13 @@ data class Account(
     }
 }
 
-/** [parentId] makes this a sub-category, one level deep; it spends against its parent's budget and has none of its own. */
+/**
+ * [parentId] makes this a sub-category, one level deep; it spends against its parent's budget and has none of its own.
+ * [countsAsFees] marks an expense category as holding fees and borrowing costs; its sub-categories count with it.
+ */
 data class Category(val id: Long = 0, val name: String, val type: TransactionType,
-    val archived: Boolean = false, val budgetMinor: Long? = null, val parentId: Long? = null, val rollover: Rollover = Rollover())
+    val archived: Boolean = false, val budgetMinor: Long? = null, val parentId: Long? = null, val rollover: Rollover = Rollover(),
+    val countsAsFees: Boolean = false)
 
 data class BudgetGroup(val id: Long = 0, val name: String, val fixedLimitMinor: Long? = null,
     val incomeBasisPoints: Int? = null, val categoryIds: Set<Long> = emptySet(), val rollover: Rollover = Rollover()) {
