@@ -143,26 +143,35 @@ def main():
         assert not {"note", "captureId", "sourceApp", "rawText", "identifiers"}.intersection(ledger["items"][0])
         probe(args.primary, "unsafe", primary_name)
         assert api("/api/v2/admin/ledger")["items"][0]["amountMinor"] == 12345
+        def amounts():
+            return [row["amountMinor"] for row in api("/api/v2/admin/ledger")["items"]]
         if args.secondary:
             probe(args.secondary, "pair", secondary_name, api("/api/v2/admin/pairing-code", "POST", {})["code"])
             devices = api("/api/v2/admin")["devices"]
             assert len(devices) == 2
             secondary = next(d for d in devices if d["id"] != main["id"])
             api(f'/api/v2/admin/devices/{secondary["id"]}/approve', "POST", {})
-            probe(args.secondary, "blocked", secondary_name)
+            probe(args.secondary, "receive", secondary_name)
+            assert amounts() == [20000]
+            probe(args.primary, "conflict", primary_name)
+            assert amounts() == [30000]
+            probe(args.secondary, "adopt", secondary_name)
+            assert amounts() == [30000]
+        probe(args.primary, "delete", primary_name)
+        assert amounts() == []
+        if args.secondary:
+            probe(args.secondary, "deletion", secondary_name)
             api(f'/api/v2/admin/devices/{secondary["id"]}', "DELETE")
             probe(args.secondary, "revoked", secondary_name)
-            assert api("/api/v2/admin/ledger")["total"] == 1
+            assert amounts() == []
             devices = api("/api/v2/admin")["devices"]
             assert next(d for d in devices if d["id"] == secondary["id"])["status"] == "revoked"
-            assert next(d for d in devices if d["id"] == main["id"])["primary"]
-        probe(args.primary, "delete", primary_name)
-        assert api("/api/v2/admin/ledger")["total"] == 0
         report["passed"] = True
-        assertions = ["primary delivers confirmed rows", "drafts and private fields excluded",
+        assertions = ["first upload waits for approval", "drafts and private fields excluded",
                       "unsafe money preserved locally"]
         if args.secondary:
-            assertions += ["secondary blocked by primary policy", "revocation enforced", "revocation retains ledger"]
+            assertions += ["second device reviews before accepting", "conflict keeps both versions",
+                           "remote edit and deletion wait for approval", "revocation enforced"]
         else:
             report["secondaryPhases"] = "skipped (single emulator)"
         report["serverAssertions"] = assertions + ["deletion delivered"]

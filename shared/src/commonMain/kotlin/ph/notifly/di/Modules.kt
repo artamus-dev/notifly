@@ -18,6 +18,8 @@ val sharedModule: Module = module {
     single { ph.notifly.data.parser.CardStatementParser(get(), get()) }
     single<ph.notifly.domain.repository.LedgerRepository> { ph.notifly.data.repository.LedgerRepositoryImpl(get<AppDatabase>().ledgerDao(), get()) }
     single<TransactionRepository> { TransactionRepositoryImpl(get<AppDatabase>().transactionDao(), get(), get<AppDatabase>().billDao(), get()) }
+    single { ph.notifly.data.local.SyncLedger(get(), get()) }
+    single<ph.notifly.domain.repository.SyncReviewRepository> { get<ph.notifly.data.local.SyncLedger>() }
     single<CaptureRepository> {
         val hours = RawCapture.RETENTION_HOURS
         CaptureRepositoryImpl(get<AppDatabase>().rawCaptureDao(), preferences = get(), retention = hours.hours, database = get())

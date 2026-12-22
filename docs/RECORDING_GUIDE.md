@@ -139,6 +139,13 @@ own payment is untouched. Saving explicitly confirms the new entry. While an
 existing transaction has unsaved edits, save or discard them before duplicating.
 The duplicate copies the saved row.
 
+On Android, press and hold the Notifly icon and choose **Add transaction** for a new
+manual entry or **Review** for transactions waiting for review. With app lock on, unlock
+first; the chosen screen opens after that. Opening either one records nothing. If a form
+with unsaved changes is already open, Add and Review open on top of it, and Back returns
+to it. An unsaved new entry stays as it is. On a wide screen, save a transaction open in the
+side pane before choosing Review, which replaces it.
+
 In **Transactions**, long-press a row, select more rows, then choose **Change
 category** in the action bar. Choose a category and **Apply category**. A mixed
 selection first lets you choose Expense or Income and shows the affected count;
@@ -714,6 +721,19 @@ Each limit, and planned income, is an amount per budget period.
   Removing the pay schedule switches budgets to a month from the 1st.
 - The allocation check (categories and groups must fit inside the cap) uses
   limits only, never carry-over.
+
+## Transactions from your other devices
+
+With two-way sync on a self-hosted server, transactions confirmed on another
+device wait under **Synced changes** and stay out of every total here.
+
+- Adding one assigns it to an account on this device and confirms it. A transfer
+  needs both of its accounts, so it is added one at a time.
+- Ignoring one affects only this device.
+- A change or deletion made elsewhere marks your copy **Needs reconciliation**.
+  Your copy keeps counting until you choose a version. Your account and note stay
+  as they are on this device.
+- "Possible duplicate" is only a hint. Nothing is merged for you.
 
 ## Quick reference
 

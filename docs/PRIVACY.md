@@ -74,9 +74,17 @@ capture ids, images, drafts, unconfirmed transactions and transactions in other
 currencies are not sent. When you first pair, all your confirmed peso
 transactions are queued for upload.
 
+If the server supports two-way sync and its owner approves this device, Notifly
+also downloads the same fields for transactions recorded on your other devices or
+on the server. Before the first upload it shows you what would be sent and waits
+for your approval. Downloaded transactions, changes and deletions are stored on
+this device and listed for review; they do not change your ledger until you
+accept them. Ignoring one affects only this device.
+
 If you restore a backup that this phone made while paired with the same server,
 Notifly keeps the pairing and queues the restored confirmed peso transactions
-again. If you restore any other backup while paired, uploads stay paused.
+again where the server may not have them. With two-way sync it compares both
+ledgers and asks you before uploading. If you restore any other backup while paired, uploads stay paused.
 
 The connection uses HTTPS only. Before you pair, Notifly contacts the server
 without sending any secret and shows its certificate fingerprint for you to

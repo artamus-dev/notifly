@@ -15,9 +15,10 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import ph.notifly.domain.repository.ServerIdentity
 import ph.notifly.domain.repository.ServerSync
+import ph.notifly.domain.repository.SyncMode
 
 @Composable
-fun ServerSyncSettings(sync: ServerSync, onEdit: ((Long) -> Unit)? = null, onDismiss: () -> Unit) {
+fun ServerSyncSettings(sync: ServerSync, onEdit: ((Long) -> Unit)? = null, onReview: () -> Unit = {}, onDismiss: () -> Unit) {
     val state by sync.state.collectAsState()
     var url by remember { mutableStateOf(state.serverUrl) }
     var name by remember { mutableStateOf(state.deviceName) }
@@ -49,7 +50,14 @@ fun ServerSyncSettings(sync: ServerSync, onEdit: ((Long) -> Unit)? = null, onDis
                         Text(state.deviceName)
                         Text("Fingerprint: ${state.fingerprint}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                         if (state.pendingCount > 0) Text("${state.pendingCount} changes pending")
-                        Text("Only confirmed transactions sync. Traffic is encrypted with TLS and pinned to the fingerprint you confirmed.", style = MaterialTheme.typography.bodySmall)
+                        if (LocalSyncAttention.current.any) FilledTonalButton(enabled = !state.busy, onClick = onReview) { Text("Review changes") }
+                        Text(when (state.mode) {
+                            SyncMode.TWO_WAY -> "Two-way sync is on. Changes from your other devices wait for your approval before they affect this phone."
+                            SyncMode.WAITING_FOR_APPROVAL -> "Two-way sync starts once this device is approved in the server dashboard."
+                            SyncMode.UPLOAD_ONLY -> "Upload only. Two-way sync needs an up-to-date server with an administrator who approves devices."
+                            SyncMode.UNKNOWN -> "Sync once to check whether this server supports two-way sync."
+                        }, style = MaterialTheme.typography.bodySmall)
+                        Text("Only confirmed transactions sync. Traffic is encrypted with TLS and pinned to the fingerprint you confirmed. It is not end-to-end encrypted: whoever runs the server can read synced transactions.", style = MaterialTheme.typography.bodySmall)
                         OutlinedButton(enabled = !state.busy, onClick = { url = state.serverUrl; identity = null; updatingConnection = true }) {
                             Text(if (state.certificateChanged) "Check new fingerprint" else "Update server connection")
                         }

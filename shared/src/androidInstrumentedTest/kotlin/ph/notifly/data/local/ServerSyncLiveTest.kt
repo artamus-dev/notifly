@@ -12,14 +12,18 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import ph.notifly.data.repository.TransactionRepositoryImpl
 import ph.notifly.domain.model.Account
 import ph.notifly.domain.model.AccountType
+import ph.notifly.domain.model.SyncReviewKind
+import ph.notifly.domain.repository.SyncMode
 import ph.notifly.ui.ServerSyncSettings
 import ph.notifly.ui.theme.NotiflyTheme
 
@@ -27,6 +31,7 @@ private fun displayFingerprint(fingerprint: String) = fingerprint.take(24).chunk
 
 @RunWith(AndroidJUnit4::class)
 class ServerSyncLiveTest {
+    private companion object { const val DATABASE = "server-sync-live.db" }
     @get:Rule val compose = createComposeRule()
 
     @Test fun exerciseLiveServer() = runBlocking {
@@ -38,13 +43,19 @@ class ServerSyncLiveTest {
         val context = object : ContextWrapper(base) {
             override fun getNoBackupFilesDir(): File = File(cacheDir, "server-sync-live-credentials").apply { mkdirs() }
         }
-        val database = Room.inMemoryDatabaseBuilder<AppDatabase>(context)
+        // Kept between phases: each phase is a new process, so this also covers restarts.
+        if (phase == "pair") context.deleteDatabase(DATABASE)
+        val database = Room.databaseBuilder<AppDatabase>(context, DATABASE)
             .setDriver(AndroidSQLiteDriver()).build()
         try {
             database.ledgerDao().saveAccount(Account(1, "[TEST] Wallet", AccountType.WALLET))
             database.ledgerDao().seedCategories()
             val sync = AndroidServerSync(context, database)
             val dao = database.transactionDao()
+            val ledger = SyncLedger(database, TransactionRepositoryImpl(dao, bills = database.billDao(), database = database))
+            suspend fun item() = ledger.observeItems().first().single()
+            suspend fun synced() = dao.all().single { it.status == "CONFIRMED" && it.amountMinor < 1_000_000 }
+            suspend fun setAmount(amount: Long) = dao.saveLocally(synced().copy(amountMinor = amount))
             suspend fun queue(amount: Long = 12_345) = dao.saveLocally(TransactionEntity(
                 title = "[TEST] LAN sync", amountMinor = amount, currency = "PHP", type = "EXPENSE",
                 status = "CONFIRMED", category = "Other", occurredAtMillis = 1_790_000_000_000,
@@ -87,10 +98,13 @@ class ServerSyncLiveTest {
                     assertEquals(displayFingerprint(requireNotNull(args.getString("fingerprint"))), sync.state.value.fingerprint)
                 }
                 "upload" -> {
-                    queue()
                     dao.saveLocally(TransactionEntity(title = "[TEST] Draft", amountMinor = 500, currency = "PHP",
                         type = "EXPENSE", status = "NEEDS_REVIEW", category = "Other", occurredAtMillis = 1_790_000_000_001,
                         sourceApp = null, captureId = null, note = "[TEST] local", accountId = 1))
+                    sync.sync()
+                    assertEquals("Nothing may upload before approval", 1, dao.pendingChanges().size)
+                    assertEquals(SyncMode.TWO_WAY, sync.state.value.mode)
+                    ledger.approveMerge(requireNotNull(ledger.observeMerge().first()), linkMatches = true)
                     sync.sync()
                     assertTrue(sync.state.value.message, sync.state.value.message.startsWith("Synced"))
                     assertTrue(dao.pendingChanges().isEmpty())
@@ -98,7 +112,42 @@ class ServerSyncLiveTest {
                 "blocked" -> {
                     queue(); sync.sync()
                     assertEquals(1, dao.pendingChanges().size)
-                    assertTrue(sync.state.value.message.contains("primary"))
+                    assertTrue(sync.state.value.message, sync.state.value.message.contains("approval"))
+                }
+                "receive" -> {
+                    sync.sync()
+                    assertTrue(dao.all().isEmpty())
+                    val item = item()
+                    assertEquals(SyncReviewKind.NEW, item.kind)
+                    ledger.accept(listOf(item), 1)
+                    sync.sync()
+                    assertTrue(dao.pendingChanges().isEmpty())
+                    setAmount(20_000); sync.sync()
+                    assertTrue(sync.state.value.message, sync.state.value.message.startsWith("Synced 1"))
+                }
+                "conflict" -> {
+                    setAmount(30_000); sync.sync()
+                    val item = item()
+                    assertEquals(SyncReviewKind.BOTH_CHANGED, item.kind)
+                    assertEquals(20_000L, item.theirs!!.amountMinor)
+                    assertEquals(30_000L, synced().amountMinor)
+                    ledger.keepMine(item); sync.sync()
+                    assertTrue(ledger.observeItems().first().isEmpty())
+                }
+                "adopt" -> {
+                    sync.sync()
+                    assertEquals(SyncReviewKind.CHANGED, item().kind)
+                    assertEquals(20_000L, synced().amountMinor)
+                    ledger.useTheirs(item()); sync.sync()
+                    assertEquals(30_000L, synced().amountMinor)
+                    assertTrue(dao.pendingChanges().isEmpty())
+                }
+                "deletion" -> {
+                    sync.sync()
+                    assertEquals(SyncReviewKind.DELETED, item().kind)
+                    assertEquals(30_000L, synced().amountMinor)
+                    ledger.useTheirs(item()); sync.sync()
+                    assertTrue(dao.all().isEmpty() && dao.pendingChanges().isEmpty())
                 }
                 "revoked" -> {
                     queue(); sync.sync()
@@ -113,9 +162,9 @@ class ServerSyncLiveTest {
                     assertTrue(sync.state.value.message.contains("limit"))
                 }
                 "delete" -> {
-                    val id = queue(); sync.sync()
+                    val id = synced().id
                     dao.deleteLocally(id); sync.sync()
-                    assertTrue(dao.pendingChanges().isEmpty())
+                    assertTrue(dao.pendingChanges().none { it.transactionId == id })
                 }
                 else -> throw IllegalArgumentException("Unknown synthetic probe phase")
             }

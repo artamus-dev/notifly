@@ -15,6 +15,10 @@ that enforces it. Each line gives the control, where it lives, and why it exists
   unlocked phone can shorten it by changing the system clock.
 - A successful biometric check still asks `lockoutSeconds()` first
   (`LockScreen.kt`, `biometricUnlock`), so biometrics can't skip an active PIN lockout.
+- A launch route (launcher shortcut, widget, reminder or finished image import) waits behind the lock
+  and opens once after unlock (`NotiflyApp.kt`, `LaunchedEffect(launchRoute, locked)`), so no screen
+  or unsaved-changes dialog reacts to it over the lock screen. `ShortcutActivity` is not exported and only
+  forwards its route to `MainActivity`, which still applies `safeLaunchRoute`.
 - The app re-locks on `ON_STOP` (`NotiflyApp.kt`, `LifecycleEventEffect`). Background the app
   and it locks again.
 
@@ -107,7 +111,7 @@ that enforces it. Each line gives the control, where it lives, and why it exists
   to follow the app's screen-capture policy.
 - `MainActivity` queues one incoming share until unlock and explicit confirmation. A shared
   intent is not proof of user consent. OCR work cannot queue behind an outstanding import.
-  External route extras are restricted to published widget/reminder routes.
+  External route extras are restricted to published widget, reminder and shortcut routes.
 - Goal cover photos are the one stored image: the person picks one with the system photo picker
   (no camera or storage permission). `encodeGoalPhoto` downscales it to 720 px on the long side,
   applies EXIF rotation and re-encodes JPEG q85, which strips EXIF and location. The JPEG is stored
@@ -180,6 +184,14 @@ that enforces it. Each line gives the control, where it lives, and why it exists
 - Self-hosted sync (Settings > Self-hosted server) sends only the confirmed PHP fields in
   `SyncTransaction`. On first pair all confirmed PHP rows are queued; a queue entry is
   acknowledged only after the server's 200, so a failure keeps it.
+- Two-way sync (ADR 0017, `SyncLedger`) runs only when the server reports `TWO_WAY` for this device.
+  Server rows are untrusted input: `TwoWayProtocol` refuses fractions, strings and out-of-range
+  integers, `syncContentProblem` checks type, currency, text limits and dates, and a row that fails is
+  kept as a reason without its content. Nothing received writes to `transactions`; only the person's
+  decision does, through the ordinary save and delete paths, and it fails if either side changed
+  since it was shown. A page and its cursor commit together. A cursor or revision that moves
+  backward stops sync. A device that has used two-way sync never returns to the upload-only protocol
+  on that pairing. After pairing or a restore, uploads wait for the person to approve a preview.
 - Transport is HTTPS only; `usesCleartextTraffic=false` stays. `ServerHttp` first calls
   `GET /api/discovery` with no secret, records the presented certificate and shows its SPKI
   SHA-256 fingerprint (first 96 bits). The person compares it with `notifly pair` or the server

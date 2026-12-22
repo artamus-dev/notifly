@@ -161,7 +161,8 @@ internal fun rememberDemoData(demo: Boolean, initialAppearance: Appearance? = nu
  * [demo] selects the initial data mode; demo repositories and an isolated in-memory [AppPreferences] replace real data
  * while lock, onboarding, and setup-guide state stay backed by real preferences.
  * [permissionAvailable] reports notification-listener access; [notificationsAllowed] reports permission to post reminders.
- * A non-null [launchRoute] requests navigation only after onboarding; [launchRouteKey] can repeat the request.
+ * A non-null [launchRoute] opens once the app is unlocked, or is dropped before onboarding ends; either way
+ * [onLaunchRouteHandled] then reports it so the host can clear it.
  * [messages] are held while the app is locked; [onDemoChanged] reports the current data mode.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3AdaptiveNavigationSuiteApi::class, ExperimentalMaterial3AdaptiveApi::class)
@@ -190,7 +191,7 @@ fun NotiflyApp(
     sharedLoanDraft: androidx.savedstate.SavedState? = null,
     onSharedLoanConsumed: (String) -> Unit = {},
     launchRoute: String? = null,
-    launchRouteKey: Int = 0,
+    onLaunchRouteHandled: (String) -> Unit = {},
     onDarkChanged: (Boolean) -> Unit = {},
     messages: kotlinx.coroutines.flow.Flow<String> = kotlinx.coroutines.flow.emptyFlow(),
     onDemoChanged: (Boolean) -> Unit = {},
@@ -233,6 +234,9 @@ fun NotiflyApp(
     val rules = if (demo) demoRules else realRules
     val demoTemplates = remember(demo) { DemoNotificationTemplates() }
     val templates = if (demo) demoTemplates else realTemplates
+    val koin = org.koin.compose.getKoin()
+    val syncReviews = remember(koin, demo) { if (demo) null else koin.getOrNull<ph.notifly.domain.repository.SyncReviewRepository>() }
+    val syncAttention by remember(syncReviews) { syncReviews?.observeAttention() ?: kotlinx.coroutines.flow.flowOf(SyncAttention()) }.collectAsState(SyncAttention())
     val allowed by apps.observeAll().collectAsState(emptyList())
     val appLabels = remember(allowed) { allowed.associate { it.packageName to it.label } }
     val unverifiedMessagingPackages = remember(allowed) { allowed.filter { it.unverifiedMessagingSource }.map { it.packageName }.toSet() }
@@ -297,19 +301,17 @@ fun NotiflyApp(
     Events(setupGuide, handle)
     val guide by setupGuide.state.collectAsState()
     // Optional so hosts that never show Settings need not bind a capture source; without one, permission alone counts.
-    val koin = org.koin.compose.getKoin()
     val captureSource = remember(koin) { koin.getOrNull<ph.notifly.domain.source.TransactionSource>() }
     val captureConnection = captureSource?.connection?.collectAsState()?.value ?: "Connected"
     val setupProgress = remember(guide, permissionAvailable, captureConnection, batteryExempt) {
         guide.progress(permissionAvailable && captureConnection == "Connected", batteryExempt)
     }
     val endTour = { demoModel.clear(); demo = false }
-    val railSecondary = listOf("setup-guide", "appearance", "notifications", "settings", "debt/{id}", "debt-payoff", "goals", "goal/{id}", "planner", "accounts", "categories", "tags", "merchant-rules", "notification-templates", "budgets", "pay-schedule", "spendable", "allow-list", "finance-apps", "licenses", "log", "capture-health")
     // No default-palette frame while the persisted theme or security state is still loading.
     val loadedAppearance = appearance ?: return
     if (onboarded == null || pinState == null) return
     CompositionLocalProvider(LocalCategoryChoices provides (if (demo) emptyMap() else categoryChoices),
-        LocalUnverifiedMessagingPackages provides unverifiedMessagingPackages,
+        LocalUnverifiedMessagingPackages provides unverifiedMessagingPackages, LocalSyncAttention provides syncAttention,
         LocalAppSnackbar provides snackbar, LocalSystemBarsDark provides { barsDarkOverride = it }) {
     NotiflyTheme(loadedAppearance.palette, loadedAppearance.themeMode, { dark -> onDarkChanged(barsDarkOverride ?: dark) }) {
         SideEffect { onReady() }
@@ -318,7 +320,7 @@ fun NotiflyApp(
             route in topLevelRoutes -> adaptiveType
             route?.startsWith("onboarding") == true || route == "choose-apps" -> NavigationSuiteType.None
             // A rail stays put on read-only secondary screens so it can't skip an editor's discard prompt.
-            adaptiveType != NavigationSuiteType.NavigationBar && route in railSecondary -> adaptiveType
+            adaptiveType != NavigationSuiteType.NavigationBar && route in readOnlyRoutes -> adaptiveType
             else -> NavigationSuiteType.None
         }
         val settingsPaneBodies: Map<String, @Composable (() -> Unit) -> Unit> = mapOf(
@@ -614,6 +616,11 @@ fun NotiflyApp(
                     val amount = it.arguments?.read { getLong("amount") } ?: -1L
                     val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, debts = debts, planner = planner, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules, payingCardId = id, payingCardAmountMinor = amount.takeIf { it > 0 }) }; Events(m, handle)
                     EditorDestination("Pay card", snackbar, m, appLabels) { if (!nav.popBackStack()) navigation.navigate("bills") } }
+                composable("sync-review") {
+                    if (syncReviews == null) LaunchedEffect(Unit) { if (!nav.popBackStack()) navigation.navigate("home") }
+                    else { val m = viewModel { SyncReviewModel(syncReviews, ledger, preferences, koin.getOrNull()) }; Events(m, handle)
+                        AppDestination(stringResource(Res.string.sync_review_title), snackbar, maxWidth = FormWidth,
+                            onBack = { if (!nav.popBackStack()) navigation.navigate("home") }) { SyncReviewScreen(m) } } }
                 composable("bill-review") {
                     val m = viewModel { BillsModel(bills, transactions, ledger, preferences, debts, statements = cardStatements, goals = goals) }; Events(m, handle)
                     AppDestination(stringResource(Res.string.bills_review_title), snackbar, maxWidth = FormWidth,
@@ -804,12 +811,18 @@ fun NotiflyApp(
                 }
             }
         }
-        LaunchedEffect(launchRoute, launchRouteKey) { if (launchRoute != null && onboarded == true) navigation.navigate(launchRoute) }
+        val locked = pinState.let { it != null && it != PinState.None } && !session.unlocked
+        // Behind the lock, a route could raise an unsaved-changes dialog over the lock screen.
+        LaunchedEffect(launchRoute, locked) {
+            if (launchRoute != null && !locked) {
+                if (onboarded == true) navigation.launch(launchRoute)
+                onLaunchRouteHandled(launchRoute)
+            }
+        }
         // Any way out of a demo the guide started (its button, the Settings switch, or the process ending) lands back on the guide.
         LaunchedEffect(navigation, demo, guide.tour) {
             if (!demo && guide.tour && onboarded == true) { setupGuide.endTour(); navigation.navigate("setup-guide") }
         }
-        val locked = pinState.let { it != null && it != PinState.None } && !session.unlocked
         SideEffect { onUnlockedChanged(!locked && pinState != null) }
         val navItems = listOf(
             Triple("home", "Home", Res.drawable.symbol_home to Res.drawable.symbol_home_filled),
@@ -854,6 +867,7 @@ fun NotiflyApp(
          */
         fun attention(target: String): NavAttention? = when (target) {
             "home" -> if (draftCount > 0) NavAttention("$draftCount to assign an account")
+                else if (syncAttention.any) NavAttention("Synced changes to review")
                 else if (!permissionAvailable) NavAttention("Notification access is off") else null
             "transactions" -> reviewCount.takeIf { it > 0 }?.let { NavAttention("$it to review") }
             "bills" -> billCount.takeIf { it > 0 }?.let { NavAttention("$it need attention") }

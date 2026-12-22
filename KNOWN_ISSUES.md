@@ -44,6 +44,21 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 
 ## Open
 
+### KI-046: Leaving Transactions on a wide screen drops an unsaved side-pane form
+
+- **Status:** Open
+- **Severity:** Medium
+- **Area:** ui
+- **Affects:** Tablets, unfolded foldables and other windows wide enough for the Transactions side pane
+- **Found:** 2026-12-22
+- **Tracking:** none
+
+**Symptoms:** Start or edit a transaction in the side pane, then open Review from the app icon or a widget, or choose another tab. The unsaved fields are lost without a prompt. The same loss happens on any screen when Review was opened over a form and a bottom tab is chosen instead of Back. Identified by source review; not reproduced on a device.
+
+**Cause:** Tab and list navigation pops the entry that owns the form (`AppNavigation.navigate`). The selected pane is one slot shared by every Transactions entry (`transactionPane`), so a second list can't be stacked over it.
+
+**Workaround:** Save the transaction first, or use Back to return to a covered form.
+
 ### KI-045: Most screens stay in English when the app language is Filipino
 
 - **Status:** Open
@@ -74,21 +89,6 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 
 **Workaround:** Merge the lines back into one with Edit split before creating the mission. CSV export also lists each line as its own row.
 
-### KI-042: Self-hosted sync does not download server-side entries
-
-- **Status:** Open
-- **Severity:** Low
-- **Area:** sync
-- **Affects:** Self-hosted server sync (unreleased)
-- **Found:** 2026-11-07
-- **Tracking:** #224
-
-**Symptoms:** Entries that exist only on the server never appear in the app. Sync is upload-only.
-
-**Cause:** The app only uploads its `pending_changes` queue (`AndroidServerSync.kt`). The two-way contract is decided in [ADR 0017](docs/adr/0017-bidirectional-self-hosted-sync-contract.md); the implementation is not built.
-
-**Workaround:** None. Record entries in the app.
-
 ### KI-041: Only PHP transactions sync to the self-hosted server
 
 - **Status:** Open
@@ -96,7 +96,7 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 - **Area:** sync
 - **Affects:** Self-hosted server sync (unreleased), transactions on accounts in other currencies
 - **Found:** 2026-11-07
-- **Tracking:** none
+- **Tracking:** #291
 
 **Symptoms:** Confirmed transactions in a currency other than PHP never reach the server.
 
@@ -113,7 +113,7 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 - **Area:** sync
 - **Affects:** Self-hosted server sync (unreleased), Settings > Self-hosted server
 - **Found:** 2026-11-07
-- **Tracking:** none
+- **Tracking:** #292
 
 **Symptoms:** The app does not find servers on the network. The person enters the HTTPS URL by hand.
 
@@ -128,7 +128,7 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 - **Area:** parser
 - **Affects:** Apps with several linked accounts, such as a wallet, savings and credit in one app
 - **Found:** 2026-10-20
-- **Tracking:** none
+- **Tracking:** #293
 
 **Symptoms:** An alert that has no last-four digits and no account name lands on the app's primary
 account, so a savings alert can show under the wallet. The row is still `NEEDS_REVIEW` and editable. The
@@ -140,6 +140,21 @@ transaction stays editable so the user can correct the account before confirming
 **Workaround:** Review the account on the transaction. The account editor can change the primary account per linked app; catalog setup also offers an explicit Link existing choice. These controls reduce repeated corrections, but an alert with no account evidence still needs review.
 
 ## Resolved
+
+### KI-042: Self-hosted sync does not download server-side entries
+
+- **Status:** Resolved in development (issue #224)
+- **Severity:** Low
+- **Area:** sync
+- **Affects:** Self-hosted server sync (unreleased)
+- **Found:** 2026-11-07
+- **Tracking:** #224
+
+**Symptoms:** Entries that exist only on the server never appear in the app. Sync is upload-only.
+
+**Cause:** The app only uploaded its `pending_changes` queue (`AndroidServerSync.kt`).
+
+**Fix:** On a server with an administrator and an approved device, sync downloads first and then uploads against the revision both sides last agreed on ([ADR 0017](docs/adr/0017-bidirectional-self-hosted-sync-contract.md), `SyncLedger.kt`). New transactions, changes and deletions from other devices wait under Synced changes. Other servers stay upload-only, and the app says why. The server keeps deletion records indefinitely; purge and stale-device controls are not built.
 
 ### KI-031: Preference changes made in demo mode apply to your own app
 

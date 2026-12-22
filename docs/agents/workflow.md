@@ -146,7 +146,8 @@ when there were none). Its four light/dark, 360/840 dp cases use 1.5 font scale.
 Synthetic captures remain in the test package's external files under
 `sankey-evidence/RUN_ID/`; use the run ID from the runner's results to pull them.
 
-The default suite includes `HomeEvidenceTest`: fixed fake accounts/transactions,
+The default suite includes `LaunchRouteLockTest` (launch routes wait for unlock) and
+`HomeEvidenceTest`: fixed fake accounts/transactions,
 explicit light/dark theme and font scales, settled animations, no wall-clock rows or
 bills. It writes four captures plus fixture metadata to test-app storage; the runner
 pulls them under project-root `temp/` and records commit/dirty state, device/API,
@@ -266,8 +267,8 @@ commit as any Open or Accepted entry.
 
 | KI | Status | Expect |
 |---|---|---|
+| 046 | Open | On wide screens, leaving Transactions drops an unsaved side-pane form. |
 | 044 | Open | A count-based mission created after a purchase is split counts each line. |
-| 042 | Open | Self-hosted sync does not download server-side entries. |
 | 041 | Open | Only PHP transactions sync to the self-hosted server. |
 | 037 | Open | The server URL must be typed; there is no mDNS discovery. |
 | 036 | Open | Automatically matched mission expenses keep counting after unlinking; no individual exclusion exists. |

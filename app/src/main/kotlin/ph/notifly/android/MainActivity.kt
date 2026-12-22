@@ -21,7 +21,6 @@ import androidx.fragment.app.FragmentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.ViewModel
@@ -49,6 +48,10 @@ data class PendingImageShare(val uri: android.net.Uri, val sender: String?, val 
 class LaunchViewModel(private val savedState: androidx.lifecycle.SavedStateHandle) : ViewModel() {
     internal val captureAction = mutableStateOf<ph.notifly.android.service.CaptureAction?>(null)
     val loanDraft = savedState.getStateFlow<androidx.savedstate.SavedState?>("shared-loan", null)
+    /** Saved, because a route can wait behind the app lock while the activity is recreated. */
+    val launchRoute = savedState.getStateFlow<String?>("launch-route", null)
+    fun openRoute(route: String) { savedState["launch-route"] = route }
+    fun clearRoute(route: String) { if (launchRoute.value == route) savedState["launch-route"] = null }
     fun stageLoanDraft(draft: androidx.savedstate.SavedState): String {
         val token = java.util.UUID.randomUUID().toString()
         draft.write { putString("loanToken", token) }
@@ -105,8 +108,6 @@ class MainActivity : FragmentActivity() {
     private var contentUnlocked by mutableStateOf(false)
     private val launchModel by lazy { ViewModelProvider(this)[LaunchViewModel::class.java] }
     private var preDraw: ViewTreeObserver.OnPreDrawListener? = null
-    private val launchRoute = mutableStateOf<String?>(null)
-    private val launchRouteKey = mutableIntStateOf(0)
     private val notificationsAllowed = mutableStateOf(true)
     /** Messages shown in the app's snackbar; buffered until the UI is there to show them. */
     private val messages = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.BUFFERED)
@@ -219,7 +220,9 @@ class MainActivity : FragmentActivity() {
             ready
         }.also { content.viewTreeObserver.addOnPreDrawListener(it) }
         if (savedInstanceState == null) {
-            launchRoute.value = safeLaunchRoute(intent.getStringExtra(EXTRA_ROUTE))
+            // Reopening from Recents redelivers the old intent; its route was already handled.
+            if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0)
+                safeLaunchRoute(intent.getStringExtra(EXTRA_ROUTE))?.let(launchModel::openRoute)
             importSharedImage(intent)
             if (intent.getBooleanExtra(ph.notifly.data.local.AppBackup.EXTRA_RESTORE_FAILED, false))
                 messages.trySend("Couldn't restore the backup. Your data was not changed.")
@@ -229,7 +232,7 @@ class MainActivity : FragmentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
                 launchModel.shareResults.receiveAsFlow().collect { (route, message) ->
-                    if (route != null) { launchRoute.value = route; launchRouteKey.intValue++ }
+                    if (route != null) launchModel.openRoute(route)
                     messages.trySend(message)
                 }
             }
@@ -253,7 +256,7 @@ class MainActivity : FragmentActivity() {
                     } catch (_: Exception) {
                         "transactions?filter=review" to "Open Review to check this transaction."
                     }
-                    if (route != null) { launchRoute.value = route; launchRouteKey.intValue++ }
+                    if (route != null) launchModel.openRoute(route)
                     if (message != null) messages.trySend(message)
                     if (launchModel.captureAction.value == captureAction) launchModel.captureAction.value = null
                 }
@@ -279,8 +282,8 @@ class MainActivity : FragmentActivity() {
                 sendTestReminder = { if (!BillReminderService.sendTestReminder(this)) requestNotifications() },
                 sharedLoanDraft = launchModel.loanDraft.collectAsState().value,
                 onSharedLoanConsumed = launchModel::clearLoanDraft,
-                launchRoute = launchRoute.value,
-                launchRouteKey = launchRouteKey.intValue,
+                launchRoute = launchModel.launchRoute.collectAsState().value,
+                onLaunchRouteHandled = launchModel::clearRoute,
                 messages = messageFlow,
                 contentOverlay = {
             val pending = launchModel.pendingShare.value
@@ -312,8 +315,7 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         launchModel.captureAction.value = PendingCaptureAction.take()
         setIntent(intent) // getReferrer() reads the current intent.
-        launchRoute.value = safeLaunchRoute(intent.getStringExtra(EXTRA_ROUTE))
-        launchRouteKey.intValue++
+        safeLaunchRoute(intent.getStringExtra(EXTRA_ROUTE))?.let(launchModel::openRoute)
         importSharedImage(intent)
     }
     /** Accept only one request; no provider access or OCR occurs until the unlocked user confirms. */

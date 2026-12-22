@@ -1,5 +1,7 @@
 # Explicit sync conflict resolution
 
+On the self-hosted track, [ADR 0017](0017-bidirectional-self-hosted-sync-contract.md) keeps this phone's version in totals until resolution instead of the last agreed version.
+
 Concurrent edits to the same transaction preserve both versions and require the owner to choose; retain the last agreed version in totals until resolution. An edit concurrent with a deletion also requires explicit resolution. This avoids silently discarding financial changes, accepting that the owner must sometimes reconcile disagreements.
 
 A joining device that already contains transactions must show an explicit merge preview before uploading or replacing data. Amount and date matches alone must not silently collapse separate transactions.
