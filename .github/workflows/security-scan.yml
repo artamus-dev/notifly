@@ -43,6 +43,7 @@ jobs:
           # The 5 s default per rule and file times out at random on the largest UI files.
           SEMGREP_TIMEOUT: "30"
         run: |
+          python tools/test_security_scan.py
           python -m venv "$RUNNER_TEMP/mobsfscan"
           source "$RUNNER_TEMP/mobsfscan/bin/activate"
           python -m pip install mobsfscan==1.0.1

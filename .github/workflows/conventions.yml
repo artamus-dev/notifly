@@ -19,8 +19,9 @@ jobs:
       # Labels share this job because billing rounds every job up to a minute. Only these two steps get the
       # write token, and they run before the checkout of PR code.
       - name: Add release-notes label
-        # Retargeting a stacked PR to master is its first event here, so a base change labels it too.
-        if: github.event.action != 'synchronize' && (github.event.action != 'edited' || github.event.changes.title || github.event.changes.base)
+        # A push can be the first event here: GitHub starts no pull_request run while a PR has merge conflicts.
+        # So can a base change, when a stacked PR is retargeted to master.
+        if: github.event.action != 'edited' || github.event.changes.title || github.event.changes.base
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
