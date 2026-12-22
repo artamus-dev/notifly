@@ -323,6 +323,85 @@
         <item quantity="one">%1$d other transaction stays unchanged.</item>
         <item quantity="other">%1$d other transactions stay unchanged.</item>
     </plurals>
+    <string name="sync_review_title">Synced changes</string>
+    <string name="sync_review_empty">Nothing from your other devices needs review.</string>
+    <string name="sync_needs_reconciliation">Needs reconciliation</string>
+    <string name="sync_incoming_title">New from your other devices</string>
+    <string name="sync_incoming_intro">These were recorded on your other devices. They don't count on this phone until you add them to an account. Long-press to select several.</string>
+    <string name="sync_differences_intro">Your other devices have a different version of these. Totals use this phone's version until you choose.</string>
+    <string name="sync_possible_duplicate">Possible duplicate</string>
+    <string name="sync_duplicate_named">Possible duplicate of %1$s, which is already on this phone.</string>
+    <string name="sync_unreadable_title">Unreadable transaction</string>
+    <string name="sync_attention_merge">Check your first sync before uploading</string>
+    <string name="sync_add_selected">Add selected to an account</string>
+    <string name="sync_ignore_selected">Ignore selected</string>
+    <string name="sync_add">Add</string>
+    <string name="sync_ignore">Ignore</string>
+    <string name="sync_ignore_body">This only affects this phone. Your other devices keep them.</string>
+    <string name="sync_date_range">From %1$s to %2$s</string>
+    <string name="sync_total_income">Income: %1$s</string>
+    <string name="sync_total_expense">Expenses: %1$s</string>
+    <string name="sync_kind_new">New on another device</string>
+    <string name="sync_kind_changed">Changed on another device</string>
+    <string name="sync_kind_deleted">Deleted on another device</string>
+    <string name="sync_kind_both_changed">Different versions on this phone and another device</string>
+    <string name="sync_kind_changed_here_deleted_there">Changed on this phone, deleted on another device</string>
+    <string name="sync_kind_deleted_here_changed_there">Deleted on this phone, changed on another device</string>
+    <string name="sync_kind_invalid">The server's version can't be used</string>
+    <string name="sync_merge_title">Check your first sync</string>
+    <string name="sync_merge_body">Nothing has been uploaded yet. This is what will happen when you start.</string>
+    <string name="sync_merge_start">Start syncing</string>
+    <string name="sync_from_account">From account</string>
+    <string name="sync_to_account">To account</string>
+    <string name="sync_choice_versions">The version you choose is used on all your devices after they sync and approve it. Your account and note on this phone stay.</string>
+    <string name="sync_choice_deleted_there">Deleting removes it from this phone. Keeping it sends this phone's version back to your other devices.</string>
+    <string name="sync_choice_deleted_here">Bringing it back lets you choose its account again. Deleting it everywhere asks your other devices to approve the deletion.</string>
+    <string name="sync_choice_invalid">Keeping this phone's version replaces it on the server.</string>
+    <string name="sync_delete_here">Delete on this phone</string>
+    <string name="sync_bring_back">Bring it back</string>
+    <string name="sync_use_theirs">Use the other version</string>
+    <string name="sync_delete_everywhere">Delete everywhere</string>
+    <string name="sync_keep_mine">Keep this phone's version</string>
+    <string name="sync_decide_later">Decide later</string>
+    <string name="sync_field_title">Title</string>
+    <string name="sync_field_amount">Amount</string>
+    <string name="sync_field_fee">Fee</string>
+    <string name="sync_field_type">Type</string>
+    <string name="sync_field_date">Date</string>
+    <string name="sync_this_phone">This phone: %1$s</string>
+    <string name="sync_other_device">Other device: %1$s</string>
+    <plurals name="sync_attention_differences">
+        <item quantity="one">%1$d transaction needs reconciliation</item>
+        <item quantity="other">%1$d transactions need reconciliation</item>
+    </plurals>
+    <plurals name="sync_attention_incoming">
+        <item quantity="one">%1$d new transaction from your other devices</item>
+        <item quantity="other">%1$d new transactions from your other devices</item>
+    </plurals>
+    <plurals name="sync_add_note">
+        <item quantity="one">Adds %1$d transaction to this account and counts it in your totals.</item>
+        <item quantity="other">Adds %1$d transactions to this account and counts them in your totals.</item>
+    </plurals>
+    <plurals name="sync_transfers_skipped">
+        <item quantity="one">%1$d transfer is skipped. Open it to choose both accounts.</item>
+        <item quantity="other">%1$d transfers are skipped. Open each one to choose both accounts.</item>
+    </plurals>
+    <plurals name="sync_ignore_title">
+        <item quantity="one">Ignore %1$d transaction?</item>
+        <item quantity="other">Ignore %1$d transactions?</item>
+    </plurals>
+    <plurals name="sync_merge_uploads">
+        <item quantity="one">Uploads %1$d transaction from this phone</item>
+        <item quantity="other">Uploads %1$d transactions from this phone</item>
+    </plurals>
+    <plurals name="sync_merge_incoming">
+        <item quantity="one">Lists %1$d transaction from your other devices for review</item>
+        <item quantity="other">Lists %1$d transactions from your other devices for review</item>
+    </plurals>
+    <plurals name="sync_merge_matches">
+        <item quantity="one">%1$d is identical on both sides. Treat it as the same transaction.</item>
+        <item quantity="other">%1$d are identical on both sides. Treat them as the same transactions.</item>
+    </plurals>
     <string-array name="month_short">
         <item>Jan</item>
         <item>Feb</item>

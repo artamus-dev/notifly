@@ -197,6 +197,8 @@ fun TransactionRow(
     trailingAction: (@Composable () -> Unit)? = null,
     reviewIssue: String? = null,
 ) {
+    val needsReconciliation = stringResource(Res.string.sync_needs_reconciliation).takeIf { transaction.id in LocalSyncAttention.current.reconcileIds }
+    val issue = listOfNotNull(needsReconciliation, reviewIssue).joinToString(" · ").ifEmpty { null }
     val color = when (transaction.type) {
         TransactionType.INCOME -> MaterialTheme.accents.income
         TransactionType.EXPENSE -> MaterialTheme.accents.expense
@@ -227,7 +229,7 @@ fun TransactionRow(
         shortDate(occurredOn),
         statusLabel,
         "Unverified source".takeIf { unverifiedSource },
-        reviewIssue,
+        issue,
     ).joinToString(", ")
     val leading: @Composable () -> Unit = {
         Crossfade(selected, Modifier.clearAndSetSemantics {}, label = "avatar") { checked ->
@@ -258,7 +260,7 @@ fun TransactionRow(
                 }
             }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.clearAndSetSemantics {}, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            reviewIssue?.let { Text(it, style = MaterialTheme.typography.labelMedium,
+            issue?.let { Text(it, style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.clearAndSetSemantics {}) }
             if (stackAmount) amount()
         }
@@ -382,6 +384,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
       // On two panes, recent activity moves beside the balance and accounts instead of below them.
       val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
       val twoPane = directive.maxHorizontalPartitions > 1
+      val syncAttention = LocalSyncAttention.current
       val main: @Composable () -> Unit = {
         LazyVerticalGrid(columns = GridCells.Adaptive(180.dp * maxOf(1f, LocalDensity.current.fontScale)),
             modifier = Modifier.fillMaxSize().padding(horizontal = Space.lg)
@@ -391,6 +394,9 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             contentPadding = PaddingValues(bottom = FAB_CLEARANCE)) {
             item(key = "balance", span = { GridItemSpan(maxLineSpan) }) {
                 Box(Modifier.padding(bottom = Space.sm)) { BalanceHero(s.net, pendingRows.size, pendingTotal, s.locked, s.lockedAccounts, s.otherCurrencies, s.hideAmounts, s.loaded, model::hideAmounts) }
+            }
+            if (syncAttention.any) item(key = "sync-review", span = { GridItemSpan(maxLineSpan) }) {
+                SyncAttentionLine { model.navigate("sync-review") }
             }
             // Nothing to review means no section; the hero's pending line already says so.
             if (pendingRows.size + s.detectedBills + s.drafts > 0) item(key = "reviews", span = { GridItemSpan(maxLineSpan) }) {
@@ -1014,7 +1020,8 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
         if (!searching) {
             TransactionFiltersBar(s, appLabels, { filters -> guarded { model.filter(filters) } }, Modifier.fillMaxWidth(), viewActions)
             if (s.filters.needsReview) ReviewFilterChips(s.reviewFilter, { filter -> guarded { model.reviewFilter(filter) } },
-                assignAccounts = if (s.accountIssueIds.any { it < 0 }) {{ guarded { model.navigate("account-review") } }} else null)
+                assignAccounts = if (s.accountIssueIds.any { it < 0 }) {{ guarded { model.navigate("account-review") } }} else null,
+                reviewSync = { guarded { model.navigate("sync-review") } })
         }
         ReadErrorBanner(read.failed && read.loaded, model::retryRead, Modifier.padding(horizontal = Space.lg))
         val filtering = s.filters != TransactionFilters()
@@ -1952,7 +1959,7 @@ fun SettingsScreen(
     val uriHandler = LocalUriHandler.current
     val serverSync = org.koin.compose.getKoin().getOrNull<ph.notifly.domain.repository.ServerSync>()
     var showServerSync by rememberSaveable { mutableStateOf(false) }
-    if (showServerSync && serverSync != null) ServerSyncSettings(serverSync, onEdit = onEditSyncTransaction) { showServerSync = false }
+    if (showServerSync && serverSync != null) ServerSyncSettings(serverSync, onEdit = onEditSyncTransaction, onReview = { showServerSync = false; model.navigate("sync-review") }) { showServerSync = false }
 
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = Space.lg),
