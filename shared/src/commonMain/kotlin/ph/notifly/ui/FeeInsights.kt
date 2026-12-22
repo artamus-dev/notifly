@@ -165,7 +165,8 @@ internal fun FeeInsightsContent(s: FeeInsightsState, appLabels: Map<String, Stri
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val stackAmount = maxWidth < TransactionRowStackWidth
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg,
+            bottom = Space.lg + LocalBottomNavigationClearance.current), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             item {
                 val spans = datePresets(today).map { it.label to it.range } + ("This year" to LocalDate(today.year, Month.JANUARY, 1)..today)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -237,7 +238,9 @@ internal fun FeeInsightsContent(s: FeeInsightsState, appLabels: Map<String, Stri
 @Composable
 private fun AmountRow(title: String, supporting: String, amount: String, stackAmount: Boolean, hidden: Boolean, modifier: Modifier = Modifier,
                       moneyInSupport: Boolean = false, icon: @Composable () -> Unit, open: () -> Unit) {
-    val figure: @Composable () -> Unit = { Text(amount, style = MaterialTheme.typography.titleMedium.tabular(), modifier = hiddenMoneyModifier(hidden)) }
+    val figure: @Composable () -> Unit = {
+        Text(amount, style = MaterialTheme.typography.titleMedium.tabular(), color = MaterialTheme.colorScheme.onSurface, modifier = hiddenMoneyModifier(hidden))
+    }
     ListItem(
         onClick = open,
         modifier = modifier.clip(MaterialTheme.shapes.large),
