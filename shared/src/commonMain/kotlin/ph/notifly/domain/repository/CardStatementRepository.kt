@@ -24,7 +24,11 @@ interface CardStatementRepository {
      * @throws IllegalArgumentException as [save] does, or when the draft is gone or belongs to another card.
      */
     suspend fun confirmDraft(draftId: Long, statement: CardStatement, today: LocalDate): Long
-    /** Puts back a dismissed draft. */
+    /**
+     * Puts back a dismissed draft.
+     *
+     * @throws IllegalArgumentException when its account is no longer a card.
+     */
     suspend fun restoreDraft(draft: StatementDraft)
     /** Dismisses the draft; missing IDs are ignored. */
     suspend fun deleteDraft(id: Long)

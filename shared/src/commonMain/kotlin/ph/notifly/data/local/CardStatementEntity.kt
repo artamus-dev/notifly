@@ -95,13 +95,21 @@ interface CardStatementDao {
 
     /**
      * Adds a draft for the notice. A repeat of a waiting draft only fills figures that draft is missing, and a notice
-     * for a statement already saved adds nothing. Storage failures propagate.
+     * for a statement already saved adds nothing. Neither does one whose account is no longer a card. Storage failures propagate.
      */
     @androidx.room.Transaction
     suspend fun recordDraft(draft: StatementDraft) {
+        if (accountType(draft.cardAccountId) != "CARD") return
         if (forCard(draft.cardAccountId).map { it.toDomain() }.any { draft.names(it.closingOn, it.dueOn) }) return
         val waiting = draftsForCard(draft.cardAccountId).map { it.toDomain() }.firstOrNull { it.repeats(draft) }
         upsertDraft((waiting?.filledFrom(draft) ?: draft.copy(id = 0)).toEntity())
+    }
+
+    /** @throws IllegalArgumentException when the account is no longer a card; the draft would be counted but never shown. */
+    @androidx.room.Transaction
+    suspend fun restoreDraft(draft: StatementDraft) {
+        require(accountType(draft.cardAccountId) == "CARD") { "This draft's card no longer exists." }
+        upsertDraft(draft.toEntity())
     }
 
     /** [save]s the statement and removes the draft together, so a rejected statement leaves the draft waiting. */

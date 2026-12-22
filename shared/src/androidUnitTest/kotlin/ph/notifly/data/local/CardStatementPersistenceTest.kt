@@ -176,7 +176,13 @@ class CardStatementPersistenceTest {
             val card = db.card("[TEST] Card")
             dao.recordDraft(draft(card))
             assertFailsWith<IllegalArgumentException> { db.ledgerDao().saveAccount(Account(card, "[TEST] Card", AccountType.WALLET)) }
+            val dismissed = dao.drafts().single()
             db.ledgerDao().deleteAccount(card)
+            assertTrue(dao.drafts().isEmpty())
+
+            // Undoing a dismissal, or a late notice, must not leave a draft no screen can show.
+            assertFailsWith<IllegalArgumentException> { dao.restoreDraft(dismissed) }
+            dao.recordDraft(draft(card))
             assertTrue(dao.drafts().isEmpty())
         }
     }
