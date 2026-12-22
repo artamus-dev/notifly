@@ -82,8 +82,8 @@ class SyncLedger(private val database: AppDatabase, private val transactions: Tr
         }
         require(last || cursor > after) { "The server sent an empty page. Nothing was changed." }
         sync.saveState(state.copy(cursor = cursor, compared = state.compared || last))
-        // With nothing to add to the server and nothing to match, there is no merge to approve.
-        if (last && state.comparing && preview().let { it.uploads == 0 && it.matches == 0 }) {
+        // With nothing to add to or delete from the server and nothing to match, there is no merge to approve.
+        if (last && state.comparing && preview().let { it.uploads == 0 && it.deletions == 0 && it.matches == 0 }) {
             sync.saveState(sync.state().copy(comparing = false))
         }
     }
@@ -218,13 +218,16 @@ class SyncLedger(private val database: AppDatabase, private val transactions: Tr
         val matched = matches.map { it.second.id }.toSet()
         val waiting = rows.filter { it.id in queued && it.id !in blocked }
         val incoming = items.count { it.kind == SyncReviewKind.NEW }
+        val uploadable = waiting.filter { it.syncContent() != null }.map { it.id }.toSet()
+        val agreed = records.filter { it.baseRevision > 0 && !it.blocksUpload }.mapNotNull { it.transactionId }.toSet()
+        val deletions = pending.map { it.transactionId }.distinct().count { it in agreed && it !in uploadable }
         fun outcome(uploading: List<TransactionEntity>, incoming: Int, separate: MergePreview?): MergePreview {
             val uploads = uploading.mapNotNull { it.syncContent() }
             fun total(type: TransactionType) = uploads.filter { it.type == type }.fold(0L as Long?) { sum, row ->
                 sum?.takeIf { it <= Long.MAX_VALUE - row.amountMinor }?.plus(row.amountMinor) }
             return MergePreview(uploads.size, uploads.minOfOrNull { it.occurredAtMillis }, uploads.maxOfOrNull { it.occurredAtMillis },
                 total(TransactionType.INCOME), total(TransactionType.EXPENSE), incoming, matches.size,
-                items.count { it.kind != SyncReviewKind.NEW }, separate)
+                items.count { it.kind != SyncReviewKind.NEW }, separate, deletions)
         }
         return outcome(waiting.filter { it.id !in matched }, incoming - matches.size,
             if (matches.isEmpty()) null else outcome(waiting, incoming, null))

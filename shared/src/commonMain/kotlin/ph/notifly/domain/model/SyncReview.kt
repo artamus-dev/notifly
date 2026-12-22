@@ -62,6 +62,8 @@ data class MergePreview(
     val conflicts: Int,
     /** What would happen with the matches kept separate; null when there are none. */
     val separate: MergePreview? = null,
+    /** Transactions the server still holds that were deleted, or moved out of the ledger, on this phone. */
+    val deletions: Int = 0,
 )
 
 /** Why a value from the server cannot be used, or null when it can. */

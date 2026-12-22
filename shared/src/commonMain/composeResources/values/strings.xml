@@ -394,6 +394,10 @@
         <item quantity="one">Uploads %1$d transaction from this phone</item>
         <item quantity="other">Uploads %1$d transactions from this phone</item>
     </plurals>
+    <plurals name="sync_merge_deletions">
+        <item quantity="one">Deletes %1$d transaction from the server</item>
+        <item quantity="other">Deletes %1$d transactions from the server</item>
+    </plurals>
     <plurals name="sync_merge_incoming">
         <item quantity="one">Lists %1$d transaction from your other devices for review</item>
         <item quantity="other">Lists %1$d transactions from your other devices for review</item>

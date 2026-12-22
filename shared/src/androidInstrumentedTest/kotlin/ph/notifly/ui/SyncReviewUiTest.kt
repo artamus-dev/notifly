@@ -61,7 +61,7 @@ class SyncReviewUiTest {
             SyncReviewItem(2, 12, SyncReviewKind.DELETED, null, mine(2, "[TEST] Coffee", 18_000)),
             SyncReviewItem(3, 13, SyncReviewKind.NEW, content("[TEST] Taxi", 24_000), null, possibleDuplicate = "[TEST] Ride home"),
             SyncReviewItem(4, 14, SyncReviewKind.NEW, content("[TEST] Lunch", 32_000), null),
-            SyncReviewItem(5, 15, SyncReviewKind.NEW, content("[TEST] Bank to wallet", 100_000, TransactionType.TRANSFER), null),
+            SyncReviewItem(5, 15, SyncReviewKind.NEW, content("[TEST] Bank to wallet", 100_000, TransactionType.TRANSFER).copy(feeMinor = 1_500), null),
         ), merge)
         val ledger = DemoLedger(DemoTransactions())
         val preferences = appPreferences(ApplicationProvider.getApplicationContext())
@@ -132,6 +132,12 @@ class SyncReviewUiTest {
         compose.onNodeWithText("Ignore 1 transaction?").assertExists()
         compose.onNodeWithText("Ignore").performClick()
         compose.waitUntil(5_000) { reviews.calls == listOf("ignore [3]") }
+    }
+
+    @Test fun incomingTransferShowsItsFee() {
+        start()
+        compose.onNodeWithText("[TEST] Bank to wallet").performScrollTo().performClick()
+        compose.onNodeWithText("Fee: ₱15.00").assertExists()
     }
 
     @Test fun mergePreviewCountsMatchesKeptSeparate() {

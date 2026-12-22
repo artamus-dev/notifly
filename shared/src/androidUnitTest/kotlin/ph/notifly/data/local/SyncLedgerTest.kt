@@ -337,6 +337,21 @@ class SyncLedgerTest {
         } finally { a.db.close(); b.db.close() }
     }
 
+    @Test fun restoredDeletionWaitsForApproval() = phones { a, b, server ->
+        val (mine, _) = shared(a, b)
+        val other = a.add(2_000, "[TEST] Dinner"); a.sync(); b.sync(); b.ledger.accept(b.items(), 2)
+        a.dao.deleteLocally(mine)
+        a.dao.saveLocally(a.dao.byId(other)!!.copy(status = "NEEDS_REVIEW"))
+        a.db.syncDao().saveState(a.db.syncDao().state().copy(cursor = 0, comparing = true, compared = false)) // As a verified restore leaves it.
+        a.sync()
+        assertEquals(2, server.rows.values.count { it.content != null })
+        val preview = assertNotNull(a.ledger.observeMerge().first())
+        assertEquals(0 to 2, preview.uploads to preview.deletions)
+        a.approve(); a.sync()
+        assertEquals(0, server.rows.values.count { it.content != null })
+        assertTrue(a.dao.pendingChanges().isEmpty())
+    }
+
     @Test fun pairingAgainWithTheSameServerDuplicatesNothing() = phones { a, b, server ->
         val (_, theirs) = shared(a, b)
         b.edit(theirs, 2_000); b.pair(); b.sync()

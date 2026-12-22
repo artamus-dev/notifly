@@ -224,6 +224,7 @@ private fun MergeCard(merge: MergePreview, hide: Boolean, busy: Boolean, approve
                 Text(stringResource(Res.string.sync_total_income, totalText(outcome.inMinor, hide)))
                 Text(stringResource(Res.string.sync_total_expense, totalText(outcome.outMinor, hide)))
             }
+            if (merge.deletions > 0) Text(pluralStringResource(Res.plurals.sync_merge_deletions, merge.deletions, merge.deletions))
             Text(pluralStringResource(Res.plurals.sync_merge_incoming, outcome.incoming, outcome.incoming))
             if (merge.conflicts > 0) Text(pluralStringResource(Res.plurals.sync_attention_differences, merge.conflicts, merge.conflicts))
             if (merge.matches > 0) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(link, enabled = !busy, role = Role.Checkbox) { link = it },
@@ -260,6 +261,7 @@ private fun IncomingDialog(item: SyncReviewItem, s: SyncReviewState, busy: Boole
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             Text(listOfNotNull(if (s.hideAmounts) stringResource(Res.string.amount_hidden) else money(theirs.amountMinor),
                 stringResource(theirs.type.typeLabel), theirs.category.takeUnless { transfer }, date(theirs.occurredAtMillis)).joinToString(" · "))
+            if (theirs.feeMinor > 0) Text("${stringResource(Res.string.sync_field_fee)}: ${if (s.hideAmounts) stringResource(Res.string.amount_hidden) else money(theirs.feeMinor)}")
             item.possibleDuplicate?.let { Text(stringResource(Res.string.sync_duplicate_named, it), color = MaterialTheme.colorScheme.tertiary) }
             AccountPicker(stringResource(if (transfer) Res.string.sync_from_account else Res.string.account), from, choices(s.accounts)) { from = it }
             if (transfer) AccountPicker(stringResource(Res.string.sync_to_account), to, choices(s.accounts, from)) { to = it }
