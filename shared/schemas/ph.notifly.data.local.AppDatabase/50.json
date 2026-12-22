@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 50,
-    "identityHash": "337f9370cf4c7cfe10011f069d263709",
+    "identityHash": "22bf7570dfbcde04472405ecc799eaaf",
     "entities": [
       {
         "tableName": "purchase_lines",
@@ -1157,7 +1157,7 @@
       },
       {
         "tableName": "categories",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `nameKey` TEXT NOT NULL, `type` TEXT NOT NULL, `archived` INTEGER NOT NULL, `budgetMinor` INTEGER, `preferencesImported` INTEGER NOT NULL, `parentId` INTEGER, `rollover` TEXT NOT NULL DEFAULT 'RESET', `rolloverStartDay` INTEGER, `carryMinor` INTEGER NOT NULL DEFAULT 0)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `nameKey` TEXT NOT NULL, `type` TEXT NOT NULL, `archived` INTEGER NOT NULL, `budgetMinor` INTEGER, `preferencesImported` INTEGER NOT NULL, `parentId` INTEGER, `rollover` TEXT NOT NULL DEFAULT 'RESET', `rolloverStartDay` INTEGER, `carryMinor` INTEGER NOT NULL DEFAULT 0, `countsAsFees` INTEGER NOT NULL DEFAULT 0)",
         "fields": [
           {
             "fieldPath": "id",
@@ -1220,6 +1220,13 @@
           {
             "fieldPath": "carryMinor",
             "columnName": "carryMinor",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "countsAsFees",
+            "columnName": "countsAsFees",
             "affinity": "INTEGER",
             "notNull": true,
             "defaultValue": "0"
@@ -2841,177 +2848,11 @@
             ]
           }
         ]
-      },
-      {
-        "tableName": "sync_records",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `syncId` TEXT NOT NULL, `transactionId` INTEGER, `baseRevision` INTEGER NOT NULL DEFAULT 0, `state` TEXT NOT NULL DEFAULT 'SETTLED', `remoteRevision` INTEGER, `remoteDeleted` INTEGER NOT NULL DEFAULT 0, `title` TEXT, `amountMinor` INTEGER, `currency` TEXT, `type` TEXT, `category` TEXT, `occurredAtMillis` INTEGER, `feeMinor` INTEGER, `reason` TEXT)",
-        "fields": [
-          {
-            "fieldPath": "id",
-            "columnName": "id",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "syncId",
-            "columnName": "syncId",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "transactionId",
-            "columnName": "transactionId",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "baseRevision",
-            "columnName": "baseRevision",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
-          },
-          {
-            "fieldPath": "state",
-            "columnName": "state",
-            "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "'SETTLED'"
-          },
-          {
-            "fieldPath": "remoteRevision",
-            "columnName": "remoteRevision",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "remoteDeleted",
-            "columnName": "remoteDeleted",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
-          },
-          {
-            "fieldPath": "title",
-            "columnName": "title",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "amountMinor",
-            "columnName": "amountMinor",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "currency",
-            "columnName": "currency",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "type",
-            "columnName": "type",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "category",
-            "columnName": "category",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "occurredAtMillis",
-            "columnName": "occurredAtMillis",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "feeMinor",
-            "columnName": "feeMinor",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "reason",
-            "columnName": "reason",
-            "affinity": "TEXT"
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": true,
-          "columnNames": [
-            "id"
-          ]
-        },
-        "indices": [
-          {
-            "name": "index_sync_records_syncId",
-            "unique": true,
-            "columnNames": [
-              "syncId"
-            ],
-            "orders": [],
-            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_sync_records_syncId` ON `${TABLE_NAME}` (`syncId`)"
-          },
-          {
-            "name": "index_sync_records_transactionId",
-            "unique": true,
-            "columnNames": [
-              "transactionId"
-            ],
-            "orders": [],
-            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_sync_records_transactionId` ON `${TABLE_NAME}` (`transactionId`)"
-          }
-        ]
-      },
-      {
-        "tableName": "sync_state",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `serverId` TEXT, `cursor` INTEGER NOT NULL DEFAULT 0, `comparing` INTEGER NOT NULL DEFAULT 1, `compared` INTEGER NOT NULL DEFAULT 0, `ownChangeFloor` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
-        "fields": [
-          {
-            "fieldPath": "id",
-            "columnName": "id",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "serverId",
-            "columnName": "serverId",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "cursor",
-            "columnName": "cursor",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
-          },
-          {
-            "fieldPath": "comparing",
-            "columnName": "comparing",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "1"
-          },
-          {
-            "fieldPath": "compared",
-            "columnName": "compared",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
-          },
-          {
-            "fieldPath": "ownChangeFloor",
-            "columnName": "ownChangeFloor",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "id"
-          ]
-        }
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '337f9370cf4c7cfe10011f069d263709')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '22bf7570dfbcde04472405ecc799eaaf')"
     ]
   }
 }

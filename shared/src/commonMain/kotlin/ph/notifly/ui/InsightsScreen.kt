@@ -217,6 +217,15 @@ fun InsightsScreen(model: InsightsModel, appLabels: Map<String, String> = emptyM
                 trailingContent = { Icon(painterResource(Res.drawable.symbol_chevron_right), null) },
             )
         }
+        item(span = full) {
+            ListItem(
+                onClick = { model.navigate("insights/fees?start=${w.start.toEpochDays()}&end=${w.end.toEpochDays()}&cur=${s.currency}") },
+                modifier = Modifier.clip(MaterialTheme.shapes.large),
+                content = { Text("Fees and borrowing costs") },
+                supportingContent = { Text(if (s.currency == Currencies.DEFAULT) "Transfer fees, card charges and what your debts cost" else "Transfer fees and other charges") },
+                trailingContent = { Icon(painterResource(Res.drawable.symbol_chevron_right), null) },
+            )
+        }
         if (w.current.income > 0L || w.current.spent > 0L) item(span = full) {
             IncomeExpenseFlowCard(w, span, hidden)
         }

@@ -500,6 +500,21 @@ fun NotiflyApp(
                     }; Events(m, handle)
                     AppDestination("Breakdown", snackbar, onBack = { if (!nav.popBackStack()) navigation.navigate("insights") }, maxWidth = FormWidth) { CategoryBreakdownScreen(m) }
                 }
+                composable("insights/fees?start={start}&end={end}&cur={cur}", arguments = listOf(
+                    navArgument("cur") { type = NavType.StringType; defaultValue = Currencies.DEFAULT },
+                    navArgument("start") { type = NavType.IntType; defaultValue = -1 },
+                    navArgument("end") { type = NavType.IntType; defaultValue = -1 })) {
+                    val from = it.arguments?.read { getInt("start") } ?: -1
+                    val to = it.arguments?.read { getInt("end") } ?: -1
+                    val cur = it.arguments?.read { getString("cur") }?.takeIf(Currencies::isSupported) ?: Currencies.DEFAULT
+                    val m = viewModel(key = "insights-fees-$cur") {
+                        FeeInsightsModel(transactions, preferences, ledger, debts, from.takeIf { d -> d >= 0 }?.let(LocalDate::fromEpochDays),
+                            to.takeIf { d -> d >= 0 }?.let(LocalDate::fromEpochDays), cur)
+                    }; Events(m, handle)
+                    AppDestination("Fees and borrowing costs", snackbar, onBack = { if (!nav.popBackStack()) navigation.navigate("insights") }, maxWidth = FormWidth) {
+                        FeeInsightsScreen(m, appLabels)
+                    }
+                }
                 composable("year/{year}", arguments = listOf(navArgument("year") { type = NavType.IntType })) {
                     val year = it.arguments?.read { getInt("year") } ?: 0
                     val m = viewModel(key = "year-$year") { YearModel(transactions, preferences, debts, year, ledger, goals) }; Events(m, handle)

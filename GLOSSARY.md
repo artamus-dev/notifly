@@ -305,6 +305,18 @@ _Avoid_: Cleared debt, settled debt
 What a debt costs as the person entered it: the amount borrowed, plus any fee, plus interest. Interest is only what the total to repay holds beyond the amount borrowed and a fee inside it; when the total holds nothing more, interest is "none entered", never an assumed zero rate.
 _Avoid_: APR, effective rate
 
+**Fee category**:
+An expense category the person marked as holding fees and borrowing costs, such as card interest or an annual fee. Its sub-categories count with it. Notifly never decides from a transaction's title that it is a fee.
+_Avoid_: Bank charge category
+
+**Recorded fee**:
+A fee that a confirmed transaction holds: a transfer's own fee, or an expense in a fee category. A repayment linked to a debt is never one, because it mixes principal and interest.
+_Avoid_: Booked fee, detected fee
+
+**Planned debt cost**:
+The fee and interest entered on a debt the person still owes. No transaction recorded it, so it is shown apart from recorded fees and never added to them.
+_Avoid_: Accrued interest, loan fee (for the whole cost)
+
 **Payoff scenario**:
 A what-if that puts an extra amount each month toward debts the person owes, in a chosen order, and compares when each would be paid off with the current schedule. It is never saved and never changes a debt, a payment or the ledger. Only debts with a full payment schedule take part.
 _Avoid_: Payoff plan, debt plan
