@@ -105,11 +105,16 @@ interface CardStatementDao {
         upsertDraft((waiting?.filledFrom(draft) ?: draft.copy(id = 0)).toEntity())
     }
 
-    /** @throws IllegalArgumentException when the account is no longer a card; the draft would be counted but never shown. */
+    /**
+     * Puts the draft back, or fills in the repeat that took its place meanwhile.
+     *
+     * @throws IllegalArgumentException when the account is no longer a card; the draft would be counted but never shown.
+     */
     @androidx.room.Transaction
     suspend fun restoreDraft(draft: StatementDraft) {
         require(accountType(draft.cardAccountId) == "CARD") { "This draft's card no longer exists." }
-        upsertDraft(draft.toEntity())
+        val waiting = draftsForCard(draft.cardAccountId).map { it.toDomain() }.firstOrNull { it.repeats(draft) }
+        upsertDraft((waiting?.filledFrom(draft) ?: draft).toEntity())
     }
 
     /** [save]s the statement and removes the draft together, so a rejected statement leaves the draft waiting. */

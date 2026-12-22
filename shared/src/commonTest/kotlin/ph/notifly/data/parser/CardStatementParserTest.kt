@@ -63,7 +63,8 @@ class CardStatementParserTest {
     @Test fun conflictingForeignAndCreditAmountsStayMissing() {
         assertNull(parse("Card statement. Total amount due PHP 5,000.00. Total amount due PHP 6,000.00."))
         assertNull(parse("Card statement. Total amount due USD 50.00."))
-        assertNull(parse("Card statement. Total amount due: -PHP 500.00."))
+        listOf(": -PHP", ": - PHP", " is - PHP", " -PHP", " - -PHP").forEach { assertNull(parse("Card statement. Total amount due$it 500.00."), it) }
+        assertEquals(50_000L, parse("Card statement. Total amount due - PHP 500.00.")?.closingBalanceMinor, "a dash after the label only separates")
         assertNull(parse("Card statement. Total amount due PHP 500.00 CR."))
         assertEquals(500_000L, parse("Card statement. Total amount due PHP 5,000.00. Your total amount due is PHP 5,000.00.")?.closingBalanceMinor)
     }

@@ -25,6 +25,8 @@ class CardStatementParser(private val amounts: NotificationParser = Notification
     /** "Total and minimum amount due: A and B" pairs two amounts with one label, so neither can be told apart. Labels stacked above their amounts are the same. */
     private val sharedLabel = Regex("""(?i)\b(?:total|min(?:imum|\.)?|amount|amt\.?|balance|payment|due)\s*(?:\band\b|\bor\b|[,&/|+:–—-])?\s*(?:(?:the|your)\s+)?$""")
     private val afterLabel = Regex("""(?i)[\s:=–—-]*(?:(?:is|of|ay|na)\b[\s:]*)?""")
+    /** A dash right after the label separates it from the amount; any other dash before the amount is a minus sign. */
+    private val minus = Regex("""[-–—]$|\S\s*[-–—]""")
     private val credit = Regex("""(?i)^\s*CR\b""")
     private val dueLabel = Regex("""(?i)(?:\bdue(?:\s+date)?|\bon or before|\bbago|\bhuling araw|\bpay(?:ment)?\s+by)\W*(?:(?:on|by|is|ay|sa|ng)\W+)?$""")
     private val closingLabel = Regex(
@@ -59,7 +61,7 @@ class CardStatementParser(private val amounts: NotificationParser = Notification
         return labels.filterNot { sharedLabel.containsMatchIn(body.substring(0, it.range.first)) }.mapNotNull { label ->
             val start = afterLabel.matchAt(body, label.range.last + 1)?.range?.last?.plus(1) ?: (label.range.last + 1)
             val match = money[start]?.takeIf { amounts.supportedCurrency(body, it) } ?: return@mapNotNull null
-            if (body[start - 1] in "-–—" || credit.containsMatchIn(body.substring(match.range.last + 1))) return@mapNotNull null
+            if (minus.containsMatchIn(body.substring(label.range.last + 1, start)) || credit.containsMatchIn(body.substring(match.range.last + 1))) return@mapNotNull null
             runCatching { amounts.toMinorUnits(match.groupValues[1] + match.groupValues.getOrNull(2).orEmpty()) }.getOrNull()
         }.distinct().singleOrNull()
     }

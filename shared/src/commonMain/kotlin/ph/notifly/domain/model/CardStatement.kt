@@ -34,6 +34,14 @@ data class StatementDraft(
 ) {
     private val undated get() = closingOn == null && dueOn == null
 
+    /** No date is stated twice, and a closing and due date from different notices fit one billing cycle. */
+    private fun completes(other: StatementDraft): Boolean {
+        if ((closingOn != null && other.closingOn != null) || (dueOn != null && other.dueOn != null)) return false
+        val closing = closingOn ?: other.closingOn ?: return true
+        val due = dueOn ?: other.dueOn ?: return true
+        return closing.daysUntil(due) in 1..40
+    }
+
     private fun sharesDate(closing: LocalDate?, due: LocalDate?): Boolean =
         (dueOn != null && dueOn == due) || (closingOn != null && closingOn == closing)
 
@@ -44,11 +52,11 @@ data class StatementDraft(
     }
 
     /**
-     * Whether [other] is a repeat of this notice: a shared date or, when either gives no dates, the same figures
-     * within one billing cycle.
+     * Whether [other] is a repeat of this notice: a shared date or, when their dates only complete each other,
+     * the same figures within one billing cycle.
      */
     fun repeats(other: StatementDraft): Boolean = cardAccountId == other.cardAccountId &&
-        (sharesDate(other.closingOn, other.dueOn) || ((undated || other.undated) &&
+        (sharesDate(other.closingOn, other.dueOn) || (completes(other) &&
             agrees(other.closingBalanceMinor, other.minimumDueMinor) && noticedOn.daysUntil(other.noticedOn) in -27..27))
 
     /** Whether this notice is about the already saved [statement], by the same rule as [repeats]. */

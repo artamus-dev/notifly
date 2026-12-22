@@ -187,6 +187,40 @@ class CardStatementPersistenceTest {
         }
     }
 
+    @Test fun aClosingDateAndALaterDueDateMeetOnlyWithinOneCycle() = runTest {
+        withDb { db ->
+            val dao = db.cardStatementDao()
+            val card = db.card("[TEST] Card")
+            dao.recordDraft(draft(card, dueOn = null).copy(closingOn = LocalDate(2030, 11, 5)))
+            // Last cycle's due date, then the next cycle's, then this one's with another balance.
+            dao.recordDraft(draft(card, dueOn = LocalDate(2030, 10, 25), noticedOn = LocalDate(2030, 10, 20)))
+            dao.recordDraft(draft(card, dueOn = LocalDate(2030, 12, 25), noticedOn = LocalDate(2030, 12, 2)))
+            dao.recordDraft(draft(card, balance = 1))
+            assertEquals(4, dao.drafts().size)
+
+            dao.recordDraft(draft(card, dueOn = LocalDate(2030, 11, 26), noticedOn = LocalDate(2030, 11, 20)))
+            assertEquals(4, dao.drafts().size)
+            assertEquals(LocalDate(2030, 11, 26), dao.drafts().single { it.closingOn != null }.dueOn)
+        }
+    }
+
+    @Test fun undoingADismissalJoinsARepeatThatArrivedMeanwhile() = runTest {
+        withDb { db ->
+            val dao = db.cardStatementDao()
+            val card = db.card("[TEST] Card")
+            dao.recordDraft(draft(card, minimum = 25_000))
+            val dismissed = dao.drafts().single()
+            dao.deleteDraft(dismissed.id)
+            dao.restoreDraft(dismissed)
+            assertEquals(listOf(dismissed), dao.drafts())
+
+            dao.deleteDraft(dismissed.id)
+            dao.recordDraft(draft(card))
+            dao.restoreDraft(dismissed)
+            assertEquals(25_000L, dao.drafts().single().minimumDueMinor)
+        }
+    }
+
     @Test fun draftsFollowTheirCard() = runTest {
         withDb { db ->
             val dao = db.cardStatementDao()
