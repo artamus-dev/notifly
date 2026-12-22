@@ -39,7 +39,8 @@ data class StatementDraft(
         if ((closingOn != null && other.closingOn != null) || (dueOn != null && other.dueOn != null)) return false
         val closing = closingOn ?: other.closingOn ?: return true
         val due = dueOn ?: other.dueOn ?: return true
-        return closing.daysUntil(due) in 1..40
+        // The next cycle's due date is at least 29 days after this closing date.
+        return closing.daysUntil(due) in 1..27
     }
 
     private fun sharesDate(closing: LocalDate?, due: LocalDate?): Boolean =

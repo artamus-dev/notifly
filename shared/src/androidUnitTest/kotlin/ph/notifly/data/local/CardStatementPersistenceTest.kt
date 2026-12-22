@@ -204,6 +204,16 @@ class CardStatementPersistenceTest {
         }
     }
 
+    @Test fun aShortGracePeriodNeverJoinsTwoMonths() = runTest {
+        withDb { db ->
+            val dao = db.cardStatementDao()
+            val card = db.card("[TEST] Card")
+            dao.recordDraft(draft(card, dueOn = null, noticedOn = LocalDate(2030, 11, 10)).copy(closingOn = LocalDate(2030, 11, 5)))
+            dao.recordDraft(draft(card, dueOn = LocalDate(2030, 12, 12), noticedOn = LocalDate(2030, 12, 6)))
+            assertEquals(2, dao.drafts().size)
+        }
+    }
+
     @Test fun undoingADismissalJoinsARepeatThatArrivedMeanwhile() = runTest {
         withDb { db ->
             val dao = db.cardStatementDao()
