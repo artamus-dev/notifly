@@ -385,7 +385,7 @@ Before opening a PR or marking one ready, read the minutes used this month (need
 owner's login) and the current variable:
 
 ```sh
-gh api organizations/artamus-dev/settings/billing/usage --jq '[.usageItems[] | select(.unitType == "Minutes" and (.date | startswith(now | strftime("%Y-%m")))) | .quantity] | add // 0'
+gh api organizations/artamus-dev/settings/billing/usage --jq '[.usageItems[] | select((.unitType | ascii_downcase) == "minutes" and (.date | startswith(now | strftime("%Y-%m")))) | .quantity] | add // 0'
 gh variable list
 ```
 
