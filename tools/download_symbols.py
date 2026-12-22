@@ -20,8 +20,8 @@ NAMES = (
     "auto_awesome", "checklist", "sticky_note_2", "push_pin", "label", "image", "sell",
 )
 FILLED_NAMES = ("home", "pie_chart", "receipt_long", "event_upcoming", "handshake", "star", "bar_chart", "insert_chart", "push_pin")
-# Home-screen widgets render through RemoteViews, which load Android resources only.
-WIDGET_NAMES = (("radio_button_unchecked", False), ("check_circle", True))
+# Home-screen widgets and launcher shortcuts load Android resources only.
+ANDROID_NAMES = (("radio_button_unchecked", False), ("check_circle", True), ("add", False), ("receipt_long", False))
 
 
 def write(target, name, filled):
@@ -40,5 +40,5 @@ def write(target, name, filled):
 
 for name, filled in [(name, False) for name in NAMES] + [(name, True) for name in FILLED_NAMES]:
     write(Path("shared/src/commonMain/composeResources/drawable"), name, filled)
-for name, filled in WIDGET_NAMES:
+for name, filled in ANDROID_NAMES:
     write(Path("app/src/main/res/drawable"), name, filled)

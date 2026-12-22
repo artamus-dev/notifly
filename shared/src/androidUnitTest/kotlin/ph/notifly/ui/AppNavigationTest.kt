@@ -177,6 +177,68 @@ class AppNavigationTest {
         assertEquals("transactions", nav.route)
     }
 
+    @Test fun addShortcutKeepsAnUnsavedNewEntry() {
+        val nav = navigation()
+        nav.launch("edit/0")
+        val form = nav.controller.currentBackStackEntry
+        nav.launch("edit/0")
+        assertSame(form, nav.controller.currentBackStackEntry)
+        nav.navigate("transactions")
+        assertEquals("transactions", nav.route)
+    }
+
+    @Test fun addShortcutStacksOverAnUnsavedFormAndSavingReturnsToIt() {
+        for (open in listOf("edit/7", "bill/0", "account/4")) {
+            val nav = navigation()
+            nav.navigate("transactions")
+            nav.navigate(open)
+            val form = nav.controller.currentBackStackEntry
+            val store = form!!.viewModelStore
+            nav.launch("edit/0")
+            assertEquals(0L, nav.controller.currentBackStackEntry?.arguments?.read { getLong("id") })
+            assertSame(form, nav.controller.previousBackStackEntry)
+            nav.open("transactions")
+            assertSame(form, nav.controller.currentBackStackEntry)
+            assertSame(store, nav.controller.currentBackStackEntry?.viewModelStore)
+        }
+    }
+
+    @Test fun reviewShortcutStacksOverAnUnsavedFormHoweverOftenItIsUsed() {
+        val nav = navigation()
+        nav.navigate("edit/7")
+        val form = nav.controller.currentBackStackEntry
+        repeat(2) {
+            nav.launch("transactions?filter=review")
+            assertEquals("transactions", nav.route)
+            assertSame(form, nav.controller.previousBackStackEntry)
+        }
+    }
+
+    @Test fun shortcutsFromListsAndDetailsNavigateNormally() {
+        for (from in listOf("home", "goals", "goal/4", "transactions")) {
+            val nav = navigation()
+            nav.navigate(from)
+            nav.launch("transactions?filter=review")
+            assertEquals("transactions", nav.route)
+            assertNull(nav.controller.previousBackStackEntry)
+        }
+    }
+
+    @Test fun addShortcutLeavesAnOpenTransactionPaneAlone() {
+        val nav = navigation(wide = true)
+        nav.navigate("transactions")
+        val list = nav.controller.currentBackStackEntry
+        nav.open("edit/0")
+        nav.launch("edit/0")
+        assertSame(list, nav.controller.currentBackStackEntry)
+        nav.open("edit/7")
+        nav.launch("edit/0")
+        assertEquals("edit/{id}", nav.route)
+        nav.open("transactions")
+        assertSame(list, nav.controller.currentBackStackEntry)
+        assertEquals(7L, nav.transactionPane.value)
+    }
+
     @Test fun archiveChecklistReviewOpensOverTheAccountEditor() {
         val nav = navigation()
         nav.navigate("accounts")

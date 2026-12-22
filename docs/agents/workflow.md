@@ -146,7 +146,8 @@ when there were none). Its four light/dark, 360/840 dp cases use 1.5 font scale.
 Synthetic captures remain in the test package's external files under
 `sankey-evidence/RUN_ID/`; use the run ID from the runner's results to pull them.
 
-The default suite includes `HomeEvidenceTest`: fixed fake accounts/transactions,
+The default suite includes `LaunchRouteLockTest` (launch routes wait for unlock) and
+`HomeEvidenceTest`: fixed fake accounts/transactions,
 explicit light/dark theme and font scales, settled animations, no wall-clock rows or
 bills. It writes four captures plus fixture metadata to test-app storage; the runner
 pulls them under project-root `temp/` and records commit/dirty state, device/API,

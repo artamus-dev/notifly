@@ -7,12 +7,15 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import androidx.savedstate.read
 
 internal val topLevelRoutes = setOf("home", "transactions", "bills", "insights", "debts")
 internal val settingsPaneRoutes = setOf("appearance", "notifications", "accounts", "categories", "tags", "merchant-rules", "notification-templates", "budgets", "pay-schedule", "account-review", "allow-list", "finance-apps", "log", "capture-health", "licenses", "bug-report")
+/** Secondary screens with nothing unsaved. A route missing from here and [topLevelRoutes] counts as a form. */
+internal val readOnlyRoutes = setOf("setup-guide", "appearance", "notifications", "settings", "debt/{id}", "debt-payoff", "goals", "goal/{id}", "planner", "accounts", "categories", "tags", "merchant-rules", "notification-templates", "budgets", "pay-schedule", "spendable", "allow-list", "finance-apps", "licenses", "log", "capture-health")
 
 /** Owns route-return rules and adaptive pane selection; destination construction stays with the app. */
 internal class AppNavigation(
@@ -58,6 +61,24 @@ internal class AppNavigation(
             route == "debts" && target == "debts" -> debtPane.value = null
             wide && route == "settings" && target in settingsPaneRoutes -> settingsPane.value = target
             route == "settings" && target == "settings" -> settingsPane.value = null
+            else -> navigate(target)
+        }
+    }
+
+    private fun isForm(entry: NavBackStackEntry?) = entry?.destination?.route?.substringBefore('?')
+        .let { it != null && it !in topLevelRoutes && it !in readOnlyRoutes }
+
+    /**
+     * Opens a shortcut, widget, reminder or share [target]. Over a form it stacks, so Back returns to the unsaved
+     * fields instead of dropping them, and a form already open for [target] stays as it is.
+     */
+    fun launch(target: String) {
+        val id = controller.currentBackStackEntry?.arguments?.read { getLongOrNull("id") }
+        if (route?.replace("{id}", "$id") == target) return
+        if (route == "transactions" && target == "edit/0" && transactionPane.value == 0L) return
+        when {
+            isForm(controller.currentBackStackEntry) -> controller.navigate(target)
+            isForm(controller.previousBackStackEntry) -> controller.navigate(target) { launchSingleTop = true }
             else -> navigate(target)
         }
     }
@@ -124,9 +145,11 @@ internal class AppNavigation(
             controller.navigate(target)
             return
         }
-        // Saving an existing transaction returns to wherever it was opened (a filtered list, an account sheet on Home).
+        // Saving an existing transaction returns to wherever it was opened (a filtered list, an account sheet on Home),
+        // and a new one opened over a form returns to that form.
         if (target == "transactions" && route == "edit/{id}" &&
-            (controller.currentBackStackEntry?.arguments?.read { getLong("id") } ?: 0L) != 0L && controller.popBackStack()) return
+            ((controller.currentBackStackEntry?.arguments?.read { getLong("id") } ?: 0L) != 0L ||
+                isForm(controller.previousBackStackEntry)) && controller.popBackStack()) return
         // Returning from a child (editor) to a plain top-level target reuses its back stack entry, keeping filters and scroll.
         if (target in topLevelRoutes && route !in topLevelRoutes) {
             val pattern = if (target == "transactions") "transactions?filter={filter}" else target
