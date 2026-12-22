@@ -400,4 +400,23 @@ class SyncLedgerTest {
         assertFailsWith<IllegalArgumentException> { b.ledger.useTheirs(b.items().first { it.kind == SyncReviewKind.DELETED }) }
         assertEquals(before, b.dao.all())
     }
+
+    @Test fun oneSplitLineCannotRenameTheRest() = phones { a, b, _ ->
+        shared(a, b)
+        val id = b.dao.all().single().id
+        b.repository.allocate(listOf(b.repository.byId(id)!!), listOf(SplitLine(600, "Other", null, "", id), SplitLine(400, "Food", null, "")))
+        b.sync(); a.sync()
+        a.ledger.accept(a.items().filter { it.kind == SyncReviewKind.NEW }, 1)
+        a.ledger.useTheirs(a.items().single())
+        val (first, second) = a.dao.all().sortedBy { it.id }
+        a.dao.saveLocally(first.copy(title = "[TEST] Renamed")); a.sync(); b.sync()
+        val before = b.dao.all()
+        assertFailsWith<IllegalArgumentException> { b.ledger.useTheirs(b.items().single()) }
+        assertEquals(before, b.dao.all())
+        assertTrue(b.dao.pendingChanges().isEmpty())
+        a.dao.saveLocally(second.copy(title = "[TEST] Renamed")); a.sync(); b.sync()
+        b.ledger.useTheirs(b.items().first())
+        assertEquals(setOf("[TEST] Renamed"), b.dao.all().map { it.title }.toSet())
+        assertTrue(b.items().isEmpty() && b.dao.pendingChanges().isEmpty())
+    }
 }

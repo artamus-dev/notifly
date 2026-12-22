@@ -292,11 +292,21 @@ class SyncLedger(private val database: AppDatabase, private val transactions: Tr
                 val theirs = requireNotNull(item.theirs)
                 val row = requireNotNull(dao.byId(requireNotNull(item.mine).id))
                 val transfer = theirs.type == TransactionType.TRANSFER
+                // The lines of a split purchase share a title and date, so saving one line rewrites the others.
+                if (theirs.title != row.title || theirs.occurredAtMillis != row.occurredAtMillis) {
+                    require(dao.purchaseGroup(row.id).all { line ->
+                        val waiting = sync.byTransaction(line.id)?.takeIf { it.state == SyncRecordEntity.WAITING }?.content()
+                        waiting?.title == theirs.title && waiting.occurredAtMillis == theirs.occurredAtMillis
+                    }) {
+                        "This is one line of a split purchase, and the other lines did not get the same title and date. Make the change on this phone, or keep this phone's version."
+                    }
+                }
                 dao.saveLocally(row.copy(title = theirs.title, amountMinor = theirs.amountMinor, type = theirs.type.name,
                     category = theirs.category, occurredAtMillis = theirs.occurredAtMillis, feeMinor = theirs.feeMinor,
                     categoryId = row.categoryId.takeIf { row.type == theirs.type.name && row.category.trim() == theirs.category.trim() },
                     toAccountId = if (transfer) row.toAccountId ?: toAccountId else null), importing = true)
                 settle(record)
+                settleAgreed()
             }
             SyncReviewKind.DELETED, SyncReviewKind.CHANGED_HERE_DELETED_THERE -> {
                 val id = requireNotNull(item.mine).id
