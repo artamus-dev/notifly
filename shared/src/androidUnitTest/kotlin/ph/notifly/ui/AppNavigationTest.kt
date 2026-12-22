@@ -214,6 +214,32 @@ class AppNavigationTest {
         }
     }
 
+    @Test fun addShortcutReturnsToAnUnsavedNewEntryUnderReview() {
+        val nav = navigation()
+        nav.launch("edit/0")
+        val form = nav.controller.currentBackStackEntry
+        nav.launch("transactions?filter=review")
+        nav.launch("edit/0")
+        assertSame(form, nav.controller.currentBackStackEntry)
+    }
+
+    @Test fun reviewShortcutOpensAFreshListOverAFormAndAsksBeforeLeavingACorrection() {
+        val nav = navigation()
+        nav.navigate("account/4")
+        val form = nav.controller.currentBackStackEntry
+        nav.navigate("transactions?filter=review:4")
+        val list = nav.controller.currentBackStackEntry!!
+        var pending: (() -> Unit)? = null
+        nav.beforeNavigate = { action -> pending = action; true }
+        nav.launch("transactions?filter=review")
+        assertSame(list, nav.controller.currentBackStackEntry)
+        nav.beforeNavigate = null
+        pending!!()
+        assertTrue(list.id != nav.controller.currentBackStackEntry?.id)
+        assertEquals("review", nav.controller.currentBackStackEntry?.arguments?.read { getString("filter") })
+        assertSame(form, nav.controller.previousBackStackEntry)
+    }
+
     @Test fun shortcutsStackOverAnOpenBillOrSettingsPane() {
         for ((list, pane) in listOf("bills" to "bill/4", "settings" to "budgets")) {
             val nav = navigation(wide = true)

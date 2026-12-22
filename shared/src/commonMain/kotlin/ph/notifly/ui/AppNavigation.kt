@@ -80,7 +80,12 @@ internal class AppNavigation(
         if (route == "transactions" && target == "edit/0" && transactionPane.value == 0L) return
         when {
             isForm(controller.currentBackStackEntry) -> controller.navigate(target)
-            isForm(controller.previousBackStackEntry) -> controller.navigate(target) { launchSingleTop = true }
+            // Back to the form first: it may be what [target] asks for, and single-top would keep the old list's filter.
+            isForm(controller.previousBackStackEntry) -> {
+                if (beforeNavigate?.invoke { launch(target) } == true) return
+                controller.popBackStack()
+                launch(target)
+            }
             else -> navigate(target)
         }
     }
