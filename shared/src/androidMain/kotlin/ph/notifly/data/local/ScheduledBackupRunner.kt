@@ -110,19 +110,27 @@ class ScheduledBackupRunner internal constructor(
         return null
     }
 
-    /** A file that cannot be found is forgotten rather than counted, so it never pushes out one that exists. */
+    /**
+     * Only files known to exist count toward the kept ones. A file is forgotten once it is deleted or known to be
+     * gone; one that could not be checked or deleted stays on record for the next run.
+     */
     private suspend fun prune() {
-        val existing = preferences.scheduledBackup.first()?.files.orEmpty().filter(::exists)
-        existing.drop(KEPT_FILES).forEach(::discard)
-        preferences.retainScheduledBackupFiles(existing.take(KEPT_FILES))
+        val files = preferences.scheduledBackup.first()?.files.orEmpty()
+        val present = files.associateWith(::isPresent)
+        // Providers answer alike for a missing file and one out of reach, so trust them only if they see the file just saved.
+        if (present[files.firstOrNull()] != true) return
+        val extra = files.filter { present[it] == true }.drop(KEPT_FILES).toSet()
+        preferences.retainScheduledBackupFiles(files.filter { if (it in extra) !discard(it) else present[it] != false })
     }
 
-    private fun exists(file: String): Boolean = runCatching {
+    /** Null when the provider failed to answer. */
+    private fun isPresent(file: String): Boolean? = runCatching {
         context.contentResolver.query(Uri.parse(file), arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null)
-            ?.use { it.moveToFirst() }
-    }.getOrNull() == true
+            ?.use { it.moveToFirst() } ?: false
+    }.getOrNull()
 
-    private fun discard(file: String) { runCatching { DocumentsContract.deleteDocument(context.contentResolver, Uri.parse(file)) } }
+    private fun discard(file: String): Boolean =
+        runCatching { DocumentsContract.deleteDocument(context.contentResolver, Uri.parse(file)) }.getOrDefault(false)
 
     private fun release(folder: String) { runCatching { holdFolder(Uri.parse(folder), false) } }
 

@@ -33,6 +33,7 @@ class ScheduledBackupRunnerTest {
         val files = mutableSetOf<String>()
         var gone = false
         var refuseDelete = false
+        var unreadable: String? = null
         private var next = 0
         override fun onCreate() = true
         override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
@@ -52,8 +53,11 @@ class ScheduledBackupRunnerTest {
                 else -> error(method)
             }
         }
-        override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, order: String?): Cursor =
-            MatrixCursor(arrayOf("document_id")).apply { DocumentsContract.getDocumentId(uri).let { if (it in files) addRow(arrayOf(it)) } }
+        override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, order: String?): Cursor {
+            val id = DocumentsContract.getDocumentId(uri)
+            check(id != unreadable) { "[TEST] provider error" }
+            return MatrixCursor(arrayOf("document_id")).apply { if (id in files) addRow(arrayOf(id)) }
+        }
         override fun getType(uri: Uri): String? = null
         override fun insert(uri: Uri, values: ContentValues?): Uri? = null
         override fun delete(uri: Uri, selection: String?, args: Array<String>?) = 0
@@ -137,6 +141,22 @@ class ScheduledBackupRunnerTest {
         assertNull(schedule()!!.issue)
         assertEquals(now, preferences.lastBackup.first())
         assertEquals(5, folder.files.size)
+        folder.refuseDelete = false
+        now += 7.days
+        runner.runIfDue()
+        assertEquals(setOf("file3", "file4", "file5"), folder.files)
+        assertEquals(3, schedule()!!.files.size)
+    }
+
+    @Test fun aFileThatCouldNotBeCheckedIsCleanedUpLater() = runBlocking {
+        runner.enable(tree, password)
+        folder.unreadable = "file0"
+        repeat(3) { now += 7.days; runner.runIfDue() }
+        assertEquals(setOf("file0", "file1", "file2", "file3"), folder.files)
+        folder.unreadable = null
+        now += 7.days
+        runner.runIfDue()
+        assertEquals(setOf("file2", "file3", "file4"), folder.files)
     }
 
     @Test fun aFileThePersonDeletedDoesNotPushOutOneThatExists() = runBlocking {

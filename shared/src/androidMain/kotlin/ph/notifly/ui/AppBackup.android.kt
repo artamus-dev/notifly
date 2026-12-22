@@ -1,6 +1,9 @@
 package ph.notifly.ui
 
+import android.Manifest
+import android.app.NotificationManager
 import android.content.ComponentName
+import android.os.Build
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -71,16 +74,23 @@ actual fun rememberAppBackup(onMessage: suspend (String) -> Unit): AppBackupFile
                 else "Couldn't save a verified backup. Don't rely on that file. Try again.")
         } }
     }
+    val alertsBlocked = "Android is blocking notifications, so check here to see whether a weekly backup failed."
+    val alertPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (!allowed) scope.launch { message(alertsBlocked) }
+    }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { folder ->
         if (folder == null) { password.fill('\u0000'); busy = false }
         if (folder != null) authorize { val secret = password.copyOf(); scope.launch {
             val failed = try { scheduler.enable(folder, secret) }
                 finally { secret.fill('\u0000'); password.fill('\u0000'); busy = false }
+            val blocked = failed == null && !context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+            if (blocked && Build.VERSION.SDK_INT >= 33) alertPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
             message(when (failed) {
                 null -> "Weekly backups are on. The first one is saved and checked."
                 ScheduledBackupIssue.FOLDER -> "Couldn't use that folder. Weekly backup settings were not changed. Try another folder."
                 else -> "Couldn't save a verified backup there. Weekly backup settings were not changed. Try again."
             })
+            if (blocked && Build.VERSION.SDK_INT < 33) message(alertsBlocked)
         } }
     }
     suspend fun replace(chosen: AppBackup.Staged) {
