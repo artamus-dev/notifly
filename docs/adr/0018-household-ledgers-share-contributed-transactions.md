@@ -65,8 +65,9 @@ Settled on 2026-12-22 with the project owner while building the server part. The
 - **Household-only access.** Approving a device used to let it read the server owner's whole ledger, so a member's phone would have gained that too. The server owner now chooses between full approval and household-only approval, which opens household routes and nothing else. Household routes need device approvals to be on.
 - **The inviter confirms the code.** Accepting an invitation shows a 6-digit code on both phones and admits nobody. The owner compares and confirms. A second phone is linked to a person the same way, confirmed by a phone that person already uses.
 - **Limits.** 10 members and 5 open invitations per household, 5 households and 10 phones per person. Invitations and phone links last 24 hours.
-- **Lost owner.** If an owner loses every linked phone, the server owner can make an existing full member the owner with a command on the server itself. Members see that the server owner made the change. It gives the server owner no membership.
+- **Lost owner.** If an owner loses every linked phone, the server owner can make an existing full member the owner with a command on the server itself. Members see that the server owner made the change. It gives the server owner no membership. A household with no other full member cannot be recovered this way.
 - **Dissolving takes 24 hours.** "Tells members first" means the household shows when it ends. Until then members can read and remove rows, nobody can join or share, and the owner can cancel. The implementing agent chose the 24 hours (to match invitations) and the 10-phone limit.
+- **Pairing again makes a new person.** The server cannot tie a reinstalled app or a replaced only phone to the old one. The person needs a new invitation and shares again as new rows, and the owner removes the old membership and its rows. The app should suggest linking a second phone.
 - **Currency.** PHP only, as for the rest of the self-hosted server (KI-041). The app adds totals itself, because a sum can exceed what JSON numbers carry exactly.
 
 ## Consequences
