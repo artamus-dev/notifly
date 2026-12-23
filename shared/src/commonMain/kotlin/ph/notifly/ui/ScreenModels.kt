@@ -105,6 +105,9 @@ private suspend fun transactionLinkRestorer(repository: TransactionRepository, b
     }
 }
 
+private const val SAVE_FAILED = "Couldn't save or load data. Try again."
+private const val BILL_CHANGED = "This bill changed. No payment was recorded; try again."
+
 open class ScreenModel : ViewModel() {
     protected val mutableEvents = MutableSharedFlow<UiEvent>()
     val events = mutableEvents.asSharedFlow()
@@ -160,7 +163,7 @@ open class ScreenModel : ViewModel() {
         catch (e: IllegalArgumentException) { mutableEvents.emit(UiEvent.Message(e.message ?: "Check the entered values.", unchanged = true)) }
         catch (e: Exception) {
             reporter.report(e, ErrorSite.SCREEN_MODEL)
-            mutableEvents.emit(UiEvent.Message("Couldn't save or load data. Try again.", unchanged = true))
+            mutableEvents.emit(UiEvent.Message(SAVE_FAILED, unchanged = true))
         }
     }
     /** [work] that runs one delete at a time, so a repeated delete finds its row gone instead of offering a second, wrong Undo. */
@@ -1860,7 +1863,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     val savedId = if (draftId != null) ledger.confirmDraft(draftId, transaction) else repository.upsert(transaction)
                     if (debts != null && nextDebt != null && nextDebt != previousDebt) debts.link(nextDebt, savedId)
                     val paymentId = if (billId != null && due != null && bills != null) bills.settle(billId, due, savedId) else -1L
-                    require(billId == null || paymentId >= 0) { "This bill changed. No payment was recorded; try again." }
+                    require(billId == null || paymentId >= 0) { BILL_CHANGED }
                     savedId to paymentId
                 }
                 if (explicitCategory == s.category && s.type != TransactionType.TRANSFER) {
@@ -2060,6 +2063,7 @@ data class BillsState(
     /** A NEEDS_REVIEW expense can be linked and confirmed; duplicate groups must be resolved first. */
     val transactions: List<Transaction> = emptyList(),
     val accountNames: Map<Long, String> = emptyMap(),
+    val accounts: List<Account> = emptyList(),
     /** True until the saved preference arrives, so the placeholder frame never shows figures. */
     val hideAmounts: Boolean = true,
     val reminderDays: Int? = null,
@@ -2112,6 +2116,9 @@ internal fun debtReplacement(bill: Bill, payments: List<BillPayment>, transactio
     return DebtReplacement(moving, already, blockedBy, target.remainingMinor - movedMinor)
 }
 
+/** The accounts a bill can be paid from without opening the editor. */
+internal fun List<Account>.payable() = filter { !it.archived && it.currency == Currencies.DEFAULT }
+
 enum class BillReviewAction { DELETE, CONFIRM, ACCOUNT }
 
 class BillsModel(private val bills: BillRepository, private val transactions: TransactionRepository,
@@ -2151,7 +2158,7 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
     }
     val state = combine(bills.observeBills(), bills.observePayments(), transactions.observeAll(), ledger.observeAccounts()) { b, p, t, a ->
         val unresolved = t.filter { it.status == TransactionStatus.DUPLICATE }.flatMap { duplicateGroup(it, t) }.map { it.id }.toSet()
-        BillsState(bills = b, payments = p, transactions = t.filter { it.id !in unresolved }, accountNames = a.associate { it.id to it.name }, loaded = true)
+        BillsState(bills = b, payments = p, transactions = t.filter { it.id !in unresolved }, accountNames = a.associate { it.id to it.name }, accounts = a, loaded = true)
     }.combine(debtStatusFlow) { s, d -> s.copy(debtStatuses = d) }
         .combine(cardData) { s, (cards, list) -> s.copy(cards = cards, statements = list) }
         .combine(statements?.observeDrafts() ?: flowOf(emptyList())) { s, drafts -> s.copy(statementDrafts = drafts) }
@@ -2225,6 +2232,42 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
         if (bills.observeBills().first().none { it.id == bill.id }) return@deleting
         bills.delete(bill.id)
         mutableEvents.emit(UiEvent.Message(getString(Res.string.bill_dismissed, bill.name), onUndo = { bills.save(bill) }))
+    }
+    private val mutableRecording = MutableStateFlow(false)
+    val recording = mutableRecording.asStateFlow()
+    /**
+     * Records a new confirmed expense that pays [billId]'s occurrence on [due], with the same Undo as the editor.
+     * Both commit together or neither does. Calls made while one is running are ignored.
+     * [done] gets null once saved, else why nothing was written.
+     */
+    fun record(billId: Long, due: LocalDate, accountId: Long?, date: LocalDate, done: (error: String?) -> Unit): Job {
+        if (!mutableRecording.compareAndSet(false, true)) return work {}
+        return work {
+            var error: String? = SAVE_FAILED
+            try {
+                val now = Clock.System.now()
+                val zone = TimeZone.currentSystemDefault()
+                val (name, savedId, paymentId) = transactions.atomically {
+                    val bill = requireNotNull(bills.byId(billId)?.takeIf {
+                        it.status == TransactionStatus.CONFIRMED && it.replacedByDebtId == null }) { BILL_CHANGED }
+                    val account = requireNotNull(ledger.observeAccounts().first().payable().find { it.id == accountId }) { "Choose an account." }
+                    val categoryId = ledger.observeCategories().first().find { it.type == TransactionType.EXPENSE && it.name == bill.category }?.id
+                    val savedId = transactions.upsert(Transaction(title = bill.name.trim(), amountMinor = bill.amountMinor,
+                        type = TransactionType.EXPENSE, status = TransactionStatus.CONFIRMED, category = bill.category, categoryId = categoryId,
+                        // The editor's convention: a picked day has no time of its own.
+                        occurredAt = if (date == now.toLocalDateTime(zone).date) now else date.atStartOfDayIn(zone),
+                        createdAt = now, sourceApp = null, captureId = null, accountId = account.id, currency = account.currency))
+                    val paymentId = bills.settle(billId, due, savedId)
+                    require(paymentId >= 0) { BILL_CHANGED }
+                    Triple(bill.name, savedId, paymentId)
+                }
+                error = null
+                mutableEvents.emit(UiEvent.Message("$name marked paid", onUndo = { bills.unsettle(paymentId); transactions.delete(savedId) }))
+            } catch (e: IllegalArgumentException) {
+                error = e.message
+                throw e
+            } finally { done(error) }
+        }.apply { invokeOnCompletion { mutableRecording.value = false } }
     }
     /** The user's tap is the confirmation, so a NEEDS_REVIEW expense is confirmed as it is linked. */
     fun link(bill: Bill, due: LocalDate, transaction: Transaction) = work {

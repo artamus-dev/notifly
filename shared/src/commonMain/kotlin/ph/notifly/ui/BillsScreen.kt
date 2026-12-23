@@ -37,6 +37,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -567,7 +569,7 @@ private fun DayCell(date: LocalDate, inMonth: Boolean, today: Boolean, selected:
     }
 }
 
-/** Offers ranked payment suggestions, searchable expense history, a new payment, and skipping. */
+/** Offers ranked payment suggestions, searchable expense history, recording a new payment, and skipping. */
 @Composable
 private fun PaySheet(model: BillsModel, s: BillsState, due: BillDue, onDismiss: () -> Unit) {
     val bill = due.bill
@@ -577,6 +579,34 @@ private fun PaySheet(model: BillsModel, s: BillsState, due: BillDue, onDismiss: 
     var query by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
     LaunchedEffect(findAnother) { if (findAnother) listState.scrollToItem(0) }
+    val payable = s.accounts.payable()
+    var accountId by rememberSaveable(bill.id, due.dueOn) { mutableStateOf(bill.accountId?.takeIf { id -> payable.any { it.id == id } }) }
+    var date by rememberSaveable(bill.id, due.dueOn) { mutableStateOf(s.today.toString()) }
+    var noAccount by rememberSaveable(bill.id, due.dueOn) { mutableStateOf(false) }
+    var failure by rememberSaveable(bill.id, due.dueOn) { mutableStateOf<String?>(null) }
+    val recording by model.recording.collectAsState()
+    val chooseAccount = stringResource(Res.string.pay_choose_account)
+    // Recording over a matching payment could count it twice, so it is only the main action when there is none.
+    val secondaryRecord = findAnother || candidates.isNotEmpty()
+    val record: () -> Unit = record@{
+        failure = null
+        val account = accountId?.takeIf { id -> payable.any { it.id == id } }
+        if (account == null) { noAccount = true; return@record }
+        model.record(bill.id, due.dueOn, account, LocalDate.parse(date)) { error -> if (error == null) onDismiss() else failure = error }
+    }
+    val recordPayment: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            AccountPicker(stringResource(Res.string.account), accountId, payable, error = chooseAccount.takeIf { noAccount }) {
+                accountId = it; noAccount = false; failure = null
+            }
+            DateTimeFields(date, time = null, onDate = { date = it; failure = null }, onTime = {})
+            failure?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+            if (secondaryRecord) FilledTonalButton(onClick = record, enabled = !recording, modifier = WideButton) { Text(stringResource(Res.string.pay_record)) }
+            else Button(onClick = record, enabled = !recording, modifier = WideButton) { Text(stringResource(Res.string.pay_record)) }
+            TextButton(onClick = { model.navigate("pay-bill/${bill.id}?due=${due.dueOn}"); onDismiss() },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(Res.string.pay_change_details)) }
+        }
+    }
     val needle = query.trim()
     val localDate = rememberLocalShortDate()
     val matchingHistory = remember(history, needle, s.accountNames, localDate) {
@@ -584,7 +614,8 @@ private fun PaySheet(model: BillsModel, s: BillsState, due: BillDue, onDismiss: 
         history.filter { t -> matches(t) ||
             localDate(t.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault()).date).contains(needle, ignoreCase = true) }
     }
-    FoldAwareBottomSheet(onDismissRequest = onDismiss) {
+    // Fully expanded, so Record payment is one tap away rather than below a half-height sheet.
+    FoldAwareBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         LazyColumn(state = listState, modifier = Modifier.padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item {
@@ -596,8 +627,9 @@ private fun PaySheet(model: BillsModel, s: BillsState, due: BillDue, onDismiss: 
                 item { SectionHeader(stringResource(Res.string.pay_matching)) }
                 items(candidates, key = { "suggested:${it.id}" }) { t -> BillPaymentCandidate(t, s, bill, due, model, onDismiss) }
             }
-            if (!findAnother && candidates.isEmpty()) item {
-                Text(stringResource(Res.string.pay_none), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!findAnother && candidates.isEmpty()) {
+                item { Text(stringResource(Res.string.pay_none), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                item(key = "record") { recordPayment() }
             }
             if (!findAnother) item {
                 TextButton(onClick = { findAnother = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(Res.string.pay_find_another)) }
@@ -614,8 +646,8 @@ private fun PaySheet(model: BillsModel, s: BillsState, due: BillDue, onDismiss: 
                 }
                 items(matchingHistory, key = { "history:${it.id}" }) { t -> BillPaymentCandidate(t, s, bill, due, model, onDismiss) }
             }
+            if (secondaryRecord) item(key = "record") { recordPayment() }
             item {
-                Button(onClick = { model.navigate("pay-bill/${bill.id}?due=${due.dueOn}"); onDismiss() }, modifier = WideButton) { Text(stringResource(Res.string.pay_record)) }
                 if (bill.repeat != BillRepeat.ONCE) TextButton(onClick = { model.skip(bill, due.dueOn); onDismiss() }, Modifier.fillMaxWidth()) { Text(stringResource(Res.string.pay_skip)) }
             }
         }

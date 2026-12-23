@@ -12,6 +12,8 @@ duplicates, inline corrections and batch confirm), the bill pay sheet, purchase
 refund and IOU actions, and bug reporting. In the Android app module:
 notifications and their channels, home-screen widgets, the widget picker and
 shortcut labels, the fingerprint prompt, and shared-image import messages.
+The pay sheet reuses the shared account and date controls, so their labels and
+the message for a payment that couldn't be saved are still English.
 Every other screen still shows English under Filipino; see `KNOWN_ISSUES.md`
 (KI-045).
 

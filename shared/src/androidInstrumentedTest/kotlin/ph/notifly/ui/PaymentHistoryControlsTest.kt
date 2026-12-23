@@ -81,6 +81,7 @@ class PaymentHistoryControlsTest {
             compose.waitUntil { model.state.value.loaded }
             compose.onAllNodes(hasScrollToIndexAction()).onFirst().performScrollToNode(hasContentDescription("Mark Meralco paid"))
             compose.onNodeWithContentDescription("Mark Meralco paid").performClick()
+            compose.onAllNodes(hasScrollToIndexAction()).onLast().performScrollToNode(hasText("Find another transaction"))
             compose.onNodeWithText("Find another transaction").performClick()
             compose.onNodeWithText("Search transactions").assertIsDisplayed()
             compose.onNodeWithText("Search transactions").performTextInput("99999")
@@ -92,6 +93,27 @@ class PaymentHistoryControlsTest {
             compose.onNodeWithText("Confirm and link").performClick()
             compose.waitUntil { runBlocking { data.transactions.byId(old.id)?.status == TransactionStatus.CONFIRMED } }
             assertTrue(runBlocking { data.bills.observePayments().first().any { it.transactionId == old.id } })
+        } finally { model.viewModelScope.cancel() }
+    }
+
+    @Test fun billSheetRecordsAPaymentFromTheBillsAccountAndCloses() {
+        val data = DemoDataModel.Data(491)
+        val model = BillsModel(data.bills, data.transactions, data.ledger, preferences(), data.debts)
+        try {
+            compose.setContent { NotiflyTheme { Surface(Modifier.fillMaxSize()) { BillsScreen(model) } } }
+            compose.waitUntil { model.state.value.loaded }
+            compose.onAllNodes(hasScrollToIndexAction()).onFirst().performScrollToNode(hasContentDescription("Mark Meralco paid"))
+            compose.onNodeWithContentDescription("Mark Meralco paid").performClick()
+            compose.onAllNodes(hasScrollToIndexAction()).onLast().performScrollToNode(hasText("Record payment"))
+            compose.onNodeWithText("Change details").assertExists()
+            compose.onNodeWithText("Record payment").performClick()
+            compose.waitUntil { runBlocking { data.bills.observePayments().first().any { it.billId == 1L } } }
+            val payment = runBlocking { data.bills.observePayments().first().single { it.billId == 1L } }
+            val saved = runBlocking { data.transactions.byId(payment.transactionId!!)!! }
+            assertEquals(TransactionStatus.CONFIRMED, saved.status)
+            assertEquals(241_000L, saved.amountMinor)
+            assertEquals(1L, saved.accountId)
+            compose.waitUntil { compose.onAllNodesWithText("Record payment").fetchSemanticsNodes().isEmpty() }
         } finally { model.viewModelScope.cancel() }
     }
 

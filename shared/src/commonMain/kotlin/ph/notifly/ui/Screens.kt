@@ -1315,8 +1315,9 @@ internal fun PickerTypography(content: @Composable () -> Unit) {
     ), content = content)
 }
 
+/** A null [time] shows the date alone. */
 @Composable
-internal fun DateTimeFields(date: String, time: String, onDate: (String) -> Unit, onTime: (String) -> Unit,
+internal fun DateTimeFields(date: String, time: String?, onDate: (String) -> Unit, onTime: (String) -> Unit,
                            dateError: String? = null, timeError: String? = null,
                            focusDateError: Boolean = false, focusTimeError: Boolean = false, note: String? = null) {
     var showDate by rememberSaveable { mutableStateOf(false) }
@@ -1338,14 +1339,15 @@ internal fun DateTimeFields(date: String, time: String, onDate: (String) -> Unit
             singleLine = true, modifier = modifier.focusRequester(dateFocus),
         ) }
         val timeField: @Composable (Modifier) -> Unit = { modifier -> OutlinedTextField(
-            value = formatTime(time, is24Hour), onValueChange = {}, readOnly = true, label = { Text("Time") },
+            value = formatTime(time.orEmpty(), is24Hour), onValueChange = {}, readOnly = true, label = { Text("Time") },
             isError = timeError != null, supportingText = timeError?.let { { Text(it) } },
             trailingIcon = { IconTooltip("Choose time") { IconButton(onClick = { showTime = true }) {
                 Icon(painterResource(Res.drawable.symbol_schedule), contentDescription = "Choose time")
             } } },
             singleLine = true, modifier = modifier.focusRequester(timeFocus),
         ) }
-        if (maxWidth < (360 * LocalDensity.current.fontScale).dp) {
+        if (time == null) dateField(Modifier.fillMaxWidth())
+        else if (maxWidth < (360 * LocalDensity.current.fontScale).dp) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 dateField(Modifier.fillMaxWidth())
                 timeField(Modifier.fillMaxWidth())
@@ -1374,7 +1376,7 @@ internal fun DateTimeFields(date: String, time: String, onDate: (String) -> Unit
     }
     if (showTime) {
         var displayMode by remember { mutableStateOf(TimePickerDisplayMode.Picker) }
-        val parts = time.split(":")
+        val parts = time.orEmpty().split(":")
         val timeState = rememberTimePickerState(
             initialHour = parts.getOrNull(0)?.toIntOrNull() ?: 0,
             initialMinute = parts.getOrNull(1)?.toIntOrNull() ?: 0,

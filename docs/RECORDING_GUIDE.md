@@ -359,6 +359,22 @@ Rules that follow from the code:
   out of a spending account, record that transfer and the balance drops instead.
   Nothing is counted twice and no transfer is created.
 
+### Marking a bill paid
+
+Open the bill's ring to get the pay sheet, then:
+
+- **A matching payment is listed**: choose **Link** (or **Confirm and link** if it's still
+  in review). It was already recorded, so don't record it again. **Find another
+  transaction** searches the rest of your unlinked expenses.
+- **Nothing to link**: check the account and date, then tap **Record payment**. It saves a
+  confirmed expense for the bill's amount and marks that due date paid, with Undo. The
+  account starts at the bill's **Pay from account** when that is an active peso account;
+  otherwise choose one. A date other than today is saved without a time of day.
+- **Change details** opens the full editor to change the amount, category or anything else
+  before saving.
+
+**Skip this one** moves a repeating bill on without recording a payment.
+
 ### Confirming detected bills
 
 `BillDao.confirm` matches confirmed bills by source app and name, ignoring name case.
