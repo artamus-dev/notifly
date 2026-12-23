@@ -53,14 +53,15 @@ class ApprovedPolishUiTest {
         try {
             compose.setContent { NotiflyTheme { AccountReviewScreen(model) } }
             compose.waitUntil { model.state.value.loaded }
-            compose.onNodeWithText("Amount hidden · Expense · Ending 4821").assertExists()
-            compose.onNodeWithContentDescription("[TEST] Private draft, Amount hidden · Expense · Ending 4821")
+            compose.onNodeWithText("Amount hidden").assertExists()
+            compose.onNodeWithText("test.wallet · Expense · Ending 4821", substring = true).assertExists()
+            compose.onNodeWithContentDescription("[TEST] Private draft, Amount hidden", substring = true)
                 .assert(hasContentDescription("Amount hidden", substring = true))
             compose.onNode(hasText(money(123_456), substring = true)).assertDoesNotExist()
             compose.onNode(hasContentDescription(money(123_456), substring = true)).assertDoesNotExist()
             runBlocking { preferences.setHideAmounts(false) }
             compose.waitUntil { !model.state.value.hideAmounts }
-            compose.onNodeWithText("${money(123_456)} · Expense · Ending 4821").assertExists()
+            compose.onNodeWithText(money(123_456)).assertExists()
         } finally { model.viewModelScope.cancel() }
     }
 

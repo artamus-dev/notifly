@@ -213,6 +213,9 @@
     <string name="statement_draft_due">Due %1$s</string>
     <string name="statement_draft_no_total">Total not stated</string>
     <string name="bills_review_empty">No bills need review.</string>
+    <string name="review_today">Today</string>
+    <string name="review_yesterday">Yesterday</string>
+    <string name="review_log_expired">Log entry removed at the next cleanup</string>
     <string name="bills_confirm_selected">Confirm selected bills</string>
     <string name="bills_assign_account">Assign account to bills</string>
     <string name="bills_delete_selected">Delete selected bills</string>
@@ -294,6 +297,14 @@
     <plurals name="setup_debts">
         <item quantity="one">%1$d debt</item>
         <item quantity="other">%1$d debts</item>
+    </plurals>
+    <plurals name="review_count">
+        <item quantity="one">%1$d to review</item>
+        <item quantity="other">%1$d to review</item>
+    </plurals>
+    <plurals name="review_log_expiring">
+        <item quantity="one">Log entry removed in %1$d day</item>
+        <item quantity="other">Log entry removed in %1$d days</item>
     </plurals>
     <plurals name="review_delete_drafts">
         <item quantity="one">Delete %1$d draft?</item>
@@ -406,6 +417,15 @@
         <item quantity="one">%1$d is identical on both sides. Treat it as the same transaction. Otherwise it uploads as a second one.</item>
         <item quantity="other">%1$d are identical on both sides. Treat them as the same transactions. Otherwise they upload as second ones.</item>
     </plurals>
+    <string-array name="weekday_short">
+        <item>Mon</item>
+        <item>Tue</item>
+        <item>Wed</item>
+        <item>Thu</item>
+        <item>Fri</item>
+        <item>Sat</item>
+        <item>Sun</item>
+    </string-array>
     <string-array name="month_short">
         <item>Jan</item>
         <item>Feb</item>

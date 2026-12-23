@@ -213,6 +213,9 @@
     <string name="statement_draft_due">Due sa %1$s</string>
     <string name="statement_draft_no_total">Walang nakasaad na total</string>
     <string name="bills_review_empty">Walang bill na kailangang i-review.</string>
+    <string name="review_today">Ngayon</string>
+    <string name="review_yesterday">Kahapon</string>
+    <string name="review_log_expired">Mabubura ang log entry sa susunod na cleanup</string>
     <string name="bills_confirm_selected">I-confirm ang napiling bills</string>
     <string name="bills_assign_account">Mag-assign ng account sa bills</string>
     <string name="bills_delete_selected">Burahin ang napiling bills</string>
@@ -294,6 +297,14 @@
     <plurals name="setup_debts">
         <item quantity="one">%1$d utang</item>
         <item quantity="other">%1$d utang</item>
+    </plurals>
+    <plurals name="review_count">
+        <item quantity="one">%1$d ang ire-review</item>
+        <item quantity="other">%1$d ang ire-review</item>
+    </plurals>
+    <plurals name="review_log_expiring">
+        <item quantity="one">Mabubura ang log entry sa loob ng %1$d araw</item>
+        <item quantity="other">Mabubura ang log entry sa loob ng %1$d araw</item>
     </plurals>
     <plurals name="review_delete_drafts">
         <item quantity="one">Burahin ang %1$d draft?</item>
@@ -406,6 +417,15 @@
         <item quantity="one">%1$d ang magkapareho sa dalawang panig. Ituring na iisang transaction. Kung hindi, ia-upload din ang nasa phone na ito.</item>
         <item quantity="other">%1$d ang magkapareho sa dalawang panig. Ituring na iisang transaction. Kung hindi, ia-upload din ang nasa phone na ito.</item>
     </plurals>
+    <string-array name="weekday_short">
+        <item>Lun</item>
+        <item>Mar</item>
+        <item>Miy</item>
+        <item>Huw</item>
+        <item>Biy</item>
+        <item>Sab</item>
+        <item>Lin</item>
+    </string-array>
     <string-array name="month_short">
         <item>Ene</item>
         <item>Peb</item>

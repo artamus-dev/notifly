@@ -13,6 +13,8 @@ data class NotificationSettings(
     val goalReminders: Boolean = false,
     val backupReminders: Boolean = false,
     val captureActions: Boolean = false,
+    /** Warns when many unreviewed items are about to lose their notification log entries. */
+    val logExpiryReminders: Boolean = false,
 ) {
     init {
         require(minuteOfDay in 0..1439)

@@ -1,5 +1,7 @@
 package ph.notifly.domain.model
 
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
 enum class CaptureResult { PARSED, NEEDS_REVIEW, UNRECOGNIZED, IGNORED, BILL, STATEMENT }
@@ -25,7 +27,22 @@ data class RawCapture(
     val extras: Map<String, String> = emptyMap(), // debug builds only
     val identifiers: List<NotificationIdentifier>? = null,
 ) {
+    /**
+     * Whole days, rounded up, until this entry may be purged, or null while more than [EXPIRY_NOTICE_DAYS] remain.
+     * Zero means it is already past retention and goes at the next cleanup.
+     */
+    fun expiringInDays(now: Instant): Int? {
+        val left = capturedAt + RETENTION_DAYS.days - now
+        if (left > EXPIRY_NOTICE_DAYS.days) return null
+        if (left <= Duration.ZERO) return 0
+        val whole = left.inWholeDays.toInt()
+        return if (left > whole.days) whole + 1 else whole
+    }
+
     companion object {
-        const val RETENTION_HOURS = 24 * 7
+        const val RETENTION_DAYS = 30
+        const val RETENTION_HOURS = 24 * RETENTION_DAYS
+        /** How long before removal the review screens and the log reminder start warning. */
+        const val EXPIRY_NOTICE_DAYS = 7
     }
 }

@@ -32,6 +32,7 @@ import ph.notifly.domain.repository.LedgerRepository
 import ph.notifly.ui.theme.NotiflyTheme
 import ph.notifly.ui.theme.ThemeMode
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 
 @RunWith(AndroidJUnit4::class)
 class ReviewQueueUiTest {
@@ -104,6 +105,49 @@ class ReviewQueueUiTest {
         compose.onNodeWithContentDescription("2 selected").assertDoesNotExist()
         compose.onNodeWithText("Select all").assertExists()
         assertEquals(2, drafts.value.size)
+    }
+
+    private fun showDatedDrafts(preferences: AppPreferences, theme: ThemeMode, fontScale: Float): LedgerSettingsModel {
+        val now = Clock.System.now()
+        val source = DemoTransactions(emptyList())
+        val captures = DemoCaptures()
+        fun log(age: kotlin.time.Duration, body: String?) = runBlocking { captures.record(RawCapture(sourceApp = "Gmail", capturedAt = now - age,
+            body = body, result = CaptureResult.NEEDS_REVIEW, reason = "[TEST]")) }
+        val rows = MutableStateFlow(listOf(
+            CapturedDraft(1, log(24.days, "[TEST] Your order\n of PHP 168.00 has shipped"), "[TEST] Old payment", 16_800, TransactionType.EXPENSE, false, now - 24.days, "test.mail"),
+            CapturedDraft(2, log(1.days, "[TEST] Receipt for PHP 320.00 from a corner store, thank you for shopping with us today"), "Payment from Gmail", 32_000, TransactionType.EXPENSE, false, now - 1.days, "test.mail"),
+            CapturedDraft(3, null, "[TEST] Today", 56_417, TransactionType.INCOME, true, now, "test.sms", accountHint = "4821")))
+        val model = LedgerSettingsModel(ledger(source, rows), DemoAllowList(), source, preferences, captures = captures)
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+                NotiflyTheme(themeMode = theme) { Surface { AccountReviewScreen(model, mapOf("test.mail" to "Gmail", "test.sms" to "Messages")) } }
+            }
+        }
+        compose.waitUntil(5_000) { model.state.value.loaded && model.state.value.captures.size == 2 }
+        return model
+    }
+
+    @Test fun draftRowsShowDaySourceExcerptAndLogExpiryNewestFirst() {
+        showDatedDrafts(prefs().also { runBlocking { it.setHideAmounts(false) } }, ThemeMode.LIGHT, 1f)
+        compose.onNodeWithText("3 to review").assertExists()
+        compose.onNodeWithText("Today").assertExists()
+        compose.onNodeWithText("Yesterday").assertExists()
+        compose.onNodeWithText("Messages · Income · Ending 4821", substring = true).assertExists()
+        compose.onNodeWithText("Receipt for PHP 320.00", substring = true).assertExists()
+        capture("review-drafts-dated-light")
+        compose.onNodeWithText("[TEST] Your order of PHP 168.00 has shipped").performScrollTo().assertExists()
+        compose.onNodeWithText("Log entry removed in 6 days").assertExists()
+        assertTrue(compose.onNodeWithContentDescription("[TEST] Today, ", substring = true).getUnclippedBoundsInRoot().top <
+            compose.onNodeWithContentDescription("Payment from Gmail, ", substring = true).getUnclippedBoundsInRoot().top)
+    }
+
+    @Test fun hiddenAmountsAlsoHideNotificationExcerptsAtLargeText() {
+        showDatedDrafts(prefs().also { runBlocking { it.setHideAmounts(true) } }, ThemeMode.DARK, 1.5f)
+        compose.onAllNodesWithText("Amount hidden").onFirst().assertExists()
+        compose.onNode(hasText("PHP", substring = true)).assertDoesNotExist()
+        compose.onNode(hasContentDescription("PHP", substring = true)).assertDoesNotExist()
+        capture("review-drafts-dated-dark-large")
     }
 
     @Test fun longAssignmentExplanationKeepsAccountPickerReachableAtLargeText() {
