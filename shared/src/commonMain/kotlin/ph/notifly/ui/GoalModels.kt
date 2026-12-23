@@ -68,7 +68,9 @@ class GoalsModel(private val goals: GoalRepository, ledger: LedgerRepository, pr
     fun unarchive(goal: Goal) = work { goals.save(goal.copy(archivedAt = null)) }
     fun photo(goalId: Long) = goals.observeImage(goalId)
     /** Deletes the goal; Undo restores it with its set-asides, withdrawals and cover photo. */
-    fun delete(goal: Goal) = work {
+    fun delete(goal: Goal) = deleting {
+        // A second tap would record an Undo without the set-asides.
+        if (goals.byId(goal.id) == null) return@deleting
         val removed = goals.observeEntries().first().filter { it.goalId == goal.id }
         val cover = goals.observeImage(goal.id).first()
         goals.delete(goal.id)
@@ -133,7 +135,7 @@ class GoalEditorModel(private val goals: GoalRepository, ledger: LedgerRepositor
         work {
             if (id == 0L) { mutableState.value = mutableState.value.copy(loaded = true) } else {
                 val goal = goals.byId(id)
-                if (goal == null) { mutableEvents.emit(UiEvent.Message("Goal no longer exists.")); return@work }
+                if (goal == null) { mutableEvents.emit(UiEvent.Message("Goal no longer exists.", unchanged = true)); return@work }
                 val entries = goals.observeEntries().first().filter { it.goalId == id }
                 val cover = goals.observeImage(id).first()
                 mutableState.value = mutableState.value.copy(name = goal.name, target = amountText(goal.targetMinor), plan = goal.plan,
@@ -154,7 +156,7 @@ class GoalEditorModel(private val goals: GoalRepository, ledger: LedgerRepositor
     /** [jpeg] is null when the chosen file couldn't be read as an image; the current photo stays. */
     fun photoPicked(jpeg: ByteArray?) {
         if (jpeg == null) {
-            work { mutableEvents.emit(UiEvent.Message("Couldn't use that photo. Try a different image.")) }
+            work { mutableEvents.emit(UiEvent.Message("Couldn't use that photo. Try a different image.", unchanged = true)) }
             return
         }
         mutableState.value = mutableState.value.copy(photo = jpeg, photoEdited = true)
@@ -194,7 +196,7 @@ class GoalEditorModel(private val goals: GoalRepository, ledger: LedgerRepositor
             return
         }
         if (s.schedule == null) {
-            work { mutableEvents.emit(UiEvent.Message("Set your pay schedule first.")) }
+            work { mutableEvents.emit(UiEvent.Message("Set your pay schedule first.", unchanged = true)) }
             return
         }
         val targetMinor = target ?: return

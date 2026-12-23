@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.update
 import ph.notifly.domain.model.CaptureResult
 import ph.notifly.domain.model.RawCapture
 import kotlin.time.Clock
-import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.days
 
 class FakeCaptureRepository(
     private val clock: Clock = Clock.System,
@@ -52,7 +52,7 @@ class FakeCaptureRepository(
     }
 
     override suspend fun purgeExpired() {
-        val cutoff = clock.now().minus(RawCapture.RETENTION_HOURS.hours)
+        val cutoff = clock.now().minus(RawCapture.DEFAULT_RETENTION_DAYS.days)
         store.update { list -> list.filter { it.capturedAt >= cutoff } }
     }
 }

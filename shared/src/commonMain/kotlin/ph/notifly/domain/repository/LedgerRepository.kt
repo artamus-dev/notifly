@@ -22,5 +22,7 @@ interface LedgerRepository {
     suspend fun saveBudgetPlan(config: FinancialConfiguration, budgets: Map<Long, Long?>, groups: List<BudgetGroup>,
         rollovers: Map<Long, Rollover> = emptyMap())
     suspend fun deleteDraft(id: Long)
+    /** Puts back a draft [deleteDraft] removed, under its old ID. */
+    suspend fun restoreDraft(draft: CapturedDraft)
     suspend fun confirmDraft(id: Long, transaction: Transaction): Long
 }

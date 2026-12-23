@@ -157,16 +157,16 @@ remains available for retry.
 ## Recovering bulk deletion
 
 Deleting selected transactions in Transactions or account review offers **Undo**
-in the existing snackbar. Undo restores the deleted transactions together, with
+in the top bar. Undo restores the deleted transactions together, with
 their exact amounts, review statuses, and bill, debt and mission relationships.
 Transactions still in review remain outside the headline balance. If a saved
 transaction changed after selection, deletion asks you to select it again.
 
 If related records change before Undo, the entire recovery fails and leaves the
 ledger as it is; it never overwrites newer data or restores only part of the
-selection. A temporary storage failure offers **Retry** for the same recovery;
-dismissing it ends the opportunity. Recovery lasts only as long as the snackbar and does
-not survive closing the app. Persistent transaction trash and local edit history
+selection. After a temporary storage failure, **Undo** stays available to try
+again. Undo has no timer. It ends when you leave the screen, lock the app or make
+another change that can't be undone, and it does not survive closing the app. Persistent transaction trash and local edit history
 remain future work; see [Transaction recovery](RECOVERY.md).
 
 ## Categories from non-finance apps
@@ -633,7 +633,8 @@ which is how a card promo is tracked.
 Open a Home review shortcut and long-press a row, or use **Select all**, to work
 on the visible queue. Clear selection or cancel a confirmation to leave data
 unchanged. Bulk deletion shows the affected count. Transaction and account-review
-deletion offer **Undo**; bill deletion has no Undo.
+deletion, discarding drafts and dismissing detected bills offer **Undo** in the
+top bar. Deleting a confirmed bill has no Undo.
 
 - **Accounts:** assign an active account and explicitly **Assign and confirm**
   selected income/expense drafts using the Other category. Transfers stay

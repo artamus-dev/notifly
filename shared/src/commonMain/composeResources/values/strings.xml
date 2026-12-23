@@ -196,7 +196,15 @@
     <string name="review_select_for_review">Select for review</string>
     <string name="review_assign_account">Assign account</string>
     <string name="review_choose_active_account">Choose an active account</string>
-    <string name="review_cannot_undo">This action cannot be undone.</string>
+    <string name="undo">Undo</string>
+    <string name="undo_count">Undo (%1$d)</string>
+    <string name="review_can_undo">You can undo this until you leave the screen.</string>
+    <string name="undo_gone">Couldn't undo that. It may have changed since.</string>
+    <string name="undo_retry">Couldn't undo that. Try again.</string>
+    <string name="bill_confirmed">%1$s bill confirmed</string>
+    <string name="bill_dismissed">%1$s bill dismissed</string>
+    <string name="statement_draft_dismissed">Statement draft dismissed</string>
+    <string name="review_dated">Dated %1$s</string>
     <string name="review_ending">Ending %1$s</string>
     <string name="review_drafts_intro">Long-press to select drafts. Assignment confirms income/expense drafts using Other category. Transfers and duplicates need individual review.</string>
     <string name="review_drafts_empty">No drafts need account assignment.</string>
@@ -205,14 +213,15 @@
     <string name="review_assign_selected_drafts">Assign selected drafts</string>
     <string name="review_delete_selected_drafts">Delete selected drafts</string>
     <string name="review_assign_and_confirm">Assign and confirm</string>
-    <string name="review_discard_draft_title">Discard draft?</string>
-    <string name="review_discard">Discard</string>
     <string name="bills_review_intro">Long-press to select detected bills. Assigning an account leaves them in review; confirming a bill does not record a payment.</string>
     <string name="statement_draft_title">%1$s statement</string>
     <string name="statement_draft_from">From %1$s</string>
     <string name="statement_draft_due">Due %1$s</string>
     <string name="statement_draft_no_total">Total not stated</string>
     <string name="bills_review_empty">No bills need review.</string>
+    <string name="review_today">Today</string>
+    <string name="review_yesterday">Yesterday</string>
+    <string name="review_log_expired">Original text removed at the next cleanup</string>
     <string name="bills_confirm_selected">Confirm selected bills</string>
     <string name="bills_assign_account">Assign account to bills</string>
     <string name="bills_delete_selected">Delete selected bills</string>
@@ -294,6 +303,34 @@
     <plurals name="setup_debts">
         <item quantity="one">%1$d debt</item>
         <item quantity="other">%1$d debts</item>
+    </plurals>
+    <plurals name="review_count">
+        <item quantity="one">%1$d to review</item>
+        <item quantity="other">%1$d to review</item>
+    </plurals>
+    <plurals name="review_log_expiring">
+        <item quantity="one">Original text removed in %1$d day</item>
+        <item quantity="other">Original text removed in %1$d days</item>
+    </plurals>
+    <plurals name="review_drafts_discarded">
+        <item quantity="one">%1$d draft discarded</item>
+        <item quantity="other">%1$d drafts discarded</item>
+    </plurals>
+    <plurals name="review_drafts_assigned">
+        <item quantity="one">%1$d draft assigned and confirmed</item>
+        <item quantity="other">%1$d drafts assigned and confirmed</item>
+    </plurals>
+    <plurals name="bills_dismissed">
+        <item quantity="one">%1$d bill dismissed</item>
+        <item quantity="other">%1$d bills dismissed</item>
+    </plurals>
+    <plurals name="bills_confirmed">
+        <item quantity="one">%1$d bill confirmed</item>
+        <item quantity="other">%1$d bills confirmed</item>
+    </plurals>
+    <plurals name="bills_account_assigned">
+        <item quantity="one">Account assigned to %1$d bill</item>
+        <item quantity="other">Account assigned to %1$d bills</item>
     </plurals>
     <plurals name="review_delete_drafts">
         <item quantity="one">Delete %1$d draft?</item>
@@ -406,6 +443,15 @@
         <item quantity="one">%1$d is identical on both sides. Treat it as the same transaction. Otherwise it uploads as a second one.</item>
         <item quantity="other">%1$d are identical on both sides. Treat them as the same transactions. Otherwise they upload as second ones.</item>
     </plurals>
+    <string-array name="weekday_short">
+        <item>Mon</item>
+        <item>Tue</item>
+        <item>Wed</item>
+        <item>Thu</item>
+        <item>Fri</item>
+        <item>Sat</item>
+        <item>Sun</item>
+    </string-array>
     <string-array name="month_short">
         <item>Jan</item>
         <item>Feb</item>

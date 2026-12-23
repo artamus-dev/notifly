@@ -66,7 +66,7 @@ class NotiflyApplication : Application(), KoinComponent {
                 ph.notifly.android.service.reconcileScheduledBackup(this@NotiflyApplication, backsUp)
                 val enabled = setOfNotNull(
                     ph.notifly.android.service.NotificationChannelType.DUE.takeIf { lead != null },
-                    ph.notifly.android.service.NotificationChannelType.REVIEW.takeIf { settings.reviewReminders },
+                    ph.notifly.android.service.NotificationChannelType.REVIEW.takeIf { settings.reviewReminders || settings.logExpiryReminders },
                     ph.notifly.android.service.NotificationChannelType.CAPTURED.takeIf { settings.captureActions },
                     ph.notifly.android.service.NotificationChannelType.GOAL.takeIf { settings.goalReminders },
                     ph.notifly.android.service.NotificationChannelType.CAPTURE.takeIf { settings.captureAlerts },
@@ -78,6 +78,7 @@ class NotiflyApplication : Application(), KoinComponent {
                     if (!settings.captureActions) ph.notifly.android.service.CaptureNotifications.invalidateAll(this@NotiflyApplication)
                     val manager = getSystemService(android.app.NotificationManager::class.java)
                     manager.activeNotifications.filter { it.notification.channelId !in enabled }.forEach { manager.cancel(it.tag, it.id) }
+                    ph.notifly.android.service.BillReminderService.cancelDisabledReviewReminders(this@NotiflyApplication, settings)
                 }
                 ph.notifly.android.service.checkAndRescheduleBillReminders(this@NotiflyApplication, settings.minuteOfDay)
             }

@@ -18,6 +18,7 @@ import org.robolectric.RobolectricTestRunner
 import ph.notifly.data.local.AppDatabase
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.data.local.toEntity
+import ph.notifly.data.repository.PlannerRepositoryImpl
 import ph.notifly.domain.model.*
 import ph.notifly.domain.repository.*
 import kotlin.test.*
@@ -28,7 +29,7 @@ import kotlin.time.Clock
 class ReviewBatchTest {
     private val models = mutableListOf<ScreenModel>()
     private fun <T : ScreenModel> track(model: T) = model.also { models += it }
-    private fun check(block: suspend (LedgerHarness) -> Unit) = runTest {
+    private fun check(block: suspend TestScope.(LedgerHarness) -> Unit) = runTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         val h = LedgerHarness(Room.inMemoryDatabaseBuilder<AppDatabase>(ApplicationProvider.getApplicationContext())
             .setDriver(AndroidSQLiteDriver()).build())
@@ -151,6 +152,123 @@ class ReviewBatchTest {
         done = false
         model.reviewBills(setOf(first.id), BillReviewAction.DELETE) { done = true }.join()
         assertFalse(done) // No longer in the visible review scope.
+    }
+
+    @Test fun bulkDraftAndBillDismissalsCanBeUndone() = check { h ->
+        h.draft(); h.draft()
+        bill(h, "[TEST] First"); bill(h, "[TEST] Second")
+        val drafts = h.ledger.observeDrafts().first()
+        val bills = h.bills.observeBills().first()
+        suspend fun undoOf(model: ScreenModel, act: suspend () -> Unit) = coroutineScope {
+            val message = async(start = CoroutineStart.UNDISPATCHED) { model.events.first { it is UiEvent.Message } as UiEvent.Message }
+            act()
+            message.await().onUndo!!
+        }
+        val ledgerModel = track(LedgerSettingsModel(h.ledger, h.apps, h.transactions))
+        val undoDrafts = undoOf(ledgerModel) { ledgerModel.reviewDrafts(drafts.map { it.id }.toSet()).join() }
+        assertTrue(h.ledger.observeDrafts().first().isEmpty())
+        undoDrafts()
+        assertEquals(drafts, h.ledger.observeDrafts().first())
+        val billsModel = track(BillsModel(h.bills, h.transactions, h.ledger, prefs()))
+        val undoBills = undoOf(billsModel) { billsModel.reviewBills(bills.map { it.id }.toSet(), BillReviewAction.DELETE).join() }
+        assertTrue(h.bills.observeBills().first().isEmpty())
+        undoBills()
+        assertEquals(bills, h.bills.observeBills().first())
+    }
+
+    @Test fun deletingAGoalTwiceKeepsOneUndoWithItsSetAsides() = check { h ->
+        val goals = DemoGoals()
+        val entries = goals.observeEntries().first()
+        val goal = goals.observeGoals().first().first { g -> entries.any { it.goalId == g.id } }
+        val model = track(GoalsModel(goals, h.ledger, prefs()))
+        val messages = mutableListOf<UiEvent.Message>()
+        val collect = launch(start = CoroutineStart.UNDISPATCHED) { model.events.filterIsInstance<UiEvent.Message>().toList(messages) }
+        model.delete(goal).join()
+        model.delete(goal).join()
+        testScheduler.advanceUntilIdle()
+        messages.single().onUndo!!()
+        assertEquals(entries.filter { it.goalId == goal.id }.sumOf { it.amountMinor },
+            goals.observeEntries().first().filter { it.goalId == goal.id }.sumOf { it.amountMinor })
+        collect.cancel()
+    }
+
+    @Test fun overlappingGoalDeletesFromTwoScreensKeepOneUndoWithItsSetAsides() = check { h ->
+        val gate = CompletableDeferred<Unit>()
+        val stored = DemoGoals()
+        val slow = object : GoalRepository by stored {
+            override suspend fun delete(id: Long) { gate.await(); stored.delete(id) }
+        }
+        val entries = stored.observeEntries().first()
+        val goal = stored.observeGoals().first().first { g -> entries.any { it.goalId == g.id } }
+        val models = List(2) { track(GoalsModel(slow, h.ledger, prefs())) }
+        val messages = mutableListOf<UiEvent.Message>()
+        val collects = models.map { m -> launch(start = CoroutineStart.UNDISPATCHED) { m.events.filterIsInstance<UiEvent.Message>().toList(messages) } }
+        val deletes = models.map { it.delete(goal) }
+        testScheduler.advanceUntilIdle()
+        gate.complete(Unit)
+        deletes.joinAll()
+        testScheduler.advanceUntilIdle()
+        messages.single().onUndo!!()
+        assertEquals(entries.filter { it.goalId == goal.id }.sumOf { it.amountMinor },
+            stored.observeEntries().first().filter { it.goalId == goal.id }.sumOf { it.amountMinor })
+        collects.forEach { it.cancel() }
+    }
+
+    @Test fun undoingADeleteRestoresTheBillPaymentAndMissionExclusionFromTheListAndTheEditor() = check { h ->
+        val planner = PlannerRepositoryImpl(h.db.plannerDao())
+        val todoId = planner.saveTodo(Todo(title = "[TEST] Coffee", period = TodoPeriod.MONTHLY, kind = TodoKind.SPEND_COUNT, targetCount = 5, startedOn = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date,
+            createdAt = Clock.System.now()))
+        val row = transaction(h).copy(status = TransactionStatus.CONFIRMED).also { h.transactions.upsert(it) }
+        val due = bill(h, "[TEST] Rent", TransactionStatus.CONFIRMED)
+        assertTrue(h.bills.settle(due.id, due.nextDue!!, row.id) > 0)
+        h.transactions.setMissionExcluded(todoId, row.id, true)
+        val paidBill = h.bills.byId(due.id)
+        val list = track(TransactionsModel(h.transactions, h.ledger, h.bills))
+        val editor = track(h.editor(row.id))
+        for ((model, delete) in listOf(list to { list.delete(row) }, editor to { editor.delete() })) {
+            val messages = mutableListOf<UiEvent.Message>()
+            val collect = launch(start = CoroutineStart.UNDISPATCHED) { model.events.filterIsInstance<UiEvent.Message>().toList(messages) }
+            delete().join()
+            testScheduler.advanceUntilIdle()
+            assertTrue(h.bills.observePayments().first().isEmpty())
+            assertTrue(h.transactions.observeMissionExclusions().first().isEmpty())
+            val stack = UndoStack().apply { push(messages.single(), "transactions") }
+            assertNull(stack.undo { h.transactions.upsert(it) })
+            assertEquals(row.id, h.bills.observePayments().first().single().transactionId)
+            assertEquals(paidBill, h.bills.byId(due.id))
+            assertEquals(listOf(MissionTransactionExclusion(todoId, row.id)), h.transactions.observeMissionExclusions().first())
+            collect.cancel()
+        }
+    }
+
+    @Test fun aRepeatedDraftDiscardOffersOneUndo() = check { h ->
+        val id = h.draft()
+        val gate = CompletableDeferred<Unit>()
+        val slow = object : LedgerRepository by h.ledger {
+            override suspend fun deleteDraft(id: Long) { gate.await(); h.ledger.deleteDraft(id) }
+        }
+        val model = track(LedgerSettingsModel(slow, h.apps, h.transactions))
+        val messages = mutableListOf<UiEvent.Message>()
+        val collect = launch(start = CoroutineStart.UNDISPATCHED) { model.events.filterIsInstance<UiEvent.Message>().toList(messages) }
+        val taps = List(2) { model.discardDraft(id) }
+        gate.complete(Unit)
+        taps.joinAll()
+        testScheduler.advanceUntilIdle()
+        messages.single().onUndo!!()
+        assertEquals(id, h.ledger.observeDrafts().first().single().id)
+        collect.cancel()
+    }
+
+    @Test fun choosingTheCategoryATransactionAlreadyHasIsReportedAsUnchanged() = check { h ->
+        val category = h.ledger.observeCategories().first().first { it.type == TransactionType.EXPENSE && !it.archived }
+        val row = transaction(h)
+        val model = track(TransactionsModel(h.transactions, h.ledger))
+        val messages = mutableListOf<UiEvent.Message>()
+        val collect = launch(start = CoroutineStart.UNDISPATCHED) { model.events.filterIsInstance<UiEvent.Message>().toList(messages) }
+        repeat(2) { model.changeCategory(listOf(row), category.id).join() }
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf(false, true), messages.map { it.unchanged })
+        collect.cancel()
     }
 
     @Test fun billLinkRollbackAndExplicitConfirmation() = check { h ->

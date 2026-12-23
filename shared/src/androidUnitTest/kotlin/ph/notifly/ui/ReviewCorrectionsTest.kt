@@ -60,9 +60,13 @@ class ReviewCorrectionsTest {
             val transactionId = h.transactions.upsert(row())
             val draftId = h.draft()
             assertEquals(transactionId, draftId)
-            model.delete(h.ledger.observeDrafts().first().single().reviewRow()).join()
+            val draft = h.ledger.observeDrafts().first().single()
+            val message = async(start = CoroutineStart.UNDISPATCHED) { model.events.first { it is UiEvent.Message } as UiEvent.Message }
+            model.delete(draft.reviewRow()).join()
             assertTrue(h.ledger.observeDrafts().first().isEmpty())
             assertNotNull(h.transactions.byId(transactionId))
+            message.await().onUndo!!()
+            assertEquals(draft, h.ledger.observeDrafts().first().single())
         } finally { model.viewModelScope.cancel(); h.close(); Dispatchers.resetMain() }
     }
 

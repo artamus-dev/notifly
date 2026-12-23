@@ -12,6 +12,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -76,6 +77,25 @@ class EditorAtomicSaveTest {
 
     private fun failingLink(real: DebtRepository) = object : DebtRepository by real {
         override suspend fun link(debtId: Long, transactionId: Long, creditedMinor: Long?): Long = throw IllegalStateException("link failed")
+    }
+
+    @Test fun savingAnEditDropsEarlierUndo() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val h = harness()
+        try {
+            h.seed()
+            val id = h.transactions.upsert(Transaction(title = "[TEST] coffee", amountMinor = 1_250, type = TransactionType.EXPENSE,
+                status = TransactionStatus.CONFIRMED, category = "Other", occurredAt = Clock.System.now(), sourceApp = null, captureId = null, accountId = 1))
+            val editor = h.editor(id)
+            val events = mutableListOf<UiEvent>()
+            val collect = launch(UnconfinedTestDispatcher(testScheduler)) { editor.events.collect { events += it } }
+            editor.edit(title = "[TEST] lunch")
+            h.run { editor.saveAndAwait() }
+            collect.cancel()
+            assertEquals("[TEST] lunch", h.transactions.byId(id)?.title)
+            // Before Navigate, because leaving the side pane stops anyone listening.
+            assertEquals(listOf(UiEvent.Changed, UiEvent.Navigate("transactions")), events)
+        } finally { h.close(); Dispatchers.resetMain() }
     }
 
     @Test fun newEditorsKeepSavedManualEntryFavoritesAndRecentValues() = runTest {

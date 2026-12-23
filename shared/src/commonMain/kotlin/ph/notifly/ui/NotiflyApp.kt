@@ -92,6 +92,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.*
@@ -263,14 +264,27 @@ fun NotiflyApp(
     val snackbar = remember { SnackbarHostState() }
     // Nothing shows before unlock; a PIN setting that has not loaded yet counts as locked.
     val holdMessages = pinState != PinState.None && !session.unlocked
-    // Each message replaces the one showing, so the "Reading image…" progress never delays its result.
-    LaunchedEffect(messages, holdMessages) { if (!holdMessages) messages.collect { snackbar.currentSnackbarData?.dismiss(); launch { snackbar.showSnackbar(it, duration = SnackbarDuration.Short) } } }
     val scope = rememberCoroutineScope()
+    val textJob = remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun showText(text: String) {
+        textJob.value?.cancel()
+        snackbar.currentSnackbarData?.dismiss()
+        textJob.value = scope.launch { snackbar.showSnackbar(text, duration = SnackbarDuration.Short) }
+    }
+    // Each message replaces the one showing, so the "Reading image…" progress never delays its result.
+    LaunchedEffect(messages, holdMessages) { if (!holdMessages) messages.collect(::showText) }
+    val undo = viewModel { UndoStack() }
+    fun undoScreen() = nav.currentBackStackEntry?.id?.let { "$demo:$it:$settingsPane" }
+    LaunchedEffect(entry?.id, demo, settingsPane) { undoScreen()?.let(undo::show) }
+    LaunchedEffect(holdMessages) { if (holdMessages) undo.clear() }
     val handle: (UiEvent) -> Unit = { event -> when (event) {
         is UiEvent.Navigate -> navigation.openFromList(event.route)
-        is UiEvent.Message -> { event.undo?.let { navigation.showUndo(it.id) }; scope.launch {
-            snackbar.showMessage(event) { transactions.upsert(it) }
-        }; Unit }
+        is UiEvent.Changed -> undo.clear()
+        is UiEvent.Message -> { event.undo?.let { navigation.showUndo(it.id) }
+            // A save can finish after the app locks; its Undo must not wait behind the lock.
+            if (event.undoable) undoScreen()?.takeUnless { holdMessages }?.let { undo.push(event, it) } else if (!event.unchanged) undo.clear()
+            if (!event.undoable || event.showText) showText(event.text)
+        }
     } }
     val celebrationFlow = remember(goals, debts, transactions, preferences) {
         combine(
@@ -312,7 +326,10 @@ fun NotiflyApp(
     if (onboarded == null || pinState == null) return
     CompositionLocalProvider(LocalCategoryChoices provides (if (demo) emptyMap() else categoryChoices),
         LocalUnverifiedMessagingPackages provides unverifiedMessagingPackages, LocalSyncAttention provides syncAttention,
-        LocalAppSnackbar provides snackbar, LocalSystemBarsDark provides { barsDarkOverride = it }) {
+        LocalAppSnackbar provides snackbar,
+        LocalUndo provides remember(undo, transactions) { UndoControl(undo) {
+            undo.viewModelScope.launch { undo.undo { transactions.upsert(it) }?.let(::showText) }
+        } }, LocalSystemBarsDark provides { barsDarkOverride = it }) {
     NotiflyTheme(loadedAppearance.palette, loadedAppearance.themeMode, { dark -> onDarkChanged(barsDarkOverride ?: dark) }) {
         SideEffect { onReady() }
         val adaptiveType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
@@ -381,8 +398,8 @@ fun NotiflyApp(
                 AppDestination("Pay schedule", snackbar, onBack = onBack, sticky = true, maxWidth = FormWidth) { PayScheduleScreen(m) }
             },
             "account-review" to { onBack ->
-                val m = viewModel(key = "settings-pane-account-review-$demo") { LedgerSettingsModel(ledger, apps, transactions, preferences) }; Events(m, handle)
-                AppDestination(stringResource(Res.string.review_assign_accounts), snackbar, onBack = onBack, maxWidth = FormWidth) { AccountReviewScreen(m) }
+                val m = viewModel(key = "settings-pane-account-review-$demo") { LedgerSettingsModel(ledger, apps, transactions, preferences, captures = captures) }; Events(m, handle)
+                AppDestination(stringResource(Res.string.review_assign_accounts), snackbar, onBack = onBack, maxWidth = FormWidth) { AccountReviewScreen(m, appLabels) }
             },
             "allow-list" to { onBack ->
                 val m = viewModel(key = "settings-pane-allow-list-$demo") { AllowListModel(apps, catalog, ledger = ledger, categoryPreferences = if (demo) null else preferences) }; Events(m, handle)
@@ -396,7 +413,7 @@ fun NotiflyApp(
                 val m = viewModel(key = "settings-pane-log-$demo") { LogModel(captures, preferences) }; Events(m, handle)
                 val logWide = route == "log" && wide
                 AppDestination("Notification log", snackbar, onBack = onBack, maxWidth = if (logWide) Dp.Infinity else FormWidth) {
-                    LogScreen(m, appLabels, isDebugBuild, twoPane = logWide, onMessage = { handle(UiEvent.Message(it)) })
+                    LogScreen(m, appLabels, isDebugBuild, twoPane = logWide, demo = demo, onMessage = { handle(UiEvent.Message(it)) })
                 }
             },
             "capture-health" to { onBack ->
@@ -625,7 +642,7 @@ fun NotiflyApp(
                         AppDestination(stringResource(Res.string.sync_review_title), snackbar, maxWidth = FormWidth,
                             onBack = { if (!nav.popBackStack()) navigation.navigate("home") }) { SyncReviewScreen(m) } } }
                 composable("bill-review") {
-                    val m = viewModel { BillsModel(bills, transactions, ledger, preferences, debts, statements = cardStatements, goals = goals) }; Events(m, handle)
+                    val m = viewModel { BillsModel(bills, transactions, ledger, preferences, debts, statements = cardStatements, goals = goals, captures = captures) }; Events(m, handle)
                     AppDestination(stringResource(Res.string.bills_review_title), snackbar, maxWidth = FormWidth,
                         onBack = { if (!nav.popBackStack()) navigation.navigate("home") }) { BillReviewScreen(m, appLabels) } }
                 composable("bills") { val m = viewModel { BillsModel(bills, transactions, ledger, preferences, debts, statements = cardStatements, goals = goals) }; Events(m, handle)
@@ -679,7 +696,7 @@ fun NotiflyApp(
                     // One composition and provider key across widths preserve scroll, selection and search.
                     val listHolder = rememberSaveableStateHolder()
                     val paneEditor: @Composable (Long) -> Unit = { id -> key(id) {
-                        val em = viewModel(viewModelStoreOwner = editors.owner("pane-$id")) { EditorModel(transactions, id, captures, ledger = ledger, apps = apps, debts = debts, planner = planner, savedState = editors.saved, savedKey = "pane-$id", categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules) }
+                        val em = viewModel(viewModelStoreOwner = editors.owner("pane-$id")) { EditorModel(transactions, id, captures, ledger = ledger, apps = apps, bills = bills, debts = debts, planner = planner, savedState = editors.saved, savedKey = "pane-$id", categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules) }
                         Events(em) { if (it is UiEvent.Navigate) navigation.open(it.route) else handle(it) }
                         val form = em.state.collectAsState().value
                         SideEffect { if (form.loaded) navigation.paneDirty.value = form.dirty }
@@ -760,7 +777,7 @@ fun NotiflyApp(
                 )) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
                     val editing = it.arguments?.read { getBoolean("editing") } ?: false
-                    val m = viewModel { EditorModel(transactions, id, captures, ledger = ledger, apps = apps, debts = debts, planner = planner, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules, startInEditMode = editing) }; Events(m, handle)
+                    val m = viewModel { EditorModel(transactions, id, captures, ledger = ledger, apps = apps, bills = bills, debts = debts, planner = planner, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules, startInEditMode = editing) }; Events(m, handle)
                     EditorDestination(if (id == 0L) "Add transaction" else "Edit transaction", snackbar, m, appLabels) { if (!nav.popBackStack()) navigation.navigate("home") }
                 }
                 composable("import") {
@@ -1083,7 +1100,7 @@ internal fun ThreePaneScaffoldPaneScope.TouchSafePane(content: @Composable () ->
 /**
  * Wraps centered, width-limited content with a top bar and destination actions.
  * [flexible] enables a collapsing bar without a back arrow; [subtitle] is used only in that mode.
- * Otherwise, [onBack] supplies the top-bar back action. [sticky] suppresses this wrapper's snackbar host.
+ * Otherwise, [onBack] supplies the top-bar back action. [sticky] suppresses this wrapper's snackbar host and Undo.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1105,8 +1122,13 @@ private fun AppDestination(
         Scaffold(
             modifier = if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier,
             topBar = {
-                val barActions: @Composable RowScope.() -> Unit = { actions(); actionSlot.action?.invoke(this) }
-                if (scrollBehavior != null) MediumFlexibleTopAppBar(title = { Text(title) },
+                val barActions: @Composable RowScope.() -> Unit = {
+                    if (!sticky && snackbar != null) UndoAction()
+                    actions(); actionSlot.action?.invoke(this)
+                }
+                val selectionBar = actionSlot.selectionBar
+                if (selectionBar != null) selectionBar()
+                else if (scrollBehavior != null) MediumFlexibleTopAppBar(title = { Text(title) },
                     subtitle = subtitle?.let { { Text(it) } }, actions = barActions, scrollBehavior = scrollBehavior)
                 else TopAppBar(title = { Text(title) }, navigationIcon = {
                     if (onBack != null) IconTooltip("Back") { IconButton(onClick = onBack) {
@@ -1186,34 +1208,6 @@ internal fun ImportDestination(model: TransactionImportModel, snackbar: Snackbar
 private fun Events(model: ScreenModel, handle: (UiEvent) -> Unit) {
     val current by rememberUpdatedState(handle)
     LaunchedEffect(model) { model.events.collect { current(it) } }
-}
-
-internal suspend fun SnackbarHostState.showMessage(event: UiEvent.Message,
-    restoreTransaction: suspend (ph.notifly.domain.model.Transaction) -> Unit) {
-    val undoable = event.undo != null || event.onUndo != null
-    val retryable = event.retryUndo && event.undo == null && event.onUndo != null
-    var text = event.text
-    var action = if (undoable) "Undo" else null
-    while (showSnackbar(text, actionLabel = action,
-            duration = if (undoable) SnackbarDuration.Long else SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
-        try {
-            event.undo?.let { restoreTransaction(it) }
-            event.onUndo?.invoke()
-            return
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (e: IllegalArgumentException) {
-            showSnackbar(if (retryable) e.message ?: "Couldn't restore the transaction. Try again."
-                else "Couldn't restore the transaction. Try again.", duration = SnackbarDuration.Short)
-            return
-        } catch (_: Exception) {
-            if (!retryable) {
-                showSnackbar("Couldn't restore the transaction. Try again.", duration = SnackbarDuration.Short)
-                return
-            }
-            text = "Couldn't restore transactions. Try again."
-            action = "Retry"
-        }
-    }
 }
 
 @Composable

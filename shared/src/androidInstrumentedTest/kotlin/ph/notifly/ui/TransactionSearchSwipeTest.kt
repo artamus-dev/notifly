@@ -19,7 +19,7 @@ import kotlin.time.Clock
 class TransactionSearchSwipeTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun accessibleDeleteRequiresConfirmationAndCanBeCancelled() {
+    @Test fun accessibleDeleteNeedsNoDialog() {
         val source = DemoTransactions(listOf(Transaction(
             id = 1, title = "[TEST] Accessible delete", amountMinor = 10000, type = TransactionType.EXPENSE,
             status = TransactionStatus.NEEDS_REVIEW, category = "Other",
@@ -34,14 +34,6 @@ class TransactionSearchSwipeTest {
         compose.runOnIdle {
             check(delete.action())
         }
-        compose.onNodeWithText("Delete transaction?").assertIsDisplayed()
-        assertEquals(transaction, runBlocking { source.byId(transaction.id) })
-        compose.onNodeWithText("Cancel").performClick()
-        row.assertExists()
-        compose.runOnIdle {
-            check(delete.action())
-        }
-        compose.onNodeWithText("Delete", substring = false).performClick()
         compose.waitUntil { runBlocking { source.byId(transaction.id) == null } }
     }
 
@@ -106,9 +98,7 @@ class TransactionSearchSwipeTest {
         }
         row.assert(hasContentDescription("Confirmed", substring = true))
         row.performTouchInput { swipeLeft() }
-        compose.onNodeWithText("Delete transaction?").assertExists()
-        compose.onNodeWithText("Cancel").performClick()
-        row.assertExists()
+        compose.waitUntil(5_000) { runBlocking { source.byId(1) == null } }
         assertEquals("Search swipe", model.state.value.query)
     }
 }

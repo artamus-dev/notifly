@@ -8,8 +8,6 @@ import ph.notifly.data.repository.CaptureRepositoryImpl
 import ph.notifly.data.repository.TransactionRepositoryImpl
 import ph.notifly.domain.repository.CaptureRepository
 import ph.notifly.domain.repository.TransactionRepository
-import ph.notifly.domain.model.RawCapture
-import kotlin.time.Duration.Companion.hours
 
 val sharedModule: Module = module {
     single<ph.notifly.domain.repository.ReconciliationRepository> { ph.notifly.data.repository.ReconciliationRepositoryImpl(get<AppDatabase>().reconciliationDao()) }
@@ -21,8 +19,7 @@ val sharedModule: Module = module {
     single { ph.notifly.data.local.SyncLedger(get(), get()) }
     single<ph.notifly.domain.repository.SyncReviewRepository> { get<ph.notifly.data.local.SyncLedger>() }
     single<CaptureRepository> {
-        val hours = RawCapture.RETENTION_HOURS
-        CaptureRepositoryImpl(get<AppDatabase>().rawCaptureDao(), preferences = get(), retention = hours.hours, database = get())
+        CaptureRepositoryImpl(get<AppDatabase>().rawCaptureDao(), preferences = get(), database = get())
     }
     single<ph.notifly.domain.repository.MerchantRuleRepository> {
         ph.notifly.data.repository.MerchantRuleRepositoryImpl(get<AppDatabase>().transactionDao(), get())

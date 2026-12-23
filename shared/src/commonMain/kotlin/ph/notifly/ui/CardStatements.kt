@@ -59,7 +59,6 @@ internal fun CardStatementSection(
 ) {
     val id = account.account.id
     var dialog by rememberSaveable(id) { mutableStateOf(NO_DIALOG) }
-    var deleting by rememberSaveable(id) { mutableStateOf(NO_DIALOG) }
     // Each opening gets its own token, so reopening the same form after Cancel is a new session.
     var session by rememberSaveable(id) { mutableStateOf(0) }
     fun open(target: Long) { session++; dialog = target }
@@ -82,20 +81,11 @@ internal fun CardStatementSection(
     }
     val editing = statuses.firstOrNull { it.statement.id == dialog }?.statement
     if ((dialog == ADD_DIALOG && canAdd) || editing != null) CardStatementDialog(account.account, editing, statuses, today, hidden, estimateOn,
-        dismiss = { dialog = NO_DIALOG }, delete = { deleting = dialog; dialog = NO_DIALOG }) { statement, done ->
+        dismiss = { dialog = NO_DIALOG }, delete = { statuses.firstOrNull { it.statement.id == dialog }?.let { delete(it.statement) }; dialog = NO_DIALOG }) { statement, done ->
             val opened = session
             // A save that finishes after Cancel must not close a dialog opened since.
             save(statement) { saved -> done(saved); if (saved && session == opened) dialog = NO_DIALOG }
         }
-    val deletingStatement = statuses.firstOrNull { it.statement.id == deleting }?.statement
-    if (deletingStatement != null) AlertDialog(
-        onDismissRequest = { deleting = NO_DIALOG },
-        title = { Text("Delete this statement?") },
-        text = { Text("Its payments stay recorded. Only the statement's figures are removed.") },
-        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            onClick = { delete(deletingStatement); deleting = NO_DIALOG }) { Text("Delete") } },
-        dismissButton = { TextButton(onClick = { deleting = NO_DIALOG }) { Text("Cancel") } },
-    )
 }
 
 @Composable
@@ -230,12 +220,15 @@ private fun CardStatementDialog(
     // A draft can be reviewed days later, so its cycle is the one on the day the notice came, not today's.
     val initialClosing = existing?.closingOn ?: draft?.closingOn
         ?: account.statementDate?.let { suggestedClosingOn(it, draft?.noticedOn ?: today) } ?: today.takeIf { draft == null }
+    val initialDue = existing?.dueOn ?: draft?.dueOn ?: initialClosing?.let { suggestedDueOn(it, account.dueDate) }
+    val initialBalance = (existing?.closingBalanceMinor ?: draft?.closingBalanceMinor)?.let { amountText(it) }.orEmpty()
+    val initialMinimum = (existing?.minimumDueMinor ?: draft?.minimumDueMinor)?.let { amountText(it) }.orEmpty()
     var closingDays by rememberSaveable { mutableStateOf(initialClosing?.toEpochDays()) }
-    var dueDays by rememberSaveable { mutableStateOf((existing?.dueOn ?: draft?.dueOn ?: initialClosing?.let { suggestedDueOn(it, account.dueDate) })?.toEpochDays()) }
+    var dueDays by rememberSaveable { mutableStateOf(initialDue?.toEpochDays()) }
     var closingChosen by rememberSaveable { mutableStateOf(false) }
     var dueChosen by rememberSaveable { mutableStateOf(draft?.dueOn != null) }
-    var balanceText by rememberSaveable { mutableStateOf((existing?.closingBalanceMinor ?: draft?.closingBalanceMinor)?.let { amountText(it) }.orEmpty()) }
-    var minimumText by rememberSaveable { mutableStateOf((existing?.minimumDueMinor ?: draft?.minimumDueMinor)?.let { amountText(it) }.orEmpty()) }
+    var balanceText by rememberSaveable { mutableStateOf(initialBalance) }
+    var minimumText by rememberSaveable { mutableStateOf(initialMinimum) }
     var closingError by remember { mutableStateOf<String?>(null) }
     var balanceError by remember { mutableStateOf<String?>(null) }
     var minimumError by remember { mutableStateOf<String?>(null) }
@@ -245,6 +238,9 @@ private fun CardStatementDialog(
     val minimumFocus = remember { FocusRequester() }
     val closing = closingDays?.let(LocalDate::fromEpochDays)
     val due = dueDays?.let(LocalDate::fromEpochDays)
+    val dirty = closing != initialClosing || due != initialDue || balanceText != initialBalance || minimumText != initialMinimum
+    var deleting by rememberSaveable { mutableStateOf(false) }
+    val requestDelete = { if (dirty) deleting = true else delete() }
     val estimate = remember(closing, estimateOn) { closing?.let(estimateOn)?.takeIf { it >= 0 } }
     AlertDialog(
         onDismissRequest = dismiss,
@@ -304,12 +300,14 @@ private fun CardStatementDialog(
         }) { Text(if (draft != null) "Confirm" else "Save") } },
         dismissButton = {
             Row {
-                if (existing != null) TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = delete) { Text("Delete") }
-                if (draft != null) TextButton(enabled = !saving, onClick = delete) { Text("Dismiss draft") }
+                if (existing != null) TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = requestDelete) { Text("Delete") }
+                if (draft != null) TextButton(enabled = !saving, onClick = requestDelete) { Text("Dismiss draft") }
                 TextButton(onClick = dismiss) { Text("Cancel") }
             }
         },
     )
+    if (deleting) DeleteUnsavedDialog(if (draft != null) "Dismiss draft?" else "Delete statement?",
+        onDelete = { deleting = false; delete() }, onDismiss = { deleting = false }, confirm = if (draft != null) "Dismiss" else "Delete")
     if (picking != 0) {
         val state = rememberDatePickerState(initialSelectedDateMillis = (if (picking == 1) closing ?: today else due ?: closing ?: today).atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds())
         DatePickerDialog(onDismissRequest = { picking = 0 },

@@ -375,7 +375,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
     Scaffold(
         topBar = {
             Column {
-                TopAppBar(title = { Wordmark(if (demo) "DEMO" else null) }, actions = { SettingsAction() })
+                TopAppBar(title = { Wordmark(if (demo) "DEMO" else null) }, actions = { UndoAction(); SettingsAction() })
                 ReadErrorBanner(read.failed && read.loaded, model::retryRead, Modifier.padding(horizontal = Space.lg))
             }
         },
@@ -875,7 +875,6 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
     var confirmReviewBatch by rememberSaveable { mutableStateOf(false) }
     var selectedIds by rememberSaveable(stateSaver = IdSetSaver) { mutableStateOf<Set<Long>>(emptySet()) }
     var confirmBulkDelete by rememberSaveable { mutableStateOf(false) }
-    var deleteTarget by remember { mutableStateOf<Transaction?>(null) }
     val selectionMode = selectedIds.isNotEmpty()
     val selectedRows = s.rows.filter { it.id > 0 && it.id in selectedIds }
     val selectableRows = s.rows.filter { it.id > 0 }
@@ -905,7 +904,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
     val searchInput = @Composable {
         SearchBarDefaults.InputField(searchField, searchBar,
             onSearch = { model.rememberSearch(searchField.text.toString()); scope.launch { searchBar.animateToCollapsed() } },
-            placeholder = { Text(if (demo) "Search demo transactions" else "Search transactions") },
+            placeholder = { Text(if (demo) "Search demo transactions" else "Search transactions", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             leadingIcon = {
                 if (searchBar.currentValue == SearchBarValue.Expanded) IconTooltip("Close search") {
                     IconButton(onClick = { scope.launch { searchBar.animateToCollapsed() } }) {
@@ -961,7 +960,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                     } }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-            ) else AppBarWithSearch(searchBar, searchInput, actions = { SettingsAction() })
+            ) else AppBarWithSearch(searchBar, searchInput, actions = { UndoAction(); SettingsAction() })
         }
             val locked = LocalAppLocked.current
             LaunchedEffect(locked) { if (locked) searchBar.animateToCollapsed() }
@@ -1059,7 +1058,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                             onToggleSelection = toggle,
                             onLongClick = if (t.id > 0) { { guarded { selectedIds = selectedIds + t.id } } } else null,
                             trailingAction = if (t.id < 0) {{ IconTooltip("Discard draft") {
-                                IconButton(enabled = !batchBusy, onClick = { guarded { deleteTarget = t } }) {
+                                IconButton(enabled = !batchBusy, onClick = { guarded { model.delete(t) } }) {
                                     Icon(painterResource(Res.drawable.symbol_delete), "Discard ${t.title}", tint = MaterialTheme.colorScheme.error)
                                 }
                             } }} else null,
@@ -1085,7 +1084,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                                     dismissState.reset()
                                     when (direction) {
                                         SwipeToDismissBoxValue.StartToEnd -> guarded { model.confirm(t) }
-                                        SwipeToDismissBoxValue.EndToStart -> guarded { deleteTarget = t }
+                                        SwipeToDismissBoxValue.EndToStart -> guarded { model.delete(t) }
                                         SwipeToDismissBoxValue.Settled -> Unit
                                     }
                                 }
@@ -1096,7 +1095,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                                         add(CustomAccessibilityAction("Review duplicate group") { open(); true })
                                     else if (t.status == TransactionStatus.NEEDS_REVIEW)
                                         add(CustomAccessibilityAction("Confirm transaction") { guarded { model.confirm(t) }; true })
-                                    add(CustomAccessibilityAction("Delete transaction") { guarded { deleteTarget = t }; true })
+                                    add(CustomAccessibilityAction("Delete transaction") { guarded { model.delete(t) }; true })
                                 }
                             },
                             backgroundContent = { SwipeActionBackground(dismissState) },
@@ -1210,17 +1209,10 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
             }) { Text(if (batchBusy) "Applying…" else "Apply category") } },
             dismissButton = { TextButton(enabled = !batchBusy, onClick = { categoryDialog = false }) { Text("Cancel") } })
     }
-    deleteTarget?.let { target -> AlertDialog(
-        onDismissRequest = { deleteTarget = null },
-        title = { Text(if (target.id < 0) "Discard draft?" else "Delete transaction?") },
-        text = { Text(if (target.id < 0) "This action cannot be undone." else "You can undo this immediately after deleting.") },
-        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { deleteTarget = null; model.delete(target) }) { Text("Delete") } },
-        dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Cancel") } },
-    ) }
     if (confirmBulkDelete) AlertDialog(
         onDismissRequest = { confirmBulkDelete = false },
         title = { Text("Delete ${transactionCount(selectedRows.size)}?") },
-        text = { Text("This action cannot be undone.") },
+        text = { Text("You can undo this until you leave the screen.") },
         confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), enabled = !batchBusy, onClick = {
             model.deleteAll(selectedRows) { selectedIds = emptySet() }
             confirmBulkDelete = false
@@ -1590,7 +1582,7 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                 Text(if (s.type == TransactionType.TRANSFER) "Edit transfer" else "Edit transaction")
             }
         }) { contentModifier -> TransactionDetails(s, model, appLabels, contentModifier, { s.original?.let { model.navigate("duplicate/${it.id}") } },
-            split = model::openSplit, reviewDuplicates = { model.reviewDuplicates(true) }) { delete = true } }
+            split = model::openSplit, reviewDuplicates = { model.reviewDuplicates(true) }) { if (s.dirty) delete = true else model.delete() } }
     } else StickyActionScaffold(actions = {
             // Confirming is the one moment money starts to count, so it takes the confirmed tick's color.
             Button(onClick = model::save, enabled = saveEnabled, modifier = WideButton,
@@ -1785,7 +1777,7 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
             TextButton(enabled = s.ready && !s.saving && !s.dirty, onClick = model::openSplit) { Text(if (s.splitSize > 1) "Edit split" else "Split transaction") }
         }
         if (s.original != null) item {
-            TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { delete = true }) {
+            TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { if (s.dirty) delete = true else model.delete() }) {
                 Text("Delete transaction")
             }
         }
@@ -1823,10 +1815,7 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
     }
     if (s.splitRows.isNotEmpty()) SplitEditorSheet(s.splitRows, s.categories, s.saving, s.splitError,
         onSave = model::allocatePurchase, onDismiss = model::closeSplit)
-    if (delete) AlertDialog(onDismissRequest = { delete = false }, title = { Text("Delete transaction?") },
-        text = { Text("You can undo this immediately after deleting.") },
-        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { delete = false; model.delete() }) { Text("Delete") } },
-        dismissButton = { TextButton(onClick = { delete = false }) { Text("Cancel") } })
+    if (delete) DeleteUnsavedDialog("Delete transaction?", onDelete = { delete = false; model.delete() }, onDismiss = { delete = false })
 }
 
 @Composable

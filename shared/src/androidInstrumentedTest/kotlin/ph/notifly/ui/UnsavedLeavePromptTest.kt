@@ -119,6 +119,24 @@ class UnsavedLeavePromptTest {
         assertNoPrompt()
     }
 
+    @Test fun savingInThePaneDropsUndoForAnEarlierAction() {
+        launch()
+        tab("Transactions")
+        waitForText("Select a transaction")
+        openRow(SECOND)
+        waitForText("Delete transaction")
+        compose.onNodeWithText("Delete transaction").performScrollTo().performClick()
+        waitForText("Undo")
+        editRow(FIRST)
+        // Opening a row changes nothing, so the delete can still be undone.
+        compose.onAllNodesWithText("Undo").onFirst().assertIsDisplayed()
+        compose.onNode(titleField).performTextReplacement(EDITED)
+        clickWhenEnabled("Save transaction")
+        waitForText("Select a transaction")
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Undo").fetchSemanticsNodes().isEmpty() }
+        assertEquals(EDITED, storedTitle(1))
+    }
+
     @Test fun tabTapOverDirtyBillPaneAsksFirst() {
         launch()
         tab("Bills")

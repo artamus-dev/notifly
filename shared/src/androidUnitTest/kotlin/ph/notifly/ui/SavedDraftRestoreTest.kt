@@ -39,6 +39,38 @@ class SavedDraftRestoreTest {
         } finally { parcel.recycle() }
     }
 
+    @Test fun missionAndNoteFormsKnowTheirUnsavedEditsBeforeAndAfterProcessDeath() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val planner = DemoPlanner()
+        val todo = planner.observeTodos().first().first()
+        val note = planner.observeNotes().first().first()
+        val handle = SavedStateHandle()
+        val mission = TodoEditorModel(planner, DemoLedger(DemoTransactions()), todo.id, savedState = handle)
+        val editor = NoteEditorModel(planner, note.id, handle)
+        val models = mutableListOf<ScreenModel>(mission, editor)
+        try {
+            runCurrent()
+            assertFalse(mission.state.value.dirty)
+            assertFalse(editor.state.value.dirty)
+            mission.edit { copy(title = "[TEST] mission") }
+            editor.edit { copy(body = "[TEST] note") }
+            runCurrent()
+            assertTrue(mission.state.value.dirty)
+            assertTrue(editor.state.value.dirty)
+
+            val saved = handle.afterProcessDeath()
+            val restoredMission = TodoEditorModel(planner, DemoLedger(DemoTransactions()), todo.id, savedState = saved).also { models += it }
+            val restoredNote = NoteEditorModel(planner, note.id, saved).also { models += it }
+            runCurrent()
+            assertTrue(restoredMission.state.value.dirty)
+            assertTrue(restoredNote.state.value.dirty)
+            restoredMission.edit { copy(title = todo.title) }
+            restoredNote.edit { copy(body = note.body) }
+            assertFalse(restoredMission.state.value.dirty)
+            assertFalse(restoredNote.state.value.dirty)
+        } finally { models.forEach { it.viewModelScope.cancel() }; runCurrent(); Dispatchers.resetMain() }
+    }
+
     @Test fun anUnsavedTransactionFormComesBackAfterProcessDeathWithTheSameDirtyBaseline() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val transactions = DemoTransactions()

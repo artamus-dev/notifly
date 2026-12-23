@@ -599,17 +599,10 @@ class LedgerControlsTest {
         screenshot("assign-accounts-dark-large.png")
         compose.runOnIdle { route = null }
         compose.onNodeWithContentDescription("Discard $title").assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performScrollTo().performClick()
-        compose.onNodeWithText("Discard draft?").assertIsDisplayed()
-        compose.onNode(hasText(title) and hasAnyAncestor(isDialog())).assertIsDisplayed()
-        compose.onNodeWithText("Cancel").performClick()
-        compose.runOnIdle { Assert.assertNull(route) }
-        Assert.assertEquals(2, drafts.value.size)
-        compose.onNodeWithContentDescription("Discard $title").performClick()
-        compose.onNodeWithText("Discard").performClick()
         compose.waitUntil { drafts.value.size == 1 }
         Assert.assertEquals(2L, drafts.value.single().id)
+        compose.runOnIdle { Assert.assertNull(route) }
         compose.onNodeWithContentDescription("Discard [TEST] Keep this draft").performScrollTo().performClick()
-        compose.onNodeWithText("Discard").performClick()
         compose.onNodeWithText("No drafts need account assignment.").assertIsDisplayed()
         Assert.assertEquals(2, runBlocking { transactions.observeAll().first().size })
     }

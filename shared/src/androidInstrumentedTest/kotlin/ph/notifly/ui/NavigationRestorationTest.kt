@@ -14,6 +14,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.*
 import org.junit.runner.RunWith
 import org.koin.compose.KoinApplication
+import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.repository.*
@@ -21,6 +22,8 @@ import ph.notifly.domain.repository.*
 @RunWith(AndroidJUnit4::class)
 class NavigationRestorationTest {
     @get:Rule val compose = createAndroidComposeRule<FoldableTestActivity>()
+    /** A test that recreates its activity can leave its Koin, and so its preferences, running. */
+    @Before fun stopLeftoverKoin() = stopKoin()
     @After fun clearContent() { FoldableTestActivity.content = {} }
 
     @Test fun backStackSurvivesBackToBackRecreationWhilePreferencesLoad() {

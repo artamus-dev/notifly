@@ -353,7 +353,6 @@ fun TodoEditorScreen(model: TodoEditorModel) {
 @Composable
 private fun TodoEditorContent(model: TodoEditorModel) {
     val s by model.state.collectAsState()
-    var confirmDelete by rememberSaveable { mutableStateOf(false) }
     val titleFocus = remember { FocusRequester() }
     val countFocus = remember { FocusRequester() }
     val minEachFocus = remember { FocusRequester() }
@@ -367,6 +366,8 @@ private fun TodoEditorContent(model: TodoEditorModel) {
         }
     }
     if (!s.loaded) return
+    var deleting by remember { mutableStateOf(false) }
+    if (deleting) DeleteUnsavedDialog("Delete mission?", onDelete = { deleting = false; model.delete() }, onDismiss = { deleting = false })
     StickyActionScaffold(actions = {
         Button(onClick = model::save, enabled = !s.saving, modifier = WideButton) { Text("Save mission") }
     }, topBarAction = { TextButton(onClick = model::save, enabled = !s.saving) { Text("Save mission") } }) { contentModifier ->
@@ -421,15 +422,10 @@ private fun TodoEditorContent(model: TodoEditorModel) {
                 }, if (s.repeats) "Starts fresh each ${periodNoun(s.period)}." else "Only for this ${periodNoun(s.period)}; it ends after.",
                     checked = s.repeats, onCheckedChange = { v -> model.edit { copy(repeats = v) } })
             }
-            if (s.existing != null) TextButton(onClick = { confirmDelete = true }, modifier = Modifier.heightIn(min = 48.dp),
+            if (s.existing != null) TextButton(onClick = { if (s.dirty) deleting = true else model.delete() }, modifier = Modifier.heightIn(min = 48.dp),
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete mission") }
         }
     }
-    if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text("Delete this mission?") },
-        text = { Text("It's removed from every list. Your transactions stay as they are.") },
-        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            onClick = { confirmDelete = false; model.delete() }) { Text("Delete") } },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } })
 }
 
 private fun periodNoun(period: TodoPeriod) = when (period) {
@@ -454,10 +450,11 @@ fun NoteEditorScreen(model: NoteEditorModel) {
 @Composable
 private fun NoteEditorContent(model: NoteEditorModel) {
     val s by model.state.collectAsState()
-    var confirmDelete by rememberSaveable { mutableStateOf(false) }
     val titleFocus = remember { FocusRequester() }
     LaunchedEffect(s.error) { if (s.error != null) titleFocus.requestFocus() }
     if (!s.loaded) return
+    var deleting by remember { mutableStateOf(false) }
+    if (deleting) DeleteUnsavedDialog("Delete note?", onDelete = { deleting = false; model.delete() }, onDismiss = { deleting = false })
     StickyActionScaffold(actions = {
         Button(onClick = model::save, enabled = !s.saving, modifier = WideButton) { Text("Save note") }
     }, topBarAction = { TextButton(onClick = model::save, enabled = !s.saving) { Text("Save note") } }) { contentModifier ->
@@ -475,14 +472,10 @@ private fun NoteEditorContent(model: NoteEditorModel) {
                 SettingsRow("Pin to the top", "Pinned notes come first on Home and in Notes.", checked = s.pinned,
                     onCheckedChange = { v -> model.edit { copy(pinned = v) } })
             }
-            if (s.existing != null) TextButton(onClick = { confirmDelete = true }, modifier = Modifier.heightIn(min = 48.dp),
+            if (s.existing != null) TextButton(onClick = { if (s.dirty) deleting = true else model.delete() }, modifier = Modifier.heightIn(min = 48.dp),
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete note") }
         }
     }
-    if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text("Delete this note?") },
-        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            onClick = { confirmDelete = false; model.delete() }) { Text("Delete") } },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } })
 }
 
 /** One card in the Home carousel. [key] keeps the selected card across recomposition and new data. */

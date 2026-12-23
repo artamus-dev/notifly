@@ -142,7 +142,7 @@ fun BillsScreen(model: BillsModel, appLabels: Map<String, String> = emptyMap(), 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = { MediumFlexibleTopAppBar(title = { Text("Bills") }, subtitle = if (demo) { { Text("Demo") } } else null,
-            actions = { SettingsAction() }, scrollBehavior = scrollBehavior) },
+            actions = { UndoAction(); SettingsAction() }, scrollBehavior = scrollBehavior) },
         snackbarHost = { if (snackbar != null) AppSnackbarHost(snackbar) },
         floatingActionButton = {
             AddTransactionFab("Add bill", expanded = tab == 1 || !listState.canScrollBackward) {
@@ -339,16 +339,15 @@ private fun BillRow(name: String, amountMinor: Long, due: LocalDate, today: Loca
 private fun DetectedRow(bill: Bill, appLabels: Map<String, String>, hidden: Boolean, model: BillsModel) {
     val source = bill.sourceApp?.let { appLabels[it] ?: it } ?: "Notifly"
     val unverifiedSource = bill.sourceApp?.let { it in LocalUnverifiedMessagingPackages.current } == true
-    var confirmDismiss by remember { mutableStateOf(false) }
     val state = rememberSwipeToDismissBoxState(confirmValueChange = { value ->
         when (value) {
             SwipeToDismissBoxValue.StartToEnd -> { model.confirm(bill); true }
-            SwipeToDismissBoxValue.EndToStart -> { confirmDismiss = true; false }
+            SwipeToDismissBoxValue.EndToStart -> { model.dismiss(bill); true }
             SwipeToDismissBoxValue.Settled -> false
         }
     }, positionalThreshold = { it * SWIPE_THRESHOLD })
     // Undo restores the same id, and the list restores swipe state by key, so it would return dismissed.
-    LaunchedEffect(bill, confirmDismiss) { if (state.currentValue != SwipeToDismissBoxValue.Settled || confirmDismiss) state.reset() }
+    LaunchedEffect(bill) { if (state.currentValue != SwipeToDismissBoxValue.Settled) state.reset() }
     SwipeToDismissBox(
         state = state,
         modifier = Modifier.semantics {
@@ -379,13 +378,6 @@ private fun DetectedRow(bill: Bill, appLabels: Map<String, String>, hidden: Bool
             content = { Text(bill.name, style = MaterialTheme.typography.titleMedium) },
         )
     }
-    if (confirmDismiss) AlertDialog(
-        onDismissRequest = { confirmDismiss = false },
-        title = { Text("Dismiss ${bill.name} bill?") },
-        text = { Text("You can undo this immediately after dismissing.") },
-        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { confirmDismiss = false; model.dismiss(bill) }) { Text("Dismiss") } },
-        dismissButton = { TextButton(onClick = { confirmDismiss = false }) { Text("Cancel") } },
-    )
 }
 
 /** A repeating charge found in confirmed expenses. Nothing is scheduled until Approve; dates and amount spread are shown as found. */
@@ -659,6 +651,7 @@ private fun BillEditorScreenContent(model: BillEditorModel, appLabels: Map<Strin
     val s by model.state.collectAsState()
     var showDate by rememberSaveable { mutableStateOf(false) }
     var delete by rememberSaveable { mutableStateOf(false) }
+    var dismissing by remember { mutableStateOf(false) }
     var replace by rememberSaveable { mutableStateOf(false) }
     val debts by model.replaceableDebts.collectAsState()
     val reviewing = s.reviewing
@@ -743,7 +736,7 @@ private fun BillEditorScreenContent(model: BillEditorModel, appLabels: Map<Strin
                 ChoiceField("Pay from account", s.accounts.find { it.id == s.accountId }?.name ?: "Any account", listOf<Account?>(null) + s.accounts.sortedByDescending { it.pinned },
                     label = { it?.name ?: "Any account" }) { model.edit(accountId = it?.id) }
             }
-            if (reviewing) item { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = model::dismiss) { Text("Dismiss") } }
+            if (reviewing) item { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { if (s.dirty) dismissing = true else model.dismiss() }) { Text("Dismiss") } }
             else if (s.original != null) {
                 if (s.original?.replacedByDebtId == null && debts.isNotEmpty()) item { TextButton(onClick = { replace = true }) { Text("Replace with debt") } }
                 item { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { delete = true }) { Text("Delete bill") } }
@@ -751,6 +744,7 @@ private fun BillEditorScreenContent(model: BillEditorModel, appLabels: Map<Strin
         }
     }
     val original = s.original
+    if (dismissing) DeleteUnsavedDialog("Dismiss bill?", onDelete = { dismissing = false; model.dismiss() }, onDismiss = { dismissing = false }, confirm = "Dismiss")
     if (replace && original != null) ReplaceWithDebtSheet(model, original, debts, onDismiss = { replace = false })
     if (showDate) {
         val pickerState = rememberDatePickerState(initialSelectedDateMillis = s.due.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds())

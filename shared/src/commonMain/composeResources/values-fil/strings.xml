@@ -196,7 +196,15 @@
     <string name="review_select_for_review">Piliin para i-review</string>
     <string name="review_assign_account">Mag-assign ng account</string>
     <string name="review_choose_active_account">Pumili ng aktibong account</string>
-    <string name="review_cannot_undo">Hindi na ito maibabalik.</string>
+    <string name="undo">I-undo</string>
+    <string name="undo_count">I-undo (%1$d)</string>
+    <string name="review_can_undo">Puwede mo itong i-undo hangga't hindi ka umaalis sa screen.</string>
+    <string name="undo_gone">Hindi ito na-undo. Baka nagbago na ito.</string>
+    <string name="undo_retry">Hindi ito na-undo. Subukan ulit.</string>
+    <string name="bill_confirmed">Na-confirm ang bill na %1$s</string>
+    <string name="bill_dismissed">Binura ang bill na %1$s</string>
+    <string name="statement_draft_dismissed">Itinapon ang draft ng statement</string>
+    <string name="review_dated">May petsang %1$s</string>
     <string name="review_ending">Nagtatapos sa %1$s</string>
     <string name="review_drafts_intro">Pindutin nang matagal para pumili ng drafts. Kinukumpirma ng pag-assign ang income/expense drafts gamit ang Other category. Kailangang i-review nang isa-isa ang transfers at duplicates.</string>
     <string name="review_drafts_empty">Walang draft na kailangang i-assign sa account.</string>
@@ -205,14 +213,15 @@
     <string name="review_assign_selected_drafts">I-assign ang napiling drafts</string>
     <string name="review_delete_selected_drafts">Burahin ang napiling drafts</string>
     <string name="review_assign_and_confirm">I-assign at i-confirm</string>
-    <string name="review_discard_draft_title">Itapon ang draft?</string>
-    <string name="review_discard">Itapon</string>
     <string name="bills_review_intro">Pindutin nang matagal para pumili ng nakitang bills. Mananatili sa review ang mga ito kapag nag-assign ng account; hindi nagtatala ng bayad ang pag-confirm ng bill.</string>
     <string name="statement_draft_title">Statement ng %1$s</string>
     <string name="statement_draft_from">Mula sa %1$s</string>
     <string name="statement_draft_due">Due sa %1$s</string>
     <string name="statement_draft_no_total">Walang nakasaad na total</string>
     <string name="bills_review_empty">Walang bill na kailangang i-review.</string>
+    <string name="review_today">Ngayon</string>
+    <string name="review_yesterday">Kahapon</string>
+    <string name="review_log_expired">Mabubura ang original na text sa susunod na cleanup</string>
     <string name="bills_confirm_selected">I-confirm ang napiling bills</string>
     <string name="bills_assign_account">Mag-assign ng account sa bills</string>
     <string name="bills_delete_selected">Burahin ang napiling bills</string>
@@ -294,6 +303,34 @@
     <plurals name="setup_debts">
         <item quantity="one">%1$d utang</item>
         <item quantity="other">%1$d utang</item>
+    </plurals>
+    <plurals name="review_count">
+        <item quantity="one">%1$d ang ire-review</item>
+        <item quantity="other">%1$d ang ire-review</item>
+    </plurals>
+    <plurals name="review_log_expiring">
+        <item quantity="one">Mabubura ang original na text sa loob ng %1$d araw</item>
+        <item quantity="other">Mabubura ang original na text sa loob ng %1$d araw</item>
+    </plurals>
+    <plurals name="review_drafts_discarded">
+        <item quantity="one">%1$d draft ang itinapon</item>
+        <item quantity="other">%1$d draft ang itinapon</item>
+    </plurals>
+    <plurals name="review_drafts_assigned">
+        <item quantity="one">%1$d draft ang na-assign at na-confirm</item>
+        <item quantity="other">%1$d draft ang na-assign at na-confirm</item>
+    </plurals>
+    <plurals name="bills_dismissed">
+        <item quantity="one">%1$d bill ang binura</item>
+        <item quantity="other">%1$d bill ang binura</item>
+    </plurals>
+    <plurals name="bills_confirmed">
+        <item quantity="one">%1$d bill ang na-confirm</item>
+        <item quantity="other">%1$d bill ang na-confirm</item>
+    </plurals>
+    <plurals name="bills_account_assigned">
+        <item quantity="one">Na-assign ang account sa %1$d bill</item>
+        <item quantity="other">Na-assign ang account sa %1$d bill</item>
     </plurals>
     <plurals name="review_delete_drafts">
         <item quantity="one">Burahin ang %1$d draft?</item>
@@ -406,6 +443,15 @@
         <item quantity="one">%1$d ang magkapareho sa dalawang panig. Ituring na iisang transaction. Kung hindi, ia-upload din ang nasa phone na ito.</item>
         <item quantity="other">%1$d ang magkapareho sa dalawang panig. Ituring na iisang transaction. Kung hindi, ia-upload din ang nasa phone na ito.</item>
     </plurals>
+    <string-array name="weekday_short">
+        <item>Lun</item>
+        <item>Mar</item>
+        <item>Miy</item>
+        <item>Huw</item>
+        <item>Biy</item>
+        <item>Sab</item>
+        <item>Lin</item>
+    </string-array>
     <string-array name="month_short">
         <item>Ene</item>
         <item>Peb</item>

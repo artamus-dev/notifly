@@ -215,6 +215,8 @@ These map to `MaterialTheme.shapes`: `small` = chip (10), `medium` = card (24), 
 - **FAB:** Home uses one Material FAB menu with Transaction, Bill, Debt, Savings goal, Mission, Note, Account, Category, and Budget actions. The last two open existing management screens. Other feature FABs keep their single action.
 - **Choice groups:** Use connected Material toggle buttons for the existing single-choice selectors; wrap at narrow widths and preserve radio selection semantics.
 - **Destructive actions:** Use error-role text and icons for delete, remove, unlink, reset, dismiss, and discard actions, including confirmation buttons. Filled destructive buttons use error/onError.
+- **Undo:** An undoable action puts **Undo** in the top bar, or in the sheet header when a sheet is open, never in a snackbar over the content. It has no timer. Several actions show "Undo (n)" and are undone newest first. Leaving the screen, locking the app or making a change without Undo clears it. Single deletes with Undo skip the confirmation dialog; bulk deletes and anything without Undo keep it.
+- **Snackbars:** Only messages without an action, or ones whose text says more than the change on screen. A new message replaces the current one at once.
 
 ### Chips
 - **Style:** 10dp radius, 1dp Line border at rest; selected fills with Halaya and Lilac text, border removed.
@@ -262,7 +264,7 @@ Reuse the existing cards, theme roles, exact money formatting, amount hiding and
 
 ### Transactions
 
-The ledger starts with Material search, then All, Needs review, and Filters. Expanded search shows recent searches or live matches; compact windows use the full-screen search surface and wider windows use docked search. Rows are the Transaction Row below; under 420dp the amount moves beneath the supporting text. Confirmation is a labeled 48dp action; long press opens contextual selection with count and bulk actions. Swipes and TalkBack custom actions offer the same operations, and deleting one transaction always opens the same confirmation dialog before its undoable deletion. Rows keep keyed placement; there is no entrance choreography.
+The ledger starts with Material search, then All, Needs review, and Filters. Expanded search shows recent searches or live matches; compact windows use the full-screen search surface and wider windows use docked search. Rows are the Transaction Row below; under 420dp the amount moves beneath the supporting text. Confirmation is a labeled 48dp action; long press opens contextual selection with count and bulk actions. Swipes and TalkBack custom actions offer the same operations, and deleting one transaction takes effect at once, with Undo in the top bar. Rows keep keyed placement; there is no entrance choreography.
 
 Reference matches show **Duplicate** beside the unconfirmed ring. Opening a member of an unresolved reference group shows the existing transaction rows as a single-choice list, selected candidate facts and a sticky **Keep selected transaction** action. A destructive confirmation explains removal of the other records and their links. Confirmed matches keep their filled tick and count until the person explicitly resolves the group. Needs review includes duplicate rows; ordinary and bulk confirmation never choose a winner. See `docs/DUPLICATE_REVIEW.md`.
 

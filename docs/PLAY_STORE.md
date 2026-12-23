@@ -123,7 +123,7 @@ and [Apple account deletion](https://developer.apple.com/help/app-review/guideli
   tracing paragraph matches.
   Verify processor retention/region and deletion behavior in the configured project.
 - Verify notification/installed-app consent, both diagnostic switches, the bug
-  form's transmission disclosure, raw-text deletion, seven-day cleanup and full
+  form's transmission disclosure, raw-text deletion, 30-day cleanup and full
   local deletion. Confirm exports warn about their unencrypted contents.
 - Recheck children/target-audience declarations; a generic age sentence cannot
   replace applicable [Google Families requirements](https://support.google.com/googleplay/android-developer/answer/9893335)

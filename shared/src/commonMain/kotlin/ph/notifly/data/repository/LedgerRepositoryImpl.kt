@@ -40,6 +40,7 @@ class LedgerRepositoryImpl(private val dao: LedgerDao, private val preferences: 
         initialize(); dao.saveBudgetPlan(config, budgets, groups, rollovers)
     }
     override suspend fun deleteDraft(id: Long) { initialize(); dao.deleteDraft(id) }
+    override suspend fun restoreDraft(draft: CapturedDraft) { initialize(); dao.insertDraft(draft.toEntity()) }
     override suspend fun confirmDraft(id: Long, transaction: Transaction): Long {
         initialize(); return dao.confirmDraft(id, transaction.toEntity())
     }

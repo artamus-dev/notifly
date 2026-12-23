@@ -20,10 +20,12 @@ import ph.notifly.android.R
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.diagnostics.ErrorReporter
 import ph.notifly.domain.diagnostics.ErrorSite
+import ph.notifly.domain.model.NotificationSettings
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.GoalStatus
 import ph.notifly.domain.model.problem
 import ph.notifly.domain.repository.BillRepository
+import ph.notifly.domain.repository.CaptureRepository
 import ph.notifly.domain.repository.CardStatementRepository
 import ph.notifly.domain.repository.DebtRepository
 import ph.notifly.domain.repository.GoalRepository
@@ -31,9 +33,11 @@ import ph.notifly.domain.repository.TransactionRepository
 import ph.notifly.domain.repository.LedgerRepository
 import ph.notifly.domain.repository.AllowListRepository
 import ph.notifly.domain.source.TransactionSource
+import ph.notifly.ui.ExpiringReviews
 import ph.notifly.ui.RoutineNotificationKind
 import ph.notifly.ui.BACKUP_STALE_DAYS
 import ph.notifly.ui.backupStatus
+import ph.notifly.ui.expiringReviews
 import ph.notifly.ui.observePersonalSpending
 import ph.notifly.ui.routineNotification
 import kotlin.time.Clock
@@ -44,6 +48,7 @@ import kotlin.time.Clock
  */
 class BillReminderService : JobService() {
     private val bills: BillRepository by inject()
+    private val captures: CaptureRepository by inject()
     private val debts: DebtRepository by inject()
     private val goals: GoalRepository by inject()
     private val transactions: TransactionRepository by inject()
@@ -89,20 +94,25 @@ class BillReminderService : JobService() {
         val today = now.toLocalDateTime(zone).date
         if (!settings.backupReminders) getSystemService(NotificationManager::class.java).cancel(NotificationChannelType.BACKUP.id, BACKUP_NOTIFICATION_ID)
         else if (reminderSlotPassed(now, zone)) checkBackupReminder(now)
-        if ((settings.reviewReminders || settings.budgetAlerts || settings.weeklySummary) &&
+        if ((settings.reviewReminders || settings.budgetAlerts || settings.weeklySummary || settings.logExpiryReminders) &&
             reminderSlotPassed(now, zone, settings.minuteOfDay / 60, settings.minuteOfDay % 60) &&
             preferences.routineNotificationSent.first() != today.toString()) {
             val rows = transactions.observePersonalSpending(debts).first()
             val disbursements = debts.observeDebts().first().mapNotNull { it.disbursementTransactionId }.toSet()
+            val drafts = ledger.observeDrafts().first()
+            val retentionDays = preferences.logRetentionDays.first()
+            val expiring = if (settings.logExpiryReminders) expiringReviews(captures.observeLog().first(), transactions.observeAll().first(), drafts, bills.observeBills().first(), now, retentionDays)
+                else ExpiringReviews()
             val notice = routineNotification(settings, today, zone, rows.filter { it.status == TransactionStatus.NEEDS_REVIEW || it.id !in disbursements },
-                ledger.observeDrafts().first(), ledger.observeCategories().first(), ledger.observeBudgetGroups().first(),
+                drafts, ledger.observeCategories().first(), ledger.observeBudgetGroups().first(),
                 ledger.observeFinancialConfiguration().first(), preferences.routineNotificationSent.first(),
                 preferences.weeklySummarySent.first(), preferences.budgetAlertsSent.first(), quiet,
                 RoutineNotificationKind.entries.filter { notificationChannelEnabled(this, channelFor(it)) }.toSet(),
-                preferences.paySchedule.first())
-            if (notice != null && postReminder(this, ROUTINE_NOTIFICATION_ID, notice.title, notice.text,
+                preferences.paySchedule.first(), expiring, preferences.logExpirySent.first(), retentionDays)
+            if (notice != null && postReminder(this, notificationIdFor(notice.kind), notice.title, notice.text,
                     getString(R.string.notification_public_update), notice.route, channelFor(notice.kind))) {
-                preferences.markRoutineNotificationSent(today.toString(), notice.summaryWeek, notice.budgetKeys)
+                preferences.markRoutineNotificationSent(today.toString(), notice.summaryWeek, notice.budgetKeys,
+                    logExpiry = notice.kind == RoutineNotificationKind.LOG_EXPIRY)
             }
         }
         if (preferences.goalReminders.first() && reminderSlotPassed(now, zone) && notificationChannelEnabled(this, NotificationChannelType.GOAL)) {
@@ -201,9 +211,22 @@ class BillReminderService : JobService() {
         private const val CAPTURE_NOTIFICATION_ID = -11
         private const val BACKUP_NOTIFICATION_ID = -12
         private const val SCHEDULED_BACKUP_NOTIFICATION_ID = -14
+        /** Log expiry shares the review channel, so its own ID lets each type be turned off separately. */
+        private const val LOG_EXPIRY_NOTIFICATION_ID = -15
+
+        fun notificationIdFor(kind: RoutineNotificationKind) =
+            if (kind == RoutineNotificationKind.LOG_EXPIRY) LOG_EXPIRY_NOTIFICATION_ID else ROUTINE_NOTIFICATION_ID
+
+        /** Removes the posted reminder of whichever type on the shared review channel is off. */
+        fun cancelDisabledReviewReminders(context: Context, settings: NotificationSettings) {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            val tag = NotificationChannelType.REVIEW.id
+            if (!settings.reviewReminders) manager.cancel(tag, notificationIdFor(RoutineNotificationKind.REVIEW))
+            if (!settings.logExpiryReminders) manager.cancel(tag, notificationIdFor(RoutineNotificationKind.LOG_EXPIRY))
+        }
 
         private fun channelFor(kind: RoutineNotificationKind) = when (kind) {
-            RoutineNotificationKind.REVIEW -> NotificationChannelType.REVIEW
+            RoutineNotificationKind.REVIEW, RoutineNotificationKind.LOG_EXPIRY -> NotificationChannelType.REVIEW
             RoutineNotificationKind.BUDGET -> NotificationChannelType.BUDGET
             RoutineNotificationKind.SUMMARY -> NotificationChannelType.SUMMARY
         }

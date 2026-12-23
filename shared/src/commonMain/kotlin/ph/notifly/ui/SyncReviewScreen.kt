@@ -113,12 +113,13 @@ fun SyncReviewScreen(model: SyncReviewModel) {
     val date = rememberSyncDate()
     val duplicateNote = stringResource(Res.string.sync_possible_duplicate)
     val (incoming, differences) = s.items.partition { it.kind == SyncReviewKind.NEW }
-    fun summary(content: SyncContent) = "${if (s.hideAmounts) hidden else money(content.amountMinor)} · ${typeLabels.getValue(content.type)} · ${date(content.occurredAtMillis)}"
     ReadContent(model, Modifier.fillMaxSize()) {
-        ReviewQueue(incoming.map { item -> ReviewQueueItem(item.id, item.theirs!!.title,
-            summary(item.theirs) + if (item.possibleDuplicate != null) " · $duplicateNote" else "") }, busy,
+        ReviewQueue(incoming.map { item -> item.theirs!!.let { ReviewQueueItem(item.id, it.title,
+            if (s.hideAmounts) hidden else money(it.amountMinor), Instant.fromEpochMilliseconds(it.occurredAtMillis),
+            listOfNotNull(typeLabels.getValue(it.type), duplicateNote.takeIf { item.possibleDuplicate != null })) } }, busy,
             intro = stringResource(Res.string.sync_incoming_intro).takeIf { incoming.isNotEmpty() },
             empty = stringResource(Res.string.sync_review_empty).takeIf { s.items.isEmpty() && s.merge == null },
+            appLabels = emptyMap(), hideAmounts = s.hideAmounts,
             open = { openId = it },
             before = {
                 s.merge?.let { merge -> item(key = "merge") { Column {

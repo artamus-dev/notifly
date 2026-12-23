@@ -89,7 +89,7 @@ class DebtsModel(private val debts: DebtRepository, private val transactions: Tr
     fun link(debt: Debt, transaction: Transaction, creditedMinor: Long? = null) = work {
         debts.link(debt.id, transaction.id, creditedMinor)
         val text = if (transaction.status == TransactionStatus.NEEDS_REVIEW) "Linked · counts once confirmed" else "Payment linked to ${debt.name}"
-        mutableEvents.emit(UiEvent.Message(text, onUndo = { debts.unlink(transaction.id) }))
+        mutableEvents.emit(UiEvent.Message(text, showText = true, onUndo = { debts.unlink(transaction.id) }))
     }
     /** Changes how much of a linked [transaction] counts toward [debt]; Undo puts the previous amount back. */
     fun linkReturn(debt: Debt, transaction: Transaction, creditedMinor: Long) = work {
@@ -114,7 +114,9 @@ class DebtsModel(private val debts: DebtRepository, private val transactions: Tr
             onUndo = { debts.save(debt) }))
     }
     /** Deletes the debt; Undo restores it with its links. Linked transactions are never touched. */
-    fun delete(debt: Debt) = work {
+    fun delete(debt: Debt) = deleting {
+        // A second tap would record an Undo without the linked payments.
+        if (debts.byId(debt.id) == null) return@deleting
         val links = debts.observePayments().first().filter { it.debtId == debt.id }
         val shared = transactions.observePurchaseShares().first().any { it.debtId == debt.id }
         debts.delete(debt.id)

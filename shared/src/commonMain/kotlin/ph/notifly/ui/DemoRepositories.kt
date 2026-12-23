@@ -475,7 +475,7 @@ class DemoCaptures : CaptureRepository {
     }
     override suspend fun clearLog() { rows.value = emptyList() }
     override suspend fun redactBodies() { rows.value = rows.value.map { it.copy(body = null) } }
-    override suspend fun purgeExpired() { rows.value = rows.value.filter { it.capturedAt >= Clock.System.now() - kotlin.time.Duration.parse("24h") } }
+    override suspend fun purgeExpired() { rows.value = rows.value.filter { it.capturedAt >= Clock.System.now() - RawCapture.DEFAULT_RETENTION_DAYS.days } }
 }
 
 class DemoLedger(private val transactions: TransactionRepository, private val bills: DemoBills = DemoBills(),
@@ -610,6 +610,7 @@ class DemoLedger(private val transactions: TransactionRepository, private val bi
         financialConfiguration.value = if (config.monthlyCapMinor == null) config.copy(capRollover = Rollover()) else config
     }
     override suspend fun deleteDraft(id: Long) { drafts.value = drafts.value.filterNot { it.id == id } }
+    override suspend fun restoreDraft(draft: CapturedDraft) { drafts.value = drafts.value.filterNot { it.id == draft.id } + draft }
     override suspend fun confirmDraft(id: Long, transaction: Transaction): Long {
         val draft = requireNotNull(drafts.value.find { it.id == id })
         val saved = transactions.upsert(transaction.copy(identifiers = transaction.identifiers ?: draft.identifiers))

@@ -56,7 +56,7 @@ class NotificationTemplatesModel(private val repository: NotificationTemplateRep
             repository.save(template)
             navigate("notification-templates")
         } catch (error: IllegalArgumentException) {
-            mutableEvents.emit(UiEvent.Message(error.message ?: "Check the template and try again."))
+            mutableEvents.emit(UiEvent.Message(error.message ?: "Check the template and try again.", unchanged = true))
         }
     }
 

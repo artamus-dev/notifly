@@ -117,7 +117,8 @@ class PlannerModel(private val planner: PlannerRepository, private val transacti
     }
 
     /** Deletes the to-do; Undo restores it as it was. */
-    fun delete(todo: Todo) = work {
+    fun delete(todo: Todo) = deleting {
+        if (planner.todo(todo.id) == null) return@deleting
         val undo = planner.deleteTodoRecoverably(todo)
         mutableEvents.emit(UiEvent.Message("${todo.title} deleted", onUndo = undo))
     }
@@ -125,7 +126,8 @@ class PlannerModel(private val planner: PlannerRepository, private val transacti
     fun setPinned(note: Note, pinned: Boolean) = work { planner.saveNote(note.copy(pinned = pinned)) }
 
     /** Deletes the note; Undo restores it as it was. */
-    fun delete(note: Note) = work {
+    fun delete(note: Note) = deleting {
+        if (planner.note(note.id) == null) return@deleting
         planner.deleteNote(note.id)
         mutableEvents.emit(UiEvent.Message("Note deleted", onUndo = { planner.saveNote(note) }))
     }
@@ -218,7 +220,12 @@ data class TodoEditorState(
     val loaded: Boolean = false,
     val saving: Boolean = false,
     val existing: Todo? = null,
+    private val baseline: List<Any?>? = null,
 ) {
+    val dirty: Boolean get() = baseline != null && baseline != fields()
+    private fun fields() = listOf(title, period, kind, categoryId, accountId, count, minEach, target, repeats)
+    /** Takes the current fields as the unedited ones. */
+    fun asLoaded() = copy(loaded = true, baseline = fields())
     val tracksSpending: Boolean get() = kind != TodoKind.CHECK
 }
 
@@ -246,13 +253,13 @@ class TodoEditorModel(private val planner: PlannerRepository, ledger: LedgerRepo
         work {
             if (id != 0L) {
                 val todo = planner.todo(id)
-                if (todo == null) { mutableEvents.emit(UiEvent.Message("Mission no longer exists.")); return@work }
+                if (todo == null) { mutableEvents.emit(UiEvent.Message("Mission no longer exists.", unchanged = true)); return@work }
                 mutableState.value = mutableState.value.copy(title = todo.title, period = todo.period, kind = todo.kind,
                     categoryId = todo.categoryId, accountId = todo.accountId, count = todo.targetCount?.toString().orEmpty(),
                     minEach = todo.minEachMinor?.let(::amountText).orEmpty(), target = todo.targetMinor?.let(::amountText).orEmpty(),
                     repeats = todo.repeats, existing = todo)
             }
-            mutableState.value = mutableState.value.copy(loaded = true)
+            mutableState.value = mutableState.value.asLoaded()
             savedState?.get<SavedState>(savedKey)?.let { mutableState.value = state.value.withSavedDraft(it) }
             if (savedState != null) viewModelScope.launch {
                 state.filter { it.loaded }.collect { if (keepDraft) savedState[savedKey] = it.toSavedDraft() }
@@ -311,7 +318,8 @@ class TodoEditorModel(private val planner: PlannerRepository, ledger: LedgerRepo
     /** Deletes the to-do being edited; Undo restores it. */
     fun delete() {
         val todo = state.value.existing ?: return
-        work {
+        deleting {
+            if (planner.todo(todo.id) == null) return@deleting
             val undo = planner.deleteTodoRecoverably(todo)
             keepDraft = false
             savedState?.remove<SavedState>(savedKey)
@@ -353,7 +361,9 @@ data class NoteEditorState(
     val loaded: Boolean = false,
     val saving: Boolean = false,
     val existing: Note? = null,
-)
+) {
+    val dirty: Boolean get() = existing != null && (title != existing.title || body != existing.body || pinned != existing.pinned)
+}
 
 class NoteEditorModel(private val planner: PlannerRepository, id: Long, private val savedState: SavedStateHandle? = null,
                       private val savedKey: String = "note-draft:$id") : ScreenModel() {
@@ -365,7 +375,7 @@ class NoteEditorModel(private val planner: PlannerRepository, id: Long, private 
         work {
             if (id != 0L) {
                 val note = planner.note(id)
-                if (note == null) { mutableEvents.emit(UiEvent.Message("Note no longer exists.")); return@work }
+                if (note == null) { mutableEvents.emit(UiEvent.Message("Note no longer exists.", unchanged = true)); return@work }
                 mutableState.value = mutableState.value.copy(title = note.title, body = note.body, pinned = note.pinned, existing = note)
             }
             mutableState.value = mutableState.value.copy(loaded = true)
@@ -416,7 +426,8 @@ class NoteEditorModel(private val planner: PlannerRepository, id: Long, private 
     /** Deletes the note being edited; Undo restores it. */
     fun delete() {
         val note = state.value.existing ?: return
-        work {
+        deleting {
+            if (planner.note(note.id) == null) return@deleting
             planner.deleteNote(note.id)
             keepDraft = false
             savedState?.remove<SavedState>(savedKey)

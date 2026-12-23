@@ -19,14 +19,12 @@ import ph.notifly.domain.model.RawCapture
 import ph.notifly.domain.model.StatementDraft
 import ph.notifly.domain.repository.CaptureRepository
 import kotlin.time.Clock
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.days
 
 class CaptureRepositoryImpl(
     private val dao: RawCaptureDao,
     private val clock: Clock = Clock.System,
     private val preferences: AppPreferences? = null,
-    private val retention: Duration = RawCapture.RETENTION_HOURS.hours,
     private val database: AppDatabase? = null,
 ) : CaptureRepository {
     private val writeLock = Mutex()
@@ -87,7 +85,9 @@ class CaptureRepositoryImpl(
     override suspend fun redactBodies() = writeLock.withLock { dao.redactBodies() }
 
     override suspend fun purgeExpired() {
-        val cutoff = clock.now().minus(retention)
+        val days = if (preferences == null) RawCapture.DEFAULT_RETENTION_DAYS
+            else preferences.logRetentionDaysOrNull() ?: return // The next cleanup retries.
+        val cutoff = clock.now().minus(days.days)
         dao.purgeExpired(cutoff.toEpochMilliseconds())
     }
 }

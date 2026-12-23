@@ -15,6 +15,18 @@ Unresolved duplicate groups cannot be corrected or confirmed through this shortc
 The existing Assign accounts flow remains available for bulk draft assignment;
 its separate Assign and confirm action explicitly confirms the selected drafts.
 
+Assign accounts and Review bills group rows by the day the alert arrived, newest first.
+A draft whose transaction date is another day also shows that date, for example a shared receipt
+from last week. Once the log entry is removed, the transaction date is used instead.
+Each row shows the amount, time, source app and, while its log entry still has kept raw
+text, a two-line excerpt of the notification, so an item can be recognized without opening
+it. Hiding amounts also hides the excerpt, because notification text can state the amount.
+A row whose kept text is about to be removed says in how many days; see
+[NOTIFICATIONS.md](NOTIFICATIONS.md) for when that starts.
+
+Discarding one draft or dismissing one bill takes effect at once, and Undo in the top bar
+brings it back until you leave the screen. Bulk deletes ask first and can also be undone.
+
 The Bills review screen lists statement drafts above detected bills. They open one at a time
 and have no bulk confirm, because a draft can be missing figures only the person can fill in.
 
