@@ -169,6 +169,14 @@ class SplitTransactionTest {
             model.restore(id, original.id).join()
             assertEquals(1, count())
             assertTrue(h.transactions.observeMissionExclusions().first().isEmpty())
+            // Older versions stored the exclusion on the one line the person chose.
+            val total = planner.saveTodo(Todo(title = "[TEST] Total", period = TodoPeriod.DAILY, kind = TodoKind.SPEND_TOTAL,
+                targetMinor = 20_000, startedOn = day, createdAt = Clock.System.now()))
+            val child = h.transactions.splitGroup(original.id).last().id
+            listOf(id, total).forEach { h.transactions.setMissionExcluded(it, child, true) }
+            h.resplit(original.id, 10_000)
+            assertEquals(0, count())
+            assertEquals(listOf(id to original.id), h.transactions.observeMissionExclusions().first().map { it.todoId to it.transactionId })
         } finally { model.viewModelScope.cancel(); h.close(); Dispatchers.resetMain() }
     }
 

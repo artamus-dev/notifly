@@ -674,6 +674,8 @@ fun NotiflyApp(
                     val filter = ledgerLinkFilters(it.arguments?.read { if (contains("filter")) getStringOrNull("filter") else null })
                     val m = viewModel { TransactionsModel(transactions, ledger, bills, filter, debts, preferences = if (demo) null else preferences, planner = planner, savedState = createSavedStateHandle()) }; Events(m, handle)
                     val editors = viewModel(key = "transaction-editors") { PaneEditors(createSavedStateHandle()) }
+                    // Discarding while another screen covered this list could not release the pane's editor.
+                    LaunchedEffect(editors) { if (paneId == null) editors.releaseAll("pane-") }
                     // One composition and provider key across widths preserve scroll, selection and search.
                     val listHolder = rememberSaveableStateHolder()
                     val paneEditor: @Composable (Long) -> Unit = { id -> key(id) {
@@ -940,9 +942,8 @@ fun NotiflyApp(
                 biometric = biometricAvailable && biometricUnlock, authenticateBiometric = authenticateBiometric)
             // Not while locked: a dialog is its own window above the lock overlay.
             if (!locked) navigation.held?.let { leave ->
-                DiscardDialog(if (leave.form) "A screen you opened earlier may have unsaved edits. Leaving will discard them."
-                    else if (leave.editor != null) "Your unsaved edits will be lost."
-                    else "Your edits to this transaction will be lost.", onDiscard = navigation::discardAndLeave, onDismiss = navigation::keepEditing)
+                DiscardDialog(stringResource(if (leave.form) Res.string.discard_covered
+                    else if (leave.editor != null) Res.string.discard_editor else Res.string.discard_transaction), onDiscard = navigation::discardAndLeave, onDismiss = navigation::keepEditing)
             }
             if (!locked && launchAnimation?.complete != false) contentOverlay()
             if (launchAnimation != null && !launchAnimation.complete) {
@@ -1040,6 +1041,8 @@ private class PaneEditors(val saved: SavedStateHandle? = null) : ViewModel() {
         object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
     }
     fun release(key: String) { owners.remove(key)?.viewModelStore?.clear(); saved?.remove<androidx.savedstate.SavedState>(key) }
+    /** Only keys under [prefix]: the saved state also holds the destination's navigation arguments. */
+    fun releaseAll(prefix: String) = (owners.keys + saved?.keys().orEmpty()).filter { it.startsWith(prefix) }.forEach(::release)
     override fun onCleared() { owners.values.forEach { it.viewModelStore.clear() }; owners.clear() }
 }
 /** True while the navigation rail shows the add-transaction action, so screens hide their own FAB. */
@@ -1133,7 +1136,7 @@ internal fun EditorDestination(title: String, snackbar: SnackbarHostState, model
     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = s.dirty || paneBack || s.duplicateReviewBack, onBackCompleted = ::back)
     AppDestination(if (s.showsDuplicateReview) stringResource(Res.string.duplicate_review_open) else if (s.viewing) "Transaction" else title,
         snackbar, maxWidth = FormWidth, sticky = true, onBack = ::back) { EditorScreen(model, appLabels) }
-    if (discard) DiscardDialog("Your edits to this transaction will be lost.",
+    if (discard) DiscardDialog(stringResource(Res.string.discard_transaction),
         onDiscard = { discard = false; exit() }, onDismiss = { discard = false })
 }
 
@@ -1148,9 +1151,9 @@ private fun GuardEditor(navigation: AppNavigation, model: ViewModel, dirty: () -
 
 @Composable
 private fun DiscardDialog(text: String, onDiscard: () -> Unit, onDismiss: () -> Unit) =
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Discard changes?") }, text = { Text(text) },
-        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = onDiscard) { Text("Discard") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Keep editing") } })
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(Res.string.discard_title)) }, text = { Text(text) },
+        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = onDiscard) { Text(stringResource(Res.string.discard_confirm)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.discard_keep)) } })
 
 @Composable
 internal fun ImportDestination(model: TransactionImportModel, snackbar: SnackbarHostState, demo: Boolean,

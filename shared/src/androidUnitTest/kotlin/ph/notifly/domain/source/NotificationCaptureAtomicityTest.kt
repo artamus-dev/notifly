@@ -37,6 +37,7 @@ import ph.notifly.domain.model.AccountType
 import ph.notifly.domain.model.AccountGuess
 import ph.notifly.domain.model.CapturedDraft
 import ph.notifly.domain.model.defaultAccountNote
+import ph.notifly.domain.model.withoutDefaultAccountNote
 import ph.notifly.ui.EditorModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.cancel
@@ -410,5 +411,20 @@ class NotificationCaptureAtomicityTest {
         val (row, reason) = db.captured(paidShop)
         assertEquals(2L, row.accountId)
         assertFalse("No account in the alert" in reason, reason)
+    }
+
+    @Test fun aDefaultThatWasArchivedMeanwhileLeavesNoNote() = bankCase { db ->
+        db.linkBank()
+        db.ledgerDao().upsertAccount(db.ledgerDao().accountById(1)!!.copy(archived = true))
+        CaptureRepositoryImpl(db.rawCaptureDao(), database = db).recordDraft(RawCapture(sourceApp = "[TEST] Bank", capturedAt = Clock.System.now(),
+            body = null, result = CaptureResult.NEEDS_REVIEW, reason = defaultAccountNote("[TEST] Pocket", fromHistory = false) + "Read it.", fingerprint = "archived"),
+            CapturedDraft(title = "SHOP", amountMinor = 100, type = TransactionType.EXPENSE, inbound = false,
+                occurredAt = Clock.System.now(), sourceApp = "bank", accountId = 1))
+        assertNull(db.ledgerDao().drafts().single().accountId)
+        assertEquals("Read it.", db.rawCaptureDao().observeLog(null).first().single().reason)
+    }
+
+    @Test fun removingTheNoteIgnoresItsWordingInsideAnAccountName() {
+        assertEquals("Read it.", (defaultAccountNote("[TEST] Travel. Check the account. savings", fromHistory = true) + "Read it.").withoutDefaultAccountNote())
     }
 }

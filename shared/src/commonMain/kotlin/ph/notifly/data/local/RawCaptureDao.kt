@@ -109,12 +109,13 @@ interface RawCaptureDao : LedgerDao {
         require(draft.amountMinor > 0 && draft.type in listOf("INCOME", "EXPENSE", "TRANSFER"))
         require(draft.feeMinor >= 0 && (draft.type == "TRANSFER" || draft.feeMinor == 0L) && draft.amountMinor <= Long.MAX_VALUE - draft.feeMinor)
         val ruled = ruleAccount(draft)?.takeIf { capturable(it) }
-        // A merchant rule replaces capture's default, so the note about that default would be false.
-        val captureId = recordOnce(if (ruled == null) capture else capture.copy(reason = capture.reason.withoutDefaultAccountNote()))
+        val captured = draft.accountId?.takeIf { capturable(it) }
+        // The note about capture's default is false once a merchant rule replaces that account or it can no longer be used.
+        val captureId = recordOnce(if (ruled == null && captured != null) capture else capture.copy(reason = capture.reason.withoutDefaultAccountNote()))
         if (captureId == -1L) return -1L
         val incoming = draft.copy(captureId = captureId,
             identifiers = draft.identifiers ?: capture.identifiers,
-            accountId = ruled ?: draft.accountId?.takeIf { capturable(it) },
+            accountId = ruled ?: captured,
             toAccountId = draft.toAccountId?.takeIf { capturable(it) })
         val accountId = incoming.accountId
         val inbound = incoming.inbound

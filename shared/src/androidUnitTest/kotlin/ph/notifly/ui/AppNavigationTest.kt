@@ -274,6 +274,19 @@ class AppNavigationTest {
         assertEquals("bills", nav.route)
     }
 
+    @Test fun aCoveredPaneAsksOnlyWhenItCanHoldInput() {
+        for ((list, pane, asks) in listOf(Triple("debts", "debt/4", false), Triple("settings", "accounts", false),
+            Triple("settings", "budgets", true), Triple("bills", "bill/4", true))) {
+            val nav = navigation(wide = true)
+            nav.navigate(list)
+            nav.open(pane)
+            nav.navigate("goals")
+            nav.tab("transactions")
+            assertEquals(asks, nav.held?.form == true, pane)
+            assertEquals(if (asks) "goals" else "transactions", nav.route)
+        }
+    }
+
     @Test fun aCoveredQueueOrMissionNeverAsks() {
         for (covered in listOf("bill-review", "todo/3")) {
             val nav = navigation()

@@ -54,6 +54,9 @@ interface TransactionDao : ReconciliationQueries {
         require(refund.friendMinor == 0L || sharedReturns(refund.purchaseId) == 0) { "Unlink return payments first." }
         removeRefundRow(id)
     }
+    @Query("""INSERT OR IGNORE INTO mission_transaction_exclusions(todoId, transactionId) SELECT e.todoId, :anchorId
+        FROM mission_transaction_exclusions e JOIN todos t ON t.id = e.todoId WHERE t.kind = 'SPEND_COUNT' AND e.transactionId IN (:removed)""")
+    suspend fun keepCountExclusions(anchorId: Long, removed: List<Long>)
     @Query("DELETE FROM mission_transaction_exclusions WHERE todoId = :todoId AND transactionId = :transactionId") suspend fun removeExclusion(todoId: Long, transactionId: Long)
     @Query("DELETE FROM mission_transaction_exclusions WHERE transactionId = :id") suspend fun removeExclusionsForTransaction(id: Long)
 
@@ -407,6 +410,8 @@ interface TransactionDao : ReconciliationQueries {
         edits.forEach { (row, line) ->
             saveLocally(row.copy(amountMinor = line.amountMinor, category = line.category, categoryId = line.categoryId, note = line.note), fromGroup = true)
         }
+        // A count mission excludes whole purchases, so an exclusion stored on a removed line moves to the anchor.
+        keepCountExclusions(anchor.id, removed.map { it.id })
         removed.forEach { deleteRowLocally(it.id) }
         val ids = lines.map { line ->
             line.rowId ?: run {

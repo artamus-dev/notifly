@@ -1,6 +1,9 @@
 package ph.notifly.ui
 
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.DpSize
@@ -26,6 +29,7 @@ class UnsavedLeavePromptTest {
     @get:Rule val compose = createAndroidComposeRule<FoldableTestActivity>()
     @After fun clearContent() { FoldableTestActivity.content = {} }
 
+    private var route by mutableStateOf<String?>(null)
     private val bills = DemoBills()
     private val debts = DemoDebts()
     private val transactions = DemoTransactions(listOf(row(1, FIRST), row(2, SECOND)), bills, debts)
@@ -52,6 +56,30 @@ class UnsavedLeavePromptTest {
         compose.onNode(titleField).assertDoesNotExist()
         assertNoPrompt()
         assertEquals(FIRST, storedTitle(1))
+    }
+
+    @Test fun discardingACoveredPaneForgetsItsEdits() {
+        launch()
+        editRow(FIRST)
+        compose.onNode(titleField).performTextReplacement(EDITED)
+        // The shortcuts stack over the pane and then over the new form, so this list survives the discard.
+        route = "edit/0"
+        waitForText("Add transaction")
+        route = "bills"
+        waitForText("Select a bill")
+        route = "transactions?filter=review"
+        assertPrompt("Your edits to this transaction will be lost.")
+        compose.onNodeWithText("Discard").performClick()
+        waitForText("Select a transaction")
+
+        back()
+        waitForText("Add transaction")
+        back()
+        waitForText("Select a transaction")
+        openRow(FIRST)
+        clickWhenEnabled("Edit transaction")
+        compose.waitUntil(5_000) { compose.onAllNodes(titleField).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(titleField).assertTextContains(FIRST)
     }
 
     @Test fun otherRowOverDirtyTransactionPaneAsksFirst() {
@@ -173,7 +201,10 @@ class UnsavedLeavePromptTest {
 
     private fun assertNoPrompt() = compose.onNodeWithText("Discard changes?").assertDoesNotExist()
 
+    private fun back() = compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+
     private fun launch(route: String? = null) {
+        this.route = route
         val preferences = AppPreferences.inMemory()
         runBlocking { preferences.completeOnboarding() }
         val dependencies = module {
@@ -197,7 +228,7 @@ class UnsavedLeavePromptTest {
             DisposableEffect(fixture) { onDispose { fixture.close() } }
             KoinIsolatedContext(fixture) {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(1200.dp, 800.dp))) {
-                    NotiflyApp(launchRoute = route, animationsEnabled = false)
+                    NotiflyApp(launchRoute = this@UnsavedLeavePromptTest.route, animationsEnabled = false)
                 }
             }
         }

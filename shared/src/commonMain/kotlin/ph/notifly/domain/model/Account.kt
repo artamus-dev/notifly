@@ -143,7 +143,7 @@ fun defaultAccountNote(name: String, fromHistory: Boolean): String =
 
 fun String.hasDefaultAccountNote(): Boolean = startsWith(DEFAULT_ACCOUNT_NOTE)
 
-fun String.withoutDefaultAccountNote(): String = if (hasDefaultAccountNote()) substringAfter(DEFAULT_ACCOUNT_NOTE_END) else this
+fun String.withoutDefaultAccountNote(): String = if (hasDefaultAccountNote()) substringAfterLast(DEFAULT_ACCOUNT_NOTE_END) else this
 
 /** The account that catches [pkg] alerts naming no account: the only linked one, else (if [primary]) the one marked primary. */
 fun List<Account>.defaultFor(pkg: String, primary: Boolean = true): Account? {

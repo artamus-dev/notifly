@@ -28,6 +28,9 @@ internal class HeldLeave(val pane: Boolean, val form: Boolean, val editor: Edito
 /** Reports and queues that [readOnlyRoutes] leaves out: they hold no typed input, so a tab tap over one has nothing to ask about. */
 private val noInputRoutes = setOf("insights/category/{id}", "insights/fees", "year/{year}", "weekly-summary", "report", "bill-review", "account-review", "sync-review", "todo/{id}")
 
+/** The Settings panes with typed fields; the rest only list things. */
+private val draftSettingsPanes = setOf("budgets", "pay-schedule", "bug-report")
+
 /** Owns route-return rules and adaptive pane selection; destination construction stays with the app. */
 internal class AppNavigation(
     val controller: NavHostController,
@@ -88,6 +91,13 @@ internal class AppNavigation(
         // Budgets and Pay schedule keep the rail but hold unsaved drafts.
         .let { hasPane(it) || it != null && it !in topLevelRoutes && (it !in readOnlyRoutes || it == "budgets" || it == "pay-schedule") }
 
+    /** Narrower than [isForm], which also protects a pane's selection: only what may hold typed input. */
+    private fun mayHoldInput(entry: NavBackStackEntry) = when (val route = entry.destination.route?.substringBefore('?')) {
+        "debts" -> false
+        "settings" -> settingsPane.value in draftSettingsPanes
+        else -> route !in noInputRoutes && isForm(entry)
+    }
+
     /** The entries a move to a top-level [target] would pop, the current one last. */
     private fun popped(target: String): List<NavBackStackEntry> {
         if (target == route || target.substringBefore('?') !in topLevelRoutes) return emptyList()
@@ -111,7 +121,7 @@ internal class AppNavigation(
         val popped = popped(target)
         val pane = dropsDirtyPane(popped)
         // Only screens under the current one: tabs on a form itself (Budgets) are left as they were.
-        val form = popped.dropLast(1).any { isForm(it) && it.destination.route?.substringBefore('?') !in noInputRoutes }
+        val form = popped.dropLast(1).any(::mayHoldInput)
         val editor = if (popped.isEmpty()) null else dirtyEditor()
         if (pane || form || editor != null) held = HeldLeave(pane, form, editor) { navigate(target) } else navigate(target)
     }

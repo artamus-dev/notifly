@@ -762,7 +762,8 @@ from another app becomes a confirmed transfer on the guessed account, and may no
 (`defaultFor`) are guesses, and a tie or an alert with no merchant has only the primary.
 
 **Workaround:** Check the account before confirming. The account editor changes the primary account per
-linked app, and a merchant rule can name an account.
+linked app, and a merchant rule can name an account. A transfer confirmed by pairing skips that check:
+open it from Transactions and correct its accounts there.
 
 ### KI-018: Year review comparisons reflect recorded history and today's budget
 

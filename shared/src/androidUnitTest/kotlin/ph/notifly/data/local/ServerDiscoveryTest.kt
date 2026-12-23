@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -131,6 +132,48 @@ class ServerDiscoveryTest {
         retry.onServiceResolved(info("a", "192.168.1.10"))
         runCurrent()
         assertEquals(listOf("https://192.168.1.10:6684"), seen.last().map { it.url })
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Config(sdk = [33])
+    @Test fun ignoresAResolveFromBeforeTheServiceWasLost() = runTest {
+        val seen = mutableListOf<List<NearbyServer>>()
+        collect(seen)
+        val listener = shadowOf(manager).getDiscoveryListeners(SERVICE_TYPE).orEmpty().single()
+        listener.onServiceFound(info("a"))
+        runCurrent()
+        val early = shadowOf(manager).getResolveListeners(info("a")).orEmpty().single()
+        listener.onServiceLost(info("a"))
+        listener.onServiceFound(info("a"))
+        runCurrent()
+        early.onServiceResolved(info("a", "192.168.1.10"))
+        runCurrent()
+        assertEquals(emptyList<NearbyServer>(), seen.last())
+        shadowOf(manager).getResolveListeners(info("a")).orEmpty().last().onServiceResolved(info("a", "192.168.1.11"))
+        runCurrent()
+        assertEquals(listOf("https://192.168.1.11:6684"), seen.last().map { it.url })
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Config(sdk = [34])
+    @Test fun retriesAFailedRegistration() = runTest {
+        val seen = mutableListOf<List<NearbyServer>>()
+        collect(seen)
+        shadowOf(manager).getDiscoveryListeners(SERVICE_TYPE).orEmpty().single().onServiceFound(info("a"))
+        runCurrent()
+        val first = shadowOf(manager).getServiceInfoCallbacks(info("a")).orEmpty().single()
+        first.onServiceInfoCallbackRegistrationFailed(NsdManager.FAILURE_INTERNAL_ERROR)
+        advanceTimeBy(1_000)
+        runCurrent()
+        val retry = shadowOf(manager).getServiceInfoCallbacks(info("a")).orEmpty().last()
+        assertNotSame(first, retry)
+        // The first callback is no longer the current one, so its repeated failure changes nothing.
+        first.onServiceInfoCallbackRegistrationFailed(NsdManager.FAILURE_INTERNAL_ERROR)
+        retry.onServiceUpdated(info("a", "192.168.1.10"))
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(listOf("https://192.168.1.10:6684"), seen.last().map { it.url })
+        assertSame(retry, shadowOf(manager).getServiceInfoCallbacks(info("a")).orEmpty().last())
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

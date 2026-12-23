@@ -64,9 +64,11 @@ private fun AdvertisedService.toNearbyServer(serverId: String?): NearbyServer? {
 
 private sealed interface NsdEvent {
     class Found(val info: NsdServiceInfo) : NsdEvent
-    class Resolved(val name: String, val info: NsdServiceInfo) : NsdEvent
-    class Unresolved(val name: String) : NsdEvent
-    class Retry(val info: NsdServiceInfo) : NsdEvent
+    /** Each carries the [found] it answers, so one for a service lost and found again since is ignored. */
+    class Resolved(val found: NsdServiceInfo, val info: NsdServiceInfo) : NsdEvent
+    class Unresolved(val found: NsdServiceInfo) : NsdEvent
+    class Retry(val found: NsdServiceInfo) : NsdEvent
+    class Unwatched(val found: NsdServiceInfo, val callback: Any) : NsdEvent
     class Lost(val name: String) : NsdEvent
 }
 
@@ -74,7 +76,9 @@ private fun advertisedServices(nsd: NsdManager): Flow<List<AdvertisedService>> =
     // Callbacks only post here, so late ones are ignored and the maps stay on one coroutine.
     val events = Channel<NsdEvent>(Channel.UNLIMITED)
     val tracked = LinkedHashMap<String, AdvertisedService?>()
+    val current = HashMap<String, NsdServiceInfo>()
     val callbacks = HashMap<String, NsdManager.ServiceInfoCallback>()
+    fun isCurrent(found: NsdServiceInfo) = current[found.serviceName] === found
     val listener = object : NsdManager.DiscoveryListener {
         override fun onServiceFound(info: NsdServiceInfo) { events.trySend(NsdEvent.Found(info)) }
         override fun onServiceLost(info: NsdServiceInfo) { events.trySend(NsdEvent.Lost(info.serviceName)) }
@@ -90,10 +94,21 @@ private fun advertisedServices(nsd: NsdManager): Flow<List<AdvertisedService>> =
         launch {
             for (info in unresolved) {
                 val resolved = nsd.resolve(info)
-                if (resolved != null) events.send(NsdEvent.Resolved(info.serviceName, resolved))
+                if (resolved != null) events.send(NsdEvent.Resolved(info, resolved))
                 // Requeue: a later "found" is ignored for a tracked name, and a hung resolve fails the ones behind it.
                 else launch { delay(RESOLVE_RETRY_MS); events.send(NsdEvent.Retry(info)) }
             }
+        }
+        fun watch(info: NsdServiceInfo) {
+            if (Build.VERSION.SDK_INT < 34) return
+            val callback = object : NsdManager.ServiceInfoCallback {
+                override fun onServiceUpdated(serviceInfo: NsdServiceInfo) { events.trySend(NsdEvent.Resolved(info, serviceInfo)) }
+                override fun onServiceLost() { events.trySend(NsdEvent.Unresolved(info)) }
+                override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) { events.trySend(NsdEvent.Unwatched(info, this)) }
+                override fun onServiceInfoCallbackUnregistered() = Unit
+            }
+            callbacks[info.serviceName] = callback
+            quietly { nsd.registerServiceInfoCallback(info, Executor { it.run() }, callback) }
         }
         try {
             quietly { nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener) }
@@ -103,22 +118,22 @@ private fun advertisedServices(nsd: NsdManager): Flow<List<AdvertisedService>> =
                         val name = event.info.serviceName
                         if (name in tracked || tracked.size >= MAX_TRACKED) continue
                         tracked[name] = null
-                        if (Build.VERSION.SDK_INT >= 34) {
-                            val callback = object : NsdManager.ServiceInfoCallback {
-                                override fun onServiceUpdated(serviceInfo: NsdServiceInfo) { events.trySend(NsdEvent.Resolved(name, serviceInfo)) }
-                                override fun onServiceLost() { events.trySend(NsdEvent.Unresolved(name)) }
-                                override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) = Unit
-                                override fun onServiceInfoCallbackUnregistered() = Unit
-                            }
-                            callbacks[name] = callback
-                            quietly { nsd.registerServiceInfoCallback(event.info, Executor { it.run() }, callback) }
-                        } else unresolved.send(event.info)
+                        current[name] = event.info
+                        if (Build.VERSION.SDK_INT >= 34) watch(event.info) else unresolved.send(event.info)
                     }
-                    is NsdEvent.Resolved -> if (event.name in tracked) tracked[event.name] = event.info.advertised(event.name)
-                    is NsdEvent.Retry -> if (event.info.serviceName in tracked) unresolved.send(event.info)
-                    is NsdEvent.Unresolved -> if (event.name in tracked) tracked[event.name] = null
+                    is NsdEvent.Resolved -> if (isCurrent(event.found)) event.found.serviceName.let { tracked[it] = event.info.advertised(it) }
+                    is NsdEvent.Retry -> if (isCurrent(event.found)) {
+                        if (Build.VERSION.SDK_INT >= 34) watch(event.found) else unresolved.send(event.found)
+                    }
+                    // Compares callbacks too: a repeated failure of one already replaced must not drop its replacement.
+                    is NsdEvent.Unwatched -> if (callbacks[event.found.serviceName] === event.callback) {
+                        callbacks.remove(event.found.serviceName)
+                        launch { delay(RESOLVE_RETRY_MS); events.send(NsdEvent.Retry(event.found)) }
+                    }
+                    is NsdEvent.Unresolved -> if (isCurrent(event.found)) tracked[event.found.serviceName] = null
                     is NsdEvent.Lost -> {
                         tracked.remove(event.name)
+                        current.remove(event.name)
                         callbacks.remove(event.name)?.let { nsd.unregister(it) }
                     }
                 }
