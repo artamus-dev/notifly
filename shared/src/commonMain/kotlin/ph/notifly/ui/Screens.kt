@@ -1544,7 +1544,8 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
     LaunchedEffect(s.titleError, s.amountError, s.dateError, s.timeError, s.feeError, s.accountError, s.toAccountError) {
         if (quick && (s.dateError != null || s.timeError != null)) moreDetails = true
         when {
-            s.titleError != null -> { listState.animateScrollToItem(2); titleFocus.requestFocus() }
+            // The topmost field with an error; the quick form puts the amount above the description.
+            s.titleError != null && !(quick && s.amountError != null) -> { listState.animateScrollToItem(2); titleFocus.requestFocus() }
             s.amountError != null -> { listState.animateScrollToItem(if (quick) 1 else 3); amountFocus.requestFocus() }
             s.accountError != null || s.toAccountError != null -> listState.animateScrollToItem(if (quick) 3 else 4)
             s.feeError != null -> { listState.animateScrollToItem(if (quick) 4 else 5); feeFocus.requestFocus() }
