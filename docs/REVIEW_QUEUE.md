@@ -22,8 +22,8 @@ on the row's ring. **Confirm all** closes the Ready group when it holds two or m
 previews their totals first and confirms exactly those rows. The add button is hidden while
 the filter is on because it would cover the rings.
 
-The existing Assign accounts flow remains available for bulk draft assignment from the
-Needs an answer group; its separate Assign and confirm action explicitly confirms the
+With two or more drafts, the Needs an answer group links to the existing Assign accounts
+flow for bulk assignment; its separate Assign and confirm action explicitly confirms the
 selected drafts.
 
 Assign accounts and Review bills group rows by the day the alert arrived, newest first.

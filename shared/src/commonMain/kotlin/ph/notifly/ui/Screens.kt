@@ -75,6 +75,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.foundation.text.input.clearText
 import androidx.window.core.layout.WindowSizeClass
 import kotlinx.coroutines.launch
@@ -179,6 +180,8 @@ internal fun UnverifiedSourceBadge(modifier: Modifier = Modifier) {
  * [appLabels] maps package names to display labels.
  * [trailingAction] adds a secondary action outside selection mode.
  * [stackAmount] places the amount below the supporting text to leave more room in narrow rows.
+ * [chipsBelow] drops the category, account and status from view when chips and a group heading already show them;
+ * the spoken description keeps all three.
  */
 @Composable
 fun TransactionRow(
@@ -197,6 +200,7 @@ fun TransactionRow(
     stackAmount: Boolean = false,
     trailingAction: (@Composable () -> Unit)? = null,
     reviewIssue: String? = null,
+    chipsBelow: Boolean = false,
 ) {
     val needsReconciliation = stringResource(Res.string.sync_needs_reconciliation).takeIf { transaction.id in LocalSyncAttention.current.reconcileIds }
     val issue = listOfNotNull(needsReconciliation, reviewIssue).joinToString(" · ").ifEmpty { null }
@@ -218,8 +222,8 @@ fun TransactionRow(
     // Manual rows show the app's mark; others show the account, so only a transfer's destination needs naming in text.
     val manual = transaction.sourceApp == null
     val supportingText = listOfNotNull(
-        transaction.toAccountId?.let { "$accountName → ${accountNames[it].orEmpty()}" } ?: transaction.category.takeIf { it.isNotBlank() },
-        accountName.takeIf { manual && transaction.toAccountId == null && it.isNotBlank() },
+        transaction.toAccountId?.let { "$accountName → ${accountNames[it].orEmpty()}" } ?: transaction.category.takeIf { !chipsBelow && it.isNotBlank() },
+        accountName.takeIf { !chipsBelow && manual && transaction.toAccountId == null && it.isNotBlank() },
         sourceApp?.let { "via $it" }).joinToString(" · ")
     // One readout in a fixed order; the slots below are cleared so TalkBack doesn't read them a second time.
     val description = listOfNotNull(
@@ -253,9 +257,10 @@ fun TransactionRow(
         Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
             val tertiary = MaterialTheme.colorScheme.tertiary
             if (unverifiedSource) UnverifiedSourceBadge(Modifier.clearAndSetSemantics {})
-            Text(buildAnnotatedString {
+            val showStatus = needsReview && !chipsBelow
+            if (supportingText.isNotEmpty() || showStatus) Text(buildAnnotatedString {
                 append(supportingText)
-                if (needsReview) {
+                if (showStatus) {
                     if (supportingText.isNotEmpty()) append(" · ")
                     withStyle(SpanStyle(color = tertiary)) { append(statusLabel) }
                 }
@@ -956,8 +961,11 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
         floatingActionButton = { if (!selectionMode && !reviewing && !LocalFabInRail.current) AddTransactionFab(expanded = LocalBottomNavigationClearance.current == 0.dp && !listState.canScrollBackward) { model.navigate("edit/0") } }
     ) { padding ->
     val searching = searchBar.currentValue == SearchBarValue.Expanded
+    // One draft is answered on its row; assigning in bulk helps from two.
+    val assignMany = s.accountIssueIds.count { it < 0 } > 1
+    val hasQueueActions = assignMany || LocalSyncAttention.current.any
     val queueActions = @Composable {
-        ReviewQueueActions(if (s.accountIssueIds.any { it < 0 }) {{ guarded { model.navigate("account-review") } }} else null) {
+        ReviewQueueActions(if (assignMany) {{ guarded { model.navigate("account-review") } }} else null) {
             guarded { model.navigate("sync-review") }
         }
     }
@@ -985,6 +993,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
         } else {
             BoxWithConstraints(Modifier.weight(1f)) {
             val stackAmount = maxWidth < TransactionRowStackWidth
+            val actionsInHeader = LocalDensity.current.fontScale <= 1.2f
             val entry: @Composable LazyItemScope.(Transaction) -> Unit = { t ->
                 Column(Modifier.animateItem()) {
                     val toggle = { if (t.id > 0) selectedIds = if (t.id in selectedIds) selectedIds - t.id else selectedIds + t.id }
@@ -1007,6 +1016,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                             // The question under the row already says the account is missing.
                             reviewIssue = if (reviewing) listOfNotNull("Check account".takeIf { t.id in s.accountIssueIds && !(chips && t.asksForAccount(bulkAccounts)) },
                                 "Possible duplicate · Review group".takeIf { t.id in s.duplicateIds }).joinToString(" · ").ifEmpty { null } else null,
+                            chipsBelow = chips,
                         )
                     }
                     if (selectionMode || t.id < 0) {
@@ -1051,15 +1061,19 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                         { category -> guarded { model.correct(t, categoryId = category) } })
                 }
             }
+            // At the top, a draft brought back by Undo shows instead of landing above the first visible row.
+            if (reviewing) Snapshot.withoutReadObservation { if (!listState.canScrollBackward) listState.requestScrollToItem(0) }
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = Space.lg), state = listState,
                 contentPadding = PaddingValues(bottom = FAB_CLEARANCE)) {
                 if (!reviewing) items(visibleRows, key = { it.id }) { entry(it) }
                 else {
                     val groups = reviewGroups(visibleRows, s.accountIssueIds, s.duplicateIds)
                     if (groups.answer.isNotEmpty()) item(key = "answer") {
-                        SectionHeader(stringResource(Res.string.review_group_answer, groups.answer.size), topPadding = Space.sm)
+                        SectionHeader(stringResource(Res.string.review_group_answer, groups.answer.size), topPadding = Space.sm,
+                            action = if (actionsInHeader) queueActions else null)
                     }
-                    item(key = "queue-actions") { queueActions() }
+                    // An empty item would sit above the first row and keep the list from counting as at the top.
+                    if (hasQueueActions && (groups.answer.isEmpty() || !actionsInHeader)) item(key = "queue-actions") { queueActions() }
                     items(groups.answer, key = { it.id }) { entry(it) }
                     if (groups.ready.isNotEmpty()) item(key = "ready") {
                         SectionHeader(stringResource(Res.string.review_group_ready, groups.ready.size), topPadding = Space.lg)
