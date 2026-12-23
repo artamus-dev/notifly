@@ -85,7 +85,7 @@ For a debt, what is left to pay is subtracted when you owe it and added when it 
 owed to you. A paid-off debt counts as nothing from the day it closed. An
 installment billed to a card is left out, because the card's debt already holds
 the purchase. Only confirmed PHP transactions count, so the today point matches
-the account tiles, but it can differ from the Home balance, which leaves out locked
+the Home account list, but it can differ from the Home balance, which leaves out locked
 funds and debts.
 
 Each account counts from its recorded balance, or from its first confirmed
@@ -378,7 +378,7 @@ Rules that follow from the code:
 
 ### Marking a bill paid
 
-Open the bill's ring to get the pay sheet, then:
+Open the bill's ring, or tap **Pay** on Home's next-bill line, to get the pay sheet, then:
 
 - **A matching payment is listed**: choose **Link** (or **Confirm and link** if it's still
   in review). It was already recorded, so don't record it again. **Find another
@@ -669,7 +669,7 @@ you confirm it. See [Review queue](REVIEW_QUEUE.md).
 
 ## Home review batches
 
-Open a Home review shortcut and long-press a row, or use **Select all**, to work
+Open **See all** (or a bills or drafts line) under Review on Home and long-press a row, or use **Select all**, to work
 on the visible queue. Clear selection or cancel a confirmation to leave data
 unchanged. Bulk deletion shows the affected count. Transaction and account-review
 deletion, discarding drafts and dismissing detected bills offer **Undo** in the

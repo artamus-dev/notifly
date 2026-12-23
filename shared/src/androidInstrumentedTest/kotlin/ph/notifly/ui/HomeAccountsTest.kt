@@ -108,25 +108,25 @@ class HomeAccountsTest {
         }
     }
 
-    @Test fun reviewSectionHidesWhenClearedAndAmountsFitAdaptiveCards() {
+    @Test fun reviewSectionHidesWhenClearedAndAmountsFitAccountRows() {
         accountRows.value = listOf(
             Account(1, "An exceptionally long wallet name that must truncate", AccountType.WALLET, balanceMinor = 9_000_000_000L),
             Account(2, "Card", AccountType.CARD, balanceMinor = 35000, creditLimitMinor = 100000))
+        val review = TransactionsModel(transactions, ledger, initialFilters = TransactionFilters(needsReview = true))
         compose.setContent {
             val density = androidx.compose.ui.platform.LocalDensity.current
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides
-                androidx.compose.ui.unit.Density(density.density, 1.5f)) { NotiflyTheme { HomeScreen(model) } }
+                androidx.compose.ui.unit.Density(density.density, 1.5f)) { NotiflyTheme { HomeScreen(model, reviewModel = review) } }
         }
-        compose.waitUntil { model.state.value.loaded }
-        compose.onNodeWithContentDescription("Bills, 0 to review").assertExists().assertHasClickAction()
-        compose.onNodeWithContentDescription("Accounts, 0 to review").assertExists().assertHasClickAction()
-        val count = model.state.value.rows.count { it.status == TransactionStatus.NEEDS_REVIEW }
-        compose.onNodeWithContentDescription("Transactions, $count to review").assertExists()
+        compose.waitUntil(5_000) { model.state.value.loaded && review.state.value.rows.isNotEmpty() }
+        show("Review")
+        compose.onNodeWithText("Review").assertExists()
+        compose.onNodeWithText("to assign", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("to review", substring = true).assertDoesNotExist()
         compose.runOnIdle { runBlocking { transactions.observeAll().first().forEach { transactions.delete(it.id) } } }
-        compose.waitUntil { model.state.value.rows.isEmpty() }
-        compose.onNodeWithContentDescription("Transactions, 0 to review").assertDoesNotExist()
+        compose.waitUntil(5_000) { review.state.value.rows.isEmpty() }
         compose.onNodeWithText("Review").assertDoesNotExist()
-        compose.onNodeWithText("Card").performScrollTo()
+        show("Card")
         show("An exceptionally long wallet name that must truncate")
         var amountLayout: androidx.compose.ui.text.TextLayoutResult? = null
         compose.onNodeWithText(money(9_000_000_000L), useUnmergedTree = true)
@@ -173,7 +173,33 @@ class HomeAccountsTest {
         }
     }
 
-    @Test fun crossColumnRowAccessibleMovesDoneBackAndReopening() {
+    @Test fun theSlipNamesItsActionsAndLaterMovesOn() {
+        val review = TransactionsModel(transactions, ledger, initialFilters = TransactionFilters(needsReview = true))
+        compose.setContent { NotiflyTheme { HomeScreen(model, reviewModel = review) } }
+        compose.waitUntil(5_000) { model.state.value.loaded && review.state.value.rows.isNotEmpty() }
+        val order = slipOrder(review.state.value)
+        show("Review")
+        compose.onNodeWithContentDescription("Confirm ${order[0].title}").assertExists().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithContentDescription("Later, ${order[0].title}").assertDoesNotExist()
+        compose.runOnIdle { runBlocking { transactions.upsert(order[0].copy(id = 0, title = "[TEST] Second")) } }
+        compose.waitUntil(5_000) { review.state.value.rows.size == order.size + 1 }
+        val first = slipOrder(review.state.value).first()
+        compose.onNodeWithContentDescription("Later, ${first.title}").performClick()
+        compose.onNodeWithContentDescription("Confirm ${first.title}").assertDoesNotExist()
+        compose.runOnIdle { Assert.assertEquals(order.size + 1, review.state.value.rows.size) }
+    }
+
+    @Test fun accountsPastTheLimitFoldBehindAll() {
+        compose.setContent { NotiflyTheme { HomeScreen(model) } }
+        compose.waitUntil(5_000) { model.state.value.loaded }
+        show("All 9")
+        compose.onNodeWithText("Account 9").assertDoesNotExist()
+        compose.onNodeWithText("All 9").performClick()
+        show("Account 9")
+        compose.onNodeWithText("Account 9").assertExists()
+    }
+
+    @Test fun dragAccessibleMovesDoneBackAndReopening() {
         start()
         grid().performScrollToIndex(2)
         dragHandle("Account 1", "Account 2")
@@ -263,7 +289,6 @@ class HomeAccountsTest {
             }
         }
         compose.waitUntil(5_000) { model.state.value.loaded }
-        compose.onNodeWithContentDescription("Accounts, 0 to review").assertExists()
         compose.runOnIdle { accountRows.value = listOf(Account(1, "One wallet", AccountType.WALLET)) }
         compose.waitUntil(5_000) { model.state.value.accounts.size == 1 }
         compose.onNodeWithText("One wallet").performScrollTo().assertExists()

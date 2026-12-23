@@ -18,7 +18,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -85,11 +84,6 @@ private val NotiflyShapes = Shapes(
     medium = RoundedCornerShape(24.dp),
     large = RoundedCornerShape(20.dp),
 )
-
-private val TrayShape = RoundedCornerShape(18.dp)
-
-/** The inset review tray inside the balance hero. */
-val Shapes.tray: Shape get() = TrayShape
 
 /** 4dp grid for padding and gaps. Component sizes (avatars, touch targets, icons) stay literal. */
 object Space {

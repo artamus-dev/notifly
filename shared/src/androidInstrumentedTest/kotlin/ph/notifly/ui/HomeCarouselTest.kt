@@ -69,6 +69,7 @@ class HomeCarouselTest {
             }
         }
         compose.waitUntil(5_000) { model.state.value.loaded && home.state.value.loaded }
+        showCarousel()
         return home
     }
 
@@ -78,8 +79,13 @@ class HomeCarouselTest {
 
     private fun carouselActions() = carousel().fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions).orEmpty().map { it.label }
 
-    private fun carousel() = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription) and
-        SemanticsMatcher("is the carousel") { node -> node.config.getOrNull(SemanticsProperties.StateDescription)?.contains(" of ") == true })
+    private val isCarousel = SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription) and
+        SemanticsMatcher("is the carousel") { node -> node.config.getOrNull(SemanticsProperties.StateDescription)?.contains(" of ") == true }
+
+    private fun carousel() = compose.onNode(isCarousel)
+
+    // The carousel sits at the foot of Home, so the lazy grid has to reach it before it is composed.
+    private fun showCarousel() { compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(isCarousel) }
 
     private fun runAction(label: String) {
         compose.waitUntil(5_000) {
@@ -148,7 +154,7 @@ class HomeCarouselTest {
         val restoration = StateRestorationTester(compose)
         restoration.setContent { arrived.value; NotiflyTheme { HomeScreen(home, goals = goals, planner = model) } }
         compose.waitUntil(5_000) { model.state.value.loaded && home.state.value.loaded }
-        carousel().performScrollTo()
+        showCarousel()
         repeat(3) { runAction("Next card") }
         carousel().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Goals, card 4 of 5"))
         // After a configuration change the planner model survives loaded, but the app's goals flow restarts empty.

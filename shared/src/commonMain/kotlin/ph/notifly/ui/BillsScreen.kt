@@ -115,7 +115,9 @@ private val repeatChoices = listOf(BillRepeat.ONCE, BillRepeat.WEEKLY, BillRepea
 internal fun daysBetween(from: LocalDate, to: LocalDate) = (to.toEpochDays() - from.toEpochDays()).toInt()
 
 /** Describes the due date relative to [today] in calendar days, including overdue dates. */
-internal fun dueWords(due: LocalDate, today: LocalDate): String = when (val d = daysBetween(today, due)) {
+internal fun dueWords(due: LocalDate, today: LocalDate): String = dueWords(daysBetween(today, due))
+
+private fun dueWords(d: Int): String = when (d) {
     0 -> "Due today"
     1 -> "Due tomorrow"
     in 2..Int.MAX_VALUE -> "Due in $d days"
@@ -569,6 +571,14 @@ private fun DayCell(date: LocalDate, inMonth: Boolean, today: Boolean, selected:
     }
 }
 
+/** The pay sheet over Home for one bill occurrence; nothing shows until [model] has loaded the bill. */
+@Composable
+internal fun HomePaySheet(model: BillsModel, billId: Long, due: LocalDate, onDismiss: () -> Unit) {
+    val s by model.state.collectAsState()
+    val bill = s.bills.find { it.id == billId } ?: return
+    PaySheet(model, s, BillDue(bill, due), onDismiss)
+}
+
 /** Offers ranked payment suggestions, searchable expense history, recording a new payment, and skipping. */
 @Composable
 private fun PaySheet(model: BillsModel, s: BillsState, due: BillDue, onDismiss: () -> Unit) {
@@ -837,16 +847,22 @@ private fun ReplaceWithDebtSheet(model: BillEditorModel, bill: Bill, debts: List
     }
 }
 
-/** Home line: the next bill, or detections waiting for review. Never merged into the balance. */
+/** Home line: the next payment due, with Pay for a bill when [pay] is given. Never merged into the balance. */
 @Composable
-internal fun NextBillLine(next: NextBill?, detected: Int, hidden: Boolean, open: () -> Unit) {
-    if (next == null && detected == 0) return
-    val text = if (detected > 0) "$detected detected ${if (detected == 1) "bill" else "bills"} to review"
-    else next!!.let { "Next bill · ${it.name} ${money(it.amountMinor)} · " + when {
-        it.days < 0 -> "Overdue by ${-it.days} ${if (it.days == -1) "day" else "days"}"
-        it.days == 0 -> "today"; it.days == 1 -> "tomorrow"; else -> "in ${it.days} days" } }
+internal fun NextBillLine(next: NextBill?, hidden: Boolean, open: () -> Unit, pay: (() -> Unit)? = null) {
+    if (next == null) return
     ListItem(onClick = open, modifier = Modifier.padding(top = 8.dp).clip(MaterialTheme.shapes.large),
-        leadingContent = { if (detected > 0) StatusMark(confirmed = false) else Icon(painterResource(Res.drawable.symbol_event_upcoming), null) },
-        trailingContent = { Icon(painterResource(Res.drawable.symbol_keyboard_arrow_right), null, modifier = mirroredIconModifier()) },
-        content = { Text(text, style = MaterialTheme.typography.bodyMedium, modifier = if (detected > 0) Modifier else hiddenMoneyModifier(hidden)) })
+        leadingContent = { Icon(painterResource(Res.drawable.symbol_event_upcoming), "Next bill") },
+        trailingContent = {
+            if (pay != null && next.billId != null) FilledTonalButton(onClick = pay,
+                modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Pay ${next.name}" }) { Text("Pay") }
+            else Icon(painterResource(Res.drawable.symbol_keyboard_arrow_right), null, modifier = mirroredIconModifier())
+        },
+        supportingContent = { Text(dueWords(next.days), style = MaterialTheme.typography.bodySmall) },
+        content = {
+            FlowRow {
+                Text("${next.name} · ", style = MaterialTheme.typography.bodyMedium)
+                Text(money(next.amountMinor), style = MaterialTheme.typography.bodyMedium.tabular(), modifier = hiddenMoneyModifier(hidden))
+            }
+        })
 }

@@ -384,7 +384,7 @@ private fun SetupSheet(copy: SetupCopy, action: StringResource?, onAction: () ->
     }
 }
 
-/** Below the balance and review row; hidden once every step is done or skipped, or when the person skips the guide. The card opens the guide. */
+/** Below the balance and review slip; hidden once every step is done or skipped, or when the person skips the guide. The card opens the guide. */
 @Composable
 internal fun HomeSetupCard(progress: SetupProgress, offerTour: Boolean, open: () -> Unit, skip: () -> Unit, startTour: () -> Unit) {
     val next = progress.next ?: return

@@ -39,6 +39,7 @@ import ph.notifly.domain.repository.*
 import ph.notifly.ui.theme.NotiflyPalette
 import ph.notifly.ui.theme.ThemeMode
 import kotlin.time.Clock
+import kotlin.time.TimeSource
 import kotlin.time.Instant
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.datetime.DateTimeUnit
@@ -194,8 +195,10 @@ data class LedgerState(val rows: List<Transaction> = emptyList(), val net: Long 
     /** Replaced by the local date on first emission. */
     val today: LocalDate = LocalDate(1970, 1, 1),
 )
-/** [days] is negative once the bill is overdue. */
-data class NextBill(val name: String, val amountMinor: Long, val days: Int)
+/** [days] is negative once the payment is overdue. [billId] is null for a debt or card due, which the pay sheet can't take. */
+data class NextBill(val name: String, val amountMinor: Long, val days: Int, val billId: Long?, val dueOn: LocalDate)
+internal fun DuePayment.toNextBill(today: LocalDate) = NextBill(name, amountMinor, (dueOn.toEpochDays() - today.toEpochDays()).toInt(),
+    (this as? BillDuePayment)?.bill?.id, dueOn)
 /** The calendar month to date, last [Rolling.days] days, current pay period, or a picked start..end. */
 sealed interface InsightRange {
     data object CalendarMonth : InsightRange
@@ -250,7 +253,9 @@ class HomeModel(
     private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
     debts: DebtRepository? = null,
     private val statements: CardStatementRepository? = null,
+    slipTime: TimeSource = TimeSource.Monotonic,
 ) : ScreenModel() {
+    internal val slip = ReviewSlip(slipTime)
     private val cardData = combine(statements?.observeStatements() ?: flowOf(emptyList()),
         debts?.observeDebts()?.map { all -> all.filter { it.billedToCard } } ?: flowOf(emptyList()), localToday(), ::Triple)
     private val unbilled = debts?.let { repo ->
@@ -272,7 +277,7 @@ class HomeModel(
         val cards = accountBalances(accounts, rows).filter { it.account.type == AccountType.CARD }.map { CardOwed(it.account, it.estimate) }
         val current = currentStatements(accounts, statementList, rows, today, TimeZone.currentSystemDefault()).values
         val next = duePayments(all, debtStatuses(debtList, links, rows, today), cards, current, today).grouped(today).all.firstOrNull()
-            ?.let { NextBill(it.name, it.amountMinor, (it.dueOn.toEpochDays() - today.toEpochDays()).toInt()) }
+            ?.toNextBill(today)
         next to all.count { it.status == TransactionStatus.NEEDS_REVIEW } + statementDrafts
     }
     private val pendingOrder = MutableStateFlow<List<Long>?>(null)
@@ -361,14 +366,19 @@ class HomeModel(
         if (t.status == TransactionStatus.NEEDS_REVIEW) recordConfirmation(t.sourceApp, t.type)
         mutableEvents.emit(UiEvent.Message("Transaction confirmed", undo = t))
     }
+    /** Confirms the row on the review slip once per tap; Undo brings that slip back. */
+    internal fun confirmSlip(row: Transaction): Job {
+        if (!slip.startConfirm(row)) return work {}
+        return confirmInPlace(row) { slip.pin(row.id) }.apply { invokeOnCompletion { slip.finishConfirm() } }
+    }
     /** Like [confirm], but Undo restores the row without leaving Home, so an open account sheet stays put. */
-    fun confirmInPlace(t: Transaction) = work {
+    fun confirmInPlace(t: Transaction, restored: () -> Unit = {}) = work {
         if (duplicateGroup(requireNotNull(repository.byId(t.id)), repository.observeAll().first()).requiresDuplicateResolution() || repository.duplicateGroupOf(t.id).requiresDuplicateResolution()) {
             mutableEvents.emit(UiEvent.Navigate("edit/${t.id}")); return@work
         }
         repository.upsert(t.copy(status = TransactionStatus.CONFIRMED))
         if (t.status == TransactionStatus.NEEDS_REVIEW) recordConfirmation(t.sourceApp, t.type)
-        mutableEvents.emit(UiEvent.Message("Transaction confirmed", onUndo = { repository.upsert(t) }))
+        mutableEvents.emit(UiEvent.Message("Transaction confirmed", onUndo = { repository.upsert(t); restored() }))
     }
     private val mutableBatchBusy = MutableStateFlow(false)
     val batchBusy = mutableBatchBusy.asStateFlow()
@@ -1027,8 +1037,10 @@ class TransactionsModel(private val repository: TransactionRepository, private v
     /**
      * Saves one choice made on a row in review at once and offers Undo. It never confirms: a stored row stays in
      * review and a captured draft becomes a review row. Ignored while another change is saving.
+     * [moved] gets the ID the row has now, then the one it had: a draft changes ID when saved, and Undo changes it back.
      */
-    internal fun correct(row: Transaction, accountId: Long? = null, categoryId: Long? = null): Job {
+    internal fun correct(row: Transaction, accountId: Long? = null, categoryId: Long? = null,
+                         moved: (now: Long, before: Long) -> Unit = { _, _ -> }): Job {
         if (!mutableBatchBusy.compareAndSet(false, true)) return work {}
         return work {
             val gone = getString(Res.string.review_row_gone)
@@ -1038,6 +1050,7 @@ class TransactionsModel(private val repository: TransactionRepository, private v
             val chooseCategory = getString(Res.string.review_choose_category_for_type)
             val duplicate = getString(Res.string.review_matches_capture)
             val undoGone = getString(Res.string.undo_gone)
+            var savedId = row.id
             val undo = repository.atomically<(suspend () -> Unit)?> {
                 val drafts = ledger.observeDrafts().first()
                 val all = repository.observeAll().first() + drafts.map { it.reviewRow() }
@@ -1059,6 +1072,7 @@ class TransactionsModel(private val repository: TransactionRepository, private v
                 val draft = drafts.find { -it.id == original.id }
                 val inserted = repository.upsert(changed)
                 val id = if (draft == null) original.id else inserted
+                savedId = id
                 draft?.let { ledger.deleteDraft(it.id) }
                 val saved = repository.byId(id)
                 suspend {
@@ -1070,10 +1084,11 @@ class TransactionsModel(private val repository: TransactionRepository, private v
                     }
                 }
             } ?: return@work
+            moved(savedId, row.id)
             preferences.rememberCategory(categoryId)
             val fromDraft = row.id < 0
             mutableEvents.emit(UiEvent.Message(getString(if (fromDraft) Res.string.review_saved_ready else Res.string.review_saved),
-                onUndo = undo, retryUndo = true, showText = fromDraft))
+                onUndo = { undo(); moved(row.id, savedId) }, retryUndo = true, showText = fromDraft))
         }.releasingBatch()
     }
     fun confirm(t: Transaction) = work {
