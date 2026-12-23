@@ -196,7 +196,9 @@
     <string name="review_select_for_review">Piliin para i-review</string>
     <string name="review_assign_account">Mag-assign ng account</string>
     <string name="review_choose_active_account">Pumili ng aktibong account</string>
-    <string name="review_cannot_undo">Hindi na ito maibabalik.</string>
+    <string name="undo">I-undo</string>
+    <string name="undo_count">I-undo (%1$d)</string>
+    <string name="review_can_undo">Puwede mo itong i-undo hangga't hindi ka umaalis sa screen.</string>
     <string name="review_ending">Nagtatapos sa %1$s</string>
     <string name="review_drafts_intro">Pindutin nang matagal para pumili ng drafts. Kinukumpirma ng pag-assign ang income/expense drafts gamit ang Other category. Kailangang i-review nang isa-isa ang transfers at duplicates.</string>
     <string name="review_drafts_empty">Walang draft na kailangang i-assign sa account.</string>
@@ -205,8 +207,6 @@
     <string name="review_assign_selected_drafts">I-assign ang napiling drafts</string>
     <string name="review_delete_selected_drafts">Burahin ang napiling drafts</string>
     <string name="review_assign_and_confirm">I-assign at i-confirm</string>
-    <string name="review_discard_draft_title">Itapon ang draft?</string>
-    <string name="review_discard">Itapon</string>
     <string name="bills_review_intro">Pindutin nang matagal para pumili ng nakitang bills. Mananatili sa review ang mga ito kapag nag-assign ng account; hindi nagtatala ng bayad ang pag-confirm ng bill.</string>
     <string name="statement_draft_title">Statement ng %1$s</string>
     <string name="statement_draft_from">Mula sa %1$s</string>
@@ -215,7 +215,7 @@
     <string name="bills_review_empty">Walang bill na kailangang i-review.</string>
     <string name="review_today">Ngayon</string>
     <string name="review_yesterday">Kahapon</string>
-    <string name="review_log_expired">Mabubura ang log entry sa susunod na cleanup</string>
+    <string name="review_log_expired">Mabubura ang original na text sa susunod na cleanup</string>
     <string name="bills_confirm_selected">I-confirm ang napiling bills</string>
     <string name="bills_assign_account">Mag-assign ng account sa bills</string>
     <string name="bills_delete_selected">Burahin ang napiling bills</string>
@@ -303,8 +303,8 @@
         <item quantity="other">%1$d ang ire-review</item>
     </plurals>
     <plurals name="review_log_expiring">
-        <item quantity="one">Mabubura ang log entry sa loob ng %1$d araw</item>
-        <item quantity="other">Mabubura ang log entry sa loob ng %1$d araw</item>
+        <item quantity="one">Mabubura ang original na text sa loob ng %1$d araw</item>
+        <item quantity="other">Mabubura ang original na text sa loob ng %1$d araw</item>
     </plurals>
     <plurals name="review_delete_drafts">
         <item quantity="one">Burahin ang %1$d draft?</item>

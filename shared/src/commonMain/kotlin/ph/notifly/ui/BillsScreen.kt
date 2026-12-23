@@ -142,7 +142,7 @@ fun BillsScreen(model: BillsModel, appLabels: Map<String, String> = emptyMap(), 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = { MediumFlexibleTopAppBar(title = { Text("Bills") }, subtitle = if (demo) { { Text("Demo") } } else null,
-            actions = { SettingsAction() }, scrollBehavior = scrollBehavior) },
+            actions = { UndoAction(); SettingsAction() }, scrollBehavior = scrollBehavior) },
         snackbarHost = { if (snackbar != null) AppSnackbarHost(snackbar) },
         floatingActionButton = {
             AddTransactionFab("Add bill", expanded = tab == 1 || !listState.canScrollBackward) {
@@ -339,16 +339,15 @@ private fun BillRow(name: String, amountMinor: Long, due: LocalDate, today: Loca
 private fun DetectedRow(bill: Bill, appLabels: Map<String, String>, hidden: Boolean, model: BillsModel) {
     val source = bill.sourceApp?.let { appLabels[it] ?: it } ?: "Notifly"
     val unverifiedSource = bill.sourceApp?.let { it in LocalUnverifiedMessagingPackages.current } == true
-    var confirmDismiss by remember { mutableStateOf(false) }
     val state = rememberSwipeToDismissBoxState(confirmValueChange = { value ->
         when (value) {
             SwipeToDismissBoxValue.StartToEnd -> { model.confirm(bill); true }
-            SwipeToDismissBoxValue.EndToStart -> { confirmDismiss = true; false }
+            SwipeToDismissBoxValue.EndToStart -> { model.dismiss(bill); true }
             SwipeToDismissBoxValue.Settled -> false
         }
     }, positionalThreshold = { it * SWIPE_THRESHOLD })
     // Undo restores the same id, and the list restores swipe state by key, so it would return dismissed.
-    LaunchedEffect(bill, confirmDismiss) { if (state.currentValue != SwipeToDismissBoxValue.Settled || confirmDismiss) state.reset() }
+    LaunchedEffect(bill) { if (state.currentValue != SwipeToDismissBoxValue.Settled) state.reset() }
     SwipeToDismissBox(
         state = state,
         modifier = Modifier.semantics {
@@ -379,13 +378,6 @@ private fun DetectedRow(bill: Bill, appLabels: Map<String, String>, hidden: Bool
             content = { Text(bill.name, style = MaterialTheme.typography.titleMedium) },
         )
     }
-    if (confirmDismiss) AlertDialog(
-        onDismissRequest = { confirmDismiss = false },
-        title = { Text("Dismiss ${bill.name} bill?") },
-        text = { Text("You can undo this immediately after dismissing.") },
-        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { confirmDismiss = false; model.dismiss(bill) }) { Text("Dismiss") } },
-        dismissButton = { TextButton(onClick = { confirmDismiss = false }) { Text("Cancel") } },
-    )
 }
 
 /** A repeating charge found in confirmed expenses. Nothing is scheduled until Approve; dates and amount spread are shown as found. */

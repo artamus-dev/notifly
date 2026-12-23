@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import ph.notifly.domain.model.NotificationSettings
-import ph.notifly.domain.model.RawCapture
 import ph.notifly.ui.theme.Space
 
 /** Settings-list subtitle: blocked state, how many of the nine notification types are on, and the daily time when it applies. */
@@ -96,7 +95,7 @@ internal fun NotificationSettingsRows(
     }
     SettingsRow("Review reminders", "A daily reminder when transactions need review or an account",
         checked = settings.reviewReminders, onCheckedChange = enable(review))
-    SettingsRow("Log expiry reminders", "When $LOG_EXPIRY_MIN_ITEMS or more items in review lose their log entries within ${RawCapture.EXPIRY_NOTICE_DAYS} days",
+    SettingsRow("Log expiry reminders", "When $LOG_EXPIRY_MIN_ITEMS or more items in review will soon lose their notification text",
         checked = settings.logExpiryReminders, onCheckedChange = enable(logExpiry))
     SettingsRow("Goal reminders", "On paydays, a reminder to set aside money for each savings goal",
         checked = settings.goalReminders, onCheckedChange = enable(goal))
@@ -106,18 +105,18 @@ internal fun NotificationSettingsRows(
         checked = settings.captureAlerts, onCheckedChange = enable(capture))
     SettingsRow("Budget alerts", "Overall, category and group budgets · confirmed spending only",
         checked = settings.budgetAlerts, onCheckedChange = enable(budget))
-    if (settings.budgetAlerts) NotificationChoiceRow("Budget threshold", settings.budgetPercent,
+    if (settings.budgetAlerts) SettingsChoiceRow("Budget threshold", settings.budgetPercent,
         listOf(80, 90, 100).let { if (settings.budgetPercent in it) it else it + settings.budgetPercent }, { "$it%" }, threshold)
     SettingsRow("Weekly summary", "Last completed week's recorded spending and outstanding reviews",
         checked = settings.weeklySummary, onCheckedChange = enable(summary))
-    if (settings.weeklySummary) NotificationChoiceRow("Summary day", settings.summaryDay, (1..7).toList(),
+    if (settings.weeklySummary) SettingsChoiceRow("Summary day", settings.summaryDay, (1..7).toList(),
         { listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")[it - 1] }, day)
     SettingsRow("Backup reminders", "Remind once after 30 days without a backup",
         checked = settings.backupReminders, onCheckedChange = enable(backup))
     var showTime by remember { mutableStateOf(false) }
     val is24Hour = is24HourClock()
     val timeText = formatTime("${settings.minuteOfDay / 60}:${settings.minuteOfDay % 60}", is24Hour)
-    SettingsRow("Daily notification time", "$timeText · Up to one review, budget or summary notification per day. Android may deliver later.",
+    SettingsRow("Daily notification time", "$timeText · Up to one review, log expiry, budget or summary notification per day. Android may deliver later.",
         onClick = { showTime = true })
     if (showTime) {
         val picker = rememberTimePickerState(settings.minuteOfDay / 60, settings.minuteOfDay % 60, is24Hour = is24Hour)
@@ -129,7 +128,7 @@ internal fun NotificationSettingsRows(
 }
 
 @Composable
-private fun NotificationChoiceRow(title: String, value: Int, options: List<Int>, label: (Int) -> String, choose: (Int) -> Unit) {
+internal fun SettingsChoiceRow(title: String, value: Int, options: List<Int>, label: (Int) -> String, choose: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     SettingsRow(title, label(value), onClick = { open = true })
     if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text(title) },

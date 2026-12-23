@@ -93,6 +93,7 @@ internal fun AccountSheet(account: AccountBalance, rows: List<Transaction>, acco
                                 account.account.lastFour?.let { "Ending $it" }, "Archived".takeIf { account.account.archived }).joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                        if (!selecting) UndoAction()
                     }
                     AnimatedMoney(account.estimate, hidden, "sheet-${account.account.id}", loaded,
                         style = MaterialTheme.typography.headlineMedium.tabular(), modifier = Modifier.padding(top = Space.sm),
@@ -142,7 +143,7 @@ internal fun AccountSheet(account: AccountBalance, rows: List<Transaction>, acco
         }
         if (deleting && selecting) AlertDialog(
             onDismissRequest = { deleting = false }, title = { Text("Delete ${transactionCount(selected.size)}?") },
-            text = { Text("This action cannot be undone.") },
+            text = { Text("You can undo this until you leave Home.") },
             confirmButton = { TextButton(enabled = !batchBusy,
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 onClick = { deleteReview(selected) { selectedIds = emptySet() }; deleting = false }) { Text("Delete") } },

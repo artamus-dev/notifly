@@ -147,7 +147,7 @@ class SetupGuideModel(
     fun showOnHome(show: Boolean) = work { preferences.setSetupGuideDismissed(!show) }
     fun dismiss() = work {
         preferences.setSetupGuideDismissed(true)
-        mutableEvents.emit(UiEvent.Message(getString(Res.string.setup_hidden_message), onUndo = { preferences.setSetupGuideDismissed(false) }))
+        mutableEvents.emit(UiEvent.Message(getString(Res.string.setup_hidden_message), showText = true, onUndo = { preferences.setSetupGuideDismissed(false) }))
     }
     /** Call after demo mode is on: the flag is what later sends the person back to the guide. */
     fun startTour() = work { preferences.markSetupStepRead(SETUP_TOUR); preferences.setSetupGuideTour(true) }

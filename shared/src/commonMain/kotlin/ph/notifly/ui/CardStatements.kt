@@ -59,7 +59,6 @@ internal fun CardStatementSection(
 ) {
     val id = account.account.id
     var dialog by rememberSaveable(id) { mutableStateOf(NO_DIALOG) }
-    var deleting by rememberSaveable(id) { mutableStateOf(NO_DIALOG) }
     // Each opening gets its own token, so reopening the same form after Cancel is a new session.
     var session by rememberSaveable(id) { mutableStateOf(0) }
     fun open(target: Long) { session++; dialog = target }
@@ -82,20 +81,11 @@ internal fun CardStatementSection(
     }
     val editing = statuses.firstOrNull { it.statement.id == dialog }?.statement
     if ((dialog == ADD_DIALOG && canAdd) || editing != null) CardStatementDialog(account.account, editing, statuses, today, hidden, estimateOn,
-        dismiss = { dialog = NO_DIALOG }, delete = { deleting = dialog; dialog = NO_DIALOG }) { statement, done ->
+        dismiss = { dialog = NO_DIALOG }, delete = { statuses.firstOrNull { it.statement.id == dialog }?.let { delete(it.statement) }; dialog = NO_DIALOG }) { statement, done ->
             val opened = session
             // A save that finishes after Cancel must not close a dialog opened since.
             save(statement) { saved -> done(saved); if (saved && session == opened) dialog = NO_DIALOG }
         }
-    val deletingStatement = statuses.firstOrNull { it.statement.id == deleting }?.statement
-    if (deletingStatement != null) AlertDialog(
-        onDismissRequest = { deleting = NO_DIALOG },
-        title = { Text("Delete this statement?") },
-        text = { Text("Its payments stay recorded. Only the statement's figures are removed.") },
-        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            onClick = { delete(deletingStatement); deleting = NO_DIALOG }) { Text("Delete") } },
-        dismissButton = { TextButton(onClick = { deleting = NO_DIALOG }) { Text("Cancel") } },
-    )
 }
 
 @Composable

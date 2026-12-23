@@ -98,14 +98,15 @@ class BillReminderService : JobService() {
             val rows = transactions.observePersonalSpending(debts).first()
             val disbursements = debts.observeDebts().first().mapNotNull { it.disbursementTransactionId }.toSet()
             val drafts = ledger.observeDrafts().first()
-            val expiring = if (settings.logExpiryReminders) expiringReviews(captures.observeLog().first(), transactions.observeAll().first(), drafts, bills.observeBills().first(), now)
+            val retentionDays = preferences.logRetentionDays.first()
+            val expiring = if (settings.logExpiryReminders) expiringReviews(captures.observeLog().first(), transactions.observeAll().first(), drafts, bills.observeBills().first(), now, retentionDays)
                 else ExpiringReviews()
             val notice = routineNotification(settings, today, zone, rows.filter { it.status == TransactionStatus.NEEDS_REVIEW || it.id !in disbursements },
                 drafts, ledger.observeCategories().first(), ledger.observeBudgetGroups().first(),
                 ledger.observeFinancialConfiguration().first(), preferences.routineNotificationSent.first(),
                 preferences.weeklySummarySent.first(), preferences.budgetAlertsSent.first(), quiet,
                 RoutineNotificationKind.entries.filter { notificationChannelEnabled(this, channelFor(it)) }.toSet(),
-                preferences.paySchedule.first(), expiring, preferences.logExpirySent.first())
+                preferences.paySchedule.first(), expiring, preferences.logExpirySent.first(), retentionDays)
             if (notice != null && postReminder(this, ROUTINE_NOTIFICATION_ID, notice.title, notice.text,
                     "Notifly has an update", notice.route, channelFor(notice.kind))) {
                 preferences.markRoutineNotificationSent(today.toString(), notice.summaryWeek, notice.budgetKeys,

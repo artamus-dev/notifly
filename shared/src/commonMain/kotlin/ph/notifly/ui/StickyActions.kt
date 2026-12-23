@@ -47,6 +47,8 @@ internal fun AppSnackbarHost(state: SnackbarHostState, modifier: Modifier = Modi
 
 internal class DestinationActionSlot {
     var action by mutableStateOf<(@Composable RowScope.() -> Unit)?>(null)
+    /** Replaces the destination's whole top bar while rows are selected. */
+    var selectionBar by mutableStateOf<(@Composable () -> Unit)?>(null)
 }
 
 internal val LocalDestinationActionSlot = staticCompositionLocalOf<DestinationActionSlot?> { null }

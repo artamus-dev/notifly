@@ -27,10 +27,11 @@ The page also links to Android's notification settings, offers "Send test remind
 - Review reminders count transactions needing review and captures needing an account.
   Tapping opens the review list, or Assign accounts when unassigned captures exist.
 - Log expiry reminders warn when five or more items in review (drafts, transactions and
-  detected bills together) have a notification log entry within seven days of its 30-day
-  removal, or already past it. They repeat at most every three days while that holds, use
+  detected bills together) have kept notification text that is about to be removed with its
+  log entry, or is already due for removal. "About to" is the last quarter of the retention
+  time chosen on the Notification log screen, for at most seven days. They repeat at most every three days while that holds, use
   the review reminders channel, and open the queue holding most of those items. Clearing
-  the log leaves nothing to warn about. The review screens mark such rows whether or not
+  the log, or not keeping raw text, leaves nothing to warn about. The review screens mark such rows whether or not
   the reminder is on.
 - Goal reminders post on each payday from the pay schedule (weekend rule and payday exceptions applied), at
   the 09:00 check, one notification per savings goal, grouped. A goal set to "once a

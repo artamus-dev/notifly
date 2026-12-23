@@ -305,7 +305,8 @@ information that exists only on your device.
   templates and blocked sender names. Deleting a transaction removes its ledger row, but
   related capture logs, duplicate-detection fingerprints or local deletion
   records may remain separately.
-- **Capture logs and retained raw text:** have a 30-day retention window.
+- **Capture logs and retained raw text:** are kept for 30 days unless you
+  choose 7, 14, 60 or 90 days on the Notification log screen.
   Expired entries are removed during maintenance and when capture or log viewing
   resumes; Android scheduling or an inactive app can delay removal. You can
   clear the log sooner. Disabling raw-text retention erases stored bodies. Text

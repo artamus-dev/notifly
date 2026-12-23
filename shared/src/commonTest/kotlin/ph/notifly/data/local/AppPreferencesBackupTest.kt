@@ -32,6 +32,18 @@ class AppPreferencesBackupTest {
         assertTrue(target.pinSet.first())
     }
 
+    @Test fun logRetentionIsBackedUpAndAnUnlistedValueFallsBackToTheDefault() = runTest {
+        val source = AppPreferences(store())
+        assertEquals(30, source.logRetentionDays.first())
+        source.setLogRetentionDays(7)
+        assertFailsWith<IllegalArgumentException> { source.setLogRetentionDays(8) }
+        val target = AppPreferences(store())
+        target.restore(source.backup())
+        assertEquals(7, target.logRetentionDays.first())
+        target.restore("log_retention_days=${Base64.encode("0".encodeToByteArray())}")
+        assertEquals(30, target.logRetentionDays.first())
+    }
+
     @Test fun craftedPinKeysAreIgnoredAndMalformedFilesChangeNothing() = runTest {
         val prefs = AppPreferences(store())
         prefs.setPalette(NotiflyPalette.Evergreen)

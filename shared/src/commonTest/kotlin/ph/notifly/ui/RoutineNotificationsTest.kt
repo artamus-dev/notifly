@@ -34,18 +34,25 @@ class RoutineNotificationsTest {
 
     private val now = Instant.parse("2026-10-19T10:00:00Z")
     private fun capture(id: Long, age: kotlin.time.Duration) = RawCapture(id = id, sourceApp = "[TEST]", capturedAt = now - age,
-        body = null, result = CaptureResult.NEEDS_REVIEW, reason = "[TEST]")
+        body = "[TEST] text", result = CaptureResult.NEEDS_REVIEW, reason = "[TEST]")
     private fun expiryNotice(expiring: ExpiringReviews, config: NotificationSettings = NotificationSettings(logExpiryReminders = true),
                              last: String? = null) =
         routineNotification(config, monday, TimeZone.UTC, listOf(row()), emptyList(), emptyList(), emptyList(), FinancialConfiguration(10000),
             null, null, emptySet(), false, expiring = expiring, lastLogExpiryDate = last)
 
     @Test fun logEntriesWarnOnlyInTheirLastSevenDays() {
-        assertNull(capture(1, 23.days - 1.minutes).expiringInDays(now))
-        assertEquals(7, capture(1, 23.days).expiringInDays(now))
-        assertEquals(1, capture(1, 30.days - 1.minutes).expiringInDays(now))
-        assertEquals(0, capture(1, 30.days).expiringInDays(now))
-        assertEquals(0, capture(1, 40.days).expiringInDays(now))
+        assertNull(capture(1, 23.days - 1.minutes).expiringInDays(now, 30))
+        assertEquals(7, capture(1, 23.days).expiringInDays(now, 30))
+        assertEquals(1, capture(1, 30.days - 1.minutes).expiringInDays(now, 30))
+        assertEquals(0, capture(1, 30.days).expiringInDays(now, 30))
+        assertEquals(0, capture(1, 40.days).expiringInDays(now, 30))
+        assertNull(capture(1, 40.days).copy(body = null).expiringInDays(now, 30))
+    }
+
+    @Test fun shortRetentionWarnsOnlyInItsLastQuarter() {
+        assertEquals(listOf(2, 4, 7, 7, 7), RawCapture.RETENTION_CHOICES.map(RawCapture::expiryNoticeDays))
+        assertNull(capture(1, 4.days).expiringInDays(now, 7))
+        assertEquals(2, capture(1, 5.days).expiringInDays(now, 7))
     }
 
     @Test fun expiringReviewsCountsOnlyPendingItemsWithAnExpiringEntry() {
@@ -70,14 +77,14 @@ class RoutineNotificationsTest {
         assertNull(expiryNotice(ExpiringReviews(drafts = 9), config = NotificationSettings()))
     }
 
-    @Test fun logExpiryWaitsThreeDaysAndComesBeforeBudgetsButAfterTheSummary() {
+    @Test fun logExpiryWaitsThreeDaysAndComesAfterTheSummaryAndBudgets() {
         val many = ExpiringReviews(drafts = 9)
         assertNull(expiryNotice(many, last = "2026-10-17"))
         assertNotNull(expiryNotice(many, last = "2026-10-16"))
         val all = settings.copy(logExpiryReminders = true)
         assertEquals(RoutineNotificationKind.SUMMARY, assertNotNull(expiryNotice(many, all)).kind)
-        assertEquals(RoutineNotificationKind.LOG_EXPIRY, assertNotNull(expiryNotice(many, all.copy(weeklySummary = false))).kind)
-        assertEquals(RoutineNotificationKind.BUDGET, assertNotNull(expiryNotice(many, all.copy(weeklySummary = false), last = "2026-10-18")).kind)
+        assertEquals(RoutineNotificationKind.BUDGET, assertNotNull(expiryNotice(many, all.copy(weeklySummary = false))).kind)
+        assertEquals(RoutineNotificationKind.LOG_EXPIRY, assertNotNull(expiryNotice(many, all.copy(weeklySummary = false, budgetAlerts = false))).kind)
     }
 
     @Test fun offAndEmptyLedgerStayQuiet() {

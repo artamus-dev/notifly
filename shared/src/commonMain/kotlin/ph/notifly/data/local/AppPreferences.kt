@@ -26,6 +26,7 @@ import ph.notifly.domain.model.PaySchedule
 import ph.notifly.domain.model.withValidExceptions
 import ph.notifly.domain.model.TransactionType
 import ph.notifly.domain.model.NotificationSettings
+import ph.notifly.domain.model.RawCapture
 import ph.notifly.domain.model.ScheduledBackup
 import ph.notifly.domain.model.ScheduledBackupIssue
 import ph.notifly.domain.model.WeekendRule
@@ -346,6 +347,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     private val reviewRemindersKey = booleanPreferencesKey("review_reminders")
     private val goalRemindersKey = booleanPreferencesKey("goal_reminders")
     private val logExpiryRemindersKey = booleanPreferencesKey("log_expiry_reminders")
+    private val logRetentionDaysKey = intPreferencesKey("log_retention_days")
     private val logExpirySentKey = stringPreferencesKey("notification_log_expiry_sent")
     private val captureActionsKey = booleanPreferencesKey("capture_actions")
     private val captureAlertsKey = booleanPreferencesKey("capture_alerts")
@@ -434,6 +436,10 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     val goalReminders: Flow<Boolean> = data.map { it[goalRemindersKey] ?: false }
     // Delivery history stays on this device and is deliberately excluded from backups.
     val routineNotificationSent = data.map { it[routineSentKey] }
+    /** Days a notification log entry is kept. A value from elsewhere that is not offered falls back to the default. */
+    val logRetentionDays = data.map { prefs ->
+        prefs[logRetentionDaysKey]?.takeIf { it in RawCapture.RETENTION_CHOICES } ?: RawCapture.DEFAULT_RETENTION_DAYS
+    }.distinctUntilChanged()
     /** Local date the log expiry reminder last posted. */
     val logExpirySent = data.map { it[logExpirySentKey] }
     val weeklySummarySent = data.map { it[summarySentKey] }
@@ -498,7 +504,7 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     private val backupBooleans = listOf(onboardingKey, hideAmountsKey, hideRewardsKey, retentionKey, crashReportingKey, billPromptDismissedKey,
         reviewRemindersKey, captureAlertsKey, budgetAlertsKey, weeklySummaryKey, goalRemindersKey, backupRemindersKey, logExpiryRemindersKey)
     private val backupLongs = listOf(monthlyBudgetKey)
-    private val backupInts = listOf(billReminderDaysKey, notificationTimeKey, budgetAlertPercentKey, summaryDayKey)
+    private val backupInts = listOf(billReminderDaysKey, notificationTimeKey, budgetAlertPercentKey, summaryDayKey, logRetentionDaysKey)
 
     /** One `name=base64(value)` line per set backup key. */
     suspend fun backup(): String {
@@ -543,6 +549,10 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     /** Persists whether the Bills reminder prompt is dismissed; preference-write failures propagate. */
     suspend fun setBillPromptDismissed(value: Boolean) { store.edit { it[billPromptDismissedKey] = value } }
     suspend fun setReviewReminders(value: Boolean) { store.edit { it[reviewRemindersKey] = value } }
+    suspend fun setLogRetentionDays(days: Int) {
+        require(days in RawCapture.RETENTION_CHOICES) { "Choose one of the listed times." }
+        store.edit { it[logRetentionDaysKey] = days }
+    }
     suspend fun setLogExpiryReminders(value: Boolean) { store.edit { it[logExpiryRemindersKey] = value } }
     suspend fun setGoalReminders(value: Boolean) { store.edit { it[goalRemindersKey] = value } }
     suspend fun setCaptureActions(value: Boolean) { store.edit { it[captureActionsKey] = value } }

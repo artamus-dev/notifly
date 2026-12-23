@@ -11,7 +11,7 @@ enum class CaptureResult { PARSED, NEEDS_REVIEW, UNRECOGNIZED, IGNORED, BILL, ST
  * Backs the in-app notification log (Settings → Troubleshooting).
  *
  * PRIVACY: [body] is sensitive. It is written only when the user has
- * "Keep raw text on device" enabled, is purged after [RETENTION_HOURS], and must never be attached to
+ * "Keep raw text on device" enabled, is purged after the chosen retention time, and must never be attached to
  * a sync payload or a log statement. [extras] follows the same rules.
  */
 data class RawCapture(
@@ -28,21 +28,22 @@ data class RawCapture(
     val identifiers: List<NotificationIdentifier>? = null,
 ) {
     /**
-     * Whole days, rounded up, until this entry may be purged, or null while more than [EXPIRY_NOTICE_DAYS] remain.
-     * Zero means it is already past retention and goes at the next cleanup.
+     * Whole days, rounded up, until the kept [body] is removed after [retentionDays], or null when no text was kept or
+     * removal is further off than [expiryNoticeDays]. Zero means it goes at the next cleanup.
      */
-    fun expiringInDays(now: Instant): Int? {
-        val left = capturedAt + RETENTION_DAYS.days - now
-        if (left > EXPIRY_NOTICE_DAYS.days) return null
+    fun expiringInDays(now: Instant, retentionDays: Int): Int? {
+        if (body.isNullOrBlank()) return null
+        val left = capturedAt + retentionDays.days - now
+        if (left > expiryNoticeDays(retentionDays).days) return null
         if (left <= Duration.ZERO) return 0
         val whole = left.inWholeDays.toInt()
         return if (left > whole.days) whole + 1 else whole
     }
 
     companion object {
-        const val RETENTION_DAYS = 30
-        const val RETENTION_HOURS = 24 * RETENTION_DAYS
-        /** How long before removal the review screens and the log reminder start warning. */
-        const val EXPIRY_NOTICE_DAYS = 7
+        const val DEFAULT_RETENTION_DAYS = 30
+        val RETENTION_CHOICES = listOf(7, 14, 30, 60, 90)
+        /** Warn in the last quarter of the retention time, for at most a week, so a short setting does not mark every row. */
+        fun expiryNoticeDays(retentionDays: Int) = ((retentionDays + 3) / 4).coerceAtMost(7)
     }
 }

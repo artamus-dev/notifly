@@ -137,7 +137,7 @@ class ReviewQueueUiTest {
         compose.onNodeWithText("Receipt for PHP 320.00", substring = true).assertExists()
         capture("review-drafts-dated-light")
         compose.onNodeWithText("[TEST] Your order of PHP 168.00 has shipped").performScrollTo().assertExists()
-        compose.onNodeWithText("Log entry removed in 6 days").assertExists()
+        compose.onNodeWithText("Original text removed in 6 days").assertExists()
         assertTrue(compose.onNodeWithContentDescription("[TEST] Today, ", substring = true).getUnclippedBoundsInRoot().top <
             compose.onNodeWithContentDescription("Payment from Gmail, ", substring = true).getUnclippedBoundsInRoot().top)
     }

@@ -59,7 +59,13 @@ sealed interface UiEvent {
     /** [undo] restores a deleted or confirmed transaction; [onUndo] reverses anything else, such as a bill payment. */
     data class Message(val text: String, val undo: Transaction? = null, val onUndo: (suspend () -> Unit)? = null,
                        /** Only atomic actions that roll back on failure can safely offer Retry. */
-                       val retryUndo: Boolean = false) : UiEvent
+                       val retryUndo: Boolean = false,
+                       /** Also shows [text] for an undoable action whose result the screen does not make obvious. */
+                       val showText: Boolean = false,
+                       /** Nothing changed, so earlier actions stay undoable. */
+                       val failed: Boolean = false) : UiEvent {
+        val undoable get() = undo != null || onUndo != null
+    }
 }
 
 /** Whether a model's observation broke ([failed]) and whether it ever delivered data ([loaded]); an empty ledger is loaded, not failed. */
@@ -117,10 +123,10 @@ open class ScreenModel : ViewModel() {
     /** Runs UI work in this model's scope, preserving cancellation and reporting other failures to the user. */
     protected fun work(block: suspend () -> Unit) = viewModelScope.launch {
         try { block() } catch (e: CancellationException) { throw e }
-        catch (e: IllegalArgumentException) { mutableEvents.emit(UiEvent.Message(e.message ?: "Check the entered values.")) }
+        catch (e: IllegalArgumentException) { mutableEvents.emit(UiEvent.Message(e.message ?: "Check the entered values.", failed = true)) }
         catch (e: Exception) {
             reporter.report(e, ErrorSite.SCREEN_MODEL)
-            mutableEvents.emit(UiEvent.Message("Couldn't save or load data. Try again."))
+            mutableEvents.emit(UiEvent.Message("Couldn't save or load data. Try again.", failed = true))
         }
     }
     fun navigate(route: String) = work { mutableEvents.emit(UiEvent.Navigate(route)) }
@@ -1027,12 +1033,14 @@ class TransactionsModel(private val repository: TransactionRepository, private v
     }
     fun delete(t: Transaction) = work {
         if (t.id < 0) {
-            val draft = ledger.observeDrafts().first().find { it.id == -t.id }
-            ledger.deleteDraft(-t.id)
-            draft?.let { recordDiscard(it.sourceApp, it.type) }
-            mutableEvents.emit(UiEvent.Message("Draft discarded"))
+            // Without a dialog in between, a second tap can arrive after the row is gone.
+            val draft = ledger.observeDrafts().first().find { it.id == -t.id } ?: return@work
+            ledger.deleteDraft(draft.id)
+            recordDiscard(draft.sourceApp, draft.type)
+            mutableEvents.emit(UiEvent.Message("Draft discarded", onUndo = { ledger.restoreDraft(draft) }, retryUndo = true))
             return@work
         }
+        if (repository.byId(t.id) == null) return@work
         if (repository.splitGroup(t.id).size > 1) {
             // Deleting one line deletes the whole purchase, so Undo must bring the whole purchase back.
             val undo = repository.atomically { repository.deleteRecoverably(listOf(t)) }
@@ -1131,7 +1139,7 @@ class TransactionsModel(private val repository: TransactionRepository, private v
             onDone()
             val text = "Added ${added.size} transaction${if (added.size == 1) "" else "s"} to ${todo.title}" +
                 if (skipped > 0) " · $skipped unchanged" else ""
-            mutableEvents.emit(UiEvent.Message(text, onUndo = {
+            mutableEvents.emit(UiEvent.Message(text, showText = true, onUndo = {
                 repository.atomically {
                     added.forEach { previous -> repository.byId(previous.id)?.takeIf { it.todoId == todo.id }?.let {
                         repository.upsert(it.copy(todoId = null))
@@ -1186,7 +1194,7 @@ class TransactionsModel(private val repository: TransactionRepository, private v
                 attach -> "Tagged $count “${tag.name}”"
                 else -> "Removed “${tag.name}” from $count"
             }
-            mutableEvents.emit(UiEvent.Message(text, onUndo = if (changed.isEmpty()) null else ({
+            mutableEvents.emit(UiEvent.Message(text, showText = true, onUndo = if (changed.isEmpty()) null else ({
                 // Rows or the tag deleted since stay deleted; Undo reverts the rest.
                 repository.atomically {
                     if (repository.observeTags().first().any { it.id == tag.id })
@@ -1883,7 +1891,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         }
     }
     fun delete() = work {
-        val t = state.value.original ?: return@work
+        val t = state.value.original?.takeIf { repository.byId(it.id) != null } ?: return@work
         if (repository.splitGroup(t.id).size > 1) {
             val undo = repository.atomically { repository.deleteRecoverably(listOf(t)) }
             discardSavedDraft()
@@ -2044,6 +2052,7 @@ data class BillsState(
     val priceChanges: List<PriceChange> = emptyList(),
     /** Log entries behind detected bills, by capture ID; only the review screen loads them. */
     val captures: Map<Long, RawCapture> = emptyMap(),
+    val logRetentionDays: Int = RawCapture.DEFAULT_RETENTION_DAYS,
 ) {
     val detected = bills.filter { it.status == TransactionStatus.NEEDS_REVIEW }
     val duePayments = duePayments(bills, debtStatuses, cards, statements, today)
@@ -2128,6 +2137,7 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
         .combine(preferences.billPromptDismissed) { s, dismissed -> s.copy(promptDismissed = dismissed) }
         .combine(localToday()) { s, day -> s.copy(today = day) }
         .combine(captures.linkedTo(bills.observeBills().map { all -> all.filter { it.status == TransactionStatus.NEEDS_REVIEW }.mapNotNull { it.captureId }.toSet() })) { s, linked -> s.copy(captures = linked) }
+        .combine(preferences.logRetentionDays) { s, days -> s.copy(logRetentionDays = days) }
         .flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BillsState())
 
     val reviewAccounts = ledger.observeAccounts().map { it.filterNot { account -> account.archived } }.guarded()
@@ -2137,7 +2147,7 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
     fun reviewBills(ids: Set<Long>, action: BillReviewAction, accountId: Long? = null, onDone: () -> Unit = {}): kotlinx.coroutines.Job {
         if (ids.isEmpty() || !mutableReviewBusy.compareAndSet(false, true)) return work {}
         return work {
-            transactions.atomically {
+            val selected = transactions.atomically {
                 val current = bills.observeBills().first().associateBy { it.id }
                 val selected = ids.map { requireNotNull(current[it]?.takeIf { b -> b.status == TransactionStatus.NEEDS_REVIEW }) { "A selected bill changed. Select again." } }
                 if (action == BillReviewAction.ACCOUNT) require(ledger.observeAccounts().first().any { it.id == accountId && !it.archived }) { "Choose an active account." }
@@ -2146,9 +2156,13 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
                     BillReviewAction.CONFIRM -> bills.confirm(bill.id)
                     BillReviewAction.ACCOUNT -> bills.save(bill.copy(accountId = accountId))
                 } }
+                selected
             }
             onDone()
-            mutableEvents.emit(UiEvent.Message("${ids.size} bills updated"))
+            val count = if (selected.size == 1) "1 bill" else "${selected.size} bills"
+            mutableEvents.emit(if (action == BillReviewAction.DELETE) UiEvent.Message("$count dismissed", retryUndo = true,
+                onUndo = { transactions.atomically { selected.forEach { bills.save(it) } } })
+                else UiEvent.Message(if (action == BillReviewAction.CONFIRM) "$count confirmed" else "Account assigned to $count"))
         }.apply { invokeOnCompletion { mutableReviewBusy.value = false } }
     }
 

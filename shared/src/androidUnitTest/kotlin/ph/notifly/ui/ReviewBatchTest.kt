@@ -153,6 +153,28 @@ class ReviewBatchTest {
         assertFalse(done) // No longer in the visible review scope.
     }
 
+    @Test fun bulkDraftAndBillDismissalsCanBeUndone() = check { h ->
+        h.draft(); h.draft()
+        bill(h, "[TEST] First"); bill(h, "[TEST] Second")
+        val drafts = h.ledger.observeDrafts().first()
+        val bills = h.bills.observeBills().first()
+        suspend fun undoOf(model: ScreenModel, act: suspend () -> Unit) = coroutineScope {
+            val message = async(start = CoroutineStart.UNDISPATCHED) { model.events.first { it is UiEvent.Message } as UiEvent.Message }
+            act()
+            message.await().onUndo!!
+        }
+        val ledgerModel = track(LedgerSettingsModel(h.ledger, h.apps, h.transactions))
+        val undoDrafts = undoOf(ledgerModel) { ledgerModel.reviewDrafts(drafts.map { it.id }.toSet()).join() }
+        assertTrue(h.ledger.observeDrafts().first().isEmpty())
+        undoDrafts()
+        assertEquals(drafts, h.ledger.observeDrafts().first())
+        val billsModel = track(BillsModel(h.bills, h.transactions, h.ledger, prefs()))
+        val undoBills = undoOf(billsModel) { billsModel.reviewBills(bills.map { it.id }.toSet(), BillReviewAction.DELETE).join() }
+        assertTrue(h.bills.observeBills().first().isEmpty())
+        undoBills()
+        assertEquals(bills, h.bills.observeBills().first())
+    }
+
     @Test fun billLinkRollbackAndExplicitConfirmation() = check { h ->
         val row = transaction(h).copy(identifiers = listOf(NotificationIdentifier(IdentifierType.REFERENCE, "[TEST] unique")))
         h.transactions.upsert(row)

@@ -5,6 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.first
@@ -70,7 +71,7 @@ class CaptureRepositoryTest {
     }
 
     @Test
-    fun `purgeExpired drops captures older than RETENTION_HOURS`() = runTest {
+    fun `purgeExpired drops captures older than the retention time`() = runTest {
         val now = Instant.fromEpochMilliseconds(1_700_100_000_000)
         val fixedClock = object : Clock {
             override fun now(): Instant = now
@@ -78,7 +79,7 @@ class CaptureRepositoryTest {
         val repo = FakeCaptureRepository(clock = fixedClock)
 
         val fresh = capture(capturedAt = now.minus(1.hours))
-        val stale = capture(capturedAt = now.minus((RawCapture.RETENTION_HOURS + 1).hours))
+        val stale = capture(capturedAt = now.minus(RawCapture.DEFAULT_RETENTION_DAYS.days).minus(1.hours))
 
         repo.record(fresh)
         repo.record(stale)

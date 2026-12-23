@@ -79,7 +79,7 @@ fun DebtsScreen(model: DebtsModel, snackbar: SnackbarHostState? = null, demo: Bo
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = { MediumFlexibleTopAppBar(title = { Text("Debts") }, subtitle = if (demo) { { Text("Demo") } } else null,
-            actions = { SettingsAction() }, scrollBehavior = scrollBehavior) },
+            actions = { if (snackbar != null) UndoAction(); SettingsAction() }, scrollBehavior = scrollBehavior) },
         snackbarHost = { if (snackbar != null) AppSnackbarHost(snackbar) },
         floatingActionButton = { AddTransactionFab("Add debt", expanded = !listState.canScrollBackward) { model.navigate("debt-edit/0") } },
     ) { padding ->
@@ -227,11 +227,14 @@ internal fun DebtDetailActions(model: DebtsModel, status: DebtStatus) {
             DropdownMenuItem(text = { Text("Edit") }, onClick = { menu = false; model.navigate("debt-edit/${debt.id}") })
             if (debt.paidOffAt != null) DropdownMenuItem(text = { Text("Reopen") }, onClick = { menu = false; model.markPaidOff(debt, false) })
             else if (!status.paidOff) DropdownMenuItem(text = { Text("Mark paid off") }, onClick = { menu = false; model.markPaidOff(debt, true) })
-            DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; confirmDelete = true })
+            DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false
+                // A debt from a shared purchase can't be restored, so only that one asks first.
+                if (status.sharedPurchase) confirmDelete = true else model.delete(debt)
+            })
         }
     }
     if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text("Delete ${debt.name}?") },
-        text = { Text("Linked payments stay in your transactions.") },
+        text = { Text("Linked payments stay in your transactions. This action cannot be undone.") },
         confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { confirmDelete = false; model.delete(debt) }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } })
 }

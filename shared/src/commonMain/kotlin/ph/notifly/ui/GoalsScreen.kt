@@ -67,7 +67,8 @@ fun GoalsScreen(model: GoalsModel, animated: Boolean) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = { MediumFlexibleTopAppBar(title = { Text("Goals") }, actions = { SettingsAction() }, scrollBehavior = scrollBehavior) },
+        topBar = { MediumFlexibleTopAppBar(title = { Text("Goals") }, actions = { UndoAction(); SettingsAction() }, scrollBehavior = scrollBehavior) },
+        snackbarHost = { LocalAppSnackbar.current?.let { AppSnackbarHost(it) } },
         floatingActionButton = { AddTransactionFab("New goal", expanded = !listState.canScrollBackward) { model.navigate("goal-edit/0") } },
     ) { padding ->
         ReadContent(model, Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
@@ -323,7 +324,6 @@ private class GoalMenuAction(val label: String, val icon: org.jetbrains.compose.
 @Composable
 internal fun GoalDetailActions(model: GoalsModel, status: GoalStatus) {
     var menu by remember { mutableStateOf(false) }
-    var confirmDelete by rememberSaveable { mutableStateOf(false) }
     val goal = status.goal
     Box {
         IconTooltip("More options") { IconButton(onClick = { menu = true }) { Icon(painterResource(Res.drawable.symbol_more_vert), "More options") } }
@@ -333,14 +333,9 @@ internal fun GoalDetailActions(model: GoalsModel, status: GoalStatus) {
                 onClick = { menu = false; model.setPaused(goal, !goal.paused) })
             DropdownMenuItem(text = { Text(if (goal.archivedAt == null) "Archive" else "Unarchive") },
                 onClick = { menu = false; if (goal.archivedAt == null) model.archive(goal) else model.unarchive(goal) })
-            DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; confirmDelete = true })
+            DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; model.delete(goal) })
         }
     }
-    if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text("Delete ${goal.name}?") },
-        text = { Text("Its set-asides and withdrawals are removed too.") },
-        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            onClick = { confirmDelete = false; model.delete(goal) }) { Text("Delete") } },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } })
 }
 
 @Composable

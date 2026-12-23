@@ -13,9 +13,32 @@ import ph.notifly.domain.model.CaptureResult
 import ph.notifly.domain.model.RawCapture
 import ph.notifly.domain.repository.CaptureRepository
 import kotlin.test.*
+import kotlin.time.Duration.Companion.days
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class LogRecoveryTest {
+    @Test fun shorterRetentionAsksOnlyWhenItWouldDeleteEntriesNow() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val preferences = AppPreferences(object : DataStore<Preferences> {
+            private val state = MutableStateFlow(emptyPreferences())
+            override val data = state
+            override suspend fun updateData(transform: suspend (Preferences) -> Preferences) = transform(state.value).also { state.value = it }
+        })
+        val captures = DemoCaptures()
+        val model = LogModel(captures, preferences, UnconfinedTestDispatcher(testScheduler))
+        try {
+            captures.record(RawCapture(0, "[TEST] app", kotlin.time.Clock.System.now() - 10.days, null, CaptureResult.UNRECOGNIZED, reason = "[TEST]"))
+            val asked = mutableListOf<Int>()
+            model.keepFor(14) { asked += it }.join()
+            assertEquals(14, preferences.logRetentionDays.first())
+            model.keepFor(7) { asked += it }.join()
+            assertEquals(listOf(1), asked)
+            assertEquals(14, preferences.logRetentionDays.first())
+            model.applyRetention(7).join()
+            assertEquals(7, preferences.logRetentionDays.first())
+        } finally { model.viewModelScope.cancel(); Dispatchers.resetMain() }
+    }
+
     @Test fun failedLogReadCanRetryAndRetainsVisibleRowsAfterARefreshFailure() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = object : DataStore<Preferences> {

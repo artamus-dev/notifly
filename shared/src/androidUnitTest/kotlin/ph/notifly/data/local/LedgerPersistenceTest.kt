@@ -236,7 +236,7 @@ class LedgerPersistenceTest {
         try {
             db.seedTestAccounts()
             val captures = CaptureRepositoryImpl(db.rawCaptureDao())
-            val at = Clock.System.now() - (RawCapture.RETENTION_HOURS + 1).hours
+            val at = Clock.System.now() - (RawCapture.DEFAULT_RETENTION_DAYS * 24 + 1).hours
             val capture = RawCapture(sourceApp = "Bank", capturedAt = at, body = "private notification",
                 result = CaptureResult.NEEDS_REVIEW, reason = "Choose account", fingerprint = "draft-fingerprint")
             val draft = CapturedDraft(title = "Purchase", amountMinor = 1234, type = TransactionType.EXPENSE,
@@ -254,6 +254,26 @@ class LedgerPersistenceTest {
             assertTrue(db.ledgerDao().drafts().isEmpty())
             assertEquals("CONFIRMED", db.transactionDao().byId(transactionId)!!.status)
             assertFailsWith<IllegalStateException> { db.ledgerDao().confirmDraft(saved.id, transaction().toEntity()) }
+        } finally { db.close() }
+    }
+
+    @Test fun purgeFollowsTheChosenRetention() = runTest {
+        val db = database()
+        try {
+            val prefs = AppPreferences(object : androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> {
+                private val state = kotlinx.coroutines.flow.MutableStateFlow<androidx.datastore.preferences.core.Preferences>(androidx.datastore.preferences.core.emptyPreferences())
+                override val data = state
+                override suspend fun updateData(transform: suspend (androidx.datastore.preferences.core.Preferences) -> androidx.datastore.preferences.core.Preferences) =
+                    transform(state.value).also { state.value = it }
+            })
+            val captures = CaptureRepositoryImpl(db.rawCaptureDao(), preferences = prefs)
+            listOf(1, 10, 40).forEach { captures.record(RawCapture(sourceApp = "[TEST] $it", capturedAt = Clock.System.now() - (it * 24).hours,
+                body = null, result = CaptureResult.UNRECOGNIZED, reason = "[TEST]")) }
+            captures.purgeExpired()
+            assertEquals(listOf("[TEST] 1", "[TEST] 10"), captures.observeLog().first().map { it.sourceApp })
+            prefs.setLogRetentionDays(7)
+            captures.purgeExpired()
+            assertEquals(listOf("[TEST] 1"), captures.observeLog().first().map { it.sourceApp })
         } finally { db.close() }
     }
 

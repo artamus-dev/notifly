@@ -81,11 +81,11 @@ private fun reviewDayLabel(date: LocalDate, today: LocalDate): String {
 /**
  * Shares the transaction list's contextual selection pattern across non-transaction review rows. [before] adds rows
  * above the queue that take no part in selection; a null [intro] or [empty] shows nothing. Rows are grouped by the day
- * they arrived, newest first, and [hideAmounts] also hides notification text, which can state the amount.
+ * in [ReviewQueueItem.at], newest first, and [hideAmounts] also hides notification text, which can state the amount.
  */
 @Composable
 internal fun ReviewQueue(rows: List<ReviewQueueItem>, busy: Boolean, intro: String?, empty: String?, appLabels: Map<String, String>, hideAmounts: Boolean,
-    open: (Long) -> Unit, rowActions: (@Composable (ReviewQueueItem) -> Unit)? = null,
+    logRetentionDays: Int = RawCapture.DEFAULT_RETENTION_DAYS, open: (Long) -> Unit, rowActions: (@Composable (ReviewQueueItem) -> Unit)? = null,
     before: LazyListScope.() -> Unit = {},
     actions: @Composable RowScope.(Set<Long>, () -> Unit) -> Unit) {
     var selected by rememberSaveable(stateSaver = IdSetSaver) { mutableStateOf<Set<Long>>(emptySet()) }
@@ -101,8 +101,8 @@ internal fun ReviewQueue(rows: List<ReviewQueueItem>, busy: Boolean, intro: Stri
     val days = remember(rows, zone) { rows.sortedByDescending { it.at }.groupBy { it.at.toLocalDateTime(zone).date }.toList() }
     val is24Hour = is24HourClock()
     val stacked = LocalDensity.current.fontScale > 1.2f
-    Column(Modifier.fillMaxSize()) {
-        if (selected.isNotEmpty()) TopAppBar(title = {
+    val selectionBar: @Composable () -> Unit = {
+        TopAppBar(title = {
             val selectedLabel = pluralStringResource(Res.plurals.selected_count, selected.size, selected.size)
             Text(selected.size.toString(), Modifier.semantics { contentDescription = selectedLabel }, maxLines = 1) },
             navigationIcon = { IconButton(enabled = !busy, onClick = { selected = emptySet() }) {
@@ -117,6 +117,12 @@ internal fun ReviewQueue(rows: List<ReviewQueueItem>, busy: Boolean, intro: Stri
                 } }
                 actions(selected) { selected = emptySet() }
             }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceVariant))
+    }
+    val slot = LocalDestinationActionSlot.current
+    SideEffect { slot?.selectionBar = selectionBar.takeIf { selected.isNotEmpty() } }
+    DisposableEffect(slot) { onDispose { slot?.selectionBar = null } }
+    Column(Modifier.fillMaxSize()) {
+        if (slot == null && selected.isNotEmpty()) selectionBar()
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(vertical = Space.lg)) {
             before()
             if (intro != null) item { Text(intro, Modifier.padding(horizontal = Space.lg), style = MaterialTheme.typography.bodySmall,
@@ -152,7 +158,7 @@ internal fun ReviewQueue(rows: List<ReviewQueueItem>, busy: Boolean, intro: Stri
                     val details = (listOfNotNull(formatTime("${local.hour}:${local.minute}", is24Hour),
                         source?.takeUnless { row.title.contains(it, ignoreCase = true) }) + row.details).joinToString(" · ")
                     val snippet = row.capture?.body?.takeUnless { hideAmounts }?.replace(Regex("\\s+"), " ")?.trim()?.take(SNIPPET_CHARS)?.ifEmpty { null }
-                    val expiry = row.capture?.expiringInDays(now)?.let {
+                    val expiry = row.capture?.expiringInDays(now, logRetentionDays)?.let {
                         if (it == 0) stringResource(Res.string.review_log_expired) else pluralStringResource(Res.plurals.review_log_expiring, it, it)
                     }
                     val description = listOfNotNull(row.title, row.amount, details, unverifiedLabel.takeIf { unverified }, snippet, expiry).joinToString(", ")
@@ -164,7 +170,7 @@ internal fun ReviewQueue(rows: List<ReviewQueueItem>, busy: Boolean, intro: Stri
                     val supporting: @Composable () -> Unit = { Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                         if (stacked) amount()
                         if (unverified) UnverifiedSourceBadge(Modifier.clearAndSetSemantics {})
-                        Text(details, style = MaterialTheme.typography.bodyMedium)
+                        Text(details, style = MaterialTheme.typography.bodyMedium.tabular())
                         if (snippet != null) Text(snippet, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (expiry != null) Text(expiry, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
                     } }
@@ -183,17 +189,6 @@ internal fun ReviewQueue(rows: List<ReviewQueueItem>, busy: Boolean, intro: Stri
                         modifier = modifier, colors = colors, leadingContent = leading, trailingContent = trailing,
                         supportingContent = supporting, content = title)
                 }
-                val supporting: @Composable () -> Unit = { Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    if (unverified) UnverifiedSourceBadge(Modifier.clearAndSetSemantics {})
-                    Text(row.subtitle, style = LocalTextStyle.current.tabular())
-                } }
-                val colors = ListItemDefaults.colors(containerColor = color, selectedContainerColor = color)
-                if (selected.isNotEmpty()) ListItem(checked = checked, onCheckedChange = { toggle() }, modifier = modifier,
-                    colors = colors, leadingContent = leading, supportingContent = supporting, content = { Text(row.title) })
-                else ListItem(onClick = { if (!busy && !locked) open(row.id) }, onLongClick = { toggle() }, onLongClickLabel = selectForReview,
-                    modifier = modifier, colors = colors, leadingContent = leading,
-                    trailingContent = rowActions?.let { action -> { action(row) } },
-                    supportingContent = supporting, content = { Text(row.title) })
             }
         }
     }
@@ -215,7 +210,7 @@ internal fun ReviewAccountDialog(accounts: List<Account>, busy: Boolean, note: S
 @Composable
 private fun ReviewDeleteDialog(count: Int, title: PluralStringResource, busy: Boolean, dismiss: () -> Unit, delete: () -> Unit) {
     AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text(pluralStringResource(title, count, count)) },
-        text = { Text(stringResource(Res.string.review_cannot_undo)) },
+        text = { Text(stringResource(Res.string.review_can_undo)) },
         confirmButton = { TextButton(enabled = !busy, onClick = delete,
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(stringResource(Res.string.delete)) } },
         dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { Text(stringResource(Res.string.cancel)) } })
@@ -225,17 +220,15 @@ private fun ReviewDeleteDialog(count: Int, title: PluralStringResource, busy: Bo
 fun AccountReviewScreen(model: LedgerSettingsModel, appLabels: Map<String, String> = emptyMap()) {
     val s by model.state.collectAsState()
     val busy by model.busy.collectAsState()
-    var discardId by remember { mutableStateOf<Long?>(null) }
     val locked = LocalAppLocked.current
-    LaunchedEffect(locked) { if (locked) discardId = null }
     val amountHidden = stringResource(Res.string.amount_hidden)
     val typeLabels = TransactionType.entries.associateWith { stringResource(it.typeLabel) }
     ReadContent(model, Modifier.fillMaxSize()) {
         ReviewQueue(s.drafts.map { ReviewQueueItem(it.id, it.title, if (s.hideAmounts) amountHidden else money(it.amountMinor), it.occurredAt,
             listOfNotNull(typeLabels.getValue(it.type), it.accountHint?.let { hint -> stringResource(Res.string.review_ending, hint) }), it.sourceApp, s.captures[it.captureId]) }, busy,
             stringResource(Res.string.review_drafts_intro),
-            stringResource(Res.string.review_drafts_empty), appLabels, s.hideAmounts, open = { model.navigate("draft/$it") }, rowActions = { row ->
-                IconTooltip(stringResource(Res.string.review_discard_draft)) { IconButton(enabled = !busy && !locked, onClick = { discardId = row.id }, modifier = Modifier.size(48.dp)) {
+            stringResource(Res.string.review_drafts_empty), appLabels, s.hideAmounts, s.logRetentionDays, open = { model.navigate("draft/$it") }, rowActions = { row ->
+                IconTooltip(stringResource(Res.string.review_discard_draft)) { IconButton(enabled = !busy && !locked, onClick = { model.discardDraft(row.id) }, modifier = Modifier.size(48.dp)) {
                     Icon(painterResource(Res.drawable.symbol_delete), stringResource(Res.string.review_discard_named, row.title), tint = MaterialTheme.colorScheme.error)
                 } }
             }) { ids, clear ->
@@ -259,12 +252,6 @@ fun AccountReviewScreen(model: LedgerSettingsModel, appLabels: Map<String, Strin
             }
         }
     }
-    s.drafts.find { it.id == discardId }?.let { draft ->
-        AlertDialog(onDismissRequest = { discardId = null }, title = { Text(stringResource(Res.string.review_discard_draft_title)) }, text = { Text(draft.title) },
-            confirmButton = { TextButton(onClick = { model.discardDraft(draft.id); discardId = null },
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(stringResource(Res.string.review_discard)) } },
-            dismissButton = { TextButton(onClick = { discardId = null }) { Text(stringResource(Res.string.cancel)) } })
-    }
 }
 
 @Composable
@@ -280,7 +267,7 @@ fun BillReviewScreen(model: BillsModel, appLabels: Map<String, String> = emptyMa
         ReviewQueue(s.detected.map { ReviewQueueItem(it.id, it.name, if (s.hideAmounts) amountHidden else money(it.amountMinor), it.createdAt,
             listOf(stringResource(Res.string.statement_draft_due, localDate(it.nextDue ?: it.startsOn))), it.sourceApp, s.captures[it.captureId]) }, busy,
             stringResource(Res.string.bills_review_intro).takeUnless { onlyDrafts },
-            stringResource(Res.string.bills_review_empty).takeUnless { onlyDrafts }, appLabels, s.hideAmounts, open = { model.navigate("bill/$it") },
+            stringResource(Res.string.bills_review_empty).takeUnless { onlyDrafts }, appLabels, s.hideAmounts, s.logRetentionDays, open = { model.navigate("bill/$it") },
             before = { statementDraftRows(s, appLabels) { reviewing = it } }) { ids, clear ->
             var assigning by remember { mutableStateOf(false) }
             var deleting by remember { mutableStateOf(false) }

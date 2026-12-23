@@ -86,8 +86,6 @@ class LoanPaidPaymentsUiTest {
             compose.setContent { NotiflyTheme { Surface(Modifier.fillMaxSize()) { AccountReviewScreen(model) } } }
             compose.waitUntil { model.state.value.loaded }
             compose.onNodeWithContentDescription("Discard ${draft.title}").performClick()
-            compose.onNodeWithText("Discard draft?").assertExists()
-            compose.onNodeWithText("Discard", useUnmergedTree = true).performClick()
             compose.waitUntil { model.state.value.drafts.isEmpty() }
             assertTrue(runBlocking { db.transactionDao().observeAll().first().isEmpty() })
             assertEquals(0L, runBlocking { db.transactionDao().observeConfirmedNetMinor().first() })

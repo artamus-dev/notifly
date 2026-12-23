@@ -42,6 +42,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.data.parser.NotificationParser
 import ph.notifly.data.parser.ParseOutcome
@@ -50,13 +51,14 @@ import ph.notifly.domain.repository.CaptureRepository
 import ph.notifly.ui.theme.accents
 import ph.notifly.ui.theme.Space
 
-data class LogState(val captures: List<RawCapture> = emptyList(), val filter: CaptureResult? = null, val keepRaw: Boolean = false)
+data class LogState(val captures: List<RawCapture> = emptyList(), val filter: CaptureResult? = null, val keepRaw: Boolean = false,
+    val retentionDays: Int = RawCapture.DEFAULT_RETENTION_DAYS)
 class LogModel(private val captures: CaptureRepository, private val preferences: AppPreferences,
                computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
     private val filter = MutableStateFlow<CaptureResult?>(null)
-    val state = combine(captures.observeLog(), filter, preferences.keepRawText) { rows, f, keep ->
+    val state = combine(captures.observeLog(), filter, preferences.keepRawText, preferences.logRetentionDays) { rows, f, keep, days ->
         LogState(rows.filter { f == null || it.result == f }
-            .sortedByDescending { it.capturedAt }, f, keep)
+            .sortedByDescending { it.capturedAt }, f, keep, days)
     }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LogState())
     init { work { captures.purgeExpired() } }
     fun filter(value: CaptureResult?) { filter.value = value }
@@ -66,6 +68,13 @@ class LogModel(private val captures: CaptureRepository, private val preferences:
         if (!value) captures.redactBodies()
     }
     fun clear() = work { captures.clearLog() }
+    /** Asks first, through [confirm] with the number of entries, when a shorter time would delete some right away. */
+    fun keepFor(days: Int, confirm: (Int) -> Unit) = work {
+        val cutoff = Clock.System.now() - days.days
+        val stale = captures.observeLog().first().count { it.capturedAt < cutoff }
+        if (stale > 0) confirm(stale) else applyRetention(days)
+    }
+    fun applyRetention(days: Int) = work { preferences.setLogRetentionDays(days); captures.purgeExpired() }
 }
 
 private fun CaptureResult.label() = when (this) {
@@ -96,6 +105,7 @@ fun LogScreen(model: LogModel, appLabels: Map<String, String> = emptyMap(), isDe
     var expanded by rememberSaveable { mutableStateOf<Long?>(null) }
     var selectedCaptureId by rememberSaveable { mutableStateOf<Long?>(null) }
     var clear by remember { mutableStateOf(false) }
+    var shorten by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val parser = remember { NotificationParser() }
     val saveCsv = rememberCsvSaver(csv = { s.captures.toCsv() }, onMessage = onMessage)
     val listContent: @Composable () -> Unit = {
@@ -113,8 +123,13 @@ fun LogScreen(model: LogModel, appLabels: Map<String, String> = emptyMap(), isDe
             }
         }
         Column(Modifier.padding(horizontal = Space.lg)) {
-            SettingsGroup { SettingsRow("Keep raw text on device", checked = s.keepRaw, onCheckedChange = model::retain) }
-            Text("Raw text stays on device and is removed after ${RawCapture.RETENTION_DAYS} days. Text that mentions a one-time password, PIN or verification code is never kept. Exports contain metadata only.", style = MaterialTheme.typography.bodySmall)
+            SettingsGroup {
+                SettingsRow("Keep raw text on device", checked = s.keepRaw, onCheckedChange = model::retain)
+                SettingsChoiceRow("Keep log entries for", s.retentionDays, RawCapture.RETENTION_CHOICES, { "$it days" }) { days ->
+                    if (days != s.retentionDays) model.keepFor(days) { count -> shorten = days to count }
+                }
+            }
+            Text("Raw text stays on device and is removed with its log entry after ${s.retentionDays} days. Text that mentions a one-time password, PIN or verification code is never kept. Exports contain metadata only.", style = MaterialTheme.typography.bodySmall)
         }
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (isDebugBuild) IconTooltip("Export CSV") { IconButton(onClick = {
@@ -215,6 +230,10 @@ fun LogScreen(model: LogModel, appLabels: Map<String, String> = emptyMap(), isDe
                 }
             } })
     } else listContent()
+    shorten?.let { (days, count) -> AlertDialog(onDismissRequest = { shorten = null }, title = { Text("Keep log entries for $days days?") },
+        text = { Text("$count older log ${if (count == 1) "entry is" else "entries are"} deleted now. This action cannot be undone. Your transactions remain.") },
+        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { shorten = null; model.applyRetention(days) }) { Text("Delete older") } },
+        dismissButton = { TextButton(onClick = { shorten = null }) { Text("Cancel") } }) }
     if (clear) AlertDialog(onDismissRequest = { clear = false }, title = { Text("Clear notification log?") },
         text = { Text("This removes the local log. Your transactions remain.") },
         confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { clear = false; model.clear() }) { Text("Clear") } },

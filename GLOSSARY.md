@@ -367,6 +367,10 @@ A financial account whose confirmed balance counts toward the spendable estimate
 Income the person has said will arrive on a date before their next payday. It is shown beside the spendable estimate and never added to it.
 _Avoid_: Planned income (that is the amount a budget period is planned around)
 
+**Log retention**:
+How long an entry in the notification log is kept before it is removed with any original text it holds: 7, 14, 30, 60 or 90 days, 30 unless changed. Reviewed transactions, drafts and bills outlive it.
+_Avoid_: TTL, log expiry time
+
 **Monthly report**:
 A readable PDF the person saves for one calendar month and a chosen set of accounts. It counts confirmed transactions the way Stats does, keeps transfers apart from income and spending, and lists only what the preview showed. It is not encrypted and is not a backup.
 _Avoid_: Statement (a statement comes from the bank), export (that is the CSV)

@@ -71,7 +71,8 @@ class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListR
         val installedPackages: Set<String> = emptySet(), val hideAmounts: Boolean = true,
         val budgetCadence: BudgetCadence = BudgetCadence.MONTHLY,
         /** Log entries behind [drafts], by capture ID; only the review screen loads them. */
-        val captures: Map<Long, RawCapture> = emptyMap())
+        val captures: Map<Long, RawCapture> = emptyMap(),
+        val logRetentionDays: Int = RawCapture.DEFAULT_RETENTION_DAYS)
     val state = combine(ledger.observeAccounts(), ledger.observeCategories(), apps.observeAll(), ledger.observeDrafts()) { a, c, apps, drafts ->
         State(a, c, apps, drafts, true)
     }.combine(apps.observeInstalled()) { state, installed ->
@@ -82,6 +83,8 @@ class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListR
         state.copy(budgetCadence = config.period.cadence)
     }.combine(captures.linkedTo(ledger.observeDrafts().map { all -> all.mapNotNull { it.captureId }.toSet() })) { state, linked ->
         state.copy(captures = linked)
+    }.combine(preferences?.logRetentionDays ?: flowOf(RawCapture.DEFAULT_RETENTION_DAYS)) { state, days ->
+        state.copy(logRetentionDays = days)
     }.guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), State())
     /** Accounts that any transaction touches; their currency is locked. The DAO enforces the same rule on save. */
     val accountsWithTransactions: StateFlow<Set<Long>> = (transactions?.observeAll() ?: flowOf(emptyList()))
@@ -147,7 +150,10 @@ class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListR
     fun discardDraft(id: Long) = work {
         val draft = ledger.observeDrafts().first().find { it.id == id }
         ledger.deleteDraft(id)
-        draft?.let { recordDiscard(it.sourceApp, it.type) }
+        draft?.let {
+            recordDiscard(it.sourceApp, it.type)
+            mutableEvents.emit(UiEvent.Message("Draft discarded", onUndo = { ledger.restoreDraft(it) }, retryUndo = true))
+        }
     }
     fun reviewDrafts(ids: Set<Long>, accountId: Long? = null, onDone: () -> Unit = {}) : kotlinx.coroutines.Job {
         if (ids.isEmpty() || !mutableBusy.compareAndSet(false, true)) return work {}
@@ -180,7 +186,10 @@ class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListR
             }
             changed.forEach { if (accountId == null) recordDiscard(it.sourceApp, it.type) else recordConfirmation(it.sourceApp, it.type) }
             onDone()
-            mutableEvents.emit(UiEvent.Message("${changed.size} drafts ${if (accountId == null) "discarded" else "assigned and confirmed"}"))
+            val count = if (changed.size == 1) "1 draft" else "${changed.size} drafts"
+            mutableEvents.emit(if (accountId == null) UiEvent.Message("$count discarded", retryUndo = true,
+                onUndo = { repository.atomically { changed.forEach { ledger.restoreDraft(it) } } })
+                else UiEvent.Message("$count assigned and confirmed"))
         }.apply { invokeOnCompletion { mutableBusy.value = false } }
     }
 }
