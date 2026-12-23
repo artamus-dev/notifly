@@ -378,7 +378,8 @@ Rules that follow from the code:
 
 ### Marking a bill paid
 
-Open the bill's ring, or tap **Pay** on Home's next-bill line, to get the pay sheet, then:
+Open the bill's ring, or tap **Pay** on Home's next-bill line, to get the pay sheet (a debt or
+card opens its payment form instead), then:
 
 - **A matching payment is listed**: choose **Link** (or **Confirm and link** if it's still
   in review). It was already recorded, so don't record it again. **Find another
@@ -669,7 +670,7 @@ you confirm it. See [Review queue](REVIEW_QUEUE.md).
 
 ## Home review batches
 
-Open **See all** (or a bills or drafts line) under Review on Home and long-press a row, or use **Select all**, to work
+Open **See all** (or the bills line) under Review on Home and long-press a row, or use **Select all**, to work
 on the visible queue. Clear selection or cancel a confirmation to leave data
 unchanged. Bulk deletion shows the affected count. Transaction and account-review
 deletion, discarding drafts and dismissing detected bills offer **Undo** in the

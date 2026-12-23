@@ -174,7 +174,7 @@ open class ScreenModel : ViewModel() {
     fun navigate(route: String) = work { mutableEvents.emit(UiEvent.Navigate(route)) }
 }
 
-data class LedgerState(val rows: List<Transaction> = emptyList(), val net: Long = 0L, val accounts: List<AccountBalance> = emptyList(), val drafts: Int = 0,
+data class LedgerState(val rows: List<Transaction> = emptyList(), val net: Long = 0L, val accounts: List<AccountBalance> = emptyList(),
     /** True until the first real emission so the placeholder frame never shows figures. */
     val hideAmounts: Boolean = true,
     /** False until the saved hide preference arrives; the toggle stays disabled meanwhile. */
@@ -195,10 +195,16 @@ data class LedgerState(val rows: List<Transaction> = emptyList(), val net: Long 
     /** Replaced by the local date on first emission. */
     val today: LocalDate = LocalDate(1970, 1, 1),
 )
-/** [days] is negative once the payment is overdue. [billId] is null for a debt or card due, which the pay sheet can't take. */
-data class NextBill(val name: String, val amountMinor: Long, val days: Int, val billId: Long?, val dueOn: LocalDate)
+/** [days] is negative once the payment is overdue. A bill has [billId] for the pay sheet; a debt or card has [payRoute], its payment form. */
+data class NextBill(val name: String, val amountMinor: Long, val days: Int, val billId: Long?, val dueOn: LocalDate, val payRoute: String? = null)
 internal fun DuePayment.toNextBill(today: LocalDate) = NextBill(name, amountMinor, (dueOn.toEpochDays() - today.toEpochDays()).toInt(),
-    (this as? BillDuePayment)?.bill?.id, dueOn)
+    (this as? BillDuePayment)?.bill?.id, dueOn, when (this) {
+        is BillDuePayment -> null
+        is InstallmentDuePayment -> "pay-debt/${status.debt.id}"
+        is CardDuePayment -> payRoute
+    })
+/** The card payment form, filled with what is still due. */
+internal val CardDuePayment.payRoute get() = "pay-card/${account.id}?amount=$amountMinor"
 /** The calendar month to date, last [Rolling.days] days, current pay period, or a picked start..end. */
 sealed interface InsightRange {
     data object CalendarMonth : InsightRange
@@ -282,10 +288,10 @@ class HomeModel(
     }
     private val pendingOrder = MutableStateFlow<List<Long>?>(null)
     val savingOrder = pendingOrder.map { it != null }
-    private val savedState = combine(repository.observeAll(), ledger.observeAccounts(), ledger.observeDrafts(),
-        preferences.hideAmounts, preferences.homeAccountOrder) { rows, accounts, drafts, hide, order ->
+    private val savedState = combine(repository.observeAll(), ledger.observeAccounts(),
+        preferences.hideAmounts, preferences.homeAccountOrder) { rows, accounts, hide, order ->
         val balances = homeAccountOrder(accountBalances(accounts, rows), order)
-        LedgerState(rows, balances.countedNet(), balances, drafts.size, hide, loaded = true,
+        LedgerState(rows, balances.countedNet(), balances, hide, loaded = true,
             locked = balances.lockedNet(), lockedAccounts = balances.pesoOnly().count { it.account.excludedFromBalance },
             otherCurrencies = balances.otherCurrencyNet())
     }.flowOn(computeDispatcher)
@@ -359,12 +365,19 @@ class HomeModel(
         }
     }
     fun confirm(t: Transaction) = work {
-        if (duplicateGroup(requireNotNull(repository.byId(t.id)), repository.observeAll().first()).requiresDuplicateResolution() || repository.duplicateGroupOf(t.id).requiresDuplicateResolution()) {
-            mutableEvents.emit(UiEvent.Navigate("edit/${t.id}")); return@work
+        val previous = confirmStored(t.id) ?: return@work
+        mutableEvents.emit(UiEvent.Message("Transaction confirmed", undo = previous))
+    }
+    /** Confirms the row as stored, not as last shown, so a choice saved a moment ago is kept. Returns it as it was; null opens a duplicate instead. */
+    private suspend fun confirmStored(id: Long): Transaction? {
+        val previous = repository.atomically {
+            val current = requireNotNull(repository.byId(id)) { "This transaction no longer exists." }
+            if (duplicateGroup(current, repository.observeAll().first()).requiresDuplicateResolution() || repository.duplicateGroupOf(id).requiresDuplicateResolution()) null
+            else current.also { repository.upsert(it.copy(status = TransactionStatus.CONFIRMED)) }
         }
-        repository.upsert(t.copy(status = TransactionStatus.CONFIRMED))
-        if (t.status == TransactionStatus.NEEDS_REVIEW) recordConfirmation(t.sourceApp, t.type)
-        mutableEvents.emit(UiEvent.Message("Transaction confirmed", undo = t))
+        if (previous == null) mutableEvents.emit(UiEvent.Navigate("edit/$id"))
+        else if (previous.status == TransactionStatus.NEEDS_REVIEW) recordConfirmation(previous.sourceApp, previous.type)
+        return previous
     }
     /** Confirms the row on the review slip once per tap; Undo brings that slip back. */
     internal fun confirmSlip(row: Transaction): Job {
@@ -373,12 +386,8 @@ class HomeModel(
     }
     /** Like [confirm], but Undo restores the row without leaving Home, so an open account sheet stays put. */
     fun confirmInPlace(t: Transaction, restored: () -> Unit = {}) = work {
-        if (duplicateGroup(requireNotNull(repository.byId(t.id)), repository.observeAll().first()).requiresDuplicateResolution() || repository.duplicateGroupOf(t.id).requiresDuplicateResolution()) {
-            mutableEvents.emit(UiEvent.Navigate("edit/${t.id}")); return@work
-        }
-        repository.upsert(t.copy(status = TransactionStatus.CONFIRMED))
-        if (t.status == TransactionStatus.NEEDS_REVIEW) recordConfirmation(t.sourceApp, t.type)
-        mutableEvents.emit(UiEvent.Message("Transaction confirmed", onUndo = { repository.upsert(t); restored() }))
+        val previous = confirmStored(t.id) ?: return@work
+        mutableEvents.emit(UiEvent.Message("Transaction confirmed", onUndo = { repository.upsert(previous); restored() }))
     }
     private val mutableBatchBusy = MutableStateFlow(false)
     val batchBusy = mutableBatchBusy.asStateFlow()
@@ -1038,8 +1047,9 @@ class TransactionsModel(private val repository: TransactionRepository, private v
      * Saves one choice made on a row in review at once and offers Undo. It never confirms: a stored row stays in
      * review and a captured draft becomes a review row. Ignored while another change is saving.
      * [moved] gets the ID the row has now, then the one it had: a draft changes ID when saved, and Undo changes it back.
+     * [showText] false leaves only Undo in the top bar, for a caller whose Confirm button the message would cover.
      */
-    internal fun correct(row: Transaction, accountId: Long? = null, categoryId: Long? = null,
+    internal fun correct(row: Transaction, accountId: Long? = null, categoryId: Long? = null, showText: Boolean = true,
                          moved: (now: Long, before: Long) -> Unit = { _, _ -> }): Job {
         if (!mutableBatchBusy.compareAndSet(false, true)) return work {}
         return work {
@@ -1088,7 +1098,7 @@ class TransactionsModel(private val repository: TransactionRepository, private v
             preferences.rememberCategory(categoryId)
             val fromDraft = row.id < 0
             mutableEvents.emit(UiEvent.Message(getString(if (fromDraft) Res.string.review_saved_ready else Res.string.review_saved),
-                onUndo = { undo(); moved(row.id, savedId) }, retryUndo = true, showText = fromDraft))
+                onUndo = { undo(); moved(row.id, savedId) }, retryUndo = true, showText = fromDraft && showText))
         }.releasingBatch()
     }
     fun confirm(t: Transaction) = work {

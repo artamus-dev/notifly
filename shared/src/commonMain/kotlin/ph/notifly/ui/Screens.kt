@@ -132,7 +132,7 @@ private val FAB_MARGIN = 16.dp
 internal val FAB_CLEARANCE: androidx.compose.ui.unit.Dp
     @Composable get() = FAB_HEIGHT + FAB_MARGIN * 2 + LocalBottomNavigationClearance.current
 /** Accounts Home lists before "All". */
-internal const val HOME_ACCOUNT_LIMIT = 6
+internal const val HOME_ACCOUNT_LIMIT = 4
 internal fun homeVisibleAccounts(accounts: List<AccountBalance>, showAll: Boolean, reordering: Boolean) =
     if (showAll || reordering) accounts else accounts.take(HOME_ACCOUNT_LIMIT)
 internal const val SWIPE_THRESHOLD = 0.6f
@@ -312,7 +312,7 @@ fun TransactionRow(
  * [settled] is false while Home is entering or leaving, such as under a predictive-back preview.
  * [setupCard] sits below the review slip and the next bill; callers pass it only while the setup guide has something to show.
  * [planner] adds the to-do and note cards that swipe alongside Goals.
- * Without [reviewModel] Home shows no review slip, and without [billsModel] the next bill has no Pay button.
+ * Without [reviewModel] Home shows no review slip, and without [billsModel] a bill due next has no Pay button.
  */
 @Composable
 fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
@@ -388,7 +388,8 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
         HomePaySheet(billsModel, id, LocalDate.parse(payingDueOn!!)) { payingBill = null }
     }
     Scaffold(
-        floatingActionButton = { AddTransactionFab(expanded = LocalBottomNavigationClearance.current == 0.dp && !gridState.canScrollBackward) { model.navigate("edit/0") } },
+        // Hidden while reordering, where it would cover the drag handles.
+        floatingActionButton = { if (!reordering) AddTransactionFab(expanded = LocalBottomNavigationClearance.current == 0.dp && !gridState.canScrollBackward) { model.navigate("edit/0") } },
         topBar = {
             Column {
                 TopAppBar(title = { Wordmark(if (demo) "DEMO" else null) }, actions = { UndoAction(); SettingsAction() })
@@ -415,14 +416,17 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                 SyncAttentionLine { model.navigate("sync-review") }
             }
             // Nothing to review means no section; the hero's pending line already says so.
-            if (review?.rows.orEmpty().isNotEmpty() || s.detectedBills + s.drafts > 0) item(key = "reviews") {
+            if (review?.rows.orEmpty().isNotEmpty() || s.detectedBills > 0) item(key = "reviews") {
                 Box(Modifier.animateItem()) {
-                    HomeReviewSection(model, reviewModel, review, s.detectedBills, s.drafts, s.hideAmounts, appLabels, animated)
+                    HomeReviewSection(model, reviewModel, review, s.detectedBills, s.hideAmounts, appLabels, animated)
                 }
             }
             item(key = "next-bill") {
                 NextBillLine(s.nextBill, s.hideAmounts, { model.navigate("bills") },
-                    pay = if (billsModel == null) null else { { payingDueOn = s.nextBill?.dueOn.toString(); payingBill = s.nextBill?.billId } })
+                    pay = s.nextBill?.let { next ->
+                        if (next.payRoute != null) { { model.navigate(next.payRoute); Unit } }
+                        else if (billsModel != null) { { payingDueOn = next.dueOn.toString(); payingBill = next.billId } } else null
+                    })
             }
             if (setupCard != null) item(key = "setup-guide") { setupCard() }
             if (accounts.isNotEmpty()) {
@@ -474,7 +478,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                 HomeGoalsCard(goals.take(3), s.hideAmounts, animated, goalsModel?.takeIf { settled }) { model.navigate(it) }
             } }
             val cards = homeCards(goalsCard, plannerState?.copy(hideAmounts = s.hideAmounts), planner?.takeIf { settled }, animated, model::navigate)
-            if (cards.isNotEmpty()) item(key = "goals") { HomeCarousel(cards) }
+            if (cards.isNotEmpty()) item(key = "goals") { HomeCarousel(cards, Modifier.padding(top = Space.md)) }
         }
       }
       BoxWithConstraints(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
@@ -692,7 +696,7 @@ private fun AccountRow(account: AccountBalance, shapes: ListItemShapes, hidden: 
             AnimatedMoney(account.estimate, masked, "account-${account.account.id}", loaded, style = MaterialTheme.typography.titleMedium.tabular(),
                 modifier = Modifier.fillMaxWidth(), maxLines = Int.MAX_VALUE, currency = account.account.currency)
             val status = listOfNotNull("Archived".takeIf { account.account.archived }, "Locked".takeIf { locked })
-                .joinToString(" · ").ifEmpty { if (card) "" else "Balance" }
+                .joinToString(" · ")
             if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.labelMedium, maxLines = 1,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             val barTarget = if (card && percent != null && !masked) percent.coerceAtMost(100) / 100f else 0f

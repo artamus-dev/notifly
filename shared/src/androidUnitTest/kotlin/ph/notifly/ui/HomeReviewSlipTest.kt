@@ -131,7 +131,21 @@ class HomeReviewSlipTest {
         assertEquals(3, h.pending().size)
     }
 
-    @Test fun onlyABillDueCarriesTheIdThatOffersPay() {
+    @Test fun confirmingAnOutdatedSlipKeepsTheChoiceJustSaved() = slipTest { h ->
+        val shown = h.model.slip.current(h.pending())!!
+        h.model.slip.show(shown)
+        h.time += 1.seconds
+        val chosen = shown.copy(category = "[TEST] picked", accountId = 2)
+        h.transactions.upsert(chosen)
+        h.model.confirmSlip(shown)
+        runCurrent()
+        assertEquals(chosen.copy(status = TransactionStatus.CONFIRMED), h.transactions.byId(shown.id))
+        h.messages.single().onUndo!!()
+        runCurrent()
+        assertEquals(chosen, h.transactions.byId(shown.id))
+    }
+
+    @Test fun payOpensTheSheetForABillAndTheFormForADebtOrCard() {
         val today = LocalDate(2026, 12, 24)
         val due = LocalDate(2026, 12, 21)
         val bill = Bill(id = 7, name = "[TEST] loan", amountMinor = 260_000, startsOn = due, repeat = BillRepeat.MONTHLY,
@@ -140,6 +154,14 @@ class HomeReviewSlipTest {
         assertEquals(NextBill("[TEST] loan", 260_000, -3, 7, due), line)
         val card = CardDuePayment(Account(2, "[TEST] card", AccountType.CARD), due, 500, null).toNextBill(today)
         assertNull(card.billId)
+        assertEquals("pay-card/2?amount=500", card.payRoute)
+        val debt = Debt(id = 9, name = "[TEST] debt", direction = DebtDirection.entries.first(), kind = DebtKind.INSTALLMENT,
+            principalMinor = 520_000, totalPayableMinor = 520_000, installmentMinor = 260_000,
+            installmentCount = 2, repeat = BillRepeat.MONTHLY, firstDueOn = due, createdAt = Clock.System.now())
+        val installment = debtPaymentsDue(debtStatuses(listOf(debt), emptyList(), emptyList(), today)).single()
+            .let { (status, next) -> InstallmentDuePayment(status, next) }.toNextBill(today)
+        assertNull(installment.billId)
+        assertEquals("pay-debt/9", installment.payRoute)
     }
 
     @Test fun homeShowsTheFirstAccountsUntilAllAreAskedFor() {

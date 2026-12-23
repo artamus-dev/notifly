@@ -24,7 +24,6 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import notifly.shared.generated.resources.Res
 import notifly.shared.generated.resources.*
-import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import ph.notifly.domain.model.*
@@ -93,9 +92,9 @@ internal fun slipAction(row: Transaction, duplicateIds: Set<Long>, accounts: Lis
     else -> SlipAction.OPEN_DRAFT
 }
 
-/** Home's review section: one pending row with its actions, then the queues that have their own screens. */
+/** Home's review section: one pending row with its actions, then the bills waiting on their own screen. */
 @Composable
-internal fun HomeReviewSection(home: HomeModel, model: TransactionsModel?, state: TransactionsState?, bills: Int, drafts: Int,
+internal fun HomeReviewSection(home: HomeModel, model: TransactionsModel?, state: TransactionsState?, bills: Int,
     hidden: Boolean, appLabels: Map<String, String>, animated: Boolean) {
     val order = state?.let(::slipOrder).orEmpty()
     val row = home.slip.current(order)
@@ -119,27 +118,16 @@ internal fun HomeReviewSection(home: HomeModel, model: TransactionsModel?, state
                     open = { home.navigate(if (t.id < 0) "draft/${-t.id}" else "edit/${t.id}") },
                     later = if (order.size > 1) { { home.slip.later(order) } } else null,
                     confirm = { home.confirmSlip(t) },
-                    chooseAccount = { model.correct(t, accountId = it) { saved, old -> home.slip.pin(saved, old) } },
-                    chooseCategory = { model.correct(t, categoryId = it) { saved, old -> home.slip.pin(saved, old) } })
+                    chooseAccount = { model.correct(t, accountId = it, showText = false) { saved, old -> home.slip.pin(saved, old) } },
+                    chooseCategory = { model.correct(t, categoryId = it, showText = false) { saved, old -> home.slip.pin(saved, old) } })
             }
         }
-        val lines = listOfNotNull(
-            if (bills > 0) Triple(if (bills == 1) "1 bill to review" else "$bills bills to review", Res.drawable.symbol_event_upcoming, "bill-review") else null,
-            if (drafts > 0) Triple(if (drafts == 1) "1 draft to assign" else "$drafts drafts to assign", Res.drawable.symbol_account_balance_wallet, "account-review") else null,
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-            lines.forEachIndexed { index, (text, icon, route) -> ReviewLine(text, icon, index, lines.size) { home.navigate(route) } }
-        }
+        if (bills > 0) SegmentedListItem(onClick = { home.navigate("bill-review") }, shapes = ListItemDefaults.segmentedShapes(0, 1),
+            colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            leadingContent = { Icon(painterResource(Res.drawable.symbol_event_upcoming), null) },
+            trailingContent = { Icon(painterResource(Res.drawable.symbol_keyboard_arrow_right), null, modifier = mirroredIconModifier()) },
+            content = { Text(if (bills == 1) "1 bill to review" else "$bills bills to review", style = MaterialTheme.typography.bodyMedium) })
     }
-}
-
-@Composable
-private fun ReviewLine(text: String, icon: DrawableResource, index: Int, count: Int, open: () -> Unit) {
-    SegmentedListItem(onClick = open, shapes = ListItemDefaults.segmentedShapes(index, count),
-        colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        leadingContent = { Icon(painterResource(icon), null) },
-        trailingContent = { Icon(painterResource(Res.drawable.symbol_keyboard_arrow_right), null, modifier = mirroredIconModifier()) },
-        content = { Text(text, style = MaterialTheme.typography.bodyMedium) })
 }
 
 @Composable

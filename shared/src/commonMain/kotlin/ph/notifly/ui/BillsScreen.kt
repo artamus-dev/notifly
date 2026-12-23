@@ -267,7 +267,7 @@ private fun DuePaymentRow(p: DuePayment, s: BillsState, model: BillsModel, pay: 
                 detail = "Installment ${p.due.index + 1}" + (count?.let { " of $it" } ?: ""), late = late)
         }
         is CardDuePayment -> {
-            val target = "pay-card/${p.account.id}?amount=${p.amountMinor}"
+            val target = p.payRoute
             BillRow(p.name, p.amountMinor, p.dueOn, s.today, BillRepeat.MONTHLY, s.hideAmounts,
                 open = { model.navigate(target) }, pay = { model.navigate(target) }, payLabel = "Pay ${p.name}",
                 detail = if (p.statement != null) "Card statement · still due" else "Card · owed", late = late)
@@ -513,7 +513,7 @@ private fun CalendarDueRow(due: CalendarDue, s: BillsState, appLabels: Map<Strin
                 detail = "Installment ${p.due.index + 1}" + (debt.installmentCount?.let { " of $it" } ?: ""), late = late)
         }
         is CardDuePayment -> {
-            val target = "pay-card/${p.account.id}?amount=${p.amountMinor}"
+            val target = p.payRoute
             val settled = due.paid || due.carried
             BillRow(p.name, p.amountMinor, p.dueOn, s.today, BillRepeat.MONTHLY, s.hideAmounts,
                 open = { model.navigate(target) }, pay = if (settled) null else { { model.navigate(target) } },
@@ -847,22 +847,23 @@ private fun ReplaceWithDebtSheet(model: BillEditorModel, bill: Bill, debts: List
     }
 }
 
-/** Home line: the next payment due, with Pay for a bill when [pay] is given. Never merged into the balance. */
+/** Home line: the next payment due, with Pay when [pay] is given. Never merged into the balance. */
 @Composable
 internal fun NextBillLine(next: NextBill?, hidden: Boolean, open: () -> Unit, pay: (() -> Unit)? = null) {
     if (next == null) return
     ListItem(onClick = open, modifier = Modifier.padding(top = 8.dp).clip(MaterialTheme.shapes.large),
         leadingContent = { Icon(painterResource(Res.drawable.symbol_event_upcoming), "Next bill") },
         trailingContent = {
-            if (pay != null && next.billId != null) FilledTonalButton(onClick = pay,
+            if (pay != null) FilledTonalButton(onClick = pay,
                 modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Pay ${next.name}" }) { Text("Pay") }
             else Icon(painterResource(Res.drawable.symbol_keyboard_arrow_right), null, modifier = mirroredIconModifier())
         },
-        supportingContent = { Text(dueWords(next.days), style = MaterialTheme.typography.bodySmall) },
-        content = {
-            FlowRow {
-                Text("${next.name} · ", style = MaterialTheme.typography.bodyMedium)
-                Text(money(next.amountMinor), style = MaterialTheme.typography.bodyMedium.tabular(), modifier = hiddenMoneyModifier(hidden))
+        supportingContent = {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                Text(money(next.amountMinor), style = MaterialTheme.typography.bodyMedium.tabular(), color = MaterialTheme.colorScheme.onSurface,
+                    modifier = hiddenMoneyModifier(hidden))
+                Text(dueWords(next.days), style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterVertically))
             }
-        })
+        },
+        content = { Text(next.name, style = MaterialTheme.typography.titleMedium) })
 }
