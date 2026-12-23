@@ -4,7 +4,6 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
@@ -135,7 +134,7 @@ class TagsTest {
             events.last().onUndo!!()
             assertEquals(setOf(ids[0], ids[1]), h.transactions.observeTransactionTags().first().keys)
             collector.cancel(); stateCollector.cancel()
-        } finally { model.viewModelScope.cancel(); h.close(); Dispatchers.resetMain() }
+        } finally { model.stop(); h.close(); Dispatchers.resetMain() }
     }
 
     @Test fun csvCarriesTagsAndImportReusesThemIgnoringCase() = runTest {

@@ -1199,7 +1199,8 @@ class TransactionsModel(private val repository: TransactionRepository, private v
         recordConfirmations(confirmed.map { it.sourceApp to it.type })
         onDone()
         mutableEvents.emit(UiEvent.Message("${confirmed.size} transactions confirmed"))
-        }.releasingBatch()
+    }.releasingBatch()
+
     /**
      * Deletes [rows] in one unit and offers temporary undo. [onDone] runs only after the commit.
      */

@@ -1,6 +1,5 @@
 package ph.notifly.ui
 
-import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
@@ -53,7 +52,7 @@ class MissionBulkActionsTest {
             assertEquals(888L, h.transactions.byId(rows.last().id)!!.todoId)
             assertEquals(999L, h.transactions.byId(rows[2].id)!!.todoId)
             collector.cancel()
-        } finally { model.viewModelScope.cancel(); h.close(); Dispatchers.resetMain() }
+        } finally { model.stop(); h.close(); Dispatchers.resetMain() }
     }
 
     @Test fun addingOneOrBothLinesOfASplitPurchaseTagsItWholeAndUndoes() = runTest {
@@ -78,7 +77,7 @@ class MissionBulkActionsTest {
                 assertEquals(listOf<Long?>(null, null), tags())
             }
             collector.cancel()
-        } finally { model.viewModelScope.cancel(); h.close(); Dispatchers.resetMain() }
+        } finally { model.stop(); h.close(); Dispatchers.resetMain() }
     }
 
     @Test fun removalIncludesDanglingTagsAndUndoPreservesLaterAssignments() = runTest {
@@ -97,7 +96,7 @@ class MissionBulkActionsTest {
             events.single().onUndo!!()
             assertEquals(listOf(123L, 456L, null), rows.map { h.transactions.byId(it.id)!!.todoId })
             collector.cancel()
-        } finally { model.viewModelScope.cancel(); h.close(); Dispatchers.resetMain() }
+        } finally { model.stop(); h.close(); Dispatchers.resetMain() }
     }
 
     @Test fun failedWriteRollsBackAndMissingOrEndedMissionWritesNothing() = runTest {
@@ -130,7 +129,7 @@ class MissionBulkActionsTest {
             collector.cancel()
             assertEquals(before, writes); assertFalse(model.batchBusy.value)
             assertTrue(rows.all { h.transactions.byId(it.id)!!.todoId == null })
-        } finally { model.viewModelScope.cancel(); h.close(); Dispatchers.resetMain() }
+        } finally { model.stop(); h.close(); Dispatchers.resetMain() }
     }
 
     private object InstantForTest { val old = kotlin.time.Instant.parse("2000-01-01T12:00:00Z") }

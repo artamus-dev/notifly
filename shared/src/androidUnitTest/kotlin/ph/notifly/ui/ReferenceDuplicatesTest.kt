@@ -1,6 +1,5 @@
 package ph.notifly.ui
 
-import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.room.useWriterConnection
 import androidx.sqlite.driver.AndroidSQLiteDriver
@@ -161,7 +160,7 @@ class ReferenceDuplicatesTest {
             assertEquals(TransactionStatus.NEEDS_REVIEW, h.transactions.byId(ordinary)!!.status)
             assertEquals(queue, h.db.transactionDao().pendingChanges())
             assertTrue(TransactionFilters(needsReview = true).matches(h.transactions.byId(second)!!, kotlinx.datetime.TimeZone.UTC))
-        } finally { model.viewModelScope.cancel(); h.close(); Dispatchers.resetMain() }
+        } finally { model.stop(); h.close(); Dispatchers.resetMain() }
     }
 
     @Test fun confirmedGroupMemberStaysEditableWhileUnconfirmedMembersStillNeedResolution() = runTest {

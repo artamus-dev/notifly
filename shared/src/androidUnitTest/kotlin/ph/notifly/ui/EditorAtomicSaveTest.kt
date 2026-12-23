@@ -10,8 +10,10 @@ import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -29,6 +31,9 @@ import ph.notifly.domain.model.*
 import ph.notifly.domain.repository.DebtRepository
 import kotlin.test.*
 import kotlin.time.Clock
+
+/** Cancels the model and waits for its background work, which would otherwise race [Dispatchers.resetMain]. */
+internal suspend fun ScreenModel.stop() = viewModelScope.coroutineContext.job.cancelAndJoin()
 
 internal class LedgerHarness(val db: AppDatabase) {
     private val store = object : DataStore<Preferences> {

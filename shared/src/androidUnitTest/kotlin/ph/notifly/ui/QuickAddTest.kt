@@ -145,7 +145,8 @@ class QuickAddTest {
 
     @Test fun theOnlyAccountIsPreselectedWithoutMakingTheFormDirty() = test(secondAccount = false) { f ->
         val editor = f.editor()
-        assertEquals(1L, editor.state.value.accountId)
+        // The form is ready an instant before its account is filled.
+        assertEquals(1L, editor.await { it.accountId != null }.accountId)
         assertFalse(editor.state.value.dirty)
         editor.edit(title = "[TEST] anything")
         editor.edit(title = "")
