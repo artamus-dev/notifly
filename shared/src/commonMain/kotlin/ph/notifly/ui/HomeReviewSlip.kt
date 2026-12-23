@@ -68,7 +68,8 @@ internal class ReviewSlip(private val time: TimeSource = TimeSource.Monotonic) {
     fun startConfirm(row: Transaction): Boolean {
         if (saving || row != shown || changedAt.elapsedNow() < SLIP_SETTLE) return false
         saving = true
-        pinned = emptyList()
+        // Stays on this row while it is held to show its tick; once it leaves the queue the order applies again.
+        pinned = listOf(row.id)
         return true
     }
 
@@ -117,7 +118,7 @@ internal fun HomeReviewSection(home: HomeModel, model: TransactionsModel?, state
                 ReviewSlipCard(t, state, accounts, categories, appLabels, hidden, busy || home.slip.saving,
                     open = { home.navigate(if (t.id < 0) "draft/${-t.id}" else "edit/${t.id}") },
                     later = if (order.size > 1) { { home.slip.later(order) } } else null,
-                    confirm = { home.confirmSlip(t) },
+                    confirm = { model.stamp(setOf(t.id)) { home.confirmSlip(t) } },
                     chooseAccount = { model.correct(t, accountId = it, showText = false) { saved, old -> home.slip.pin(saved, old) } },
                     chooseCategory = { model.correct(t, categoryId = it, showText = false) { saved, old -> home.slip.pin(saved, old) } })
             }
@@ -135,7 +136,9 @@ private fun ReviewSlipCard(t: Transaction, state: TransactionsState, accounts: L
     appLabels: Map<String, String>, hidden: Boolean, busy: Boolean, open: () -> Unit, later: (() -> Unit)?, confirm: () -> Unit,
     chooseAccount: (Long) -> Unit, chooseCategory: (Long) -> Unit) {
     val action = slipAction(t, state.duplicateIds, accounts)
-    val chips = t.inlineEligible(state.duplicateIds)
+    // A just-confirmed row keeps its chips while it shows its tick, so the card doesn't change height.
+    val confirmed = t.status == TransactionStatus.CONFIRMED
+    val chips = t.copy(status = TransactionStatus.NEEDS_REVIEW).inlineEligible(state.duplicateIds)
     val asks = chips && t.asksForAccount(accounts)
     val source = listOfNotNull(t.sourceApp?.let { "via ${appLabels[it] ?: it}" },
         shortDate(t.occurredAt.toLocalDateTime(TimeZone.currentSystemDefault()).date)).joinToString(" · ")
@@ -152,12 +155,12 @@ private fun ReviewSlipCard(t: Transaction, state: TransactionsState, accounts: L
     val sign = when (t.type) { TransactionType.INCOME -> "+"; TransactionType.EXPENSE -> "−"; TransactionType.TRANSFER -> "" }
     val amount = sign + money(t.amountMinor, t.currency)
     val description = listOfNotNull(t.title, if (hidden) "Amount hidden" else "$amount ${t.type.name.lowercase()}", source, details,
-        "Needs review", "Unverified source".takeIf { unverified }, issue).joinToString(", ")
+        if (confirmed) "Confirmed" else "Needs review", "Unverified source".takeIf { unverified }, issue).joinToString(", ")
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open transaction", onClick = open)
             .semantics(mergeDescendants = true) { contentDescription = description }.padding(Space.lg),
             horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-            Box(Modifier.clearAndSetSemantics {}) { StatusMark(confirmed = false) }
+            Box(Modifier.clearAndSetSemantics {}) { StatusMark(confirmed, tick = statusTick(confirmed)) }
             // The amount drops under the title when both don't fit on one line.
             FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 Column(Modifier.padding(end = Space.sm), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
@@ -176,7 +179,7 @@ private fun ReviewSlipCard(t: Transaction, state: TransactionsState, accounts: L
                 }, modifier = Modifier.clearAndSetSemantics {}.then(hiddenMoneyModifier(hidden)))
             }
         }
-        if (chips) ReviewChoiceChips(t, accountName, accounts, categories, state.accountSuggestions[t.id].orEmpty(), busy,
+        if (chips) ReviewChoiceChips(t, accountName, accounts, categories, state.accountSuggestions[t.id].orEmpty(), busy || confirmed,
             chooseAccount, chooseCategory)
         FlowRow(Modifier.fillMaxWidth().padding(start = Space.lg, end = Space.lg, bottom = Space.md),
             horizontalArrangement = Arrangement.spacedBy(Space.sm, Alignment.End)) {
@@ -188,7 +191,7 @@ private fun ReviewSlipCard(t: Transaction, state: TransactionsState, accounts: L
                 else -> "Confirm" to "Confirm ${t.title}"
             }
             Button(onClick = if (action == SlipAction.CONFIRM) confirm else open,
-                enabled = action != SlipAction.NEEDS_ACCOUNT && !(action == SlipAction.CONFIRM && busy),
+                enabled = action != SlipAction.NEEDS_ACCOUNT && !(action == SlipAction.CONFIRM && (busy || confirmed)),
                 modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = spoken }) { Text(label) }
         }
     }

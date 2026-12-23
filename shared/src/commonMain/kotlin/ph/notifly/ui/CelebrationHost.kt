@@ -21,8 +21,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
@@ -40,6 +38,9 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 private const val BIG_PARTICLES = 40
 private const val SMALL_PARTICLES = 12
@@ -47,6 +48,23 @@ private const val BIG_MS = 1300
 private const val SMALL_MS = 700
 private const val FADE_FROM = 0.65f
 private const val GRAVITY = 0.9f
+
+private val SAME_MOMENT = 1.seconds
+
+/** A confirm that also sets off a celebration vibrates once, whichever of the two reaches the screen first. */
+internal class ConfirmBuzz(private val time: TimeSource = TimeSource.Monotonic) {
+    private var last: Pair<Boolean, TimeMark>? = null
+
+    fun play(celebration: Boolean, vibrate: () -> Unit) {
+        val previous = last
+        if (previous != null && previous.first != celebration && previous.second.elapsedNow() < SAME_MOMENT) {
+            last = null
+            return
+        }
+        last = celebration to time.markNow()
+        vibrate()
+    }
+}
 
 private class Particle(val vx: Float, val vy: Float, val size: Dp, val spin: Float, val rounded: Boolean, val color: Color)
 
@@ -98,12 +116,11 @@ internal fun ConfettiBurst(playKey: Any?, animated: Boolean, modifier: Modifier 
 @Composable
 internal fun CelebrationHost(
     celebration: Celebration?, animated: Boolean, hidden: Boolean,
-    onDismiss: () -> Unit, onOpen: (String) -> Unit, showSnackbar: suspend (String) -> Unit,
+    onDismiss: () -> Unit, onOpen: (String) -> Unit, showSnackbar: suspend (String) -> Unit, vibrate: () -> Unit,
 ) {
-    val haptics = LocalHapticFeedback.current
     if (celebration == null) return
     if (celebration.size == CelebrationSize.BIG) {
-        LaunchedEffect(celebration.key) { haptics.performHapticFeedback(HapticFeedbackType.Confirm) }
+        LaunchedEffect(celebration.key) { vibrate() }
         val iconScale = remember(celebration.key) { Animatable(if (animated) 0.6f else 1f) }
         LaunchedEffect(celebration.key) {
             if (animated) iconScale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
@@ -131,7 +148,7 @@ internal fun CelebrationHost(
         }
     } else {
         LaunchedEffect(celebration.key) {
-            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            vibrate()
             showSnackbar(celebration.title + ". " + celebration.detail)
             onDismiss()
         }

@@ -235,6 +235,8 @@
     <string name="review_chip_account">Account, %1$s, palitan</string>
     <string name="review_chip_category">Category, %1$s, palitan</string>
     <string name="review_confirm_all">I-confirm lahat ng %1$d</string>
+    <string name="review_checked_title">Bawat ping, na-check.</string>
+    <string name="review_checked_body">Dito maghihintay ang mga bagong draft para i-review mo.</string>
     <string name="review_saved">Na-save. Needs review pa rin.</string>
     <string name="review_saved_ready">Na-save. Handa nang i-confirm.</string>
     <string name="review_row_gone">Wala na ang row na ito. Tingnan ang listahan.</string>

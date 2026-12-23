@@ -41,6 +41,7 @@ import ph.notifly.ui.theme.ThemeMode
 import kotlin.time.Clock
 import kotlin.time.TimeSource
 import kotlin.time.Instant
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -74,6 +75,8 @@ sealed interface UiEvent {
     }
     /** A change saved without a message, so an earlier Undo on the same screen must not overwrite it. */
     data object Changed : UiEvent
+    /** The person's confirm was saved: one vibration, however many rows it covered. Nothing else is announced by it. */
+    data object Confirmed : UiEvent
 }
 
 /** Whether a model's observation broke ([failed]) and whether it ever delivered data ([loaded]); an empty ledger is loaded, not failed. */
@@ -140,9 +143,14 @@ open class ScreenModel : ViewModel() {
         }
     }
     protected val metrics by lazy { KoinPlatformTools.defaultContext().getOrNull()?.getOrNull<TransactionMetrics>() ?: TransactionMetrics.None }
-    protected fun recordConfirmation(sourceApp: String?, type: TransactionType) {
-        metrics.record(TransactionMetricEvent.KEPT, sourceApp, type, TransactionMetricReason.USER_CONFIRMED)
-        metrics.record(TransactionMetricEvent.CONFIRMED, sourceApp, type, TransactionMetricReason.USER_CONFIRMED)
+    protected suspend fun recordConfirmation(sourceApp: String?, type: TransactionType) = recordConfirmations(listOf(sourceApp to type))
+    /** Call once per saved confirm by the person, with every row it covered. */
+    protected suspend fun recordConfirmations(rows: List<Pair<String?, TransactionType>>) {
+        rows.forEach { (sourceApp, type) ->
+            metrics.record(TransactionMetricEvent.KEPT, sourceApp, type, TransactionMetricReason.USER_CONFIRMED)
+            metrics.record(TransactionMetricEvent.CONFIRMED, sourceApp, type, TransactionMetricReason.USER_CONFIRMED)
+        }
+        if (rows.isNotEmpty()) mutableEvents.emit(UiEvent.Confirmed)
     }
     protected fun recordDiscard(sourceApp: String?, type: TransactionType) =
         metrics.record(TransactionMetricEvent.DISCARDED, sourceApp, type, TransactionMetricReason.USER_DISCARDED)
@@ -929,10 +937,19 @@ data class TransactionsState(val rows: List<Transaction> = emptyList(), val filt
     /** Accounts offered to each draft that has none, keyed by its row ID. */
     val accountSuggestions: Map<Long, List<Long>> = emptyMap(),
     /** Every tag by ID, so a tag with no transactions can still be chosen. */
-    val tagNames: Map<Long, String> = emptyMap(), val rowTags: Map<Long, Set<Long>> = emptyMap()) {
+    val tagNames: Map<Long, String> = emptyMap(), val rowTags: Map<Long, Set<Long>> = emptyMap(),
+    /** No stored row or draft waits for review, whatever the filters hide. False until the ledger has loaded. */
+    val nothingToReview: Boolean = false) {
     /** Tag IDs ordered by name. */
     val tagOptions get() = tagNames.keys.toList()
 }
+/** Whether the review queue can say every ping is checked: nothing waits, and no other filter or search explains the empty list. */
+internal fun TransactionsState.everyPingChecked(failed: Boolean) = !failed && nothingToReview && rows.isEmpty() && query.isBlank() &&
+    filters.copy(hideRewards = false) == TransactionFilters(needsReview = true)
+
+/** How long a confirmed row stays in the queue and on Home's slip, so its tick is seen. */
+internal val STAMP_HOLD = 450.milliseconds
+
 class TransactionsModel(private val repository: TransactionRepository, private val ledger: LedgerRepository,
                         private val bills: BillRepository? = null, initialFilters: TransactionFilters = TransactionFilters(),
                         private val debts: DebtRepository? = null, private val zone: TimeZone = TimeZone.currentSystemDefault(),
@@ -1019,10 +1036,16 @@ class TransactionsModel(private val repository: TransactionRepository, private v
     private val catalog = combine(storedRows, ledger.observeAccounts(), appLabels, ledger.observeDrafts(), tagging) { stored, accounts, labels, drafts, (tags, rowTags) ->
         val rows = (stored + drafts.map { it.reviewRow() }).sortedWith(compareByDescending<Transaction> { it.occurredAt }.thenByDescending { it.id })
         val names = accounts.associate { it.id to it.name }
+        val waiting = drafts.filter { draft -> accounts.none { it.id == draft.accountId && !it.archived } }
+        // Grouped once, so each waiting draft looks up its own history instead of reading the whole ledger.
+        val past = if (waiting.isEmpty()) emptyMap() else stored.filter { it.status == TransactionStatus.CONFIRMED }
+            .groupBy { it.sourceApp to it.title.trim().lowercase() }
         TransactionsState(rows = rows, accountNames = names, accountIcons = accountIcons(accounts),
+            nothingToReview = rows.all { it.status == TransactionStatus.CONFIRMED },
             duplicateIds = reviewDuplicateIds(rows),
-            accountSuggestions = drafts.filter { draft -> accounts.none { it.id == draft.accountId && !it.archived } }
-                .associate { -it.id to draftAccountSuggestions(it, accounts, stored) },
+            accountSuggestions = waiting.associate {
+                -it.id to draftAccountSuggestions(it, accounts, past[it.sourceApp to it.title.trim().lowercase()].orEmpty())
+            },
             accountIssueIds = rows.filter { row -> row.id < 0 || row.status != TransactionStatus.CONFIRMED &&
                 accounts.none { it.id == row.accountId && !it.archived } }.map { it.id }.toSet(),
             accountOptions = rows.flatMap { listOfNotNull(it.accountId, it.toAccountId) }.distinct().sortedBy { names[it]?.lowercase() },
@@ -1030,10 +1053,12 @@ class TransactionsModel(private val repository: TransactionRepository, private v
             appOptions = rows.map { it.sourceApp }.distinct().sortedWith(compareBy(nullsLast()) { app -> app?.let { labels[it] ?: it }?.lowercase() }),
             tagNames = tags.associate { it.id to it.name }, rowTags = rowTags) to labels
     }
-    val state = combine(catalog, filters, query, hideRewards) { (all, labels), chosen, q, hide ->
+    private val stamping = MutableStateFlow(emptySet<Long>())
+    val state = combine(catalog, filters, query, hideRewards, stamping) { (all, labels), chosen, q, hide, held ->
         val f = chosen.copy(hideRewards = hide)
         val matches = transactionSearch(q, all.accountNames, labels)
-        all.copy(rows = all.rows.filter { (it.id > 0 || f.needsReview) && f.matches(it, zone, all.rowTags[it.id].orEmpty()) && matches(it) },
+        all.copy(rows = all.rows.filter { (it.id > 0 || f.needsReview) && matches(it) &&
+            (if (it.id in held) f.copy(needsReview = false) else f).matches(it, zone, all.rowTags[it.id].orEmpty()) },
             filters = f, query = q)
     }.flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TransactionsState())
     fun search(value: String) { query.value = value }
@@ -1101,7 +1126,20 @@ class TransactionsModel(private val repository: TransactionRepository, private v
                 onUndo = { undo(); moved(row.id, savedId) }, retryUndo = true, showText = fromDraft && showText))
         }.releasingBatch()
     }
-    fun confirm(t: Transaction) = work {
+    /**
+     * Keeps the rows [confirm] acts on listed long enough to show their tick. Their status still comes from storage, so a
+     * refused confirm shows none, and neither the save nor its Undo waits.
+     */
+    internal fun stamp(ids: Set<Long>, confirm: () -> Job): Job {
+        // A row in "Needs an answer" would jump to the other group on its way out.
+        val held = ids - state.value.accountIssueIds - state.value.duplicateIds
+        stamping.update { it + held }
+        val save = confirm()
+        work { try { save.join(); delay(STAMP_HOLD) } finally { stamping.update { it - held } } }
+        return save
+    }
+    fun confirm(t: Transaction) = stamp(setOf(t.id)) { confirmNow(t) }
+    private fun confirmNow(t: Transaction) = work {
         val previous = repository.atomically {
             val current = requireNotNull(repository.byId(t.id)) { "This transaction no longer exists." }
             val all = repository.observeAll().first() + ledger.observeDrafts().first().map { it.reviewRow() }
@@ -1146,22 +1184,22 @@ class TransactionsModel(private val repository: TransactionRepository, private v
     fun confirmAll(rows: List<Transaction>, onDone: () -> Unit = {}): kotlinx.coroutines.Job {
         val pending = rows.filter { it.status == TransactionStatus.NEEDS_REVIEW }
         if (pending.isEmpty() || !mutableBatchBusy.compareAndSet(false, true)) return work {}
-        return work {
-            val confirmed = repository.atomically {
-                val current = rows.distinctBy { it.id }.map { requireNotNull(repository.byId(it.id)) { "A selected transaction no longer exists. Select again." } }
-                val review = current.filter { it.status == TransactionStatus.NEEDS_REVIEW }
-                require(review.all { it == rows.find { selected -> selected.id == it.id } }) { "The selection changed. Review the summary and try again." }
-                val all = repository.observeAll().first() + ledger.observeDrafts().first().map { it.reviewRow() }
-                require(review.all { duplicateGroup(it, all).size == 1 && repository.duplicateGroupOf(it.id).size == 1 }) { "Review duplicates one by one before confirming." }
-                review.forEach { repository.upsert(it.copy(status = TransactionStatus.CONFIRMED)) }
-                review
-            }
-            confirmed.forEach { recordConfirmation(it.sourceApp, it.type) }
-            onDone()
-            mutableEvents.emit(UiEvent.Message("${confirmed.size} transactions confirmed"))
-
-        }.releasingBatch()
+        return stamp(pending.map { it.id }.toSet()) { confirmBatch(rows, onDone) }
     }
+    private fun confirmBatch(rows: List<Transaction>, onDone: () -> Unit) = work {
+        val confirmed = repository.atomically {
+            val current = rows.distinctBy { it.id }.map { requireNotNull(repository.byId(it.id)) { "A selected transaction no longer exists. Select again." } }
+            val review = current.filter { it.status == TransactionStatus.NEEDS_REVIEW }
+            require(review.all { it == rows.find { selected -> selected.id == it.id } }) { "The selection changed. Review the summary and try again." }
+            val all = repository.observeAll().first() + ledger.observeDrafts().first().map { it.reviewRow() }
+            require(review.all { duplicateGroup(it, all).size == 1 && repository.duplicateGroupOf(it.id).size == 1 }) { "Review duplicates one by one before confirming." }
+            review.forEach { repository.upsert(it.copy(status = TransactionStatus.CONFIRMED)) }
+            review
+        }
+        recordConfirmations(confirmed.map { it.sourceApp to it.type })
+        onDone()
+        mutableEvents.emit(UiEvent.Message("${confirmed.size} transactions confirmed"))
+        }.releasingBatch()
     /**
      * Deletes [rows] in one unit and offers temporary undo. [onDone] runs only after the commit.
      */
@@ -2405,11 +2443,11 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
         if (paymentId < 0) return@work
         try {
             if (review) transactions.upsert(transaction.copy(status = TransactionStatus.CONFIRMED))
-            if (review) recordConfirmation(transaction.sourceApp, transaction.type)
         } catch (e: Exception) {
             withContext(NonCancellable) { bills.unsettle(paymentId) }
             throw e
         }
+        if (review) recordConfirmation(transaction.sourceApp, transaction.type)
         mutableEvents.emit(UiEvent.Message("${bill.name} marked paid", onUndo = {
             bills.unsettle(paymentId)
             if (review) transactions.upsert(transaction)

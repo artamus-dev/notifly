@@ -1,6 +1,8 @@
 package ph.notifly.ui
 
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.DrawableResource
@@ -278,7 +280,11 @@ fun NotiflyApp(
     fun undoScreen() = nav.currentBackStackEntry?.id?.let { "$demo:$it:$settingsPane" }
     LaunchedEffect(entry?.id, demo, settingsPane) { undoScreen()?.let(undo::show) }
     LaunchedEffect(holdMessages) { if (holdMessages) undo.clear() }
+    val haptics = LocalHapticFeedback.current
+    val buzz = remember { ConfirmBuzz() }
+    fun vibrate(celebration: Boolean) = buzz.play(celebration) { haptics.performHapticFeedback(HapticFeedbackType.Confirm) }
     val handle: (UiEvent) -> Unit = { event -> when (event) {
+        is UiEvent.Confirmed -> vibrate(celebration = false)
         is UiEvent.Navigate -> navigation.openFromList(event.route)
         is UiEvent.Changed -> undo.clear()
         is UiEvent.Message -> { event.undo?.let { navigation.showUndo(it.id) }
@@ -977,7 +983,7 @@ fun NotiflyApp(
             if (!locked && launchAnimation?.complete != false) CompositionLocalProvider(LocalFoldAnchor provides navBounds) {
                 CelebrationHost(queue.firstOrNull(), animationsEnabled, hideAmounts,
                     onDismiss = { if (queue.isNotEmpty()) queue.removeAt(0) }, onOpen = { navigation.open(it) },
-                    showSnackbar = { snackbar.showSnackbar(it, duration = SnackbarDuration.Short) })
+                    showSnackbar = { snackbar.showSnackbar(it, duration = SnackbarDuration.Short) }, vibrate = { vibrate(celebration = true) })
             }
         }
     }

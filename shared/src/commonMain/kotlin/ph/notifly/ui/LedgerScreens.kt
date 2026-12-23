@@ -186,7 +186,8 @@ class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListR
                 }
                 selected
             }
-            changed.forEach { if (accountId == null) recordDiscard(it.sourceApp, it.type) else recordConfirmation(it.sourceApp, it.type) }
+            if (accountId == null) changed.forEach { recordDiscard(it.sourceApp, it.type) }
+            else recordConfirmations(changed.map { it.sourceApp to it.type })
             onDone()
             val text = getPluralString(if (accountId == null) Res.plurals.review_drafts_discarded else Res.plurals.review_drafts_assigned,
                 changed.size, changed.size)

@@ -235,6 +235,8 @@
     <string name="review_chip_account">Account, %1$s, change</string>
     <string name="review_chip_category">Category, %1$s, change</string>
     <string name="review_confirm_all">Confirm all %1$d</string>
+    <string name="review_checked_title">Every ping, checked.</string>
+    <string name="review_checked_body">New drafts will wait here for your review.</string>
     <string name="review_saved">Saved. It still needs review.</string>
     <string name="review_saved_ready">Saved. Ready to confirm.</string>
     <string name="review_row_gone">This row is gone. Check the list.</string>

@@ -6,6 +6,7 @@ import notifly.shared.generated.resources.*
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +34,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import ph.notifly.ui.theme.accents
 import ph.notifly.ui.theme.tabular
@@ -61,14 +64,29 @@ internal fun Wordmark(suffix: String? = null) {
     }
 }
 
-/** Pending is an open ring; confirming closes it into a filled tick. Decorative: rows announce status in words. */
+/**
+ * How far a mark has closed, from ring (0) to tick (1). Starts at [confirmed], so a mark that appears already
+ * confirmed stays still; only a change while it is on screen animates. The system's animator scale applies.
+ */
 @Composable
-internal fun StatusMark(confirmed: Boolean, size: Dp = 22.dp) {
+internal fun statusTick(confirmed: Boolean): Float =
+    animateFloatAsState(if (confirmed) 1f else 0f, tween(250, easing = EmphasizedDecelerate), label = "status-mark").value
+
+/**
+ * Pending is an open ring; confirming closes it into a filled tick. Decorative: rows announce status in words.
+ * Pass [tick] from [statusTick] where a confirm happens on screen.
+ */
+@Composable
+internal fun StatusMark(confirmed: Boolean, size: Dp = 22.dp, tick: Float = if (confirmed) 1f else 0f) {
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-        if (confirmed) Box(Modifier.fillMaxSize().background(MaterialTheme.accents.confirmed, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(painterResource(Res.drawable.symbol_check), null, Modifier.size(size * 0.68f), tint = MaterialTheme.accents.onConfirmed)
-        }
-        else Box(Modifier.size(size * 0.64f).border(2.dp, MaterialTheme.colorScheme.tertiary, CircleShape))
+        // The ring grows and its stroke thickens inward until no hole is left.
+        val diameter = size * (0.64f + 0.36f * tick)
+        val color = lerp(MaterialTheme.colorScheme.tertiary, MaterialTheme.accents.confirmed, tick)
+        // Closed is a plain fill: a stroke of half the size can leave a pinhole.
+        Box(Modifier.size(diameter).then(if (tick < 1f) Modifier.border(lerp(2.dp, diameter / 2, tick), color, CircleShape)
+            else Modifier.background(color, CircleShape)))
+        if (tick > 0f) Icon(painterResource(Res.drawable.symbol_check), null,
+            Modifier.size(size * 0.68f).graphicsLayer { alpha = tick }, tint = MaterialTheme.accents.onConfirmed)
     }
 }
 
