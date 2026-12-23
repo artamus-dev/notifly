@@ -36,14 +36,14 @@ class PersonalSpendingTest {
         val adjusted = personalSpendingRows(rows, listOf(PurchaseShare(1, 7, 400)), listOf(PurchaseRefund(2, 3, 500, 0)))
         val mission = Todo(1, "[TEST] mission", TodoPeriod.MONTHLY, TodoKind.SPEND_COUNT, targetCount = 1,
             minEachMinor = 700, startedOn = day, createdAt = Instant.fromEpochMilliseconds(0))
-        assertFalse(todoProgress(mission, adjusted, emptyList(), day, TimeZone.UTC).done)
+        assertFalse(todoProgress(mission, adjusted, emptyList(), day, TimeZone.UTC, emptyMap()).done)
         val lower = mission.copy(minEachMinor = 600)
-        assertTrue(todoProgress(lower, adjusted, emptyList(), day, TimeZone.UTC).done)
+        assertTrue(todoProgress(lower, adjusted, emptyList(), day, TimeZone.UTC, emptyMap()).done)
         val exclusions = listOf(MissionTransactionExclusion(1, 1))
-        val excluded = todoProgress(lower, adjusted, emptyList(), day, TimeZone.UTC, exclusions)
+        val excluded = todoProgress(lower, adjusted, emptyList(), day, TimeZone.UTC, emptyMap(), exclusions)
         assertFalse(excluded.done)
-        assertFalse(excluded.canAttach(adjusted.first(), TimeZone.UTC))
-        assertTrue(todoProgress(lower.copy(id = 2), adjusted, emptyList(), day, TimeZone.UTC, exclusions).done)
+        assertFalse(excluded.canAttach(adjusted.first(), emptyList(), TimeZone.UTC))
+        assertTrue(todoProgress(lower.copy(id = 2), adjusted, emptyList(), day, TimeZone.UTC, emptyMap(), exclusions).done)
     }
 
     @Test fun partialRepaymentsAndReturnsRetainTheUncreditedRemainder() {

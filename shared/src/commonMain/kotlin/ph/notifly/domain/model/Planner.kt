@@ -114,10 +114,14 @@ data class TodoProgress(
     val counted: List<Transaction> = emptyList(),
     val pending: List<Transaction> = emptyList(),
     val excludedIds: Set<Long> = emptySet(),
+    internal val purchases: Map<Long, Long> = emptyMap(),
 ) {
-    val countDone: Int get() = counted.size
+    /** A split purchase is one purchase, however many lines it has. */
+    fun purchaseCount(rows: List<Transaction>): Int = rows.distinctBy { purchases.purchaseOf(it.id) }.size
+
+    val countDone: Int get() = purchaseCount(counted)
     internal val listedIds: Set<Long> by lazy { (counted.asSequence() + pending.asSequence()).map { it.id }.toSet() + excludedIds }
-    val countPending: Int get() = pending.size
+    val countPending: Int get() = purchaseCount(pending)
     val doneMinor: Long get() = counted.sumOf { it.amountMinor }
     val pendingMinor: Long get() = pending.sumOf { it.amountMinor }
 
@@ -142,6 +146,8 @@ data class TodoProgress(
     val leftMinor: Long get() = ((todo.targetMinor ?: 0L) - doneMinor).coerceAtLeast(0L)
 }
 
+private fun Map<Long, Long>.purchaseOf(id: Long): Long = this[id] ?: id
+
 /**
  * floor([part] × [scale] / [whole]) with [part] clamped to 0..[whole], exact for any Long amounts. Direct
  * multiplication overflows once [whole] passes Long.MAX_VALUE / [scale]; there the product is built by repeated
@@ -159,41 +165,60 @@ fun scaledShare(part: Long, whole: Long, scale: Int): Int {
 
 /**
  * Measures [todo] against [transactions] for [today]. A spending to-do counts expenses dated inside its window, on
- * its account when it has one, in its category or a subcategory when it has one, and (for SPEND_COUNT) of at least
- * its minimum each. A tagged expense or transfer counts whatever its category or account, still inside the window
+ * its account when it has one, in its category or a subcategory when it has one. SPEND_COUNT counts purchases:
+ * [purchases] maps each split line to its anchor, and the minimum applies to the sum of a purchase's matching lines.
+ * A tagged expense or transfer counts whatever its category or account, still inside the window
  * and above the minimum; a tick-off to-do counts only tagged rows. Transfers never match automatically; income never counts.
  */
 fun todoProgress(todo: Todo, transactions: List<Transaction>, categories: List<Category>, today: LocalDate,
-                 zone: TimeZone, exclusions: List<MissionTransactionExclusion> = emptyList()): TodoProgress {
+                 zone: TimeZone, purchases: Map<Long, Long>, exclusions: List<MissionTransactionExclusion> = emptyList()): TodoProgress {
     val window = todo.windowOn(today)
     val scope = todo.categoryScope(categories)
     val names = scope?.let { ids -> categories.filter { it.id in ids && it.type == TransactionType.EXPENSE }.map { it.name.lowercase() }.toSet() }.orEmpty()
-    val excluded = exclusions.filter { it.todoId == todo.id }.map { it.transactionId }.toSet()
-    val matches = transactions.filter { t ->
+    val byCount = todo.kind == TodoKind.SPEND_COUNT
+    var excluded = exclusions.filter { it.todoId == todo.id }.map { it.transactionId }.toSet()
+    if (byCount) {
+        val excludedPurchases = excluded.map { purchases.purchaseOf(it) }.toSet()
+        excluded = excluded + purchases.filterValues { it in excludedPurchases }.keys
+    }
+    var matches = transactions.filter { t ->
         val tagged = todo.id != 0L && t.todoId == todo.id
         t.id !in excluded && t.amountMinor > 0 && t.currency == Currencies.DEFAULT &&
             (t.type == TransactionType.EXPENSE || tagged && t.type == TransactionType.TRANSFER) &&
             t.occurredAt.toLocalDateTime(zone).date in window &&
             (tagged || todo.kind != TodoKind.CHECK && (todo.accountId == null || t.accountId == todo.accountId) &&
-                (scope == null || t.inCategories(scope, names))) &&
-            (todo.kind != TodoKind.SPEND_COUNT || t.amountMinor >= (todo.minEachMinor ?: 1L))
-    }.sortedByDescending { it.occurredAt }
+                (scope == null || t.inCategories(scope, names)))
+    }
+    if (byCount) matches = matches.groupBy { purchases.purchaseOf(it.id) }.values
+        .filter { lines -> lines.sumOf { it.amountMinor } >= (todo.minEachMinor ?: 1L) }.flatten()
+    matches = matches.sortedByDescending { it.occurredAt }
     return TodoProgress(todo, window,
         counted = matches.filter { it.status == TransactionStatus.CONFIRMED },
-        pending = matches.filter { it.status == TransactionStatus.NEEDS_REVIEW }, excludedIds = excluded)
+        pending = matches.filter { it.status == TransactionStatus.NEEDS_REVIEW }, excludedIds = excluded, purchases = purchases)
 }
 
 const val NOTE_TITLE_MAX = 80
 /**
  * Reuse progress matching after applying the proposed tag; never silently replace another tag. Rows this progress
- * already lists (by category or account) are excluded, since tagging them would change nothing.
+ * already lists (by category or account) are excluded, since tagging them would change nothing. Tagging one line of a
+ * split purchase tags them all, so its other lines are read from [transactions].
  */
-fun TodoProgress.canAttach(transaction: Transaction, zone: TimeZone): Boolean {
+fun TodoProgress.canAttach(transaction: Transaction, transactions: List<Transaction>, zone: TimeZone): Boolean {
     if (todo.id == 0L || transaction.todoId != null || transaction.amountMinor <= 0L) return false
     if (transaction.id in listedIds) return false
-    val proposed = todoProgress(todo, listOf(transaction.copy(todoId = todo.id)), emptyList(), window.start, zone)
+    val lines = purchases[transaction.id]?.let { anchor -> transactions.filter { purchases[it.id] == anchor } }.orEmpty()
+        .ifEmpty { listOf(transaction) }
+    if (todo.kind == TodoKind.SPEND_COUNT && lines.any { it.id in listedIds }) return false
+    val proposed = todoProgress(todo, lines.map { it.copy(todoId = todo.id) }, emptyList(), window.start, zone, purchases)
     if (proposed.counted.isEmpty() && proposed.pending.isEmpty()) return false
     return true
+}
+
+/** The [selected] rows that attaching would tag, including the other selected lines of a tagged split purchase. */
+fun TodoProgress.attachable(selected: List<Transaction>, transactions: List<Transaction>, zone: TimeZone): List<Transaction> {
+    val byId = transactions.associateBy { it.id }
+    val tagged = selected.mapNotNull { byId[it.id] }.filter { canAttach(it, transactions, zone) }.map { purchases.purchaseOf(it.id) }.toSet()
+    return selected.filter { purchases.purchaseOf(it.id) in tagged }
 }
 
 const val NOTE_BODY_MAX = 10_000

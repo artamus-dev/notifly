@@ -267,24 +267,16 @@ commit as any Open or Accepted entry.
 
 | KI | Status | Expect |
 |---|---|---|
-| 046 | Open | On wide screens, leaving Transactions drops an unsaved side-pane form. |
-| 044 | Open | A count-based mission created after a purchase is split counts each line. |
+| 045 | Open | Most screens stay English in Filipino; widgets and most notifications are translated. |
 | 041 | Open | Only PHP transactions sync to the self-hosted server. |
-| 037 | Open | The server URL must be typed; there is no mDNS discovery. |
-| 036 | Open | Automatically matched mission expenses keep counting after unlinking; no individual exclusion exists. |
-| 033 | Open | Loan OCR can misread `₱` as a leading `1`; `LoanParser` blanks it only where a printed total covers the amount. |
-| 031 | Open | Palette, theme, PIN, pay schedule or reminders changed in demo mode stay set afterwards. |
-| 029 | Open | A multi-account app's alert naming no account goes to its primary (`defaultFor`) and stays `NEEDS_REVIEW`. |
 | 030 | Accepted | An allowed SMS or chat app lets anyone add a fake review item; capture trusts the sending package. |
+| 029 | Accepted | A multi-account app's alert naming no account still gets a guess (merchant history, else primary); only the capture reason says so. |
 | 018 | Accepted | Year review compares recorded history against today's budget limit. |
-| 034 | Accepted | Missions count confirmed expenses and explicitly linked transfers without subtracting refunds. |
 | 021 | Accepted | Widgets use system fonts, and square corners before Android 12. |
 | 022 | Accepted | A card's widget due is its current balance until it reaches zero. |
 | 014 | Accepted | Public holidays don't move paydays; the person sets a payday exception by hand. |
 | 004 | Accepted | A crash before the consent preferences load goes unreported; read `adb logcat`. |
 | 013 | Accepted | Generic-provider images give no source app or account; label-less receipts can log as unrecognized. |
-| 015 | Accepted | Bills-tab debt payments are absent from Calendar, the 30-day total and Paid history. |
-| 010 | Accepted | A hand-made loan bill duplicates the debt's own payment. |
 | 023 | Accepted | Restore drops kept raw text, keeps the device PIN, rejects newer-version backups. |
 | 001 | Accepted | iOS cannot capture notifications; its source always reports unavailable. |
 | 024 | Accepted | Samsung "Sleeping apps" can still stop capture; remove Notifly from those lists. |

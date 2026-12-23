@@ -46,6 +46,7 @@ class TransactionRepositoryImpl(
     override fun observePurchaseRefunds() = dao.observePurchaseRefunds().map { rows -> rows.map { it.toDomain() } }
     override fun observePurchaseShares() = dao.observePurchaseShares().map { rows -> rows.map { it.toDomain() } }
     override fun observeMissionExclusions() = dao.observeMissionExclusions().map { rows -> rows.map { it.toDomain() } }
+    override fun observePurchaseAnchors() = dao.observePurchaseLines().map { rows -> rows.associate { it.transactionId to it.anchorId } }
     override suspend fun linkPurchaseRefund(purchaseId: Long, refundTransactionId: Long, personalMinor: Long, friendMinor: Long) =
         dao.linkPurchaseRefund(purchaseId, refundTransactionId, personalMinor, friendMinor)
     override suspend fun unlinkPurchaseRefund(refundTransactionId: Long) = dao.removeRefund(refundTransactionId)
@@ -185,7 +186,7 @@ class TransactionRepositoryImpl(
             val categories = rows.mapNotNull { it.categoryId }.distinct()
                 .associateWith { requireNotNull(dao.categoryById(it)) }
             val missions = (rows.mapNotNull { it.todoId } + exclusions.map { it.todoId }).distinct().associateWith {
-                requireNotNull(planner.todo(it)) { "A linked mission no longer exists." }
+                planner.todo(it)
             }
             rows.forEach { delete(it.id) }
             val billsAfter = billIds.associateWith { billDao.byId(it) }

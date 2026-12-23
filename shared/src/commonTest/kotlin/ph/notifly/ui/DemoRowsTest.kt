@@ -15,6 +15,31 @@ import ph.notifly.domain.repository.TransactionRepository
 import ph.notifly.domain.model.TransactionType
 
 class DemoRowsTest {
+    @Test fun demoSplitLinesShareTheMissionTagAndRollBackTogether() = runTest {
+        val rows = demoRows(Random(7))
+        val bills = DemoBills(rows)
+        val debts = DemoDebts(rows)
+        val transactions = DemoTransactions(rows, bills, debts)
+        val linked = linkedToDebts(debts.observeDebts().first(), debts.observePayments().first()) +
+            bills.observePayments().first().mapNotNull { it.transactionId }
+        val row = rows.first { it.id !in linked && it.type == TransactionType.EXPENSE && it.status == TransactionStatus.CONFIRMED &&
+            it.amountMinor >= 2 && it.todoId == null }
+        transactions.upsert(row.copy(todoId = 1))
+        val ids = transactions.splitOff(transactions.byId(row.id)!!, 1)
+        assertEquals(ids.associateWith { row.id }, transactions.observePurchaseAnchors().first())
+        suspend fun tags() = ids.map { transactions.byId(it)!!.todoId }
+        assertEquals(listOf<Long?>(1, 1), tags())
+        transactions.upsert(transactions.byId(ids[1])!!.copy(todoId = 2))
+        assertEquals(listOf<Long?>(2, 2), tags())
+        assertFailsWith<IllegalStateException> {
+            transactions.atomically {
+                transactions.delete(ids[0])
+                error("roll back")
+            }
+        }
+        assertEquals(ids, transactions.splitGroup(ids[1]).map { it.id })
+    }
+
     private suspend fun TransactionRepository.splitOff(row: Transaction, minor: Long) = allocate(listOf(row),
         listOf(SplitLine(row.amountMinor - minor, row.category, row.categoryId, row.note, row.id), SplitLine(minor, row.category, row.categoryId, row.note)))
 

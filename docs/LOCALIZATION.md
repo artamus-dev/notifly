@@ -9,8 +9,17 @@ without a Filipino value falls back to English.
 
 Translated today: first-run onboarding steps 1–3, the setup guide, the review queues (drafts, detected bills,
 duplicates, inline corrections and batch confirm), the bill pay sheet, purchase
-refund and IOU actions, and bug reporting. Every other screen still shows
-English under Filipino; see `KNOWN_ISSUES.md` (KI-045).
+refund and IOU actions, and bug reporting. In the Android app module:
+notifications and their channels, home-screen widgets, the widget picker and
+shortcut labels, the fingerprint prompt, and shared-image import messages.
+Every other screen still shows English under Filipino; see `KNOWN_ISSUES.md`
+(KI-045).
+
+Some text in widgets and notifications still comes from shared English helpers:
+routine notices (weekly summary, budget, review), budget period labels, bill
+billing-window dates, goal plan lines, mission period headings and detail lines,
+the widget setup screens, and the reason shown when a shared
+image is rejected. Widget picker previews use English sample names.
 
 ## Rules
 
@@ -80,3 +89,10 @@ strings.
    lambdas.
 3. Run `LocalizationTest`: it fails when keys, plural quantities, array lengths
    or placeholders differ between the two locales.
+
+Text owned by the `app/` module (notifications, widgets, activities) uses
+Android resources instead: add the key to
+`app/src/main/res/values/strings.xml` and `values-fil/strings.xml`, and resolve
+it from a `Context` when it is shown. Apostrophes are written `\'`, and Android
+trims edge spaces, so keep separators in Kotlin. `app/`'s own
+`LocalizationTest` checks parity; `translatable="false"` keys are skipped.

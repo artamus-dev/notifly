@@ -31,10 +31,22 @@ import ph.notifly.data.parser.NotificationParser
 import ph.notifly.data.repository.AllowListRepositoryImpl
 import ph.notifly.data.repository.CaptureRepositoryImpl
 import ph.notifly.data.repository.LedgerRepositoryImpl
+import ph.notifly.data.repository.TransactionRepositoryImpl
 import ph.notifly.domain.model.Account
 import ph.notifly.domain.model.AccountType
+import ph.notifly.domain.model.AccountGuess
+import ph.notifly.domain.model.CapturedDraft
+import ph.notifly.domain.model.defaultAccountNote
+import ph.notifly.ui.EditorModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import ph.notifly.domain.model.CaptureResult
 import ph.notifly.domain.model.RawCapture
+import ph.notifly.domain.model.Transaction
+import ph.notifly.domain.model.TransactionStatus
+import ph.notifly.domain.model.TransactionType
 import kotlin.test.*
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -53,7 +65,8 @@ class NotificationCaptureAtomicityTest {
     private fun source(db: AppDatabase, packageLastUpdateTimeMillis: Long = Long.MAX_VALUE) = NotificationTransactionSource(context,
         CaptureRepositoryImpl(db.rawCaptureDao(), database = db), AllowListRepositoryImpl(db.allowedAppDao()),
         ModelNotificationParser(context, NotificationParser(), asset = "absent_model.json"),
-        LedgerRepositoryImpl(db.ledgerDao(), AppPreferences(store)), BillReminderParser(), CardStatementParser(), packageLastUpdateTimeMillis = packageLastUpdateTimeMillis)
+        LedgerRepositoryImpl(db.ledgerDao(), AppPreferences(store)), BillReminderParser(), CardStatementParser(), TransactionRepositoryImpl(db.transactionDao()),
+        packageLastUpdateTimeMillis = packageLastUpdateTimeMillis)
 
     private fun event(key: String, app: String, body: String, postedAt: Long, senderLabels: List<String> = emptyList()) =
         NotificationEvent(key, app, postedAt, readSenderLabels = { senderLabels }) { NotificationContent("", body) }
@@ -283,5 +296,119 @@ class NotificationCaptureAtomicityTest {
         assertEquals(now, at((now + 1.hours).toEpochMilliseconds()))
         // Inside the clock-skew allowance a slightly early reading is capped, never later than now.
         assertEquals(now, at((now + kotlin.time.Duration.parse("2m")).toEpochMilliseconds()))
+    }
+
+    private val pocket = Account(1, "[TEST] Pocket", AccountType.WALLET, linkedApps = setOf("bank"), primaryApps = setOf("bank"))
+    private val stash = Account(2, "[TEST] Stash", AccountType.BANK, linkedApps = setOf("bank"), lastFour = "1234")
+    private val paidShop = "You paid PHP 100.00 to SHOP."
+
+    private suspend fun AppDatabase.linkBank(vararg more: Account) {
+        allowedAppDao().upsert(AllowedAppEntity("bank", "[TEST] Bank", "Bank", listening = true, finance = true))
+        (listOf(pocket, stash) + more).forEach { ledgerDao().saveAccount(it) }
+    }
+
+    private suspend fun AppDatabase.confirmed(accountId: Long, title: String) {
+        TransactionRepositoryImpl(transactionDao()).upsert(Transaction(id = 0, title = title, amountMinor = 100, type = TransactionType.EXPENSE,
+            status = TransactionStatus.CONFIRMED, category = "Other", occurredAt = Clock.System.now(), sourceApp = "bank",
+            captureId = null, accountId = accountId))
+    }
+
+    /** Captures [body] and returns the row awaiting review with its capture reason. */
+    private suspend fun AppDatabase.captured(body: String): Pair<Transaction, String> {
+        source(this).capture(event(body, "bank", body, Clock.System.now().toEpochMilliseconds()))
+        val row = transactionDao().all().map { it.toDomain() }.single { it.status == TransactionStatus.NEEDS_REVIEW }
+        return row to rawCaptureDao().observeLog(null).first().single().reason
+    }
+
+    private fun bankCase(block: suspend (AppDatabase) -> Unit) = runTest {
+        val db = database()
+        try { block(db) } finally { db.close() }
+    }
+
+    @Test fun anAlertNamingNoAccountSaysThePrimaryWasADefault() = bankCase { db ->
+        db.linkBank()
+        val (row, reason) = db.captured(paidShop)
+        assertEquals(1L, row.accountId)
+        assertTrue(reason.startsWith("No account in the alert, so [TEST] Pocket was used. Check the account. "), reason)
+    }
+
+    @Test fun confirmedHistoryForTheMerchantBeatsThePrimary() = bankCase { db ->
+        db.linkBank()
+        // The merchant exactly as the parser reads it.
+        val merchant = NotificationParser().parse(paidShop).let { (it as ph.notifly.data.parser.ParseOutcome.Parsed).draft.merchant!! }
+        db.confirmed(2, merchant)
+        val (row, reason) = db.captured(paidShop)
+        assertEquals(2L, row.accountId)
+        assertTrue(reason.startsWith("No account in the alert, so [TEST] Stash was used, as for this merchant before. "), reason)
+    }
+
+    @Test fun tiedOrUnusableHistoryLeavesThePrimary() = bankCase { db ->
+        val unlinked = Account(3, "[TEST] Elsewhere", AccountType.BANK)
+        val archived = Account(4, "[TEST] Old", AccountType.BANK, linkedApps = setOf("bank"), archived = true)
+        db.linkBank(unlinked, archived.copy(archived = false))
+        db.confirmed(1, "SHOP"); db.confirmed(2, "SHOP")
+        listOf(3L, 4L).forEach { id -> repeat(3) { db.confirmed(id, "SHOP") } }
+        db.ledgerDao().saveAccount(archived)
+        val (row, reason) = db.captured(paidShop)
+        assertEquals(1L, row.accountId)
+        assertFalse("as for this merchant before" in reason, reason)
+    }
+
+    @Test fun theGenericTitleIgnoresHistory() = bankCase { db ->
+        db.linkBank()
+        db.confirmed(2, "Payment from [TEST] Bank")
+        db.confirmed(2, "Payment from bank")
+        val (row, reason) = db.captured("PHP 800.00 was debited.")
+        assertTrue(row.title.startsWith("Payment from "), row.title)
+        assertEquals(1L, row.accountId)
+        assertTrue(reason.startsWith("No account in the alert"), reason)
+    }
+
+    @Test fun aTransferIsNotGivenADefaultOrHistoryAccount() = bankCase { db ->
+        db.linkBank()
+        // Naming another finance app is what makes the parser read a transfer.
+        db.allowedAppDao().upsert(AllowedAppEntity("bpi", "BPI", "Bank", listening = true, finance = true))
+        db.confirmed(2, "BPI")
+        val body = "Transferred PHP 100.00 to BPI."
+        source(db).capture(event(body, "bank", body, Clock.System.now().toEpochMilliseconds()))
+        val draft = db.ledgerDao().drafts().single()
+        assertEquals("TRANSFER", draft.type)
+        assertNull(draft.accountId)
+        assertFalse("No account in the alert" in db.rawCaptureDao().observeLog(null).first().single().reason)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun aDefaultedDraftIsNotLabeledAsANameMatch() = bankCase { db ->
+        kotlinx.coroutines.Dispatchers.setMain(kotlinx.coroutines.Dispatchers.Unconfined)
+        db.linkBank()
+        val captures = CaptureRepositoryImpl(db.rawCaptureDao(), database = db)
+        // Direction unknown keeps it a draft, the only place an assigned account gets a label.
+        captures.recordDraft(RawCapture(sourceApp = "[TEST] Bank", capturedAt = Clock.System.now(), body = null,
+            result = CaptureResult.NEEDS_REVIEW, reason = defaultAccountNote("[TEST] Pocket", fromHistory = false), fingerprint = "defaulted"),
+            CapturedDraft(title = "SHOP", amountMinor = 100, type = TransactionType.EXPENSE, inbound = null,
+                occurredAt = Clock.System.now(), sourceApp = "bank", accountId = 1))
+        val editor = EditorModel(TransactionRepositoryImpl(db.transactionDao()), 0L, captures, ledger = LedgerRepositoryImpl(db.ledgerDao(), AppPreferences(store)),
+            apps = AllowListRepositoryImpl(db.allowedAppDao()), draftId = db.ledgerDao().drafts().single().id)
+        try {
+            assertEquals(AccountGuess.DEFAULT, editor.state.first { it.accountGuess == AccountGuess.DEFAULT }.accountGuess)
+        } finally { editor.viewModelScope.cancel(); kotlinx.coroutines.Dispatchers.resetMain() }
+    }
+
+    @Test fun anIdentifiedAccountBeatsHistoryAndCarriesNoNote() = bankCase { db ->
+        db.linkBank()
+        db.confirmed(1, "SHOP")
+        val (row, reason) = db.captured("You paid PHP 100.00 to SHOP. Account ending 1234.")
+        assertEquals(2L, row.accountId)
+        assertFalse("No account in the alert" in reason, reason)
+    }
+
+    @Test fun aMerchantRulesAccountDropsTheDefaultNote() = bankCase { db ->
+        db.linkBank()
+        ph.notifly.data.repository.MerchantRuleRepositoryImpl(db.transactionDao()).save(ph.notifly.domain.model.MerchantRule(
+            pattern = "shop", match = ph.notifly.domain.model.MerchantMatch.EXACT, source = ph.notifly.domain.model.MerchantRuleSource.MANUAL, type = TransactionType.EXPENSE, accountId = 2, sourceApp = "bank",
+            categoryId = db.transactionDao().insertCategory(ph.notifly.data.local.CategoryEntity(name = "[TEST] Cat", nameKey = "[test] cat", type = "EXPENSE"))))
+        val (row, reason) = db.captured(paidShop)
+        assertEquals(2L, row.accountId)
+        assertFalse("No account in the alert" in reason, reason)
     }
 }

@@ -670,10 +670,13 @@ changing the amount of one line outside the split editor is refused. Choose **Ed
 to resize lines, add or remove them, or merge back to one transaction.
 
 A refund or shared-expense IOU attaches to one line and is capped at that line's amount.
-Transfers, duplicates, transactions linked to a bill or debt, and transactions tagged to a
-mission cannot be split, and neither can a purchase that counts toward a count-based
-mission. A line with a refund or IOU link must be unlinked before its amount or
-category changes. Untagged spending-total missions keep the same combined amount.
+Transfers, duplicates and transactions linked to a bill or debt cannot be split. A line
+with a refund or IOU link must be unlinked before its amount or category changes.
+
+A split purchase can be tagged to a mission; tagging or untagging any line applies to every
+line. A count-based mission counts it once and applies its minimum to the sum of the lines
+it matches, and excluding or restoring one line does the same to the whole purchase. A
+spending-total mission still adds and excludes each line on its own.
 
 ## Mission transaction details
 

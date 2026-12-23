@@ -62,6 +62,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import ph.notifly.android.R
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.data.local.Appearance
 import ph.notifly.domain.model.Goal
@@ -176,19 +177,19 @@ internal fun GoalBody(goalId: Long?, status: GoalStatus?, photo: Bitmap?, quiet:
     when {
         goalId == null -> Frame(GlanceTheme.colors.primaryContainer, pad.clickable(setup)) {
             Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                if (oneLine) Text("Savings goal · Tap to set it up", style = style(12.sp, text), maxLines = 1)
+                if (oneLine) Text(context.getString(R.string.widget_goal_setup_strip), style = style(12.sp, text), maxLines = 1)
                 else {
-                    Text("Savings goal", style = style(16.sp, text, FontWeight.Medium), maxLines = 1)
-                    Text("Tap to set it up", style = style(12.sp, dim), maxLines = 1)
+                    Text(context.getString(R.string.widget_goal_label), style = style(16.sp, text, FontWeight.Medium), maxLines = 1)
+                    Text(context.getString(R.string.widget_tap_setup), style = style(12.sp, dim), maxLines = 1)
                 }
             }
         }
         status == null -> Frame(GlanceTheme.colors.primaryContainer, pad.clickable(open(context, "goals"))) {
             Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                if (oneLine) Text("Goal removed · Tap to see your goals", style = style(12.sp, text), maxLines = 1)
+                if (oneLine) Text(context.getString(R.string.widget_goal_removed_strip), style = style(12.sp, text), maxLines = 1)
                 else {
-                    Text("Goal removed", style = style(16.sp, text, FontWeight.Medium), maxLines = 1)
-                    Text("Tap to see your goals", style = style(12.sp, dim), maxLines = 1)
+                    Text(context.getString(R.string.widget_goal_removed), style = style(16.sp, text, FontWeight.Medium), maxLines = 1)
+                    Text(context.getString(R.string.widget_goal_see), style = style(12.sp, dim), maxLines = 1)
                 }
             }
         }
@@ -225,7 +226,7 @@ private fun GoalCard(status: GoalStatus, photo: Bitmap?, quiet: Boolean, schemes
                 Spacer(GlanceModifier.defaultWeight())
                 Text("${status.goalPercent()}%", style = style(28.sp, text, FontWeight.Medium), maxLines = 1)
                 if (!quiet) {
-                    Text("${money(status.savedMinor)} of ${money(status.goal.targetMinor)} set aside", style = style(14.sp, text), maxLines = 2)
+                    Text(context.getString(R.string.widget_goal_saved_of, money(status.savedMinor), money(status.goal.targetMinor)), style = style(14.sp, text), maxLines = 2)
                     Spacer(GlanceModifier.height(8.dp))
                     GoalProgress(status.fraction, progressWidth)
                 }
@@ -253,7 +254,7 @@ private fun GoalCard(status: GoalStatus, photo: Bitmap?, quiet: Boolean, schemes
                 if (!quiet && !oneLine) {
                     if (!compact) {
                         Spacer(GlanceModifier.height(4.dp))
-                        Text("${money(status.savedMinor)} of ${money(status.goal.targetMinor)} set aside", style = style(12.sp, text), maxLines = 1)
+                        Text(context.getString(R.string.widget_goal_saved_of, money(status.savedMinor), money(status.goal.targetMinor)), style = style(12.sp, text), maxLines = 1)
                     }
                     Spacer(GlanceModifier.height(6.dp))
                     GoalProgress(status.fraction, progressWidth - if (cover == null) 0f else side + 12f)
@@ -297,10 +298,10 @@ internal fun GoalsBody(statuses: List<GoalStatus>, quiet: Boolean, schemes: Sche
     val rowGap = ((height - 80f - visible.size * if (compact) 38f else 52f) / visible.size.coerceAtLeast(1)).coerceIn(8f, 24f).dp
     Frame(GlanceTheme.colors.primaryContainer, GlanceModifier.padding(16.dp).clickable(open(context, "goals"))) {
         Column(GlanceModifier.fillMaxSize()) {
-            Text("Savings goals", style = style(16.sp, text, FontWeight.Medium), maxLines = 1)
+            Text(context.getString(R.string.widget_goals_label), style = style(16.sp, text, FontWeight.Medium), maxLines = 1)
             if (statuses.isEmpty()) {
                 Spacer(GlanceModifier.height(8.dp))
-                Text("Add a goal in Notifly", style = style(12.sp, dim), maxLines = 2)
+                Text(context.getString(R.string.widget_goals_add), style = style(12.sp, dim), maxLines = 2)
             } else {
                 visible.forEach { status ->
                     Column(GlanceModifier.fillMaxWidth()) {
@@ -310,7 +311,7 @@ internal fun GoalsBody(statuses: List<GoalStatus>, quiet: Boolean, schemes: Sche
                             Spacer(GlanceModifier.width(8.dp))
                             Text("${status.goalPercent()}%", style = style(12.sp, text, FontWeight.Medium), maxLines = 1)
                         }
-                        if (!compact) Text("${money(status.savedMinor)} of ${money(status.goal.targetMinor)}", style = style(12.sp, dim), maxLines = 1)
+                        if (!compact) Text(context.getString(R.string.widget_goal_of, money(status.savedMinor), money(status.goal.targetMinor)), style = style(12.sp, dim), maxLines = 1)
                         Spacer(GlanceModifier.height(4.dp))
                         GoalProgress(status.fraction, LocalSize.current.width.value - 32f)
                     }

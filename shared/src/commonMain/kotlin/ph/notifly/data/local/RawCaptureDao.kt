@@ -1,5 +1,6 @@
 package ph.notifly.data.local
 
+import ph.notifly.domain.model.withoutDefaultAccountNote
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
@@ -107,11 +108,13 @@ interface RawCaptureDao : LedgerDao {
     suspend fun recordDraft(capture: RawCaptureEntity, draft: CapturedDraftEntity): Long {
         require(draft.amountMinor > 0 && draft.type in listOf("INCOME", "EXPENSE", "TRANSFER"))
         require(draft.feeMinor >= 0 && (draft.type == "TRANSFER" || draft.feeMinor == 0L) && draft.amountMinor <= Long.MAX_VALUE - draft.feeMinor)
-        val captureId = recordOnce(capture)
+        val ruled = ruleAccount(draft)?.takeIf { capturable(it) }
+        // A merchant rule replaces capture's default, so the note about that default would be false.
+        val captureId = recordOnce(if (ruled == null) capture else capture.copy(reason = capture.reason.withoutDefaultAccountNote()))
         if (captureId == -1L) return -1L
         val incoming = draft.copy(captureId = captureId,
             identifiers = draft.identifiers ?: capture.identifiers,
-            accountId = ruleAccount(draft)?.takeIf { capturable(it) } ?: draft.accountId?.takeIf { capturable(it) },
+            accountId = ruled ?: draft.accountId?.takeIf { capturable(it) },
             toAccountId = draft.toAccountId?.takeIf { capturable(it) })
         val accountId = incoming.accountId
         val inbound = incoming.inbound

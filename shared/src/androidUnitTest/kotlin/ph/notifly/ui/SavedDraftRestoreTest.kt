@@ -172,6 +172,33 @@ class SavedDraftRestoreTest {
         } finally { models.forEach { it.viewModelScope.cancel() }; Dispatchers.resetMain() }
     }
 
+    @Test fun aBillFormIsDirtyOnlyWhileItDiffersFromTheStoredBill() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val transactions = DemoTransactions()
+        val bills = DemoBills()
+        val ledger = DemoLedger(transactions, bills)
+        val models = mutableListOf<BillEditorModel>()
+        try {
+            val id = bills.save(ph.notifly.domain.model.Bill(name = "[TEST] stored bill", amountMinor = 85000,
+                startsOn = kotlinx.datetime.LocalDate.parse("2026-03-10"), repeat = ph.notifly.domain.model.BillRepeat.MONTHLY,
+                status = ph.notifly.domain.model.TransactionStatus.NEEDS_REVIEW, createdAt = kotlin.time.Instant.fromEpochMilliseconds(0)))
+            val handle = SavedStateHandle()
+            val detected = BillEditorModel(bills, ledger, id, savedState = handle).also { models += it }
+            val prefilled = BillEditorModel(bills, ledger, 0, kotlinx.datetime.LocalDate.parse("2026-04-01")).also { models += it }
+            runCurrent()
+            assertFalse(prefilled.state.value.dirty)
+            assertFalse(detected.state.value.dirty)
+            detected.edit(amount = "900.00")
+            assertTrue(detected.state.value.dirty)
+            runCurrent()
+            val restored = BillEditorModel(bills, ledger, id, savedState = handle.afterProcessDeath()).also { models += it }
+            runCurrent()
+            assertTrue(restored.state.value.dirty)
+            restored.edit(amount = "850.00")
+            assertFalse(restored.state.value.dirty)
+        } finally { models.forEach { it.viewModelScope.cancel() }; Dispatchers.resetMain() }
+    }
+
     @Test fun anExplicitBillCategoryChoiceSurvivesProcessDeathAndCountsOnce() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val transactions = DemoTransactions()

@@ -28,6 +28,7 @@ import ph.notifly.domain.model.Transaction
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.TransactionType
 import ph.notifly.ui.PlannerState
+import ph.notifly.ui.figure
 import ph.notifly.ui.plannerState
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -48,7 +49,7 @@ class PlannerWidgetTest {
         sourceApp = null, captureId = null, accountId = 1))
 
     private fun state(hidden: Boolean) = plannerState(todos, emptyList(), rows, listOf(Category(1, "[TEST] Fuel", TransactionType.EXPENSE)),
-        emptyList(), hidden, day)
+        emptyList(), hidden, day, emptyMap())
 
     @Test fun rowsGroupByPeriodWithOpenItemsFirstAndSkipEmptyPeriods() {
         val widgetRows = plannerWidgetRows(state(hidden = false))
@@ -59,6 +60,13 @@ class PlannerWidgetTest {
             "[TEST] Monthly promo",
         ), widgetRows.map { if (it is PlannerWidgetRow.Item) it.progress.todo.title else it })
         assertEquals(widgetRows.size, widgetRows.map { it.id }.toSet().size)
+    }
+
+    @Test fun linesOfOneSplitPurchaseShowAsOneCount() {
+        val lines = listOf(rows.single(), rows.single().copy(id = 2))
+        val state = plannerState(todos, emptyList(), lines, listOf(Category(1, "[TEST] Fuel", TransactionType.EXPENSE)),
+            emptyList(), false, day, mapOf(1L to 1L, 2L to 1L))
+        assertEquals("1/5", state.progress(1)!!.figure())
     }
 
     private fun texts(state: PlannerState, quiet: Boolean): List<String> = runBlocking {

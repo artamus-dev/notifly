@@ -22,7 +22,7 @@ class AppNavigationTest {
         controller.setViewModelStore(ViewModelStore())
         controller.navigatorProvider.addNavigator(ComposeNavigator())
         controller.graph = controller.createGraph(startDestination = "home") {
-            listOf("home", "bills", "bill-review", "debts", "goals", "settings", "accounts", "categories", "budgets", "setup-guide").forEach { route -> composable(route) {} }
+            listOf("home", "bills", "bill-review", "debts", "goals", "settings", "accounts", "categories", "budgets", "pay-schedule", "setup-guide", "insights/fees").forEach { route -> composable(route) {} }
             composable("onboarding/{page}") {}
             composable("transactions?filter={filter}", arguments = listOf(navArgument("filter") { nullable = true; defaultValue = null })) {}
             listOf("todo/{id}", "edit/{id}", "bill/{id}", "debt/{id}", "debt-edit/{id}", "pay-debt/{id}", "goal/{id}", "goal-edit/{id}", "account/{id}").forEach { route ->
@@ -51,6 +51,240 @@ class AppNavigationTest {
         }
     }
 
+    private fun dirtyPane(wide: Boolean = true) = navigation(wide).apply {
+        navigate("transactions")
+        transactionPane.value = 7L
+        paneDirty.value = true
+    }
+
+    @Test fun thePaneEditorsOwnSaveAndSplitNeverAsk() {
+        for ((target, pane) in listOf("transactions" to null, "edit/9" to 9L)) {
+            val nav = dirtyPane()
+            nav.open(target)
+            assertNull(nav.held)
+            assertEquals(pane, nav.transactionPane.value)
+        }
+    }
+
+    @Test fun leavingADirtyPaneWaitsForDiscard() {
+        for (leave in listOf<AppNavigation.() -> Unit>({ tab("bills") }, { launch("transactions?filter=review") }, { launch("bills") },
+            { openFromList("edit/9") }, { openFromList("edit/0") })) {
+            val nav = dirtyPane()
+            val list = nav.controller.currentBackStackEntry
+            nav.leave()
+            assertTrue(nav.held!!.pane)
+            assertSame(list, nav.controller.currentBackStackEntry)
+            assertEquals(7L, nav.transactionPane.value)
+            nav.keepEditing()
+            assertNull(nav.held)
+            nav.leave()
+            nav.discardAndLeave()
+            assertNull(nav.held)
+            assertFalse(nav.paneDirty.value)
+            assertNotEquals(7L, nav.transactionPane.value)
+        }
+    }
+
+    private class FakeEditor(var dirty: Boolean = true) {
+        var discarded = false
+        val guard = EditorGuard({ dirty }) { discarded = true; dirty = false }
+    }
+
+    /** [pane] open and reporting on [list]; a null [list] is the full-screen editor [pane]. */
+    private fun editing(list: String?, pane: String, editor: FakeEditor) = navigation(wide = list != null).apply {
+        navigate(list ?: pane)
+        if (list != null) open(pane)
+        editorGuards += editor.guard
+    }
+
+    @Test fun leavingADirtyBillBudgetsOrPayScheduleWaitsForDiscard() {
+        val cases = listOf<Triple<String?, String, List<AppNavigation.() -> Unit>>>(
+            Triple("bills", "bill/4", listOf({ tab("home") }, { openFromList("bill/9") }, { openFromList("bill/0") })),
+            Triple("settings", "budgets", listOf({ tab("bills") }, { openFromList("pay-schedule") })),
+            Triple("settings", "pay-schedule", listOf({ tab("home") }, { openFromList("budgets") })),
+            Triple(null, "budgets", listOf({ tab("home") }, { tab("bills") })),
+            Triple(null, "pay-schedule", listOf({ tab("home") }, { tab("bills") })),
+        )
+        for ((list, pane, leaves) in cases) for (leave in leaves) {
+            val editor = FakeEditor()
+            val nav = editing(list, pane, editor)
+            val entry = nav.controller.currentBackStackEntry
+            val selected = nav.billPane.value to nav.settingsPane.value
+            nav.leave()
+            assertSame(editor.guard, nav.held!!.editor, "$pane")
+            assertSame(entry, nav.controller.currentBackStackEntry)
+            nav.keepEditing()
+            assertFalse(editor.discarded)
+            assertEquals(selected, nav.billPane.value to nav.settingsPane.value)
+            nav.leave()
+            nav.discardAndLeave()
+            assertTrue(editor.discarded)
+            assertNull(nav.held)
+            assertTrue(nav.controller.currentBackStackEntry !== entry || selected != nav.billPane.value to nav.settingsPane.value)
+        }
+    }
+
+    @Test fun aCleanBillBudgetsOrPayScheduleNeverAsks() {
+        for ((list, pane, next) in listOf(Triple("bills", "bill/4", "bill/9"), Triple("settings", "budgets", "pay-schedule"),
+            Triple("settings", "pay-schedule", "budgets"), Triple(null, "budgets", null), Triple(null, "pay-schedule", null))) {
+            val nav = editing(list, pane, FakeEditor(dirty = false))
+            next?.let(nav::openFromList)
+            nav.tab("home")
+            assertNull(nav.held, pane)
+            assertEquals("home", nav.route)
+        }
+        val launched = editing("bills", "bill/4", FakeEditor(dirty = false))
+        launched.launch("transactions?filter=review")
+        assertNull(launched.held)
+    }
+
+    @Test fun aDirtyEditorsOwnNavigationAndStayingPutNeverAsk() {
+        val saved = editing("bills", "bill/4", FakeEditor())
+        saved.open("bills")
+        assertNull(saved.held)
+        assertNull(saved.billPane.value)
+        val addDebt = editing("bills", "bill/4", FakeEditor())
+        addDebt.open("debt-edit/0")
+        assertNull(addDebt.held)
+        assertEquals("debt-edit/{id}", addDebt.route)
+        val staying = editing("bills", "bill/4", FakeEditor())
+        staying.openFromList("bill/4")
+        staying.tab("bills")
+        assertNull(staying.held)
+        assertEquals("bill/4", staying.billPane.value)
+    }
+
+    @Test fun launchStacksOverADirtyEditorWithoutAsking() {
+        for ((list, pane) in listOf("bills" to "bill/4", "settings" to "budgets", null to "pay-schedule")) {
+            val editor = FakeEditor()
+            val nav = editing(list, pane, editor)
+            val owner = nav.controller.currentBackStackEntry
+            nav.launch("transactions?filter=review")
+            assertNull(nav.held)
+            assertFalse(editor.discarded)
+            assertSame(owner, nav.controller.previousBackStackEntry)
+        }
+    }
+
+    @Test fun undoForAnotherRowKeepsADirtyPane() {
+        val other = dirtyPane()
+        other.showUndo(9L)
+        assertEquals(7L, other.transactionPane.value)
+
+        val same = dirtyPane()
+        same.showUndo(7L)
+        assertNull(same.transactionPane.value)
+
+        val clean = dirtyPane().apply { paneDirty.value = false }
+        clean.showUndo(9L)
+        assertNull(clean.transactionPane.value)
+    }
+
+    @Test fun tabAndLaunchCompleteAfterDiscard() {
+        val tabbed = dirtyPane()
+        tabbed.tab("bills"); tabbed.discardAndLeave()
+        assertEquals("bills", tabbed.route)
+        assertNull(tabbed.transactionPane.value)
+
+        val launched = dirtyPane()
+        launched.launch("transactions?filter=review"); launched.discardAndLeave()
+        assertEquals("review", launched.controller.currentBackStackEntry?.arguments?.read { getString("filter") })
+        assertNull(launched.transactionPane.value)
+
+        val switched = dirtyPane()
+        switched.openFromList("edit/9"); switched.discardAndLeave()
+        assertEquals(9L, switched.transactionPane.value)
+    }
+
+    @Test fun nothingAsksWhenThePaneSurvives() {
+        for (stay in listOf<AppNavigation.() -> Unit>({ tab("transactions") }, { openFromList("edit/7") }, { launch("edit/0") },
+            { navigate("settings"); tab("transactions") })) {
+            val nav = dirtyPane()
+            nav.stay()
+            assertNull(nav.held)
+            assertEquals(7L, nav.transactionPane.value)
+        }
+    }
+
+    @Test fun aCleanPaneNeverAsks() {
+        val nav = dirtyPane()
+        nav.paneDirty.value = false
+        nav.openFromList("edit/9")
+        nav.tab("bills")
+        assertNull(nav.held)
+        assertEquals("bills", nav.route)
+    }
+
+    @Test fun aDirtyPaneUnderAnotherScreenOrAnotherReviewListStillAsks() {
+        val covered = dirtyPane()
+        covered.navigate("settings")
+        covered.tab("bills")
+        assertTrue(covered.held!!.pane)
+
+        val stacked = navigation(wide = true)
+        stacked.navigate("edit/7")
+        stacked.launch("transactions?filter=review")
+        stacked.openFromList("edit/3")
+        stacked.paneDirty.value = true
+        val list = stacked.controller.currentBackStackEntry
+        stacked.launch("transactions?filter=review")
+        assertTrue(stacked.held!!.pane)
+        assertSame(list, stacked.controller.currentBackStackEntry)
+    }
+
+    @Test fun tabAsksBeforeDroppingACoveredFormButBackDoesNot() {
+        for (between in listOf(null, "settings")) {
+            val nav = navigation()
+            nav.navigate("account/4")
+            val form = nav.controller.currentBackStackEntry
+            nav.launch("transactions?filter=review")
+            between?.let(nav::navigate)
+            nav.tab("bills")
+            assertTrue(nav.held!!.form)
+            nav.keepEditing()
+            if (between != null) nav.controller.popBackStack()
+            nav.controller.popBackStack()
+            assertNull(nav.held)
+            assertSame(form, nav.controller.currentBackStackEntry)
+            nav.launch("transactions?filter=review")
+            nav.tab("bills")
+            nav.discardAndLeave()
+            assertEquals("bills", nav.route)
+            assertNull(nav.controller.previousBackStackEntry)
+        }
+    }
+
+    @Test fun aFormUnderAListWithAnOpenPaneStillAsks() {
+        val nav = navigation(wide = true)
+        nav.navigate("edit/7")
+        nav.launch("bills")
+        nav.open("bill/4")
+        val list = nav.controller.currentBackStackEntry
+        nav.tab("home")
+        assertTrue(nav.held!!.form)
+        assertSame(list, nav.controller.currentBackStackEntry)
+    }
+
+    @Test fun aCoveredReadOnlyReportNeverAsks() {
+        val nav = navigation(wide = true)
+        nav.navigate("insights/fees")
+        nav.navigate("budgets")
+        nav.tab("bills")
+        assertNull(nav.held)
+        assertEquals("bills", nav.route)
+    }
+
+    @Test fun aCoveredQueueOrMissionNeverAsks() {
+        for (covered in listOf("bill-review", "todo/3")) {
+            val nav = navigation()
+            nav.navigate(covered)
+            nav.launch("transactions?filter=review")
+            nav.tab("debts")
+            assertNull(nav.held)
+            assertEquals("debts", nav.route)
+        }
+    }
+
     @Test fun completedBillReviewReturnsToTheSameQueueEntry() {
         for (wide in listOf(false, true)) {
             val nav = navigation(wide)
@@ -67,7 +301,8 @@ class AppNavigationTest {
             val nav = navigation(wide)
             nav.open("bill-review")
             nav.open("bill/7")
-            nav.navigate("bills")
+            nav.tab("bills")
+            assertNull(nav.held)
             assertEquals("bills", nav.route)
             assertNull(nav.controller.previousBackStackEntry)
         }
@@ -103,12 +338,12 @@ class AppNavigationTest {
         assertEquals(7L, nav.transactionPane.value)
         nav.open("transactions")
         assertNull(nav.transactionPane.value)
-        nav.navigate("bills"); nav.open("bill/0?due=2027-02-03")
+        nav.tab("bills"); nav.open("bill/0?due=2027-02-03")
         assertEquals("bill/0?due=2027-02-03", nav.billPane.value)
         assertTrue(nav.canClosePane)
         nav.closePane()
         assertNull(nav.billPane.value)
-        nav.navigate("debts"); nav.open("debt/4")
+        nav.tab("debts"); nav.open("debt/4")
         assertEquals(4L, nav.debtPane.value)
         nav.open("debts")
         assertNull(nav.debtPane.value)
@@ -136,10 +371,10 @@ class AppNavigationTest {
 
     @Test fun compactEditorsNavigateAndTopLevelDestinationsClearEarlierScreens() {
         val nav = navigation()
-        nav.navigate("transactions")
+        nav.tab("transactions")
         nav.open("edit/7")
         assertEquals("edit/{id}", nav.route)
-        nav.navigate("bills")
+        nav.tab("bills")
         assertEquals("bills", nav.route)
         assertNull(nav.controller.previousBackStackEntry)
     }
@@ -149,22 +384,22 @@ class AppNavigationTest {
         nav.navigate("transactions?filter=review")
         val list = nav.controller.currentBackStackEntry
         nav.open("edit/7")
-        nav.navigate("transactions")
+        nav.tab("transactions")
         assertEquals("transactions", nav.route)
         assertSame(list, nav.controller.currentBackStackEntry)
     }
 
     @Test fun savingAnEditedTransactionReturnsToWhereItWasOpened() {
         val nav = navigation()
-        nav.navigate("home")
+        nav.tab("home")
         nav.open("edit/7")
-        nav.navigate("transactions")
+        nav.tab("transactions")
         assertEquals("home", nav.route)
     }
 
     @Test fun editorOpeningAnotherTransactionReplacesItselfWithAFreshEntry() {
         val nav = navigation()
-        nav.navigate("transactions")
+        nav.tab("transactions")
         nav.open("edit/7")
         val source = nav.controller.currentBackStackEntry!!
         val sourceStore = source.viewModelStore
@@ -183,14 +418,14 @@ class AppNavigationTest {
         val form = nav.controller.currentBackStackEntry
         nav.launch("edit/0")
         assertSame(form, nav.controller.currentBackStackEntry)
-        nav.navigate("transactions")
+        nav.tab("transactions")
         assertEquals("transactions", nav.route)
     }
 
     @Test fun addShortcutStacksOverAnUnsavedFormAndSavingReturnsToIt() {
         for (open in listOf("edit/7", "bill/0", "account/4")) {
             val nav = navigation()
-            nav.navigate("transactions")
+            nav.tab("transactions")
             nav.navigate(open)
             val form = nav.controller.currentBackStackEntry
             val store = form!!.viewModelStore
@@ -303,7 +538,7 @@ class AppNavigationTest {
 
     @Test fun addShortcutLeavesAnOpenTransactionPaneAlone() {
         val nav = navigation(wide = true)
-        nav.navigate("transactions")
+        nav.tab("transactions")
         val list = nav.controller.currentBackStackEntry
         nav.open("edit/0")
         nav.launch("edit/0")
@@ -332,7 +567,7 @@ class AppNavigationTest {
         val nav = navigation()
         nav.navigate("settings"); nav.navigate("account/4"); nav.navigate("accounts")
         assertEquals("settings", nav.route)
-        nav.navigate("home"); nav.navigate("account/4"); nav.navigate("accounts")
+        nav.tab("home"); nav.navigate("account/4"); nav.navigate("accounts")
         assertEquals("home", nav.route)
         nav.navigate("accounts"); nav.navigate("account/4"); nav.navigate("accounts")
         assertEquals("accounts", nav.route)
@@ -369,7 +604,7 @@ class AppNavigationTest {
 
     @Test fun savedDebtReplacesItsEditorAndOldDetail() {
         val nav = navigation()
-        nav.navigate("debts"); nav.navigate("debt/4"); nav.navigate("debt-edit/4")
+        nav.tab("debts"); nav.navigate("debt/4"); nav.navigate("debt-edit/4")
         nav.open("debt/4")
         assertEquals("debt/{id}", nav.route)
         nav.controller.popBackStack()

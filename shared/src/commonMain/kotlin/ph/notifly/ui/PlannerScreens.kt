@@ -245,7 +245,7 @@ fun TodoDetailScreen(model: PlannerModel, id: Long, appLabels: Map<String, Strin
         }
         val zone = TimeZone.currentSystemDefault()
         val candidates = remember(attaching, p, s.transactions, zone) {
-            if (attaching) s.transactions.filter { p.canAttach(it, zone) }.sortedByDescending { it.occurredAt }
+            if (attaching) s.transactions.filter { p.canAttach(it, s.transactions, zone) }.sortedByDescending { it.occurredAt }
             else emptyList()
         }
         val candidate = candidates.firstOrNull { it.id == candidateId }
@@ -313,9 +313,9 @@ fun TodoDetailScreen(model: PlannerModel, id: Long, appLabels: Map<String, Strin
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             items(p.pending, key = { "pending:${it.id}" }) { row(it) }
-            val excluded = s.transactions.filter { transaction -> s.exclusions.any { it.todoId == id && it.transactionId == transaction.id } }
+            val excluded = s.transactions.filter { it.id in p.excludedIds }
             if (excluded.isNotEmpty()) {
-                item { Text("Excluded (${excluded.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() }) }
+                item { Text("Excluded (${if (p.todo.kind == TodoKind.SPEND_COUNT) p.purchaseCount(excluded) else excluded.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() }) }
                 items(excluded, key = { "excluded:${it.id}" }) { transaction ->
                     TransactionRow(transaction, appLabels, open = { model.navigate("edit/${transaction.id}") }, accountNames = s.accounts, hideAmount = s.hideAmounts,
                         stackAmount = stackAmount, trailingAction = { TextButton(onClick = { model.restore(id, transaction.id) },

@@ -267,8 +267,8 @@ fun NotiflyApp(
     LaunchedEffect(messages, holdMessages) { if (!holdMessages) messages.collect { snackbar.currentSnackbarData?.dismiss(); launch { snackbar.showSnackbar(it, duration = SnackbarDuration.Short) } } }
     val scope = rememberCoroutineScope()
     val handle: (UiEvent) -> Unit = { event -> when (event) {
-        is UiEvent.Navigate -> navigation.open(event.route)
-        is UiEvent.Message -> { if (event.undo != null) { paneId = null; navigation.navigate("transactions") }; scope.launch {
+        is UiEvent.Navigate -> navigation.openFromList(event.route)
+        is UiEvent.Message -> { event.undo?.let { navigation.showUndo(it.id) }; scope.launch {
             snackbar.showMessage(event) { transactions.upsert(it) }
         }; Unit }
     } }
@@ -329,6 +329,7 @@ fun NotiflyApp(
                 val m = viewModel(key = "settings-pane-bug-report") { BugReportModel(reporter, createSavedStateHandle()) }
                 val enabled by realPreferences.crashReporting.collectAsState(false)
                 val leave = { m.finish(); onBack() }
+                GuardEditor(navigation, m, { m.dirty }) { m.edit("") }
                 AppDestination(stringResource(Res.string.bug_title), snackbar, onBack = leave, sticky = true, maxWidth = FormWidth) {
                     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None),
                         isBackEnabled = true, onBackCompleted = leave)
@@ -371,10 +372,12 @@ fun NotiflyApp(
             },
             "budgets" to { onBack ->
                 val m = viewModel(key = "settings-pane-budgets-$demo") { BudgetsModel(ledger, createSavedStateHandle(), transactions, debts, preferences) }; Events(m, handle)
+                GuardEditor(navigation, m, { m.hasDrafts }, m::discardDrafts)
                 AppDestination("Budgets", snackbar, onBack = { m.discardDrafts(); onBack() }, sticky = true, maxWidth = FormWidth) { BudgetsScreen(m) }
             },
             "pay-schedule" to { onBack ->
                 val m = viewModel(key = "settings-pane-pay-schedule-$demo") { PayScheduleModel(preferences, ledger, transactions, debts) }; Events(m, handle)
+                GuardEditor(navigation, m, { m.dirty }, m::discardDraft)
                 AppDestination("Pay schedule", snackbar, onBack = onBack, sticky = true, maxWidth = FormWidth) { PayScheduleScreen(m) }
             },
             "account-review" to { onBack ->
@@ -632,7 +635,10 @@ fun NotiflyApp(
                         val id = args.substringBefore('?').removePrefix("bill/").toLongOrNull() ?: 0L
                         val due = args.substringAfter("?due=", "").takeIf { it.isNotEmpty() }
                             ?.let { runCatching { kotlinx.datetime.LocalDate.parse(it) }.getOrNull() }
-                        val editor = viewModel(viewModelStoreOwner = editors.owner(args)) { BillEditorModel(bills, ledger, id, due, savedState = editors.saved, savedKey = args, captures = captures, categoryPreferences = if (demo) null else preferences, transactions = transactions, debts = debts) }; Events(editor, handle)
+                        val editor = viewModel(viewModelStoreOwner = editors.owner(args)) { BillEditorModel(bills, ledger, id, due, savedState = editors.saved, savedKey = args, captures = captures, categoryPreferences = if (demo) null else preferences, transactions = transactions, debts = debts) }
+                        Events(editor) { if (it is UiEvent.Navigate) navigation.open(it.route) else handle(it) }
+                        // Closing the pane releases the editor and its saved draft.
+                        GuardEditor(navigation, editor, { editor.state.value.dirty }) { billPane = null }
                         // Released once this pane is gone and no longer selected; a one/two-pane switch disposes it too but keeps it.
                         DisposableEffect(args) { onDispose { if (billPane != args) editors.release(args) } }
                         val detected = editor.state.collectAsState().value.reviewing
@@ -671,8 +677,11 @@ fun NotiflyApp(
                     // One composition and provider key across widths preserve scroll, selection and search.
                     val listHolder = rememberSaveableStateHolder()
                     val paneEditor: @Composable (Long) -> Unit = { id -> key(id) {
-                        val em = viewModel(viewModelStoreOwner = editors.owner("pane-$id")) { EditorModel(transactions, id, captures, ledger = ledger, apps = apps, debts = debts, planner = planner, savedState = editors.saved, savedKey = "pane-$id", categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules) }; Events(em, handle)
-                        DisposableEffect(id) { onDispose { if (paneId != id) editors.release("pane-$id") } }
+                        val em = viewModel(viewModelStoreOwner = editors.owner("pane-$id")) { EditorModel(transactions, id, captures, ledger = ledger, apps = apps, debts = debts, planner = planner, savedState = editors.saved, savedKey = "pane-$id", categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules) }
+                        Events(em) { if (it is UiEvent.Navigate) navigation.open(it.route) else handle(it) }
+                        val form = em.state.collectAsState().value
+                        SideEffect { if (form.loaded) navigation.paneDirty.value = form.dirty }
+                        DisposableEffect(id) { onDispose { if (paneId != id) { navigation.paneDirty.value = false; editors.release("pane-$id") } } }
                         EditorDestination(if (id == 0L) "Add transaction" else "Edit transaction", snackbar, em, appLabels, paneBack = true) { paneId = null }
                     } }
                     val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
@@ -899,7 +908,7 @@ fun NotiflyApp(
                 }
             }) {
                 navItems.forEach { (target, label, icon) ->
-                    WideNavigationRailItem(selected = route == target, onClick = { scope.launch { railState.collapse() }; navigation.navigate(target) }, railExpanded = railExpanded,
+                    WideNavigationRailItem(selected = route == target, onClick = { scope.launch { railState.collapse() }; navigation.tab(target) }, railExpanded = railExpanded,
                         // The visible label names the item, so the icon stays silent.
                         icon = { BadgedBox(badge = { attention(target)?.let { NavBadge(it) } }) { Icon(painterResource(if (route == target) icon.second else icon.first), null) } },
                         // One line that shrinks at large font scales, instead of breaking "Transactions" mid-word.
@@ -914,7 +923,7 @@ fun NotiflyApp(
                 Box(Modifier.fillMaxSize()) {
                     destinations(Modifier.fillMaxSize())
                     if (compact) Box(Modifier.align(Alignment.BottomCenter).zIndex(1f)) {
-                        FloatingNavigationBar(navItems, route, animationsEnabled, { target -> navigation.navigate(target) }) { target ->
+                        FloatingNavigationBar(navItems, route, animationsEnabled, { target -> navigation.tab(target) }) { target ->
                             attention(target)?.let { NavBadge(it, selected = route == target) }
                         }
                     }
@@ -929,6 +938,12 @@ fun NotiflyApp(
                 scope.launch { try { realPreferences.resetPinFailures() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) {} }
             },
                 biometric = biometricAvailable && biometricUnlock, authenticateBiometric = authenticateBiometric)
+            // Not while locked: a dialog is its own window above the lock overlay.
+            if (!locked) navigation.held?.let { leave ->
+                DiscardDialog(if (leave.form) "A screen you opened earlier may have unsaved edits. Leaving will discard them."
+                    else if (leave.editor != null) "Your unsaved edits will be lost."
+                    else "Your edits to this transaction will be lost.", onDiscard = navigation::discardAndLeave, onDismiss = navigation::keepEditing)
+            }
             if (!locked && launchAnimation?.complete != false) contentOverlay()
             if (launchAnimation != null && !launchAnimation.complete) {
                 LaunchSplash(launchAnimation, startLaunchAnimation, animationsEnabled, onLaunchComplete)
@@ -1118,11 +1133,24 @@ internal fun EditorDestination(title: String, snackbar: SnackbarHostState, model
     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = s.dirty || paneBack || s.duplicateReviewBack, onBackCompleted = ::back)
     AppDestination(if (s.showsDuplicateReview) stringResource(Res.string.duplicate_review_open) else if (s.viewing) "Transaction" else title,
         snackbar, maxWidth = FormWidth, sticky = true, onBack = ::back) { EditorScreen(model, appLabels) }
-    if (discard) AlertDialog(onDismissRequest = { discard = false }, title = { Text("Discard changes?") },
-        text = { Text("Your edits to this transaction will be lost.") },
-        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { discard = false; exit() }) { Text("Discard") } },
-        dismissButton = { TextButton(onClick = { discard = false }) { Text("Keep editing") } })
+    if (discard) DiscardDialog("Your edits to this transaction will be lost.",
+        onDiscard = { discard = false; exit() }, onDismiss = { discard = false })
 }
+
+/** Lets a tab tap or list row ask before dropping this editor's unsaved fields, only while it is on screen. */
+@Composable
+private fun GuardEditor(navigation: AppNavigation, model: ViewModel, dirty: () -> Boolean, discard: () -> Unit) =
+    DisposableEffect(navigation.editorGuards, model) {
+        val guard = EditorGuard(dirty, discard)
+        navigation.editorGuards += guard
+        onDispose { navigation.editorGuards -= guard }
+    }
+
+@Composable
+private fun DiscardDialog(text: String, onDiscard: () -> Unit, onDismiss: () -> Unit) =
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Discard changes?") }, text = { Text(text) },
+        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = onDiscard) { Text("Discard") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Keep editing") } })
 
 @Composable
 internal fun ImportDestination(model: TransactionImportModel, snackbar: SnackbarHostState, demo: Boolean,

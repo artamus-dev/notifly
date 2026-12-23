@@ -13,6 +13,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.koin.core.context.GlobalContext
 import ph.notifly.android.CaptureActionActivity
+import ph.notifly.android.R
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.model.Transaction
 import ph.notifly.domain.repository.AllowListRepository
@@ -149,24 +150,24 @@ internal object CaptureNotifications {
             .setData(Uri.parse("notifly://capture/$captureId/dismiss/$generation"))
             .putExtra("captureId", captureId).putExtra("nonce", generation), PendingIntent.FLAG_IMMUTABLE)
         val public = Notification.Builder(context, NotificationChannelType.CAPTURED.id)
-            .setSmallIcon(android.R.drawable.ic_popup_reminder).setContentTitle("Notifly has an update").build()
+            .setSmallIcon(android.R.drawable.ic_popup_reminder).setContentTitle(context.getString(R.string.notification_public_update)).build()
         val captureTime = row?.let { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(it.occurredAt.toEpochMilliseconds())) }
         // Title and amount appear only after the capture opt-in and never while the PIN lock is on (see security.md); the lock screen shows publicVersion.
         val builder = Notification.Builder(context, NotificationChannelType.CAPTURED.id)
-            .setSmallIcon(android.R.drawable.ic_popup_reminder).setContentTitle(if (row != null && !pin) row.title else if (undo && row != null) "Transaction confirmed" else "Transaction needs review") // mobsf-ignore: android_kotlin_sensitive_notification
-            .setContentText(if (row == null) "Open Notifly to review it." else if (pin) "${sourceLabel ?: "Finance app"} · $captureTime" else "${ph.notifly.ui.money(row.amountMinor, row.currency)} · ${if (undo) "Confirmed" else "Needs review"}")
+            .setSmallIcon(android.R.drawable.ic_popup_reminder).setContentTitle(if (row != null && !pin) row.title else context.getString(if (undo && row != null) R.string.capture_confirmed_title else R.string.capture_review_title)) // mobsf-ignore: android_kotlin_sensitive_notification
+            .setContentText(if (row == null) context.getString(R.string.capture_open_to_review) else if (pin) "${sourceLabel ?: context.getString(R.string.capture_finance_app)} · $captureTime" else context.getString(if (undo) R.string.capture_amount_confirmed else R.string.capture_amount_review, ph.notifly.ui.money(row.amountMinor, row.currency)))
             .addExtras(android.os.Bundle().apply { putInt(PRIVACY_LEVEL, privacyLevel(hidden, pin)) })
             .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public).setContentIntent(open)
             .setAutoCancel(false).setOnlyAlertOnce(undo).setDeleteIntent(dismissed)
         if (row != null) {
             val digest = token(row)
             if (undo) nonceStore(context).edit().putString("$captureId:digest", digest).commit()
-            if (undo) builder.addAction(Notification.Action.Builder(null, "Undo", intent(context, captureId, "undo", generation, digest)).build())
+            if (undo) builder.addAction(Notification.Action.Builder(null, context.getString(R.string.action_undo), intent(context, captureId, "undo", generation, digest)).build())
             else {
-                builder.addAction(Notification.Action.Builder(null, "Confirm", intent(context, captureId, "confirm", generation, digest)).build())
-                builder.addAction(Notification.Action.Builder(null, "Edit", intent(context, captureId, "edit", generation, digest)).build())
+                builder.addAction(Notification.Action.Builder(null, context.getString(R.string.capture_action_confirm), intent(context, captureId, "confirm", generation, digest)).build())
+                builder.addAction(Notification.Action.Builder(null, context.getString(R.string.capture_action_edit), intent(context, captureId, "edit", generation, digest)).build())
             }
-        } else builder.addAction(Notification.Action.Builder(null, "Open review", open).build())
+        } else builder.addAction(Notification.Action.Builder(null, context.getString(R.string.capture_action_open_review), open).build())
         return builder.build()
     }
 
@@ -179,25 +180,25 @@ internal object CaptureNotifications {
             val current = if (action.kind == "undo") transactions.captureActionCurrent(action.captureId)
                 else transactions.captureActionCandidate(action.captureId)
             if (current == null || token(current) != action.token || (action.kind != "undo" && !trusted(current)))
-                return@withLock "transactions?filter=review" to "This transaction changed. Review it in the app."
+                return@withLock "transactions?filter=review" to context.getString(R.string.capture_changed)
             when (action.kind) {
                 "edit" -> "edit/${current.id}" to null
                 "confirm" -> {
                     if (!invalidate(context, action.captureId, action.nonce)) return@withLock null to null
                     withContext(NonCancellable) {
                         val confirmed = transactions.confirmCapture(current)
-                            ?: return@withContext "transactions?filter=review" to "This transaction changed. Review it in the app."
+                            ?: return@withContext "transactions?filter=review" to context.getString(R.string.capture_changed)
                         showLocked(context, action.captureId, confirmed, true)
-                        null to "Transaction confirmed."
+                        null to context.getString(R.string.capture_confirmed_message)
                     }
                 }
                 "undo" -> {
                     if (!invalidate(context, action.captureId, action.nonce)) return@withLock null to null
                     withContext(NonCancellable) {
                         if (!transactions.undoCapture(current))
-                            return@withContext "transactions?filter=review" to "This transaction changed. Review it in the app."
+                            return@withContext "transactions?filter=review" to context.getString(R.string.capture_changed)
                         postLocked(context, action.captureId)
-                        null to "Confirmation undone."
+                        null to context.getString(R.string.capture_undone)
                     }
                 }
                 else -> null to null

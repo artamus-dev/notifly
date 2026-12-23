@@ -44,21 +44,6 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 
 ## Open
 
-### KI-046: Leaving Transactions on a wide screen drops an unsaved side-pane form
-
-- **Status:** Open
-- **Severity:** Medium
-- **Area:** ui
-- **Affects:** Tablets, unfolded foldables and other windows wide enough for the Transactions side pane
-- **Found:** 2026-12-22
-- **Tracking:** none
-
-**Symptoms:** Start or edit a transaction in the side pane, then open Review from the app icon or a widget, or choose another tab. The unsaved fields are lost without a prompt. The same loss happens on any screen when Review was opened over a form and a bottom tab is chosen instead of Back. Identified by source review; not reproduced on a device.
-
-**Cause:** Tab and list navigation pops the entry that owns the form (`AppNavigation.navigate`). The selected pane is one slot shared by every Transactions entry (`transactionPane`), so a second list can't be stacked over it.
-
-**Workaround:** Save the transaction first, or use Back to return to a covered form.
-
 ### KI-045: Most screens stay in English when the app language is Filipino
 
 - **Status:** Open
@@ -68,26 +53,11 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 - **Found:** 2026-12-21
 - **Tracking:** #221
 
-**Symptoms:** With Filipino selected, first-run onboarding steps 1–3, the setup guide, review queues, bill pay sheet, purchase refund actions and bug report are in Filipino, but every other screen (including the onboarding app picker), home-screen widgets and Android notifications show English. Copy in translated screens quotes English labels from those screens (for example "Back up all data").
+**Symptoms:** With Filipino selected, first-run onboarding steps 1–3, the setup guide, review queues, bill pay sheet, purchase refund actions, bug report, home-screen widgets and most Android notifications are in Filipino, but every other screen (including the onboarding app picker and widget setup) shows English. The weekly summary, budget and review notifications, and budget period and mission progress lines in widgets, are still English because they share text with those screens. Copy in translated screens quotes English labels from those screens (for example "Back up all data").
 
 **Cause:** Strings are extracted flow by flow; only the first flows have resources (`docs/LOCALIZATION.md`).
 
 **Workaround:** None needed; untranslated text falls back to English.
-
-### KI-044: Split purchase lines are counted separately by a later count-based mission
-
-- **Status:** Open
-- **Severity:** Low
-- **Area:** ledger
-- **Affects:** Unreleased; purchases split into several lines
-- **Found:** 2026-12-19
-- **Tracking:** #208
-
-**Symptoms:** A count-based mission created after a purchase was split counts each line as a purchase. A purchase that already counts toward a count-based mission cannot be split, and a split purchase cannot be tagged to a mission.
-
-**Cause:** The split editor checks count-based missions when it saves; mission progress counts rows and does not know which rows form one purchase (`todoProgress`).
-
-**Workaround:** Merge the lines back into one with Edit split before creating the mission. CSV export also lists each line as its own row.
 
 ### KI-041: Only PHP transactions sync to the self-hosted server
 
@@ -106,9 +76,28 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 
 **Workaround:** None.
 
+## Resolved
+
+### KI-047: Leaving an open bill, budget, pay schedule or settings editor by tab drops its draft
+
+- **Status:** Resolved in development
+- **Severity:** Medium
+- **Area:** ui
+- **Affects:** Bill and Settings side panes on wide windows; the Budgets and Pay schedule screens on every width
+- **Found:** 2026-12-23
+- **Tracking:** none
+
+**Symptoms:** Edit a bill in the side pane, or a budget or pay schedule, then tap a bottom tab. The unsaved fields are lost without a prompt. Identified by source review; not reproduced on a device.
+
+**Cause:** Only the transaction editor reports unsaved edits (`EditorState.dirty`). The other editors keep drafts but cannot say whether they differ from the stored values, so `AppNavigation.tab` cannot ask.
+
+**Workaround:** Save before choosing another tab.
+
+**Resolution:** The bill side pane, Budgets, Pay schedule and the Report a bug form report unsaved edits to the same discard prompt as the transaction editor. Tab taps, choosing another bill and switching the Settings pane ask first; discarding also drops the draft. The editor's own save, delete and replace never ask. Back behaves as before.
+
 ### KI-037: The server URL must be typed; there is no mDNS discovery
 
-- **Status:** Open
+- **Status:** Resolved in development
 - **Severity:** Low
 - **Area:** sync
 - **Affects:** Self-hosted server sync (unreleased), Settings > Self-hosted server
@@ -121,25 +110,41 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 
 **Workaround:** Type the server's `https://host:port` address as the server shows it.
 
-### KI-029: Ambiguous alerts from a multi-account app go to its primary account
+**Resolution:** While a server URL field is open, the app lists servers that advertise `_notifly._tcp` on the local network (`ServerDiscovery.kt`). Tapping one fills the URL; the fingerprint comparison and pairing code are still required. After pairing, only the saved server is offered, so a changed address can be found again. Typing the URL still works on networks without multicast. Not verified against a real server on a LAN.
 
-- **Status:** Open
+### KI-044: Split purchase lines are counted separately by a later count-based mission
+
+- **Status:** Resolved in development
 - **Severity:** Low
-- **Area:** parser
-- **Affects:** Apps with several linked accounts, such as a wallet, savings and credit in one app
-- **Found:** 2026-10-20
-- **Tracking:** #293
+- **Area:** ledger
+- **Affects:** Unreleased; purchases split into several lines
+- **Found:** 2026-12-19
+- **Tracking:** #208
 
-**Symptoms:** An alert that has no last-four digits and no account name lands on the app's primary
-account, so a savings alert can show under the wallet. The row is still `NEEDS_REVIEW` and editable. The
-transaction stays editable so the user can correct the account before confirming it.
+**Symptoms:** A count-based mission created after a purchase was split counts each line as a purchase. A purchase that already counts toward a count-based mission cannot be split, and a split purchase cannot be tagged to a mission.
 
-**Cause:** With several linked accounts there is no single candidate, so `defaultFor` in
-`shared/src/commonMain/kotlin/ph/notifly/domain/model/Account.kt` uses the one marked primary for that app.
+**Cause:** The split editor checks count-based missions when it saves; mission progress counts rows and does not know which rows form one purchase (`todoProgress`).
 
-**Workaround:** Review the account on the transaction. The account editor can change the primary account per linked app; catalog setup also offers an explicit Link existing choice. These controls reduce repeated corrections, but an alert with no account evidence still needs review.
+**Workaround:** Merge the lines back into one with Edit split before creating the mission. CSV export also lists each line as its own row.
 
-## Resolved
+**Resolution:** Count-based missions count a split purchase once, apply the minimum to the sum of its matching lines, and exclude or restore it as a whole. Splitting is allowed for purchases that count toward or are tagged to a mission, and tagging or untagging any line applies to every line. Spending totals are unchanged.
+
+### KI-046: Leaving Transactions on a wide screen drops an unsaved side-pane form
+
+- **Status:** Resolved in development
+- **Severity:** Medium
+- **Area:** ui
+- **Affects:** Tablets, unfolded foldables and other windows wide enough for the Transactions side pane
+- **Found:** 2026-12-22
+- **Tracking:** none
+
+**Symptoms:** Start or edit a transaction in the side pane, then open Review from the app icon or a widget, or choose another tab. The unsaved fields are lost without a prompt. The same loss happens on any screen when Review was opened over a form and a bottom tab is chosen instead of Back. Identified by source review; not reproduced on a device.
+
+**Cause:** Tab and list navigation pops the entry that owns the form (`AppNavigation.navigate`). The selected pane is one slot shared by every Transactions entry (`transactionPane`), so a second list can't be stacked over it.
+
+**Workaround:** Save the transaction first, or use Back to return to a covered form.
+
+**Resolution:** Tab taps, shortcut and widget launches, and list row or Add taps ask to discard before dropping a dirty side pane, and a tab tap asks before dropping a form covered by another screen. Confirming or deleting another row keeps the unsaved pane open. Saving, deleting or splitting in the pane never asks. Back still returns to a covered form.
 
 ### KI-042: Self-hosted sync does not download server-side entries
 
@@ -736,6 +741,28 @@ author. SMS and chat apps relay text written by anyone.
 messaging app as an unverified source and block known sender labels to reduce noise. Labels can be
 spoofed, and the filters do not verify the sender; review every resulting transaction and confirm
 it against the bank's own app or statement.
+
+### KI-029: Ambiguous alerts from a multi-account app go to its primary account
+
+- **Status:** Accepted
+- **Severity:** Low
+- **Area:** parser
+- **Affects:** Apps with several linked accounts, such as a wallet, savings and credit in one app
+- **Found:** 2026-10-20
+- **Tracking:** #293
+
+**Symptoms:** An alert that has no last-four digits and no account name can still land on the wrong
+account of an app with several. Capture uses the account most often confirmed for that app and merchant,
+else the app's primary. The row stays `NEEDS_REVIEW`, and its review card says the account was a default.
+That note is gone once the capture log entry is cleared or expires, and confirming from the list does not
+show it. Shared images use the primary without the note. A defaulted row that pairs with an opposite leg
+from another app becomes a confirmed transfer on the guessed account, and may not show the note.
+
+**Cause:** Nothing in such an alert identifies the account. History (`historyGuess`) and the primary
+(`defaultFor`) are guesses, and a tie or an alert with no merchant has only the primary.
+
+**Workaround:** Check the account before confirming. The account editor changes the primary account per
+linked app, and a merchant rule can name an account.
 
 ### KI-018: Year review comparisons reflect recorded history and today's budget
 

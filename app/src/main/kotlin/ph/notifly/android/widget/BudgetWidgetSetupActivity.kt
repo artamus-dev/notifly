@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 import org.koin.android.ext.android.inject
+import ph.notifly.android.R
 import ph.notifly.android.protectFinancialDataFollowingLock
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.model.BudgetPeriod
@@ -75,7 +76,7 @@ class BudgetWidgetSetupActivity : ComponentActivity() {
                                     pay, financial.monthlyCapMinor, preferences.hideAmounts.first(), financial.period, effectiveCap)
                             } catch (e: CancellationException) { throw e }
                             catch (_: Exception) {
-                                Toast.makeText(this@BudgetWidgetSetupActivity, "Couldn't load widget settings. Try setting up the widget again.", Toast.LENGTH_LONG).show()
+                                Toast.makeText(this@BudgetWidgetSetupActivity, R.string.widget_setup_failed_again, Toast.LENGTH_LONG).show()
                                 finish()
                             }
                         }

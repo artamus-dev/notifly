@@ -34,7 +34,7 @@ class DuplicateTransactionsTest {
         val todo = Todo(id = 1, title = "[TEST] spending", period = TodoPeriod.MONTHLY, kind = TodoKind.SPEND_TOTAL,
             targetMinor = 12_345, startedOn = date, createdAt = Instant.fromEpochMilliseconds(0))
         val duplicate = row(1, "TEST/001").copy(status = TransactionStatus.DUPLICATE, todoId = 1)
-        val progress = todoProgress(todo, listOf(duplicate), emptyList(), date, kotlinx.datetime.TimeZone.UTC)
+        val progress = todoProgress(todo, listOf(duplicate), emptyList(), date, kotlinx.datetime.TimeZone.UTC, emptyMap())
         assertTrue(progress.counted.isEmpty())
         assertFalse(progress.done)
     }

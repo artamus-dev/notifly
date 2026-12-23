@@ -194,11 +194,13 @@ class DemoTransactions(initial: List<Transaction> = listOf(
     override fun observePurchaseRefunds() = refunds
     override fun observePurchaseShares() = shares
     override fun observeMissionExclusions() = exclusions
+    override fun observePurchaseAnchors() = anchors
     override suspend fun <T> atomically(block: suspend () -> T): T {
         val beforeRows = rows.value
         val beforeRefunds = refunds.value
         val beforeShares = shares.value
         val beforeExclusions = exclusions.value
+        val beforeAnchors = anchors.value
         val beforeTags = tags.value
         val beforeTagLinks = tagLinks.value
         val beforeNextId = nextId
@@ -208,6 +210,7 @@ class DemoTransactions(initial: List<Transaction> = listOf(
             refunds.value = beforeRefunds
             shares.value = beforeShares
             exclusions.value = beforeExclusions
+            anchors.value = beforeAnchors
             tags.value = beforeTags
             tagLinks.value = beforeTagLinks
             nextId = beforeNextId
@@ -265,10 +268,10 @@ class DemoTransactions(initial: List<Transaction> = listOf(
             .take(limit)
     }
     override suspend fun byId(id: Long) = rows.value.find { it.id == id }
-    private var anchors = mapOf<Long, Long>()
+    private val anchors = MutableStateFlow(mapOf<Long, Long>())
     override suspend fun splitGroup(id: Long): List<Transaction> {
-        val anchor = anchors[id] ?: return listOfNotNull(byId(id))
-        return rows.value.filter { anchors[it.id] == anchor }.sortedBy { if (it.id == anchor) -1L else it.id }
+        val anchor = anchors.value[id] ?: return listOfNotNull(byId(id))
+        return rows.value.filter { anchors.value[it.id] == anchor }.sortedBy { if (it.id == anchor) -1L else it.id }
     }
     override suspend fun allocate(expected: List<Transaction>, lines: List<SplitLine>): List<Long> {
         val anchor = requireNotNull(expected.firstOrNull()) { "Nothing to split." }
@@ -301,7 +304,7 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         }
         rows.value = rows.value.filterNot { it.id in removed }.map { edited[it.id] ?: it } + added
         tagLinks.value -= removed
-        anchors = anchors.filterValues { it != anchor.id } + if (ids.size > 1) ids.associateWith { anchor.id } else emptyMap()
+        anchors.value = anchors.value.filterValues { it != anchor.id } + if (ids.size > 1) ids.associateWith { anchor.id } else emptyMap()
         return ids
     }
     override suspend fun resolveDuplicates(keepId: Long, candidateIds: Set<Long>): Long {
@@ -339,12 +342,12 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         require(transaction.feeMinor >= 0 && transaction.amountMinor <= Long.MAX_VALUE - transaction.feeMinor)
         require(transaction.type == TransactionType.TRANSFER || transaction.feeMinor == 0L)
         val previous = byId(transaction.id)
-        val inSplit = previous != null && anchors[previous.id] != null
+        val inSplit = previous != null && anchors.value[previous.id] != null
         if (inSplit) {
             require(previous!!.amountMinor == transaction.amountMinor && previous.type == transaction.type && previous.currency == transaction.currency) {
                 "Change the amounts of a split purchase with Edit split."
             }
-            require(transaction.todoId == null && transaction.toAccountId == null) { "A split purchase can't be tagged to a mission or turned into a transfer." }
+            require(transaction.toAccountId == null) { "A split purchase can't be turned into a transfer." }
         }
         if (previous != null && (previous.type != transaction.type || previous.status != transaction.status || previous.amountMinor != transaction.amountMinor || previous.currency != transaction.currency)) {
             requireUnlinked(transaction.id)
@@ -360,10 +363,10 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         val status = if (matching) TransactionStatus.DUPLICATE
             else if (transaction.type == TransactionType.TRANSFER && transaction.status != TransactionStatus.DUPLICATE) TransactionStatus.CONFIRMED else transaction.status
         val saved = transaction.copy(id = id, status = status)
-        // Every line of a split purchase shares one status, date, account and title.
+        // Every line of a split purchase shares one status, date, account, title and mission tag.
         val siblings = if (inSplit) splitGroup(id).map { it.id }.filter { it != id }.toSet() else emptySet()
         rows.value = (rows.value.filterNot { it.id == id }.map { row ->
-            if (row.id in siblings) row.copy(status = saved.status, occurredAt = saved.occurredAt, accountId = saved.accountId, title = saved.title) else row
+            if (row.id in siblings) row.copy(status = saved.status, occurredAt = saved.occurredAt, accountId = saved.accountId, title = saved.title, todoId = saved.todoId) else row
         } + saved).sortedWith(compareByDescending<Transaction> { it.occurredAt }.thenByDescending { it.createdAt })
         return id
     }
@@ -373,7 +376,7 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         rows.value = rows.value.filterNot { it.id in ids }
         exclusions.value = exclusions.value.filterNot { it.transactionId in ids }
         tagLinks.value -= ids
-        anchors = anchors.filterKeys { it !in ids }
+        anchors.value = anchors.value.filterKeys { it !in ids }
     }
     override suspend fun deleteRecoverably(expected: List<Transaction>): suspend () -> Unit {
         val picked = expected.distinctBy { it.id }
@@ -383,7 +386,7 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         // Deleting one line of a split purchase deletes them all; Undo restores the whole purchase.
         val selected = picked.flatMap { splitGroup(it.id) }.distinctBy { it.id }
         val ids = selected.map { it.id }.toSet()
-        val removedAnchors = anchors.filterKeys { it in ids }
+        val removedAnchors = anchors.value.filterKeys { it in ids }
         ids.forEach { requireUnlinked(it); requireNoSharedPayment(it) }
         val removedExclusions = exclusions.value.filter { it.transactionId in ids }
         exclusions.value = exclusions.value.filterNot { it.transactionId in ids }
@@ -391,7 +394,7 @@ class DemoTransactions(initial: List<Transaction> = listOf(
         tagLinks.value -= ids
         val groups = selected.associate { it.id to duplicateGroup(it, rows.value) }
         rows.value = rows.value.filterNot { it.id in ids }
-        anchors = anchors.filterKeys { it !in ids }
+        anchors.value = anchors.value.filterKeys { it !in ids }
         var restored = false
         return {
             require(!restored) { "These transactions have already been restored." }
@@ -403,7 +406,7 @@ class DemoTransactions(initial: List<Transaction> = listOf(
             exclusions.value += removedExclusions
             // A tag deleted meanwhile stays deleted.
             tagLinks.value += removedTags.mapValues { (_, ids) -> ids.filterTo(HashSet()) { id -> tags.value.any { it.id == id } } }.filterValues { it.isNotEmpty() }
-            anchors += removedAnchors
+            anchors.value += removedAnchors
             restored = true
         }
     }

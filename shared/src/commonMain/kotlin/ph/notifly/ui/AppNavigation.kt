@@ -6,9 +6,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
+import androidx.navigation.compose.ComposeNavigator
 import androidx.navigation.compose.rememberNavController
 import androidx.savedstate.read
 
@@ -16,6 +18,15 @@ internal val topLevelRoutes = setOf("home", "transactions", "bills", "insights",
 internal val settingsPaneRoutes = setOf("appearance", "notifications", "accounts", "categories", "tags", "merchant-rules", "notification-templates", "budgets", "pay-schedule", "account-review", "allow-list", "finance-apps", "log", "capture-health", "licenses", "bug-report")
 /** Secondary screens with nothing unsaved. A route missing from here and [topLevelRoutes] counts as a form. */
 internal val readOnlyRoutes = setOf("setup-guide", "appearance", "notifications", "settings", "debt/{id}", "debt-payoff", "goals", "goal/{id}", "planner", "accounts", "categories", "tags", "merchant-rules", "notification-templates", "budgets", "pay-schedule", "spendable", "allow-list", "finance-apps", "licenses", "log", "capture-health")
+
+/** The bill pane, budgets, pay schedule or bug report editor on screen. */
+internal class EditorGuard(val dirty: () -> Boolean, val discard: () -> Unit)
+
+/** A move waiting for the person to discard a dirty side pane ([pane]), covered form ([form]) or visible [editor]. */
+internal class HeldLeave(val pane: Boolean, val form: Boolean, val editor: EditorGuard? = null, val move: () -> Unit)
+
+/** Reports and queues that [readOnlyRoutes] leaves out: they hold no typed input, so a tab tap over one has nothing to ask about. */
+private val noInputRoutes = setOf("insights/category/{id}", "insights/fees", "year/{year}", "weekly-summary", "report", "bill-review", "account-review", "sync-review", "todo/{id}")
 
 /** Owns route-return rules and adaptive pane selection; destination construction stays with the app. */
 internal class AppNavigation(
@@ -25,7 +36,13 @@ internal class AppNavigation(
     val billPane: MutableState<String?>,
     val settingsPane: MutableState<String?>,
     val debtPane: MutableState<Long?>,
+    /** Kept here, not read from the pane editor, because a screen over the list stops composing it. */
+    val paneDirty: MutableState<Boolean> = mutableStateOf(false),
+    /** A set, because a screen transition composes the old and new editor together. */
+    val editorGuards: MutableSet<EditorGuard> = mutableSetOf(),
 ) {
+    var held by mutableStateOf<HeldLeave?>(null)
+        private set
     /** A visible inline form can protect its unsaved fields before any destination change. */
     var beforeNavigate: ((() -> Unit) -> Boolean)? = null
     private val route get() = controller.currentDestination?.route?.substringBefore('?')
@@ -71,6 +88,66 @@ internal class AppNavigation(
         // Budgets and Pay schedule keep the rail but hold unsaved drafts.
         .let { hasPane(it) || it != null && it !in topLevelRoutes && (it !in readOnlyRoutes || it == "budgets" || it == "pay-schedule") }
 
+    /** The entries a move to a top-level [target] would pop, the current one last. */
+    private fun popped(target: String): List<NavBackStackEntry> {
+        if (target == route || target.substringBefore('?') !in topLevelRoutes) return emptyList()
+        val stack = controller.navigatorProvider.getNavigator<ComposeNavigator>("composable").backStack.value
+        // A child returning to a plain top-level target reuses that entry, so nothing under it is popped.
+        val kept = if (route !in topLevelRoutes && target in topLevelRoutes)
+            stack.indexOfLast { it.destination.route?.substringBefore('?') == target } + 1 else 0
+        return stack.drop(kept)
+    }
+
+    private fun dropsDirtyPane(popped: List<NavBackStackEntry>) = transactionPane.value != null && paneDirty.value &&
+        popped.any { it.destination.route?.substringBefore('?') == "transactions" }
+
+    private fun holdPane(target: String, move: () -> Unit) =
+        dropsDirtyPane(popped(target)).also { if (it) held = HeldLeave(pane = true, form = false, move = move) }
+
+    private fun dirtyEditor() = editorGuards.firstOrNull { it.dirty() }
+
+    /** A bottom bar or rail tap. */
+    fun tab(target: String) {
+        val popped = popped(target)
+        val pane = dropsDirtyPane(popped)
+        // Only screens under the current one: tabs on a form itself (Budgets) are left as they were.
+        val form = popped.dropLast(1).any { isForm(it) && it.destination.route?.substringBefore('?') !in noInputRoutes }
+        val editor = if (popped.isEmpty()) null else dirtyEditor()
+        if (pane || form || editor != null) held = HeldLeave(pane, form, editor) { navigate(target) } else navigate(target)
+    }
+
+    /** Like [open], for taps outside an editor: its own saves and splits call [open] and never ask. */
+    fun openFromList(target: String) {
+        val selected = transactionPane.value
+        if (wide && route == "transactions" && target.startsWith("edit/") && selected != null && paneDirty.value &&
+            target != "edit/$selected") held = HeldLeave(pane = true, form = false) { open(target) }
+        else {
+            val replaces = wide && when (route) {
+                "bills" -> target.startsWith("bill/") && target != billPane.value
+                "settings" -> target in settingsPaneRoutes && target != settingsPane.value
+                else -> false
+            }
+            val editor = if (replaces) dirtyEditor() else null
+            if (editor != null) held = HeldLeave(pane = false, form = false, editor) { open(target) } else open(target)
+        }
+    }
+
+    /** Shows the list behind an Undo message for row [id]; unsaved edits to another row stay open beside it. */
+    fun showUndo(id: Long) {
+        if (!paneDirty.value || transactionPane.value == id) transactionPane.value = null
+        navigate("transactions")
+    }
+
+    fun keepEditing() { held = null }
+
+    fun discardAndLeave() {
+        val leave = held ?: return
+        held = null
+        if (leave.pane) { transactionPane.value = null; paneDirty.value = false }
+        leave.editor?.discard?.invoke()
+        leave.move()
+    }
+
     /**
      * Opens a shortcut, widget, reminder or share [target]. Over a form or side pane it stacks, so Back returns to the unsaved
      * fields instead of dropping them, and a form already open for [target] stays as it is.
@@ -86,11 +163,12 @@ internal class AppNavigation(
             isForm(controller.previousBackStackEntry) && route == "transactions" && transactionPane.value != null &&
                 !target.startsWith("transactions") -> controller.navigate(target)
             isForm(controller.previousBackStackEntry) -> {
+                if (holdPane(target) { launch(target) }) return
                 if (beforeNavigate?.invoke { launch(target) } == true) return
                 controller.popBackStack()
                 launch(target)
             }
-            else -> navigate(target)
+            else -> if (!holdPane(target) { launch(target) }) navigate(target)
         }
     }
 
@@ -181,5 +259,7 @@ internal fun rememberAppNavigation(demo: Boolean, wide: Boolean): AppNavigation 
     val billPane = rememberSaveable(demo) { mutableStateOf<String?>(null) }
     val settingsPane = rememberSaveable(demo) { mutableStateOf<String?>(null) }
     val debtPane = rememberSaveable(demo) { mutableStateOf<Long?>(null) }
-    return remember(controller, wide) { AppNavigation(controller, wide, transactionPane, billPane, settingsPane, debtPane) }
+    val paneDirty = rememberSaveable(demo) { mutableStateOf(false) }
+    val editorGuards = remember(demo) { mutableSetOf<EditorGuard>() }
+    return remember(controller, wide) { AppNavigation(controller, wide, transactionPane, billPane, settingsPane, debtPane, paneDirty, editorGuards) }
 }

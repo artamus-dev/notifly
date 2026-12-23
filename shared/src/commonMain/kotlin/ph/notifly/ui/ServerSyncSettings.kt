@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import ph.notifly.domain.repository.ServerIdentity
 import ph.notifly.domain.repository.ServerSync
@@ -37,6 +38,7 @@ fun ServerSyncSettings(sync: ServerSync, onEdit: ((Long) -> Unit)? = null, onRev
                     if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     if (updatingConnection) {
                         if (found == null) {
+                            NearbyServers(sync, enabled = !state.busy) { url = it }
                             OutlinedTextField(url, { url = it }, label = { Text("Server URL") }, enabled = !state.busy, singleLine = true)
                         } else {
                             Text(found.name)
@@ -62,6 +64,7 @@ fun ServerSyncSettings(sync: ServerSync, onEdit: ((Long) -> Unit)? = null, onRev
                             Text(if (state.certificateChanged) "Check new fingerprint" else "Update server connection")
                         }
                     } else if (found == null) {
+                        NearbyServers(sync, enabled = !state.busy) { url = it }
                         OutlinedTextField(url, { url = it }, label = { Text("Server URL") }, placeholder = { Text("https://192.168.1.10:6684") }, enabled = !state.busy, singleLine = true)
                     } else {
                         Text(url)
@@ -107,4 +110,15 @@ fun ServerSyncSettings(sync: ServerSync, onEdit: ((Long) -> Unit)? = null, onRev
             else TextButton(enabled = !state.busy, onClick = { identity = null; code = "" }) { Text("Back") }
         })
     if (confirmDisconnect) AlertDialog(onDismissRequest = { confirmDisconnect = false }, title = { Text("Disconnect server?") }, text = { Text("This removes this app's credential. Ledger data and server registration remain intact.") }, confirmButton = { TextButton(onClick = { confirmDisconnect = false; scope.launch { sync.disconnect(); onDismiss() } }) { Text("Disconnect") } }, dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text("Cancel") } })
+}
+
+@Composable
+private fun NearbyServers(sync: ServerSync, enabled: Boolean, onPick: (String) -> Unit) {
+    val servers by sync.nearbyServers.collectAsStateWithLifecycle(emptyList())
+    if (servers.isEmpty()) Text("No servers found on this network yet. You can enter the URL below.", style = MaterialTheme.typography.bodySmall)
+    else SettingsGroup {
+        servers.forEach { server ->
+            SettingsRow(server.name, server.url, titleMaxLines = 2, onClick = { onPick(server.url) }.takeIf { enabled })
+        }
+    }
 }
