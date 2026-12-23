@@ -1,19 +1,30 @@
 # Review queue
 
-Issue #190 extends the existing transaction list in Notifly's Material 3 design.
-The confirmed scope is All in review, Account issues, and Possible duplicates,
-in date order with an independent remembered position for each filter.
+The Needs review filter of the transaction list is the queue, split into two groups
+with their counts. Date order is kept inside each, and an empty group has no heading.
 
-Account issues include captured drafts that need account assignment and review
-transactions whose account is unavailable. Account suggestions are not proof of
-an account match. The queue does not infer confidence from a chosen account.
+- **Needs an answer:** captured drafts, rows whose account is unavailable and rows in
+  unresolved duplicate groups.
+- **Ready to confirm:** everything else.
 
-Ordinary income and expense drafts can have their account, category, and amount
-corrected inline. Save retains Needs review; confirmation is a separate action.
-Transfers, complex edits, and duplicate resolution use the existing full editor.
-Unresolved duplicate groups cannot be corrected or confirmed through this shortcut.
-The existing Assign accounts flow remains available for bulk draft assignment;
-its separate Assign and confirm action explicitly confirms the selected drafts.
+Income and expense rows in peso without a fee show an account and a category chip. A
+choice saves at once, keeps the row in Needs review and offers Undo in the top bar, which
+restores the earlier values, or brings the draft back. A draft with no open account asks
+which account paid (or received it) instead, offering up to two accounts from the draft
+editor's own sources: past use of the same description from that app, else accounts linked
+to the app. None is preselected. Answering turns the draft into a review row; it never
+confirms. A choice is refused when the row changed, its account or category is no longer
+available, or it would match another capture.
+
+Transfers, fees, foreign currency and duplicate groups have no chips. Tapping any row opens
+the full editor, which can change the amount and confirm in one go. Confirming is its own tap
+on the row's ring. **Confirm all** closes the Ready group when it holds two or more rows,
+previews their totals first and confirms exactly those rows. The add button is hidden while
+the filter is on because it would cover the rings.
+
+The existing Assign accounts flow remains available for bulk draft assignment from the
+Needs an answer group; its separate Assign and confirm action explicitly confirms the
+selected drafts.
 
 Assign accounts and Review bills group rows by the day the alert arrived, newest first.
 A draft whose transaction date is another day also shows that date, for example a shared receipt
@@ -30,8 +41,6 @@ brings it back until you leave the screen. Bulk deletes ask first and can also b
 The Bills review screen lists statement drafts above detected bills. They open one at a time
 and have no bulk confirm, because a draft can be missing figures only the person can fill in.
 
-Unsaved corrections survive recreation and save or validation failures.
-Leaving them through navigation or switching rows asks before discarding them.
 Batch confirmation previews eligible counts, separate totals for each currency
 and transaction type, and excluded duplicate counts. Failure retains selection.
 Totals use exact minor units; an overflowing total is explicitly unavailable.
@@ -42,4 +51,4 @@ adding support for writing another currency. OCR confidence warnings and rule
 conflicts are deferred: confidence is not persisted, and rules belong to #189.
 
 Validation uses isolated synthetic data. Raw notification bodies and OCR images
-are not added to saved correction state, logs, or network payloads.
+are not added to saved screen state, logs, or network payloads.

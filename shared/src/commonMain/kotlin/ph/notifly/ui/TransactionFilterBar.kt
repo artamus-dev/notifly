@@ -160,9 +160,6 @@ internal fun TransactionFiltersBar(s: TransactionsState, appLabels: Map<String, 
         FilterChip(selected = sheet != null, onClick = { focus.clearFocus(); sheet = FilterSheet.MAIN },
             label = { Text(if (activeCount == 0) "Filters" else "Filters · $activeCount") },
             modifier = Modifier.semantics { contentDescription = if (activeCount == 0) "Filters" else "Filters, $activeCount active" })
-        if (views != null) AssistChip(onClick = { focus.clearFocus(); sheet = FilterSheet.VIEWS },
-            label = { Text(if (views.views.isEmpty()) "Saved views" else "Saved views · ${views.views.size}") },
-            leadingIcon = { Icon(painterResource(Res.drawable.symbol_star), null, Modifier.size(AssistChipDefaults.IconSize)) })
     }
     val dismiss = { sheet = null }
     when (sheet) {
@@ -170,6 +167,8 @@ internal fun TransactionFiltersBar(s: TransactionsState, appLabels: Map<String, 
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             SheetHeader("Filters", activeCount > 0) { onChange(TransactionFilters()) }
             LazyColumn(Modifier.padding(bottom = Space.xxl)) {
+                if (views != null) item { FilterOption("Saved views", views.views.size.takeIf { it > 0 }?.let { "$it saved" },
+                    Res.drawable.symbol_star) { sheet = FilterSheet.VIEWS } }
                 item { Text("Transaction type", Modifier.padding(start = Space.xxl, top = Space.sm, bottom = Space.xs),
                     style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 item { FlowRow(Modifier.fillMaxWidth().padding(horizontal = Space.xxl), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {

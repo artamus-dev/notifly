@@ -661,6 +661,12 @@ which is how a card promo is tracked.
   switching to income clears it.
 - Removing a tag leaves automatic matching in effect. Exclude an automatic match in mission details to omit that purchase from this mission. Restore it there to evaluate it against the current rules again. Transfers require an explicit link.
 
+## Review queue choices
+
+With Needs review on, changing an account or category from a row's chips, or answering which
+account a draft used, saves at once and keeps the transaction in review. Nothing counts until
+you confirm it. See [Review queue](REVIEW_QUEUE.md).
+
 ## Home review batches
 
 Open a Home review shortcut and long-press a row, or use **Select all**, to work
