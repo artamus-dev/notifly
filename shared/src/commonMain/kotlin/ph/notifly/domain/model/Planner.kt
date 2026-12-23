@@ -119,6 +119,9 @@ data class TodoProgress(
     /** A split purchase is one purchase, however many lines it has. */
     fun purchaseCount(rows: List<Transaction>): Int = rows.distinctBy { purchases.purchaseOf(it.id) }.size
 
+    /** Mission tags cover whole purchases, so adding one line of a split adds the rest. */
+    fun hasSplitLine(rows: List<Transaction>): Boolean = rows.any { it.id in purchases }
+
     val countDone: Int get() = purchaseCount(counted)
     internal val listedIds: Set<Long> by lazy { (counted.asSequence() + pending.asSequence()).map { it.id }.toSet() + excludedIds }
     val countPending: Int get() = purchaseCount(pending)

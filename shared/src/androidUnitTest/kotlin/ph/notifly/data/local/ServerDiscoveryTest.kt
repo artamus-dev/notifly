@@ -136,6 +136,21 @@ class ServerDiscoveryTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Config(sdk = [33])
+    @Test fun aServiceLostWhileQueuedIsNeverResolved() = runTest {
+        collect(mutableListOf())
+        val listener = shadowOf(manager).getDiscoveryListeners(SERVICE_TYPE).orEmpty().single()
+        listOf("a", "b").forEach { listener.onServiceFound(info(it)) }
+        listener.onServiceLost(info("b"))
+        listener.onServiceFound(info("c"))
+        runCurrent()
+        shadowOf(manager).getResolveListeners(info("a")).orEmpty().single().onServiceResolved(info("a", "192.168.1.10"))
+        runCurrent()
+        assertEquals(emptyList<Any>(), shadowOf(manager).getResolveListeners(info("b")).orEmpty())
+        assertEquals(1, shadowOf(manager).getResolveListeners(info("c")).orEmpty().size)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Config(sdk = [33])
     @Test fun ignoresAResolveFromBeforeTheServiceWasLost() = runTest {
         val seen = mutableListOf<List<NearbyServer>>()
         collect(seen)

@@ -76,7 +76,8 @@ private fun advertisedServices(nsd: NsdManager): Flow<List<AdvertisedService>> =
     // Callbacks only post here, so late ones are ignored and the maps stay on one coroutine.
     val events = Channel<NsdEvent>(Channel.UNLIMITED)
     val tracked = LinkedHashMap<String, AdvertisedService?>()
-    val current = HashMap<String, NsdServiceInfo>()
+    // The resolver reads this one from its own coroutine.
+    val current = java.util.concurrent.ConcurrentHashMap<String, NsdServiceInfo>()
     val callbacks = HashMap<String, NsdManager.ServiceInfoCallback>()
     fun isCurrent(found: NsdServiceInfo) = current[found.serviceName] === found
     val listener = object : NsdManager.DiscoveryListener {
@@ -93,6 +94,7 @@ private fun advertisedServices(nsd: NsdManager): Flow<List<AdvertisedService>> =
         val unresolved = Channel<NsdServiceInfo>(Channel.UNLIMITED)
         launch {
             for (info in unresolved) {
+                if (!isCurrent(info)) continue
                 val resolved = nsd.resolve(info)
                 if (resolved != null) events.send(NsdEvent.Resolved(info, resolved))
                 // Requeue: a later "found" is ignored for a tracked name, and a hung resolve fails the ones behind it.

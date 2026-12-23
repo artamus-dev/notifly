@@ -59,6 +59,8 @@ internal const val HOME_PLANNER_ROWS = 3
 
 enum class PlannerTab { TODOS, NOTES }
 
+internal const val SPLIT_JOINS_WHOLE = "Every line of a split purchase is added with it."
+
 /** Daily, weekly and monthly to-dos with their spending progress, and notes, on two tabs. */
 @Composable
 fun PlannerScreen(model: PlannerModel, initialTab: PlannerTab, animated: Boolean) {
@@ -252,7 +254,8 @@ fun TodoDetailScreen(model: PlannerModel, id: Long, appLabels: Map<String, Strin
         if (candidate != null) AlertDialog(onDismissRequest = { candidateId = null },
             title = { Text("Attach transaction?") },
             text = { Text("Attach ${candidate.title} to ${p.todo.title}?" +
-                if (candidate.status == TransactionStatus.NEEDS_REVIEW) " It won't count until you confirm it." else "") },
+                (if (candidate.status == TransactionStatus.NEEDS_REVIEW) " It won't count until you confirm it." else "") +
+                if (p.hasSplitLine(listOf(candidate))) " $SPLIT_JOINS_WHOLE" else "") },
             confirmButton = { TextButton(onClick = { model.attach(id, candidate.id); candidateId = null; attaching = false }) { Text("Attach") } },
             dismissButton = { TextButton(onClick = { candidateId = null }) { Text("Cancel") } })
         s.transactions.firstOrNull { it.id == excludeId }?.let { transaction ->

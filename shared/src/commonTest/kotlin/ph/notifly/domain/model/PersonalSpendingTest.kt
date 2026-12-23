@@ -42,7 +42,7 @@ class PersonalSpendingTest {
         val exclusions = listOf(MissionTransactionExclusion(1, 1))
         val excluded = todoProgress(lower, adjusted, emptyList(), day, TimeZone.UTC, emptyMap(), exclusions)
         assertFalse(excluded.done)
-        assertFalse(excluded.canAttach(adjusted.first(), emptyList(), TimeZone.UTC))
+        assertFalse(excluded.canAttach(adjusted.first(), adjusted, TimeZone.UTC))
         assertTrue(todoProgress(lower.copy(id = 2), adjusted, emptyList(), day, TimeZone.UTC, emptyMap(), exclusions).done)
     }
 

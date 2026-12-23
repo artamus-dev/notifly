@@ -1164,6 +1164,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                     if (eligible.size < selectedRows.size) Text(
                         "${selectedRows.size - eligible.size} stay unchanged: income, transactions already in a mission or already counted by it, amounts below its minimum, and dates outside its period.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (chosen.hasSplitLine(eligible)) Text(SPLIT_JOINS_WHOLE, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (eligible.any { it.status == TransactionStatus.NEEDS_REVIEW }) Text(
                         "Transactions in review count once you confirm them.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
