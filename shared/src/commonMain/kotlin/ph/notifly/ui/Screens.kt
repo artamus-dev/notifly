@@ -1815,10 +1815,7 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
     }
     if (s.splitRows.isNotEmpty()) SplitEditorSheet(s.splitRows, s.categories, s.saving, s.splitError,
         onSave = model::allocatePurchase, onDismiss = model::closeSplit)
-    if (delete) AlertDialog(onDismissRequest = { delete = false }, title = { Text("Delete transaction?") },
-        text = { Text("Your unsaved edits are lost even if you undo the delete.") },
-        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { delete = false; model.delete() }) { Text("Delete") } },
-        dismissButton = { TextButton(onClick = { delete = false }) { Text("Cancel") } })
+    if (delete) DeleteUnsavedDialog("Delete transaction?", onDelete = { delete = false; model.delete() }, onDismiss = { delete = false })
 }
 
 @Composable

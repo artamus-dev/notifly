@@ -366,6 +366,8 @@ private fun TodoEditorContent(model: TodoEditorModel) {
         }
     }
     if (!s.loaded) return
+    var deleting by remember { mutableStateOf(false) }
+    if (deleting) DeleteUnsavedDialog("Delete mission?", onDelete = { deleting = false; model.delete() }, onDismiss = { deleting = false })
     StickyActionScaffold(actions = {
         Button(onClick = model::save, enabled = !s.saving, modifier = WideButton) { Text("Save mission") }
     }, topBarAction = { TextButton(onClick = model::save, enabled = !s.saving) { Text("Save mission") } }) { contentModifier ->
@@ -420,7 +422,7 @@ private fun TodoEditorContent(model: TodoEditorModel) {
                 }, if (s.repeats) "Starts fresh each ${periodNoun(s.period)}." else "Only for this ${periodNoun(s.period)}; it ends after.",
                     checked = s.repeats, onCheckedChange = { v -> model.edit { copy(repeats = v) } })
             }
-            if (s.existing != null) TextButton(onClick = model::delete, modifier = Modifier.heightIn(min = 48.dp),
+            if (s.existing != null) TextButton(onClick = { if (s.dirty) deleting = true else model.delete() }, modifier = Modifier.heightIn(min = 48.dp),
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete mission") }
         }
     }
@@ -451,6 +453,8 @@ private fun NoteEditorContent(model: NoteEditorModel) {
     val titleFocus = remember { FocusRequester() }
     LaunchedEffect(s.error) { if (s.error != null) titleFocus.requestFocus() }
     if (!s.loaded) return
+    var deleting by remember { mutableStateOf(false) }
+    if (deleting) DeleteUnsavedDialog("Delete note?", onDelete = { deleting = false; model.delete() }, onDismiss = { deleting = false })
     StickyActionScaffold(actions = {
         Button(onClick = model::save, enabled = !s.saving, modifier = WideButton) { Text("Save note") }
     }, topBarAction = { TextButton(onClick = model::save, enabled = !s.saving) { Text("Save note") } }) { contentModifier ->
@@ -468,7 +472,7 @@ private fun NoteEditorContent(model: NoteEditorModel) {
                 SettingsRow("Pin to the top", "Pinned notes come first on Home and in Notes.", checked = s.pinned,
                     onCheckedChange = { v -> model.edit { copy(pinned = v) } })
             }
-            if (s.existing != null) TextButton(onClick = model::delete, modifier = Modifier.heightIn(min = 48.dp),
+            if (s.existing != null) TextButton(onClick = { if (s.dirty) deleting = true else model.delete() }, modifier = Modifier.heightIn(min = 48.dp),
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete note") }
         }
     }

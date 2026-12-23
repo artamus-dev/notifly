@@ -52,6 +52,9 @@ import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
+import notifly.shared.generated.resources.*
+import org.jetbrains.compose.resources.getPluralString
+import org.jetbrains.compose.resources.getString
 import org.koin.mp.KoinPlatformTools
 
 sealed interface UiEvent {
@@ -66,6 +69,8 @@ sealed interface UiEvent {
                        val failed: Boolean = false) : UiEvent {
         val undoable get() = undo != null || onUndo != null
     }
+    /** A change saved without a message, so an earlier Undo on the same screen must not overwrite it. */
+    data object Changed : UiEvent
 }
 
 /** Whether a model's observation broke ([failed]) and whether it ever delivered data ([loaded]); an empty ledger is loaded, not failed. */
@@ -270,6 +275,7 @@ class HomeModel(
         val account = ledger.observeAccounts().first().first { it.id == id }
         ledger.saveAccount(account.copy(balanceMinor = minor ?: 0L,
             balanceAsOf = if (minor == null) kotlin.time.Instant.fromEpochMilliseconds(Long.MIN_VALUE) else Clock.System.now()))
+        mutableEvents.emit(UiEvent.Changed)
     }
     /**
      * Brings an account's estimate to [targetMinor] centavos, offering Undo.
@@ -1045,7 +1051,7 @@ class TransactionsModel(private val repository: TransactionRepository, private v
             val draft = ledger.observeDrafts().first().find { it.id == -t.id } ?: return@work
             ledger.deleteDraft(draft.id)
             recordDiscard(draft.sourceApp, draft.type)
-            mutableEvents.emit(UiEvent.Message("Draft discarded", onUndo = { ledger.restoreDraft(draft) }, retryUndo = true))
+            mutableEvents.emit(UiEvent.Message(getPluralString(Res.plurals.review_drafts_discarded, 1, 1), onUndo = { ledger.restoreDraft(draft) }, retryUndo = true))
             return@work
         }
         if (repository.byId(t.id) == null) return@work
@@ -1362,12 +1368,16 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
     val tagging: Flow<Pair<List<Tag>, Map<Long, Set<Long>>>> = combine(repository.observeTags(), repository.observeTransactionTags(), ::Pair).guarded()
     private fun savedId() = requireNotNull(state.value.original?.id?.takeIf { it > 0 }) { "Save the transaction before tagging it." }
     /** Tag edits apply at once and leave the transaction, its review status and any unsaved fields alone. */
-    fun toggleTag(tagId: Long, attach: Boolean) = work { repository.changeTag(listOf(savedId()), tagId, attach) }
+    fun toggleTag(tagId: Long, attach: Boolean) = work {
+        repository.changeTag(listOf(savedId()), tagId, attach)
+        mutableEvents.emit(UiEvent.Changed)
+    }
     fun createTag(name: String) = work {
         val id = savedId()
         repository.atomically {
             repository.changeTag(listOf(id), repository.createTag(name), attach = true)
         }
+        mutableEvents.emit(UiEvent.Changed)
     }
     private suspend fun ruleFor(title: String, type: TransactionType, categories: List<Category>): MerchantRule? {
         val active = categories.filter { !it.archived && it.type == type }.map { it.id }.toSet()
@@ -1861,7 +1871,10 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     mutableEvents.emit(UiEvent.Message("Payment recorded", onUndo = { repository.delete(savedId) }))
                 } else if (payingCardId != null && s.original == null && draftId == null) {
                     mutableEvents.emit(UiEvent.Navigate("bills"))
-                } else mutableEvents.emit(UiEvent.Navigate("transactions"))
+                } else {
+                    mutableEvents.emit(UiEvent.Changed)
+                    mutableEvents.emit(UiEvent.Navigate("transactions"))
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -2157,10 +2170,13 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
                 selected
             }
             onDone()
-            val count = if (selected.size == 1) "1 bill" else "${selected.size} bills"
-            mutableEvents.emit(if (action == BillReviewAction.DELETE) UiEvent.Message("$count dismissed", retryUndo = true,
-                onUndo = { transactions.atomically { selected.forEach { bills.save(it) } } })
-                else UiEvent.Message(if (action == BillReviewAction.CONFIRM) "$count confirmed" else "Account assigned to $count"))
+            val text = getPluralString(when (action) {
+                BillReviewAction.DELETE -> Res.plurals.bills_dismissed
+                BillReviewAction.CONFIRM -> Res.plurals.bills_confirmed
+                BillReviewAction.ACCOUNT -> Res.plurals.bills_account_assigned
+            }, selected.size, selected.size)
+            mutableEvents.emit(if (action == BillReviewAction.DELETE) UiEvent.Message(text, retryUndo = true,
+                onUndo = { transactions.atomically { selected.forEach { bills.save(it) } } }) else UiEvent.Message(text))
         }.apply { invokeOnCompletion { mutableReviewBusy.value = false } }
     }
 
@@ -2180,20 +2196,20 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
         val repo = statements ?: return
         work {
             repo.deleteDraft(draft.id)
-            mutableEvents.emit(UiEvent.Message("Statement draft dismissed", onUndo = { repo.restoreDraft(draft) }))
+            mutableEvents.emit(UiEvent.Message(getString(Res.string.statement_draft_dismissed), onUndo = { repo.restoreDraft(draft) }))
         }
     }
 
     /** Asynchronously confirms or merges the bill and emits a success message; non-cancellation failures become UI messages. */
     fun confirm(bill: Bill) = work {
         bills.confirm(bill.id)
-        mutableEvents.emit(UiEvent.Message("${bill.name} bill confirmed"))
+        mutableEvents.emit(UiEvent.Message(getString(Res.string.bill_confirmed, bill.name)))
     }
     /** Deletes the bill and emits Undo to restore the supplied bill, without its payment history; non-cancellation failures become UI messages. */
     fun dismiss(bill: Bill) = work {
         if (bills.observeBills().first().none { it.id == bill.id }) return@work
         bills.delete(bill.id)
-        mutableEvents.emit(UiEvent.Message("${bill.name} bill dismissed", onUndo = { bills.save(bill) }))
+        mutableEvents.emit(UiEvent.Message(getString(Res.string.bill_dismissed, bill.name), onUndo = { bills.save(bill) }))
     }
     /** The user's tap is the confirmation, so a NEEDS_REVIEW expense is confirmed as it is linked. */
     fun link(bill: Bill, due: LocalDate, transaction: Transaction) = work {
@@ -2479,7 +2495,7 @@ class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepositor
         bills.delete(bill.id)
         discardSavedDraft()
         mutableEvents.emit(UiEvent.Navigate("bills"))
-        mutableEvents.emit(UiEvent.Message("${bill.name} bill dismissed", onUndo = { bills.save(bill) }))
+        mutableEvents.emit(UiEvent.Message(getString(Res.string.bill_dismissed, bill.name), onUndo = { bills.save(bill) }))
     }
     fun delete() = work {
         val bill = state.value.original ?: return@work

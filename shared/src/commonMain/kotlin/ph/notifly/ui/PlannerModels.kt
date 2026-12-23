@@ -220,7 +220,12 @@ data class TodoEditorState(
     val loaded: Boolean = false,
     val saving: Boolean = false,
     val existing: Todo? = null,
+    private val baseline: List<Any?>? = null,
 ) {
+    val dirty: Boolean get() = baseline != null && baseline != fields()
+    private fun fields() = listOf(title, period, kind, categoryId, accountId, count, minEach, target, repeats)
+    /** Takes the current fields as the unedited ones. */
+    fun asLoaded() = copy(loaded = true, baseline = fields())
     val tracksSpending: Boolean get() = kind != TodoKind.CHECK
 }
 
@@ -254,7 +259,7 @@ class TodoEditorModel(private val planner: PlannerRepository, ledger: LedgerRepo
                     minEach = todo.minEachMinor?.let(::amountText).orEmpty(), target = todo.targetMinor?.let(::amountText).orEmpty(),
                     repeats = todo.repeats, existing = todo)
             }
-            mutableState.value = mutableState.value.copy(loaded = true)
+            mutableState.value = mutableState.value.asLoaded()
             savedState?.get<SavedState>(savedKey)?.let { mutableState.value = state.value.withSavedDraft(it) }
             if (savedState != null) viewModelScope.launch {
                 state.filter { it.loaded }.collect { if (keepDraft) savedState[savedKey] = it.toSavedDraft() }
@@ -356,7 +361,9 @@ data class NoteEditorState(
     val loaded: Boolean = false,
     val saving: Boolean = false,
     val existing: Note? = null,
-)
+) {
+    val dirty: Boolean get() = existing != null && (title != existing.title || body != existing.body || pinned != existing.pinned)
+}
 
 class NoteEditorModel(private val planner: PlannerRepository, id: Long, private val savedState: SavedStateHandle? = null,
                       private val savedKey: String = "note-draft:$id") : ScreenModel() {

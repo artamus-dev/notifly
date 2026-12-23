@@ -1,7 +1,10 @@
 package ph.notifly.ui
 
+import org.jetbrains.compose.resources.getPluralString
 import org.jetbrains.compose.resources.painterResource
 import notifly.shared.generated.resources.Res
+import notifly.shared.generated.resources.review_drafts_assigned
+import notifly.shared.generated.resources.review_drafts_discarded
 import notifly.shared.generated.resources.symbol_clear
 import notifly.shared.generated.resources.symbol_check
 import notifly.shared.generated.resources.symbol_delete
@@ -152,7 +155,7 @@ class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListR
         ledger.deleteDraft(id)
         draft?.let {
             recordDiscard(it.sourceApp, it.type)
-            mutableEvents.emit(UiEvent.Message("Draft discarded", onUndo = { ledger.restoreDraft(it) }, retryUndo = true))
+            mutableEvents.emit(UiEvent.Message(getPluralString(Res.plurals.review_drafts_discarded, 1, 1), onUndo = { ledger.restoreDraft(it) }, retryUndo = true))
         }
     }
     fun reviewDrafts(ids: Set<Long>, accountId: Long? = null, onDone: () -> Unit = {}) : kotlinx.coroutines.Job {
@@ -186,10 +189,10 @@ class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListR
             }
             changed.forEach { if (accountId == null) recordDiscard(it.sourceApp, it.type) else recordConfirmation(it.sourceApp, it.type) }
             onDone()
-            val count = if (changed.size == 1) "1 draft" else "${changed.size} drafts"
-            mutableEvents.emit(if (accountId == null) UiEvent.Message("$count discarded", retryUndo = true,
-                onUndo = { repository.atomically { changed.forEach { ledger.restoreDraft(it) } } })
-                else UiEvent.Message("$count assigned and confirmed"))
+            val text = getPluralString(if (accountId == null) Res.plurals.review_drafts_discarded else Res.plurals.review_drafts_assigned,
+                changed.size, changed.size)
+            mutableEvents.emit(if (accountId == null) UiEvent.Message(text, retryUndo = true,
+                onUndo = { repository.atomically { changed.forEach { ledger.restoreDraft(it) } } }) else UiEvent.Message(text))
         }.apply { invokeOnCompletion { mutableBusy.value = false } }
     }
 }

@@ -651,6 +651,7 @@ private fun BillEditorScreenContent(model: BillEditorModel, appLabels: Map<Strin
     val s by model.state.collectAsState()
     var showDate by rememberSaveable { mutableStateOf(false) }
     var delete by rememberSaveable { mutableStateOf(false) }
+    var dismissing by remember { mutableStateOf(false) }
     var replace by rememberSaveable { mutableStateOf(false) }
     val debts by model.replaceableDebts.collectAsState()
     val reviewing = s.reviewing
@@ -735,7 +736,7 @@ private fun BillEditorScreenContent(model: BillEditorModel, appLabels: Map<Strin
                 ChoiceField("Pay from account", s.accounts.find { it.id == s.accountId }?.name ?: "Any account", listOf<Account?>(null) + s.accounts.sortedByDescending { it.pinned },
                     label = { it?.name ?: "Any account" }) { model.edit(accountId = it?.id) }
             }
-            if (reviewing) item { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = model::dismiss) { Text("Dismiss") } }
+            if (reviewing) item { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { if (s.dirty) dismissing = true else model.dismiss() }) { Text("Dismiss") } }
             else if (s.original != null) {
                 if (s.original?.replacedByDebtId == null && debts.isNotEmpty()) item { TextButton(onClick = { replace = true }) { Text("Replace with debt") } }
                 item { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { delete = true }) { Text("Delete bill") } }
@@ -743,6 +744,7 @@ private fun BillEditorScreenContent(model: BillEditorModel, appLabels: Map<Strin
         }
     }
     val original = s.original
+    if (dismissing) DeleteUnsavedDialog("Dismiss bill?", onDelete = { dismissing = false; model.dismiss() }, onDismiss = { dismissing = false }, confirm = "Dismiss")
     if (replace && original != null) ReplaceWithDebtSheet(model, original, debts, onDismiss = { replace = false })
     if (showDate) {
         val pickerState = rememberDatePickerState(initialSelectedDateMillis = s.due.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds())

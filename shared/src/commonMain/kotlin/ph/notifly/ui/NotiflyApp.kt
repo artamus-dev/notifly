@@ -279,6 +279,7 @@ fun NotiflyApp(
     LaunchedEffect(holdMessages) { if (holdMessages) undo.clear() }
     val handle: (UiEvent) -> Unit = { event -> when (event) {
         is UiEvent.Navigate -> navigation.openFromList(event.route)
+        is UiEvent.Changed -> undo.clear()
         is UiEvent.Message -> { event.undo?.let { navigation.showUndo(it.id) }
             if (event.undoable) undoScreen()?.let { undo.push(event, it) } else if (!event.failed) undo.clear()
             if (!event.undoable || event.showText) showText(event.text)

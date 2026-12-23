@@ -1,6 +1,9 @@
 package ph.notifly.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -12,6 +15,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.ViewModel
 import kotlinx.coroutines.CancellationException
 import notifly.shared.generated.resources.*
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import ph.notifly.domain.model.Transaction
 
@@ -50,18 +54,16 @@ internal class UndoStack : ViewModel() {
             return null
         } catch (e: CancellationException) { throw e }
         catch (e: IllegalArgumentException) {
-            return e.message?.takeIf { event.retryUndo } ?: UNDO_GONE
+            return e.message?.takeIf { event.retryUndo } ?: getString(Res.string.undo_gone)
         } catch (_: Exception) {
             keep = event.retryUndo
-            return if (keep) "Couldn't undo that. Try again." else UNDO_GONE
+            return getString(if (keep) Res.string.undo_retry else Res.string.undo_gone)
         } finally {
             if (!keep) actions.indexOfFirst { it === event }.takeIf { it >= 0 }?.let(actions::removeAt)
             busy = false
         }
     }
 }
-
-private const val UNDO_GONE = "Couldn't undo that. It may have changed since."
 
 internal class UndoControl(val stack: UndoStack, val undo: () -> Unit)
 
@@ -82,3 +84,11 @@ internal fun UndoAction() {
         }
     }
 }
+
+/** Asks before a delete that Undo can only partly reverse: the saved record comes back, the form's unsaved edits don't. */
+@Composable
+internal fun DeleteUnsavedDialog(title: String, onDelete: () -> Unit, onDismiss: () -> Unit, confirm: String = "Delete") =
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(title) },
+        text = { Text("Your unsaved edits are lost even if you undo this.") },
+        confirmButton = { TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = onDelete) { Text(confirm) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })

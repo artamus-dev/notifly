@@ -132,8 +132,9 @@ class HomeAccountOrderTest {
         val ledger = DemoLedger(transactions)
         val model = HomeModel(transactions, DemoAllowList(), AppPreferences(store), ledger, computeDispatcher = StandardTestDispatcher(testScheduler))
         val messages = mutableListOf<UiEvent.Message>()
+        val events = mutableListOf<UiEvent>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.state.collect() }
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.events.collect { if (it is UiEvent.Message) messages.add(it) } }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.events.collect { events.add(it); if (it is UiEvent.Message) messages.add(it) } }
         fun savings() = model.state.value.accounts.single { it.account.id == 4L }
         try {
             runCurrent()
@@ -171,6 +172,11 @@ class HomeAccountOrderTest {
             runCurrent()
             assertEquals(2_500_000L, savings().estimate)
             assertNull(savings().manual)
+
+            // Reset shows no message, yet an earlier Undo must not put the old balance back over it.
+            model.setBalance(4, null)
+            runCurrent()
+            assertEquals(UiEvent.Changed, events.last())
         } finally {
             model.viewModelScope.cancel()
             runCurrent()

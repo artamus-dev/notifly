@@ -199,6 +199,11 @@
     <string name="undo">I-undo</string>
     <string name="undo_count">I-undo (%1$d)</string>
     <string name="review_can_undo">Puwede mo itong i-undo hangga't hindi ka umaalis sa screen.</string>
+    <string name="undo_gone">Hindi ito na-undo. Baka nagbago na ito.</string>
+    <string name="undo_retry">Hindi ito na-undo. Subukan ulit.</string>
+    <string name="bill_confirmed">Na-confirm ang bill na %1$s</string>
+    <string name="bill_dismissed">Binura ang bill na %1$s</string>
+    <string name="statement_draft_dismissed">Itinapon ang draft ng statement</string>
     <string name="review_ending">Nagtatapos sa %1$s</string>
     <string name="review_drafts_intro">Pindutin nang matagal para pumili ng drafts. Kinukumpirma ng pag-assign ang income/expense drafts gamit ang Other category. Kailangang i-review nang isa-isa ang transfers at duplicates.</string>
     <string name="review_drafts_empty">Walang draft na kailangang i-assign sa account.</string>
@@ -305,6 +310,26 @@
     <plurals name="review_log_expiring">
         <item quantity="one">Mabubura ang original na text sa loob ng %1$d araw</item>
         <item quantity="other">Mabubura ang original na text sa loob ng %1$d araw</item>
+    </plurals>
+    <plurals name="review_drafts_discarded">
+        <item quantity="one">%1$d draft ang itinapon</item>
+        <item quantity="other">%1$d draft ang itinapon</item>
+    </plurals>
+    <plurals name="review_drafts_assigned">
+        <item quantity="one">%1$d draft ang na-assign at na-confirm</item>
+        <item quantity="other">%1$d draft ang na-assign at na-confirm</item>
+    </plurals>
+    <plurals name="bills_dismissed">
+        <item quantity="one">%1$d bill ang binura</item>
+        <item quantity="other">%1$d bill ang binura</item>
+    </plurals>
+    <plurals name="bills_confirmed">
+        <item quantity="one">%1$d bill ang na-confirm</item>
+        <item quantity="other">%1$d bill ang na-confirm</item>
+    </plurals>
+    <plurals name="bills_account_assigned">
+        <item quantity="one">Na-assign ang account sa %1$d bill</item>
+        <item quantity="other">Na-assign ang account sa %1$d bill</item>
     </plurals>
     <plurals name="review_delete_drafts">
         <item quantity="one">Burahin ang %1$d draft?</item>

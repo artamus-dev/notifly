@@ -23,9 +23,13 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
@@ -47,6 +51,7 @@ import ph.notifly.domain.repository.CaptureRepository
 import ph.notifly.ui.theme.Space
 import ph.notifly.ui.theme.tabular
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 /**
@@ -96,7 +101,10 @@ internal fun ReviewQueue(rows: List<ReviewQueueItem>, busy: Boolean, intro: Stri
     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = selected.isNotEmpty(),
         onBackCompleted = { if (!busy) selected = emptySet() })
     val zone = TimeZone.currentSystemDefault()
-    val now = remember(rows) { Clock.System.now() }
+    var now by remember { mutableStateOf(Clock.System.now()) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // Day headings and removal warnings stay right past midnight and after the app was in the background.
+    LaunchedEffect(lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { while (true) { now = Clock.System.now(); delay(1.minutes) } } }
     val today = now.toLocalDateTime(zone).date
     val days = remember(rows, zone) { rows.sortedByDescending { it.at }.groupBy { it.at.toLocalDateTime(zone).date }.toList() }
     val is24Hour = is24HourClock()

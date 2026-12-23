@@ -2,8 +2,11 @@ package ph.notifly.ui
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import kotlin.test.*
 
+@RunWith(RobolectricTestRunner::class)
 class UndoStackTest {
     private fun event(text: String, retry: Boolean = false, undo: suspend () -> Unit) = UiEvent.Message(text, onUndo = undo, retryUndo = retry)
     private suspend fun UndoStack.undo() = undo { fail("Only a transaction message restores a transaction") }
