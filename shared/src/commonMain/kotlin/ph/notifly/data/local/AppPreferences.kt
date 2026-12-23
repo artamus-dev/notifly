@@ -437,9 +437,11 @@ class AppPreferences(private val store: DataStore<Preferences>) {
     // Delivery history stays on this device and is deliberately excluded from backups.
     val routineNotificationSent = data.map { it[routineSentKey] }
     /** Days a notification log entry is kept. A value from elsewhere that is not offered falls back to the default. */
-    val logRetentionDays = data.map { prefs ->
+    val logRetentionDays = data.map(::logRetentionDaysOf).distinctUntilChanged()
+    private fun logRetentionDaysOf(prefs: Preferences) =
         prefs[logRetentionDaysKey]?.takeIf { it in RawCapture.RETENTION_CHOICES } ?: RawCapture.DEFAULT_RETENTION_DAYS
-    }.distinctUntilChanged()
+    /** Like [logRetentionDays], but null when storage can't be read, so a longer choice never loses entries to the default. */
+    suspend fun logRetentionDaysOrNull(): Int? = try { logRetentionDaysOf(store.data.first()) } catch (_: IOException) { null }
     /** Local date the log expiry reminder last posted. */
     val logExpirySent = data.map { it[logExpirySentKey] }
     val weeklySummarySent = data.map { it[summarySentKey] }

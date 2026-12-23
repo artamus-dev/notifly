@@ -11,6 +11,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import ph.notifly.domain.model.NotificationSettings
+import ph.notifly.ui.RoutineNotificationKind
 import kotlin.test.*
 
 @RunWith(RobolectricTestRunner::class)
@@ -42,6 +44,20 @@ class NotificationChannelsTest {
             assertTrue(shadowOf(notification.contentIntent).flags and PendingIntent.FLAG_IMMUTABLE != 0)
         }
         assertEquals(8, manager.activeNotifications.size)
+    }
+
+    @Test fun turningOffOneReviewTypeKeepsTheOtherPosted() {
+        fun post() = listOf(RoutineNotificationKind.REVIEW, RoutineNotificationKind.LOG_EXPIRY).forEach {
+            assertTrue(BillReminderService.postReminder(context, BillReminderService.notificationIdFor(it), "[TEST] $it", "Detail", "Generic", "log",
+                NotificationChannelType.REVIEW))
+        }
+        fun titles() = manager.activeNotifications.map { it.notification.extras.getString(Notification.EXTRA_TITLE) }
+        post()
+        BillReminderService.cancelDisabledReviewReminders(context, NotificationSettings(reviewReminders = true))
+        assertEquals(listOf<String?>("[TEST] REVIEW"), titles())
+        post()
+        BillReminderService.cancelDisabledReviewReminders(context, NotificationSettings(logExpiryReminders = true))
+        assertEquals(listOf<String?>("[TEST] LOG_EXPIRY"), titles())
     }
 
     @Test fun blockedAppDoesNotPostOrClaimTestSuccess() {

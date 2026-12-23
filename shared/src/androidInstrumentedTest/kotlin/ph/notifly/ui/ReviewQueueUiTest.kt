@@ -109,13 +109,15 @@ class ReviewQueueUiTest {
 
     private fun showDatedDrafts(preferences: AppPreferences, theme: ThemeMode, fontScale: Float): LedgerSettingsModel {
         val now = Clock.System.now()
+        // A calendar day, because a day with a clock change is not 24 hours long.
+        val yesterday = now.minus(1, DateTimeUnit.DAY, TimeZone.currentSystemDefault())
         val source = DemoTransactions(emptyList())
         val captures = DemoCaptures()
         fun log(age: kotlin.time.Duration, body: String?) = runBlocking { captures.record(RawCapture(sourceApp = "Gmail", capturedAt = now - age,
             body = body, result = CaptureResult.NEEDS_REVIEW, reason = "[TEST]")) }
         val rows = MutableStateFlow(listOf(
             CapturedDraft(1, log(24.days, "[TEST] Your order\n of PHP 168.00 has shipped"), "[TEST] Old payment", 16_800, TransactionType.EXPENSE, false, now - 24.days, "test.mail"),
-            CapturedDraft(2, log(1.days, "[TEST] Receipt for PHP 320.00 from a corner store, thank you for shopping with us today"), "Payment from Gmail", 32_000, TransactionType.EXPENSE, false, now - 1.days, "test.mail"),
+            CapturedDraft(2, log(now - yesterday, "[TEST] Receipt for PHP 320.00 from a corner store, thank you for shopping with us today"), "Payment from Gmail", 32_000, TransactionType.EXPENSE, false, now - 400.days, "test.mail"),
             CapturedDraft(3, null, "[TEST] Today", 56_417, TransactionType.INCOME, true, now, "test.sms", accountHint = "4821")))
         val model = LedgerSettingsModel(ledger(source, rows), DemoAllowList(), source, preferences, captures = captures)
         compose.setContent {
@@ -133,6 +135,10 @@ class ReviewQueueUiTest {
         compose.onNodeWithText("3 to review").assertExists()
         compose.onNodeWithText("Today").assertExists()
         compose.onNodeWithText("Yesterday").assertExists()
+        // The receipt is dated 400 days ago but reached the queue yesterday, so it sorts by arrival and still shows its date.
+        val dated = (Clock.System.now() - 400.days).toLocalDateTime(TimeZone.currentSystemDefault()).date
+        compose.onNodeWithText("Dated ", substring = true).assertExists()
+        compose.onNodeWithText(", ${dated.year}", substring = true).assertExists()
         compose.onNodeWithText("Messages · Income · Ending 4821", substring = true).assertExists()
         compose.onNodeWithText("Receipt for PHP 320.00", substring = true).assertExists()
         capture("review-drafts-dated-light")

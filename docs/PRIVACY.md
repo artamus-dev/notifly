@@ -136,8 +136,9 @@ text, these notifications are never sent off your device. Even if you turn on
 raw-text retention (below), Notifly does not keep the text of a notification or
 shared image that it recognizes as mentioning a one-time password, PIN or
 verification code. It recognizes them by common English wording, so an unusual or
-non-English message could still be kept for up to the 30-day window. The log
-still records that the notification arrived, without its text.
+non-English message could still be kept until its log entry expires: 30 days unless
+you choose another time, up to 90 days (see section 8). The log still records that
+the notification arrived, without its text.
 
 For messaging apps, you can block senders by name. If you block any sender for an
 app, Notifly compares the sender names in that app's notifications with your list
@@ -322,7 +323,7 @@ information that exists only on your device.
 - **Sentry diagnostic logs and application metrics:** retained for 30 days under
   [Sentry's standard retention periods](https://docs.sentry.io/security-legal-pii/security/data-retention-periods/).
   This applies to optional remote diagnostics, separately from the
-  30-day on-device capture log.
+  on-device capture log, which is kept for 30 days by default.
 - **Sentry crash events, performance traces and feedback:** retained for
   [CONFIRMED RETENTION PERIODS FOR CRASH EVENTS, TRACES AND FEEDBACK].
   Any additional provider backup/deletion delay is [CONFIRMED DELETION DELAY].

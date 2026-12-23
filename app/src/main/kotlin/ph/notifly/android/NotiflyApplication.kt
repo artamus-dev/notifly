@@ -78,6 +78,7 @@ class NotiflyApplication : Application(), KoinComponent {
                     if (!settings.captureActions) ph.notifly.android.service.CaptureNotifications.invalidateAll(this@NotiflyApplication)
                     val manager = getSystemService(android.app.NotificationManager::class.java)
                     manager.activeNotifications.filter { it.notification.channelId !in enabled }.forEach { manager.cancel(it.tag, it.id) }
+                    ph.notifly.android.service.BillReminderService.cancelDisabledReviewReminders(this@NotiflyApplication, settings)
                 }
                 ph.notifly.android.service.checkAndRescheduleBillReminders(this@NotiflyApplication, settings.minuteOfDay)
             }

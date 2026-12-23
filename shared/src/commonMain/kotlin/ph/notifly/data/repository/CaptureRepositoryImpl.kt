@@ -85,7 +85,8 @@ class CaptureRepositoryImpl(
     override suspend fun redactBodies() = writeLock.withLock { dao.redactBodies() }
 
     override suspend fun purgeExpired() {
-        val days = preferences?.logRetentionDays?.first() ?: RawCapture.DEFAULT_RETENTION_DAYS
+        val days = if (preferences == null) RawCapture.DEFAULT_RETENTION_DAYS
+            else preferences.logRetentionDaysOrNull() ?: return // The next cleanup retries.
         val cutoff = clock.now().minus(days.days)
         dao.purgeExpired(cutoff.toEpochMilliseconds())
     }

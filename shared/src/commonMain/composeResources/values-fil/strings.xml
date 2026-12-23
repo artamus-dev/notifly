@@ -204,6 +204,7 @@
     <string name="bill_confirmed">Na-confirm ang bill na %1$s</string>
     <string name="bill_dismissed">Binura ang bill na %1$s</string>
     <string name="statement_draft_dismissed">Itinapon ang draft ng statement</string>
+    <string name="review_dated">May petsang %1$s</string>
     <string name="review_ending">Nagtatapos sa %1$s</string>
     <string name="review_drafts_intro">Pindutin nang matagal para pumili ng drafts. Kinukumpirma ng pag-assign ang income/expense drafts gamit ang Other category. Kailangang i-review nang isa-isa ang transfers at duplicates.</string>
     <string name="review_drafts_empty">Walang draft na kailangang i-assign sa account.</string>

@@ -117,8 +117,8 @@ class PlannerModel(private val planner: PlannerRepository, private val transacti
     }
 
     /** Deletes the to-do; Undo restores it as it was. */
-    fun delete(todo: Todo) = work {
-        if (planner.todo(todo.id) == null) return@work
+    fun delete(todo: Todo) = deleting {
+        if (planner.todo(todo.id) == null) return@deleting
         val undo = planner.deleteTodoRecoverably(todo)
         mutableEvents.emit(UiEvent.Message("${todo.title} deleted", onUndo = undo))
     }
@@ -126,8 +126,8 @@ class PlannerModel(private val planner: PlannerRepository, private val transacti
     fun setPinned(note: Note, pinned: Boolean) = work { planner.saveNote(note.copy(pinned = pinned)) }
 
     /** Deletes the note; Undo restores it as it was. */
-    fun delete(note: Note) = work {
-        if (planner.note(note.id) == null) return@work
+    fun delete(note: Note) = deleting {
+        if (planner.note(note.id) == null) return@deleting
         planner.deleteNote(note.id)
         mutableEvents.emit(UiEvent.Message("Note deleted", onUndo = { planner.saveNote(note) }))
     }
@@ -318,8 +318,8 @@ class TodoEditorModel(private val planner: PlannerRepository, ledger: LedgerRepo
     /** Deletes the to-do being edited; Undo restores it. */
     fun delete() {
         val todo = state.value.existing ?: return
-        work {
-            if (planner.todo(todo.id) == null) return@work
+        deleting {
+            if (planner.todo(todo.id) == null) return@deleting
             val undo = planner.deleteTodoRecoverably(todo)
             keepDraft = false
             savedState?.remove<SavedState>(savedKey)
@@ -426,8 +426,8 @@ class NoteEditorModel(private val planner: PlannerRepository, id: Long, private 
     /** Deletes the note being edited; Undo restores it. */
     fun delete() {
         val note = state.value.existing ?: return
-        work {
-            if (planner.note(note.id) == null) return@work
+        deleting {
+            if (planner.note(note.id) == null) return@deleting
             planner.deleteNote(note.id)
             keepDraft = false
             savedState?.remove<SavedState>(savedKey)

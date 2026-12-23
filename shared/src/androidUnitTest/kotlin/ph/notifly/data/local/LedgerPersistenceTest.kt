@@ -274,6 +274,15 @@ class LedgerPersistenceTest {
             prefs.setLogRetentionDays(7)
             captures.purgeExpired()
             assertEquals(listOf("[TEST] 1"), captures.observeLog().first().map { it.sourceApp })
+            val unreadable = AppPreferences(object : androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> {
+                override val data = kotlinx.coroutines.flow.flow<androidx.datastore.preferences.core.Preferences> { throw java.io.IOException("[TEST]") }
+                override suspend fun updateData(transform: suspend (androidx.datastore.preferences.core.Preferences) -> androidx.datastore.preferences.core.Preferences) =
+                    throw java.io.IOException("[TEST]")
+            })
+            captures.record(RawCapture(sourceApp = "[TEST] 40", capturedAt = Clock.System.now() - (40 * 24).hours,
+                body = null, result = CaptureResult.UNRECOGNIZED, reason = "[TEST]"))
+            CaptureRepositoryImpl(db.rawCaptureDao(), preferences = unreadable).purgeExpired()
+            assertEquals(2, captures.observeLog().first().size)
         } finally { db.close() }
     }
 

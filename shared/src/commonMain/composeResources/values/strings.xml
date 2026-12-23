@@ -204,6 +204,7 @@
     <string name="bill_confirmed">%1$s bill confirmed</string>
     <string name="bill_dismissed">%1$s bill dismissed</string>
     <string name="statement_draft_dismissed">Statement draft dismissed</string>
+    <string name="review_dated">Dated %1$s</string>
     <string name="review_ending">Ending %1$s</string>
     <string name="review_drafts_intro">Long-press to select drafts. Assignment confirms income/expense drafts using Other category. Transfers and duplicates need individual review.</string>
     <string name="review_drafts_empty">No drafts need account assignment.</string>

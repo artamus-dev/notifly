@@ -76,6 +76,35 @@ sealed interface UiEvent {
 /** Whether a model's observation broke ([failed]) and whether it ever delivered data ([loaded]); an empty ledger is loaded, not failed. */
 data class ReadState(val failed: Boolean = false, val loaded: Boolean = false)
 
+/** Shared by every screen: list, detail and Home each have their own model, and any of them can delete the same row. */
+private val deleteLock = Mutex()
+
+/**
+ * Captures what ties [transactionId] to tags, missions, bills and debts before it is deleted, since deleting drops those
+ * links. The returned action puts them back once Undo has restored the row; null when nothing is tied.
+ */
+private suspend fun transactionLinkRestorer(repository: TransactionRepository, bills: BillRepository?, debts: DebtRepository?,
+                                            transactionId: Long): (suspend () -> Unit)? {
+    val tagIds = repository.observeTransactionTags().first()[transactionId].orEmpty()
+    val exclusions = repository.observeMissionExclusions().first().filter { it.transactionId == transactionId }
+    val payments = bills?.observePayments()?.first().orEmpty().filter { it.transactionId == transactionId }
+    val restoreDebt = debtLinkRestorer(debts, transactionId)
+    if (tagIds.isEmpty() && exclusions.isEmpty() && payments.isEmpty() && restoreDebt == null) return null
+    return {
+        // A tag deleted since stays deleted; the transaction keeps the others.
+        if (tagIds.isNotEmpty()) repository.observeTags().first().map { it.id }.filter { it in tagIds }.toSet()
+            .takeIf { it.isNotEmpty() }?.let { repository.setTransactionTags(transactionId, it) }
+        exclusions.forEach {
+            // A mission deleted since stays deleted and needs no exclusion.
+            try { repository.setMissionExcluded(it.todoId, transactionId, true) } catch (_: IllegalArgumentException) {}
+        }
+        payments.forEach { payment ->
+            check((bills?.settle(payment.billId, payment.dueOn, transactionId) ?: -1L) > 0L) { "The bill payment could not be restored." }
+        }
+        restoreDebt?.invoke()
+    }
+}
+
 open class ScreenModel : ViewModel() {
     protected val mutableEvents = MutableSharedFlow<UiEvent>()
     val events = mutableEvents.asSharedFlow()
@@ -134,6 +163,8 @@ open class ScreenModel : ViewModel() {
             mutableEvents.emit(UiEvent.Message("Couldn't save or load data. Try again.", failed = true))
         }
     }
+    /** [work] that runs one delete at a time, so a repeated delete finds its row gone instead of offering a second, wrong Undo. */
+    protected fun deleting(block: suspend () -> Unit) = work { deleteLock.withLock { block() } }
     fun navigate(route: String) = work { mutableEvents.emit(UiEvent.Navigate(route)) }
 }
 
@@ -311,8 +342,8 @@ class HomeModel(
     }
     fun deleteStatement(statement: CardStatement) {
         val repo = statements ?: return
-        work {
-            if (repo.observeStatements().first().none { it.id == statement.id }) return@work
+        deleting {
+            if (repo.observeStatements().first().none { it.id == statement.id }) return@deleting
             repo.delete(statement.id)
             mutableEvents.emit(UiEvent.Message("Statement deleted", onUndo = { repo.save(statement, today()) }))
         }
@@ -1045,38 +1076,27 @@ class TransactionsModel(private val repository: TransactionRepository, private v
             mutableEvents.emit(UiEvent.Message("Transaction confirmed", undo = previous))
         }
     }
-    fun delete(t: Transaction) = work {
+    fun delete(t: Transaction) = deleting {
         if (t.id < 0) {
             // Without a dialog in between, a second tap can arrive after the row is gone.
-            val draft = ledger.observeDrafts().first().find { it.id == -t.id } ?: return@work
+            val draft = ledger.observeDrafts().first().find { it.id == -t.id } ?: return@deleting
             ledger.deleteDraft(draft.id)
             recordDiscard(draft.sourceApp, draft.type)
             mutableEvents.emit(UiEvent.Message(getPluralString(Res.plurals.review_drafts_discarded, 1, 1), onUndo = { ledger.restoreDraft(draft) }, retryUndo = true))
-            return@work
+            return@deleting
         }
-        if (repository.byId(t.id) == null) return@work
+        if (repository.byId(t.id) == null) return@deleting
         if (repository.splitGroup(t.id).size > 1) {
             // Deleting one line deletes the whole purchase, so Undo must bring the whole purchase back.
             val undo = repository.atomically { repository.deleteRecoverably(listOf(t)) }
             if (t.status == TransactionStatus.NEEDS_REVIEW) recordDiscard(t.sourceApp, t.type)
             mutableEvents.emit(UiEvent.Message("Split purchase deleted", onUndo = undo, retryUndo = true))
-            return@work
+            return@deleting
         }
-        val linkedPayments = bills?.observePayments()?.first().orEmpty().filter { it.transactionId == t.id }
-        val restoreDebt = debtLinkRestorer(debts, t.id)
-        val tagIds = repository.observeTransactionTags().first()[t.id].orEmpty()
+        val restoreLinks = transactionLinkRestorer(repository, bills, debts, t.id)
         repository.delete(t.id)
         if (t.status == TransactionStatus.NEEDS_REVIEW) recordDiscard(t.sourceApp, t.type)
-        val restorePayments: (suspend () -> Unit)? = if (linkedPayments.isEmpty() && restoreDebt == null && tagIds.isEmpty()) null else ({
-            // A tag deleted since stays deleted; the transaction keeps the others.
-            if (tagIds.isNotEmpty()) repository.observeTags().first().map { it.id }.filter { it in tagIds }.toSet()
-                .takeIf { it.isNotEmpty() }?.let { repository.setTransactionTags(t.id, it) }
-            linkedPayments.forEach { payment ->
-                check((bills?.settle(payment.billId, payment.dueOn, t.id) ?: -1L) > 0L) { "The bill payment could not be restored." }
-            }
-            restoreDebt?.invoke()
-        })
-        mutableEvents.emit(UiEvent.Message("Transaction deleted", undo = t, onUndo = restorePayments))
+        mutableEvents.emit(UiEvent.Message("Transaction deleted", undo = t, onUndo = restoreLinks))
     }
     private val mutableBatchBusy = MutableStateFlow(false)
     /** True while a bulk confirm or delete runs, so the screen can disable its actions and a second tap can't start a duplicate. */
@@ -1901,8 +1921,8 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
             } finally { mutableState.value = state.value.copy(saving = false) }
         }
     }
-    fun delete() = work {
-        val t = state.value.original?.takeIf { repository.byId(it.id) != null } ?: return@work
+    fun delete() = deleting {
+        val t = state.value.original?.takeIf { repository.byId(it.id) != null } ?: return@deleting
         if (repository.splitGroup(t.id).size > 1) {
             val undo = repository.atomically { repository.deleteRecoverably(listOf(t)) }
             discardSavedDraft()
@@ -1910,19 +1930,13 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
             // The Message only navigates for single-row Undo, so leave this deleted editor explicitly.
             mutableEvents.emit(UiEvent.Navigate("transactions"))
             mutableEvents.emit(UiEvent.Message("Split purchase deleted", onUndo = undo, retryUndo = true))
-            return@work
+            return@deleting
         }
-        val restoreDebt = debtLinkRestorer(debts, t.id)
-        val tagIds = repository.observeTransactionTags().first()[t.id].orEmpty()
+        val restoreLinks = transactionLinkRestorer(repository, bills, debts, t.id)
         repository.delete(t.id)
         discardSavedDraft()
         if (t.status == TransactionStatus.NEEDS_REVIEW) recordDiscard(t.sourceApp, t.type)
-        val onUndo: (suspend () -> Unit)? = if (restoreDebt == null && tagIds.isEmpty()) null else ({
-            if (tagIds.isNotEmpty()) repository.observeTags().first().map { it.id }.filter { it in tagIds }.toSet()
-                .takeIf { it.isNotEmpty() }?.let { repository.setTransactionTags(t.id, it) }
-            restoreDebt?.invoke()
-        })
-        mutableEvents.emit(UiEvent.Message("Transaction deleted", t, onUndo = onUndo))
+        mutableEvents.emit(UiEvent.Message("Transaction deleted", t, onUndo = restoreLinks))
     }
 }
 
@@ -2206,8 +2220,8 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
         mutableEvents.emit(UiEvent.Message(getString(Res.string.bill_confirmed, bill.name)))
     }
     /** Deletes the bill and emits Undo to restore the supplied bill, without its payment history; non-cancellation failures become UI messages. */
-    fun dismiss(bill: Bill) = work {
-        if (bills.observeBills().first().none { it.id == bill.id }) return@work
+    fun dismiss(bill: Bill) = deleting {
+        if (bills.observeBills().first().none { it.id == bill.id }) return@deleting
         bills.delete(bill.id)
         mutableEvents.emit(UiEvent.Message(getString(Res.string.bill_dismissed, bill.name), onUndo = { bills.save(bill) }))
     }
@@ -2490,8 +2504,8 @@ class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepositor
     fun save() = finish { bills.save(it); "${it.name} saved" }
     /** Saves the edits, then confirms; confirming may update an existing bill from the same app instead. */
     fun confirm() = finish { bills.confirm(bills.save(it)); "${it.name} bill confirmed" }
-    fun dismiss() = work {
-        val bill = state.value.original?.takeIf { b -> bills.observeBills().first().any { it.id == b.id } } ?: return@work
+    fun dismiss() = deleting {
+        val bill = state.value.original?.takeIf { b -> bills.observeBills().first().any { it.id == b.id } } ?: return@deleting
         bills.delete(bill.id)
         discardSavedDraft()
         mutableEvents.emit(UiEvent.Navigate("bills"))

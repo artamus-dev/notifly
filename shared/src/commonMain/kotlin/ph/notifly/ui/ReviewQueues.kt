@@ -231,9 +231,19 @@ fun AccountReviewScreen(model: LedgerSettingsModel, appLabels: Map<String, Strin
     val locked = LocalAppLocked.current
     val amountHidden = stringResource(Res.string.amount_hidden)
     val typeLabels = TransactionType.entries.associateWith { stringResource(it.typeLabel) }
+    val shortDate = rememberLocalShortDate()
+    val zone = TimeZone.currentSystemDefault()
     ReadContent(model, Modifier.fillMaxSize()) {
-        ReviewQueue(s.drafts.map { ReviewQueueItem(it.id, it.title, if (s.hideAmounts) amountHidden else money(it.amountMinor), it.occurredAt,
-            listOfNotNull(typeLabels.getValue(it.type), it.accountHint?.let { hint -> stringResource(Res.string.review_ending, hint) }), it.sourceApp, s.captures[it.captureId]) }, busy,
+        ReviewQueue(s.drafts.map {
+            // A receipt or a late notification can be dated days before it reached the queue.
+            val capture = s.captures[it.captureId]
+            val arrived = capture?.capturedAt ?: it.occurredAt
+            val arrivedOn = arrived.toLocalDateTime(zone).date
+            val datedOn = it.occurredAt.toLocalDateTime(zone).date
+            val dated = if (datedOn == arrivedOn) null else stringResource(Res.string.review_dated,
+                shortDate(datedOn) + if (datedOn.year == arrivedOn.year) "" else ", ${datedOn.year}")
+            ReviewQueueItem(it.id, it.title, if (s.hideAmounts) amountHidden else money(it.amountMinor), arrived,
+                listOfNotNull(dated, typeLabels.getValue(it.type), it.accountHint?.let { hint -> stringResource(Res.string.review_ending, hint) }), it.sourceApp, capture) }, busy,
             stringResource(Res.string.review_drafts_intro),
             stringResource(Res.string.review_drafts_empty), appLabels, s.hideAmounts, s.logRetentionDays, open = { model.navigate("draft/$it") }, rowActions = { row ->
                 IconTooltip(stringResource(Res.string.review_discard_draft)) { IconButton(enabled = !busy && !locked, onClick = { model.discardDraft(row.id) }, modifier = Modifier.size(48.dp)) {

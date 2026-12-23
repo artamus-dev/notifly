@@ -16,6 +16,8 @@ The existing Assign accounts flow remains available for bulk draft assignment;
 its separate Assign and confirm action explicitly confirms the selected drafts.
 
 Assign accounts and Review bills group rows by the day the alert arrived, newest first.
+A draft whose transaction date is another day also shows that date, for example a shared receipt
+from last week. Once the log entry is removed, the transaction date is used instead.
 Each row shows the amount, time, source app and, while its log entry still has kept raw
 text, a two-line excerpt of the notification, so an item can be recognized without opening
 it. Hiding amounts also hides the excerpt, because notification text can state the amount.

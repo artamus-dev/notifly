@@ -20,6 +20,7 @@ import ph.notifly.android.R
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.diagnostics.ErrorReporter
 import ph.notifly.domain.diagnostics.ErrorSite
+import ph.notifly.domain.model.NotificationSettings
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.GoalStatus
 import ph.notifly.domain.model.problem
@@ -108,7 +109,7 @@ class BillReminderService : JobService() {
                 preferences.weeklySummarySent.first(), preferences.budgetAlertsSent.first(), quiet,
                 RoutineNotificationKind.entries.filter { notificationChannelEnabled(this, channelFor(it)) }.toSet(),
                 preferences.paySchedule.first(), expiring, preferences.logExpirySent.first(), retentionDays)
-            if (notice != null && postReminder(this, ROUTINE_NOTIFICATION_ID, notice.title, notice.text,
+            if (notice != null && postReminder(this, notificationIdFor(notice.kind), notice.title, notice.text,
                     getString(R.string.notification_public_update), notice.route, channelFor(notice.kind))) {
                 preferences.markRoutineNotificationSent(today.toString(), notice.summaryWeek, notice.budgetKeys,
                     logExpiry = notice.kind == RoutineNotificationKind.LOG_EXPIRY)
@@ -210,6 +211,19 @@ class BillReminderService : JobService() {
         private const val CAPTURE_NOTIFICATION_ID = -11
         private const val BACKUP_NOTIFICATION_ID = -12
         private const val SCHEDULED_BACKUP_NOTIFICATION_ID = -14
+        /** Log expiry shares the review channel, so its own ID lets each type be turned off separately. */
+        private const val LOG_EXPIRY_NOTIFICATION_ID = -15
+
+        fun notificationIdFor(kind: RoutineNotificationKind) =
+            if (kind == RoutineNotificationKind.LOG_EXPIRY) LOG_EXPIRY_NOTIFICATION_ID else ROUTINE_NOTIFICATION_ID
+
+        /** Removes the posted reminder of whichever type on the shared review channel is off. */
+        fun cancelDisabledReviewReminders(context: Context, settings: NotificationSettings) {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            val tag = NotificationChannelType.REVIEW.id
+            if (!settings.reviewReminders) manager.cancel(tag, notificationIdFor(RoutineNotificationKind.REVIEW))
+            if (!settings.logExpiryReminders) manager.cancel(tag, notificationIdFor(RoutineNotificationKind.LOG_EXPIRY))
+        }
 
         private fun channelFor(kind: RoutineNotificationKind) = when (kind) {
             RoutineNotificationKind.REVIEW, RoutineNotificationKind.LOG_EXPIRY -> NotificationChannelType.REVIEW

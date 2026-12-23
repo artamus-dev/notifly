@@ -281,7 +281,8 @@ fun NotiflyApp(
         is UiEvent.Navigate -> navigation.openFromList(event.route)
         is UiEvent.Changed -> undo.clear()
         is UiEvent.Message -> { event.undo?.let { navigation.showUndo(it.id) }
-            if (event.undoable) undoScreen()?.let { undo.push(event, it) } else if (!event.failed) undo.clear()
+            // A save can finish after the app locks; its Undo must not wait behind the lock.
+            if (event.undoable) undoScreen()?.takeUnless { holdMessages }?.let { undo.push(event, it) } else if (!event.failed) undo.clear()
             if (!event.undoable || event.showText) showText(event.text)
         }
     } }
@@ -695,7 +696,7 @@ fun NotiflyApp(
                     // One composition and provider key across widths preserve scroll, selection and search.
                     val listHolder = rememberSaveableStateHolder()
                     val paneEditor: @Composable (Long) -> Unit = { id -> key(id) {
-                        val em = viewModel(viewModelStoreOwner = editors.owner("pane-$id")) { EditorModel(transactions, id, captures, ledger = ledger, apps = apps, debts = debts, planner = planner, savedState = editors.saved, savedKey = "pane-$id", categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules) }
+                        val em = viewModel(viewModelStoreOwner = editors.owner("pane-$id")) { EditorModel(transactions, id, captures, ledger = ledger, apps = apps, bills = bills, debts = debts, planner = planner, savedState = editors.saved, savedKey = "pane-$id", categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules) }
                         Events(em) { if (it is UiEvent.Navigate) navigation.open(it.route) else handle(it) }
                         val form = em.state.collectAsState().value
                         SideEffect { if (form.loaded) navigation.paneDirty.value = form.dirty }
@@ -776,7 +777,7 @@ fun NotiflyApp(
                 )) {
                     val id = it.arguments?.read { getLong("id") } ?: 0L
                     val editing = it.arguments?.read { getBoolean("editing") } ?: false
-                    val m = viewModel { EditorModel(transactions, id, captures, ledger = ledger, apps = apps, debts = debts, planner = planner, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules, startInEditMode = editing) }; Events(m, handle)
+                    val m = viewModel { EditorModel(transactions, id, captures, ledger = ledger, apps = apps, bills = bills, debts = debts, planner = planner, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules, startInEditMode = editing) }; Events(m, handle)
                     EditorDestination(if (id == 0L) "Add transaction" else "Edit transaction", snackbar, m, appLabels) { if (!nav.popBackStack()) navigation.navigate("home") }
                 }
                 composable("import") {
