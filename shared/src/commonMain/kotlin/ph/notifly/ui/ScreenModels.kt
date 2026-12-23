@@ -1940,6 +1940,7 @@ class SettingsModel(
     /** Asynchronously stores the reminder lead time in days, or disables reminders for null; non-cancellation failures become UI messages. */
     fun billReminders(days: Int?) = work { preferences.setBillReminderDays(days) }
     fun reviewReminders(value: Boolean) = work { preferences.setReviewReminders(value) }
+    fun logExpiryReminders(value: Boolean) = work { preferences.setLogExpiryReminders(value) }
     fun goalReminders(value: Boolean) = work { preferences.setGoalReminders(value) }
     fun captureActions(value: Boolean) = work { preferences.setCaptureActions(value) }
     fun captureAlerts(value: Boolean) = work { preferences.setCaptureAlerts(value) }
@@ -2041,6 +2042,8 @@ data class BillsState(
     val goalStatuses: List<GoalStatus> = emptyList(),
     val suggestions: List<RecurringSuggestion> = emptyList(),
     val priceChanges: List<PriceChange> = emptyList(),
+    /** Log entries behind detected bills, by capture ID; only the review screen loads them. */
+    val captures: Map<Long, RawCapture> = emptyMap(),
 ) {
     val detected = bills.filter { it.status == TransactionStatus.NEEDS_REVIEW }
     val duePayments = duePayments(bills, debtStatuses, cards, statements, today)
@@ -2080,7 +2083,8 @@ enum class BillReviewAction { DELETE, CONFIRM, ACCOUNT }
 class BillsModel(private val bills: BillRepository, private val transactions: TransactionRepository,
                  private val ledger: LedgerRepository, private val preferences: AppPreferences, private val debts: DebtRepository? = null,
                  computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
-                 private val statements: CardStatementRepository? = null, goals: GoalRepository? = null) : ScreenModel() {
+                 private val statements: CardStatementRepository? = null, goals: GoalRepository? = null,
+                 captures: CaptureRepository? = null) : ScreenModel() {
     private val debtStatusFlow = debts?.let { repo ->
         combine(repo.observeDebts(), repo.observePayments(), transactions.observeAll(), localToday()) { d, p, t, today ->
             debtStatuses(d, p, t, today)
@@ -2123,6 +2127,7 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
         .combine(preferences.billReminderDays) { s, days -> s.copy(reminderDays = days) }
         .combine(preferences.billPromptDismissed) { s, dismissed -> s.copy(promptDismissed = dismissed) }
         .combine(localToday()) { s, day -> s.copy(today = day) }
+        .combine(captures.linkedTo(bills.observeBills().map { all -> all.filter { it.status == TransactionStatus.NEEDS_REVIEW }.mapNotNull { it.captureId }.toSet() })) { s, linked -> s.copy(captures = linked) }
         .flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BillsState())
 
     val reviewAccounts = ledger.observeAccounts().map { it.filterNot { account -> account.archived } }.guarded()

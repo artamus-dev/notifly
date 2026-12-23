@@ -114,7 +114,7 @@ fun LogScreen(model: LogModel, appLabels: Map<String, String> = emptyMap(), isDe
         }
         Column(Modifier.padding(horizontal = Space.lg)) {
             SettingsGroup { SettingsRow("Keep raw text on device", checked = s.keepRaw, onCheckedChange = model::retain) }
-            Text("Raw text stays on device and is removed after 7 days. Text that mentions a one-time password, PIN or verification code is never kept. Exports contain metadata only.", style = MaterialTheme.typography.bodySmall)
+            Text("Raw text stays on device and is removed after ${RawCapture.RETENTION_DAYS} days. Text that mentions a one-time password, PIN or verification code is never kept. Exports contain metadata only.", style = MaterialTheme.typography.bodySmall)
         }
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (isDebugBuild) IconTooltip("Export CSV") { IconButton(onClick = {

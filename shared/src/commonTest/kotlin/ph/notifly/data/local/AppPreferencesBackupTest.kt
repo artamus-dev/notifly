@@ -47,6 +47,8 @@ class AppPreferencesBackupTest {
         val at = kotlin.time.Instant.fromEpochMilliseconds(1_700_000_000_000)
         val source = AppPreferences(store())
         source.setBackupReminders(true)
+        source.setLogExpiryReminders(true)
+        source.markRoutineNotificationSent("2026-10-19", logExpiry = true)
         source.markBackupReminderSent(null)
         assertTrue(source.backupReminderSent.first())
         source.setLastBackup(at)
@@ -54,6 +56,7 @@ class AppPreferencesBackupTest {
         source.markBackupReminderSent(null)
         assertFalse(source.backupReminderSent.first(), "A check that began before the backup must not disarm it")
         val backup = source.backup()
+        assertFalse("notification_log_expiry_sent" in backup)
         assertFalse("last_verified_backup" in backup)
 
         val target = AppPreferences(store())
@@ -62,5 +65,6 @@ class AppPreferencesBackupTest {
         target.restore(backup)
         assertEquals(earlier, target.lastBackup.first())
         assertTrue(target.notificationSettings.first().backupReminders)
+        assertTrue(target.notificationSettings.first().logExpiryReminders)
     }
 }

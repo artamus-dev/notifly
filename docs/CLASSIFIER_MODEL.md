@@ -87,7 +87,7 @@ notices also reject extraction. Substrings such as `shopping` do not trigger rej
 Raw-text retention uses a wider check, `mentionsSecret`: when it matches, the body is not stored.
 
 Identifiers survive raw-body redaction. Amountless/order-only notifications remain captures with
-no invented transaction and follow the existing seven-day capture retention. Identifiers on
+no invented transaction and follow the existing 30-day capture retention. Identifiers on
 transactions and pending drafts persist independently of the capture log. Transfer merging unions
 both legs' identifiers; draft confirmation and transaction edits retain them.
 

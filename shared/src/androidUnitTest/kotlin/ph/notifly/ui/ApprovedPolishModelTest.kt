@@ -53,12 +53,12 @@ class ApprovedPolishModelTest {
     @Test fun notificationTimesRespectTheClockAtMidnightNoonAndEvening() {
         for ((minute, expected) in listOf(0 to "12:00 AM", 720 to "12:00 PM", 1085 to "6:05 PM")) {
             val settings = NotificationSettings(reviewReminders = true, minuteOfDay = minute)
-            assertEquals("1 of 8 on · Daily at $expected", notificationSummary(null, settings, true, false))
+            assertEquals("1 of 9 on · Daily at $expected", notificationSummary(null, settings, true, false))
             val canonical = "${(minute / 60).toString().padStart(2, '0')}:${(minute % 60).toString().padStart(2, '0')}"
-            assertEquals("1 of 8 on · Daily at $canonical", notificationSummary(null, settings, true, true))
+            assertEquals("1 of 9 on · Daily at $canonical", notificationSummary(null, settings, true, true))
             assertEquals(minute, settings.minuteOfDay)
         }
-        assertEquals("Blocked in Android settings · 1 of 8 on",
+        assertEquals("Blocked in Android settings · 1 of 9 on",
             notificationSummary(null, NotificationSettings(reviewReminders = true), false, false))
     }
 }

@@ -96,7 +96,7 @@ class NotificationSettingsTest {
                     SettingsGroup {
                         NotificationSettingsRows(state.notifications, false, { permissionRequests++ },
                             model::reviewReminders, model::goalReminders, model::captureAlerts, model::captureActions, model::budgetAlerts, model::weeklySummary, model::backupReminders,
-                            model::notificationTime, model::budgetAlertPercent, model::summaryDay)
+                            model::notificationTime, model::budgetAlertPercent, model::summaryDay, model::logExpiryReminders)
                     }
                 }
             }

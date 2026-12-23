@@ -20,20 +20,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import ph.notifly.domain.model.NotificationSettings
+import ph.notifly.domain.model.RawCapture
 import ph.notifly.ui.theme.Space
 
-/** Settings-list subtitle: blocked state, how many of the eight notification types are on, and the daily time when it applies. */
+/** Settings-list subtitle: blocked state, how many of the nine notification types are on, and the daily time when it applies. */
 internal fun notificationSummary(billReminderDays: Int?, settings: NotificationSettings, allowed: Boolean, is24Hour: Boolean = true): String {
     val on = listOf(billReminderDays != null, settings.reviewReminders, settings.goalReminders, settings.captureActions, settings.captureAlerts,
-        settings.budgetAlerts, settings.weeklySummary, settings.backupReminders).count { it }
+        settings.budgetAlerts, settings.weeklySummary, settings.backupReminders, settings.logExpiryReminders).count { it }
     val time = formatTime("${settings.minuteOfDay / 60}:${settings.minuteOfDay % 60}", is24Hour)
-    // Only routine review, budget and summary notifications use the chosen time; bills and goals keep a fixed hour.
-    val timed = settings.reviewReminders || settings.budgetAlerts || settings.weeklySummary
+    // Only routine review, log expiry, budget and summary notifications use the chosen time; bills and goals keep a fixed hour.
+    val timed = settings.reviewReminders || settings.logExpiryReminders || settings.budgetAlerts || settings.weeklySummary
     return when {
-        !allowed -> "Blocked in Android settings · $on of 8 on"
+        !allowed -> "Blocked in Android settings · $on of 9 on"
         on == 0 -> "All off"
-        timed -> "$on of 8 on · Daily at $time"
-        else -> "$on of 8 on"
+        timed -> "$on of 9 on · Daily at $time"
+        else -> "$on of 9 on"
     }
 }
 
@@ -62,7 +63,7 @@ internal fun NotificationSettingsScreen(
                 BillReminderRow(s.billReminderDays, allowed, requestPermission, model::billReminders)
                 NotificationSettingsRows(s.notifications, allowed, requestPermission,
                     model::reviewReminders, model::goalReminders, model::captureAlerts, model::captureActions, model::budgetAlerts, model::weeklySummary, model::backupReminders,
-                    model::notificationTime, model::budgetAlertPercent, model::summaryDay)
+                    model::notificationTime, model::budgetAlertPercent, model::summaryDay, model::logExpiryReminders)
             }
         }
         item {
@@ -87,7 +88,7 @@ internal fun NotificationSettingsScreen(
 internal fun NotificationSettingsRows(
     settings: NotificationSettings, allowed: Boolean, requestPermission: () -> Unit,
     review: (Boolean) -> Unit, goal: (Boolean) -> Unit, capture: (Boolean) -> Unit, captureActions: (Boolean) -> Unit, budget: (Boolean) -> Unit, summary: (Boolean) -> Unit, backup: (Boolean) -> Unit,
-    time: (Int) -> Unit, threshold: (Int) -> Unit, day: (Int) -> Unit,
+    time: (Int) -> Unit, threshold: (Int) -> Unit, day: (Int) -> Unit, logExpiry: (Boolean) -> Unit,
 ) {
     fun enable(action: (Boolean) -> Unit): (Boolean) -> Unit = { on ->
         if (on && !allowed) requestPermission()
@@ -95,6 +96,8 @@ internal fun NotificationSettingsRows(
     }
     SettingsRow("Review reminders", "A daily reminder when transactions need review or an account",
         checked = settings.reviewReminders, onCheckedChange = enable(review))
+    SettingsRow("Log expiry reminders", "When $LOG_EXPIRY_MIN_ITEMS or more items in review lose their log entries within ${RawCapture.EXPIRY_NOTICE_DAYS} days",
+        checked = settings.logExpiryReminders, onCheckedChange = enable(logExpiry))
     SettingsRow("Goal reminders", "On paydays, a reminder to set aside money for each savings goal",
         checked = settings.goalReminders, onCheckedChange = enable(goal))
     SettingsRow("Capture notifications", "Review new drafts as they arrive. Confirm eligible drafts when amounts are visible.",

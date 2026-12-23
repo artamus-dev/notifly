@@ -62,7 +62,7 @@ class NotiflyApplication : Application(), KoinComponent {
             preferences.notificationSettings.combine(preferences.billReminderDays, ::Pair).collect { (settings, lead) ->
                 val enabled = setOfNotNull(
                     ph.notifly.android.service.NotificationChannelType.DUE.takeIf { lead != null },
-                    ph.notifly.android.service.NotificationChannelType.REVIEW.takeIf { settings.reviewReminders },
+                    ph.notifly.android.service.NotificationChannelType.REVIEW.takeIf { settings.reviewReminders || settings.logExpiryReminders },
                     ph.notifly.android.service.NotificationChannelType.CAPTURED.takeIf { settings.captureActions },
                     ph.notifly.android.service.NotificationChannelType.GOAL.takeIf { settings.goalReminders },
                     ph.notifly.android.service.NotificationChannelType.CAPTURE.takeIf { settings.captureAlerts },

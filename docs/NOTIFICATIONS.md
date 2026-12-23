@@ -23,6 +23,12 @@ The page also links to Android's notification settings, offers "Send test remind
   history and snoozes stay on-device and out of backups.
 - Review reminders count transactions needing review and captures needing an account.
   Tapping opens the review list, or Assign accounts when unassigned captures exist.
+- Log expiry reminders warn when five or more items in review (drafts, transactions and
+  detected bills together) have a notification log entry within seven days of its 30-day
+  removal, or already past it. They repeat at most every three days while that holds, use
+  the review reminders channel, and open the queue holding most of those items. Clearing
+  the log leaves nothing to warn about. The review screens mark such rows whether or not
+  the reminder is on.
 - Goal reminders post on each payday from the pay schedule (weekend rule and payday exceptions applied), at
   the 09:00 check, one notification per savings goal, grouped. A goal set to "once a
   month" asks on the month's first payday. The amount is the goal's current ask: by-date
@@ -57,9 +63,9 @@ unresolved or changed, and accounts used that week that were never compared or l
 compared more than 30 days before the week ended. Each row opens Stats, the filtered
 ledger, Review or the account's comparison. Amounts follow the hide-amounts setting.
 
-Choose a local daily time for reviews, budgets and summaries (default 18:00). They
-share a maximum of one notification per local day: weekly summary first, then budget
-alerts, then review reminders. An eligible budget alert can follow on a later day.
+Choose a local daily time for reviews, log expiry, budgets and summaries (default 18:00). They
+share a maximum of one notification per local day: weekly summary first, then log
+expiry, budget alerts and review reminders. An eligible budget alert can follow on a later day.
 Existing bill/debt reminders retain their lead-time setting and 09:00 check. Capture
 alerts are independent of the daily routine limit. Android alarms are inexact and
 may arrive late, especially under battery restrictions. No exact-alarm permission is used.

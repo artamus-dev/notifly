@@ -22,6 +22,7 @@ import ph.notifly.domain.diagnostics.ErrorSite
 import ph.notifly.domain.model.TransactionStatus
 import ph.notifly.domain.model.GoalStatus
 import ph.notifly.domain.repository.BillRepository
+import ph.notifly.domain.repository.CaptureRepository
 import ph.notifly.domain.repository.CardStatementRepository
 import ph.notifly.domain.repository.DebtRepository
 import ph.notifly.domain.repository.GoalRepository
@@ -29,9 +30,11 @@ import ph.notifly.domain.repository.TransactionRepository
 import ph.notifly.domain.repository.LedgerRepository
 import ph.notifly.domain.repository.AllowListRepository
 import ph.notifly.domain.source.TransactionSource
+import ph.notifly.ui.ExpiringReviews
 import ph.notifly.ui.RoutineNotificationKind
 import ph.notifly.ui.BACKUP_STALE_DAYS
 import ph.notifly.ui.backupStatus
+import ph.notifly.ui.expiringReviews
 import ph.notifly.ui.observePersonalSpending
 import ph.notifly.ui.routineNotification
 import kotlin.time.Clock
@@ -42,6 +45,7 @@ import kotlin.time.Clock
  */
 class BillReminderService : JobService() {
     private val bills: BillRepository by inject()
+    private val captures: CaptureRepository by inject()
     private val debts: DebtRepository by inject()
     private val goals: GoalRepository by inject()
     private val transactions: TransactionRepository by inject()
@@ -85,20 +89,24 @@ class BillReminderService : JobService() {
         val zone = TimeZone.currentSystemDefault()
         val today = now.toLocalDateTime(zone).date
         if (settings.backupReminders && reminderSlotPassed(now, zone)) checkBackupReminder(now)
-        if ((settings.reviewReminders || settings.budgetAlerts || settings.weeklySummary) &&
+        if ((settings.reviewReminders || settings.budgetAlerts || settings.weeklySummary || settings.logExpiryReminders) &&
             reminderSlotPassed(now, zone, settings.minuteOfDay / 60, settings.minuteOfDay % 60) &&
             preferences.routineNotificationSent.first() != today.toString()) {
             val rows = transactions.observePersonalSpending(debts).first()
             val disbursements = debts.observeDebts().first().mapNotNull { it.disbursementTransactionId }.toSet()
+            val drafts = ledger.observeDrafts().first()
+            val expiring = if (settings.logExpiryReminders) expiringReviews(captures.observeLog().first(), transactions.observeAll().first(), drafts, bills.observeBills().first(), now)
+                else ExpiringReviews()
             val notice = routineNotification(settings, today, zone, rows.filter { it.status == TransactionStatus.NEEDS_REVIEW || it.id !in disbursements },
-                ledger.observeDrafts().first(), ledger.observeCategories().first(), ledger.observeBudgetGroups().first(),
+                drafts, ledger.observeCategories().first(), ledger.observeBudgetGroups().first(),
                 ledger.observeFinancialConfiguration().first(), preferences.routineNotificationSent.first(),
                 preferences.weeklySummarySent.first(), preferences.budgetAlertsSent.first(), quiet,
                 RoutineNotificationKind.entries.filter { notificationChannelEnabled(this, channelFor(it)) }.toSet(),
-                preferences.paySchedule.first())
+                preferences.paySchedule.first(), expiring, preferences.logExpirySent.first())
             if (notice != null && postReminder(this, ROUTINE_NOTIFICATION_ID, notice.title, notice.text,
                     "Notifly has an update", notice.route, channelFor(notice.kind))) {
-                preferences.markRoutineNotificationSent(today.toString(), notice.summaryWeek, notice.budgetKeys)
+                preferences.markRoutineNotificationSent(today.toString(), notice.summaryWeek, notice.budgetKeys,
+                    logExpiry = notice.kind == RoutineNotificationKind.LOG_EXPIRY)
             }
         }
         if (preferences.goalReminders.first() && reminderSlotPassed(now, zone) && notificationChannelEnabled(this, NotificationChannelType.GOAL)) {
@@ -186,7 +194,7 @@ class BillReminderService : JobService() {
         private const val BACKUP_NOTIFICATION_ID = -12
 
         private fun channelFor(kind: RoutineNotificationKind) = when (kind) {
-            RoutineNotificationKind.REVIEW -> NotificationChannelType.REVIEW
+            RoutineNotificationKind.REVIEW, RoutineNotificationKind.LOG_EXPIRY -> NotificationChannelType.REVIEW
             RoutineNotificationKind.BUDGET -> NotificationChannelType.BUDGET
             RoutineNotificationKind.SUMMARY -> NotificationChannelType.SUMMARY
         }

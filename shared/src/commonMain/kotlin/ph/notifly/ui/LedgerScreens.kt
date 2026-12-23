@@ -61,14 +61,17 @@ import ph.notifly.ui.theme.tabular
 class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListRepository,
                           private val transactions: TransactionRepository? = null, preferences: AppPreferences? = null,
                           statements: CardStatementRepository? = null, private val debts: DebtRepository? = null,
-                          private val goals: GoalRepository? = null, private val rules: MerchantRuleRepository? = null) : ScreenModel() {
+                          private val goals: GoalRepository? = null, private val rules: MerchantRuleRepository? = null,
+                          captures: CaptureRepository? = null) : ScreenModel() {
     val statementCounts: StateFlow<Map<Long, Int>?> = (statements?.observeStatements() ?: flowOf(emptyList()))
         .map<_, Map<Long, Int>?> { list -> list.groupingBy { it.cardAccountId }.eachCount() }
         .guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), if (statements == null) emptyMap() else null)
     data class State(val accounts: List<Account> = emptyList(), val categories: List<Category> = emptyList(),
         val apps: List<AllowedApp> = emptyList(), val drafts: List<CapturedDraft> = emptyList(), val loaded: Boolean = false,
         val installedPackages: Set<String> = emptySet(), val hideAmounts: Boolean = true,
-        val budgetCadence: BudgetCadence = BudgetCadence.MONTHLY)
+        val budgetCadence: BudgetCadence = BudgetCadence.MONTHLY,
+        /** Log entries behind [drafts], by capture ID; only the review screen loads them. */
+        val captures: Map<Long, RawCapture> = emptyMap())
     val state = combine(ledger.observeAccounts(), ledger.observeCategories(), apps.observeAll(), ledger.observeDrafts()) { a, c, apps, drafts ->
         State(a, c, apps, drafts, true)
     }.combine(apps.observeInstalled()) { state, installed ->
@@ -77,6 +80,8 @@ class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListR
         state.copy(hideAmounts = hidden)
     }.combine(ledger.observeFinancialConfiguration()) { state, config ->
         state.copy(budgetCadence = config.period.cadence)
+    }.combine(captures.linkedTo(ledger.observeDrafts().map { all -> all.mapNotNull { it.captureId }.toSet() })) { state, linked ->
+        state.copy(captures = linked)
     }.guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), State())
     /** Accounts that any transaction touches; their currency is locked. The DAO enforces the same rule on save. */
     val accountsWithTransactions: StateFlow<Set<Long>> = (transactions?.observeAll() ?: flowOf(emptyList()))

@@ -376,8 +376,8 @@ fun NotiflyApp(
                 AppDestination("Pay schedule", snackbar, onBack = onBack, sticky = true, maxWidth = FormWidth) { PayScheduleScreen(m) }
             },
             "account-review" to { onBack ->
-                val m = viewModel(key = "settings-pane-account-review-$demo") { LedgerSettingsModel(ledger, apps, transactions, preferences) }; Events(m, handle)
-                AppDestination(stringResource(Res.string.review_assign_accounts), snackbar, onBack = onBack, maxWidth = FormWidth) { AccountReviewScreen(m) }
+                val m = viewModel(key = "settings-pane-account-review-$demo") { LedgerSettingsModel(ledger, apps, transactions, preferences, captures = captures) }; Events(m, handle)
+                AppDestination(stringResource(Res.string.review_assign_accounts), snackbar, onBack = onBack, maxWidth = FormWidth) { AccountReviewScreen(m, appLabels) }
             },
             "allow-list" to { onBack ->
                 val m = viewModel(key = "settings-pane-allow-list-$demo") { AllowListModel(apps, catalog, ledger = ledger, categoryPreferences = if (demo) null else preferences) }; Events(m, handle)
@@ -600,7 +600,7 @@ fun NotiflyApp(
                     val m = viewModel { EditorModel(transactions, 0L, captures, ledger = ledger, apps = apps, debts = debts, planner = planner, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules, payingCardId = id, payingCardAmountMinor = amount.takeIf { it > 0 }) }; Events(m, handle)
                     EditorDestination("Pay card", snackbar, m, appLabels) { if (!nav.popBackStack()) navigation.navigate("bills") } }
                 composable("bill-review") {
-                    val m = viewModel { BillsModel(bills, transactions, ledger, preferences, debts, statements = cardStatements, goals = goals) }; Events(m, handle)
+                    val m = viewModel { BillsModel(bills, transactions, ledger, preferences, debts, statements = cardStatements, goals = goals, captures = captures) }; Events(m, handle)
                     AppDestination(stringResource(Res.string.bills_review_title), snackbar, maxWidth = FormWidth,
                         onBack = { if (!nav.popBackStack()) navigation.navigate("home") }) { BillReviewScreen(m, appLabels) } }
                 composable("bills") { val m = viewModel { BillsModel(bills, transactions, ledger, preferences, debts, statements = cardStatements, goals = goals) }; Events(m, handle)
