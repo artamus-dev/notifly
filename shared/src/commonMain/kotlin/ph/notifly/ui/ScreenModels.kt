@@ -533,9 +533,12 @@ class PayScheduleModel(private val preferences: AppPreferences, private val ledg
     var draft by mutableStateOf(PayScheduleDraft())
         private set
     private var seeded = false
+    private var baseline by mutableStateOf(PayScheduleDraft())
+    val dirty: Boolean get() = draft != baseline
+    fun discardDraft() { draft = baseline }
 
     init {
-        work { preferences.paySchedule.first()?.let { if (!seeded) { seeded = true; draft = it.toDraft() } } }
+        work { preferences.paySchedule.first()?.let { baseline = it.toDraft(); if (!seeded) { seeded = true; draft = baseline } } }
     }
 
     fun update(change: PayScheduleDraft.() -> PayScheduleDraft) { seeded = true; draft = draft.change() }
@@ -565,15 +568,18 @@ class PayScheduleModel(private val preferences: AppPreferences, private val ledg
         return true
     }
     fun save() = work {
-        val schedule = requireNotNull(draft.toSchedule()) { "Choose a payday first." }
+        val shown = draft
+        val schedule = requireNotNull(shown.toSchedule()) { "Choose a payday first." }
         val followed = followSchedule(schedule, fallBackToMonthly = false)
         preferences.setPaySchedule(schedule)
+        baseline = shown
         mutableEvents.emit(UiEvent.Message(if (followed) "Pay schedule saved. Budgets follow it; limits stay as set." else "Pay schedule saved"))
     }
     fun remove() = work {
         val followed = followSchedule(null, fallBackToMonthly = true)
         preferences.setPaySchedule(null)
-        draft = PayScheduleDraft()
+        baseline = PayScheduleDraft()
+        draft = baseline
         mutableEvents.emit(UiEvent.Message(if (followed) "Pay schedule removed. Budgets now run monthly from the 1st." else "Pay schedule removed"))
     }
 }
@@ -892,8 +898,9 @@ class TransactionsModel(private val repository: TransactionRepository, private v
     val missionRows = repository.observePersonalSpending(debts, storedRows).flowOn(computeDispatcher).guarded()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val bulkMissions: StateFlow<List<TodoProgress>> = (planner?.let { repo ->
-        combine(repo.observeTodos(), missionRows, ledger.observeCategories(), localToday { zone }.distinctUntilChanged(), repository.observeMissionExclusions()) { todos, rows, categories, today, exclusions ->
-            todos.filterNot { it.endedBy(today) }.map { todoProgress(it, rows, categories, today, zone, exclusions) }
+        val links = combine(repository.observeMissionExclusions(), repository.observePurchaseAnchors(), ::Pair)
+        combine(repo.observeTodos(), missionRows, ledger.observeCategories(), localToday { zone }.distinctUntilChanged(), links) { todos, rows, categories, today, (exclusions, purchases) ->
+            todos.filterNot { it.endedBy(today) }.map { todoProgress(it, rows, categories, today, zone, purchases, exclusions) }
                 .sortedWith(compareBy<TodoProgress> { it.todo.period }.thenBy { it.todo.title.lowercase() })
         }
     } ?: flowOf(emptyList())).flowOn(computeDispatcher).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -1129,10 +1136,8 @@ class TransactionsModel(private val repository: TransactionRepository, private v
                 val current = rows.distinctBy { it.id }.map { requireNotNull(repository.byId(it.id)) { "A selected transaction no longer exists. Select again." } }
                 val adjusted = repository.observePersonalSpending(debts).first()
                 val progress = todoProgress(todo, adjusted, ledger.observeCategories().first(), today, zone,
-                    repository.observeMissionExclusions().first())
-                // A split purchase can't be tagged line by line, so its lines stay unchanged.
-                val eligible = current.filter { row -> repository.splitGroup(row.id).size == 1 &&
-                    adjusted.find { it.id == row.id }?.let { progress.canAttach(it, zone) } == true }
+                    repository.observePurchaseAnchors().first(), repository.observeMissionExclusions().first())
+                val eligible = progress.attachable(current, adjusted, zone)
                 require(eligible.isNotEmpty()) { "None of the selected transactions can be added to this mission." }
                 eligible.forEach { repository.upsert(it.copy(todoId = todo.id)) }
                 Triple(todo, eligible, current.size - eligible.size)
@@ -1532,6 +1537,9 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     if (linkedCaptureId != null && duplicateId == null) {
                         val capture = captures?.observeLog()?.first()?.find { it.id == linkedCaptureId }
                         mutableState.value = state.value.copy(sourceReason = capture?.reason, sourceText = capture?.body, identifiers = state.value.identifiers ?: capture?.identifiers, sourceApp = state.value.sourceApp ?: apps.observeAll().first().find { it.packageName == capture?.sourceApp || it.label == capture?.sourceApp }?.packageName, captureId = capture?.id ?: state.value.captureId)
+                        // explainGuess would call a defaulted draft account a name match.
+                        if (capture?.reason?.hasDefaultAccountNote() == true && state.value.accountGuess != null)
+                            mutableState.value = state.value.copy(accountGuess = AccountGuess.DEFAULT)
                     }
                     if (duplicateId != null && t != null) {
                         val now = Clock.System.now()
@@ -1728,17 +1736,6 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         work {
             try {
                 require(s.debtId == null) { "Linked debt transactions cannot be split." }
-                val zone = TimeZone.currentSystemDefault()
-                val proposed = if (lines.size > 1) lines.map { line ->
-                    (s.splitRows.find { it.id == line.rowId } ?: original).copy(amountMinor = line.amountMinor, category = line.category, categoryId = line.categoryId)
-                } else emptyList()
-                require((s.splitRows + proposed).none { row ->
-                    val day = row.occurredAt.toLocalDateTime(zone).date
-                    s.todos.filter { it.kind == TodoKind.SPEND_COUNT }.any {
-                        val progress = todoProgress(it, listOf(row), s.categories, day, zone)
-                        progress.counted.isNotEmpty() || progress.pending.isNotEmpty()
-                    }
-                }) { "This purchase contributes to a count-based mission and cannot be split." }
                 val ids = repository.allocate(s.splitRows, lines)
                 val fresh = repository.byId(original.id)
                 if (fresh == null) {
@@ -2278,8 +2275,13 @@ data class BillEditorState(
     val categoryParents: Map<String, String> = emptyMap(),
     /** The linked capture's body; null when it was not retained or the bill has no capture. Never saved with drafts. */
     val sourceText: String? = null,
+    private val baseline: List<Any?>? = null,
 ) {
     val reviewing get() = original?.status == TransactionStatus.NEEDS_REVIEW
+    val dirty get() = baseline != null && baseline != fields()
+    private fun fields() = listOf(name, amount, due, repeat, category, accountId, statementDay, daysAfter, windowDays)
+    /** Takes the current fields as the unedited ones. */
+    fun asLoaded() = copy(baseline = fields())
 
     /**
      * The schedule fields as a bill whose start is its first due date on or after [due]; name and amount are
@@ -2379,7 +2381,7 @@ class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepositor
                         daysAfter = bill?.takeIf { it.repeat == BillRepeat.STATEMENT }?.daysAfterStatement?.toString().orEmpty(),
                         windowDays = bill?.windowDays?.takeIf { it > 0 }?.toString().orEmpty(),
                         lastRecorded = bill?.let { b -> bills.observePayments().first().filter { it.billId == b.id }.maxOfOrNull { it.dueOn } },
-                        ready = true)
+                        ready = true).asLoaded()
                     savedState?.get<SavedState>(savedKey)?.let { draft ->
                         val loaded = state.value
                         mutableState.value = loaded.withSavedDraft(draft)

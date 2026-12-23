@@ -128,6 +128,23 @@ fun resolveAccount(accounts: List<Account>, sourceApp: String, body: String, pri
 fun resolveStatementCard(accounts: List<Account>, sourceApp: String, body: String): Account? =
     resolveAccount(accounts.filter { it.type == AccountType.CARD }.map { it.copy(primaryApps = emptySet()) }, sourceApp, body)
 
+/** The primary, when [resolveAccount] picks it only because an alert names none of several linked accounts. */
+fun primaryFallbackAccount(accounts: List<Account>, sourceApp: String, body: String): Account? =
+    resolveAccount(accounts, sourceApp, body)?.takeIf {
+        resolveAccount(accounts.map { it.copy(primaryApps = emptySet()) }, sourceApp, body) == null
+    }
+
+private const val DEFAULT_ACCOUNT_NOTE = "No account in the alert, so "
+private const val DEFAULT_ACCOUNT_NOTE_END = " Check the account. "
+
+/** Prefixed to a capture reason when the account is a default rather than something the alert said. */
+fun defaultAccountNote(name: String, fromHistory: Boolean): String =
+    "$DEFAULT_ACCOUNT_NOTE$name was used${if (fromHistory) ", as for this merchant before" else ""}.$DEFAULT_ACCOUNT_NOTE_END"
+
+fun String.hasDefaultAccountNote(): Boolean = startsWith(DEFAULT_ACCOUNT_NOTE)
+
+fun String.withoutDefaultAccountNote(): String = if (hasDefaultAccountNote()) substringAfterLast(DEFAULT_ACCOUNT_NOTE_END) else this
+
 /** The account that catches [pkg] alerts naming no account: the only linked one, else (if [primary]) the one marked primary. */
 fun List<Account>.defaultFor(pkg: String, primary: Boolean = true): Account? {
     val linked = filter { !it.archived && pkg in it.linkedApps }
@@ -182,7 +199,7 @@ fun resolveTransactionAccounts(accounts: List<Account>, sourceApp: String, body:
     return if (inbound) other to own else own to other
 }
 
-enum class AccountGuess { LAST_FOUR, NAME, ONLY_LINKED, HISTORY }
+enum class AccountGuess { LAST_FOUR, NAME, ONLY_LINKED, HISTORY, DEFAULT }
 
 /** Why capture assigned [account]; mirrors the order [matchAccount] tries. */
 fun explainGuess(account: Account, accounts: List<Account>, sourceApp: String, accountHint: String?): AccountGuess = when {

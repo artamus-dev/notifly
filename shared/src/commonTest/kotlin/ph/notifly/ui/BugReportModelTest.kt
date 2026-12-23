@@ -78,4 +78,13 @@ class BugReportModelTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test fun onlyUnsentTextCountsAsUnsaved() {
+        val model = BugReportModel(ErrorReporter.None, SavedStateHandle())
+        assertFalse(model.dirty)
+        model.edit("[TEST] crash")
+        assertTrue(model.dirty)
+        model.edit("")
+        assertFalse(model.dirty)
+    }
 }

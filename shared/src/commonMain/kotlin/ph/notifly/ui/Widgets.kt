@@ -95,14 +95,6 @@ fun budgetLeft(rows: List<Transaction>, drafts: List<CapturedDraft>, schedule: P
     return BudgetLeft(period, limitMinor, spent, pending, today)
 }
 
-/** "Overdue · 2 days", "Due today", "Due tomorrow" or "In 3 days". Words, so overdue never rests on color. */
-fun dueLabel(dueOn: LocalDate, today: LocalDate): String = when (val days = (dueOn.toEpochDays() - today.toEpochDays()).toInt()) {
-    0 -> "Due today"
-    1 -> "Due tomorrow"
-    -1 -> "Overdue · 1 day"
-    else -> if (days < 0) "Overdue · ${-days} days" else "In $days days"
-}
-
 /** "Biweekly · Oct 5 – Oct 18": the period's first and last day. */
 fun periodLabel(cadence: BudgetCadence, period: PayPeriod): String {
     val name = when (cadence) {

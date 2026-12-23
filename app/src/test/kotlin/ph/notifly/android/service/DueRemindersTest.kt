@@ -1,6 +1,11 @@
 package ph.notifly.android.service
 
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
 import kotlinx.datetime.LocalDate
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import kotlinx.datetime.TimeZone
 import ph.notifly.domain.model.Account
 import ph.notifly.domain.model.AccountType
@@ -13,7 +18,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Instant
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
 class DueRemindersTest {
+    private val context = ApplicationProvider.getApplicationContext<Application>()
     private val manila = TimeZone.of("Asia/Manila")
     private val today = LocalDate(2026, 12, 20)
 
@@ -82,12 +90,12 @@ class DueRemindersTest {
         val statement = CardStatement(cardAccountId = 7, closingOn = LocalDate(2026, 12, 5), closingBalanceMinor = 1_000_050,
             minimumDueMinor = 0, dueOn = due)
         val partlyPaid = cardDue(StatementStatus(statement, paidMinor = 400_000, paymentsThrough = due, current = true))
-        assertEquals("₱6,000.50 still due · Tap to pay it", cardReminderText(partlyPaid, quiet = false))
-        assertEquals("Tap to pay it", cardReminderText(partlyPaid, quiet = true))
+        assertEquals("₱6,000.50 still due · Tap to pay it", cardReminderText(context, partlyPaid, quiet = false))
+        assertEquals("Tap to pay it", cardReminderText(context, partlyPaid, quiet = true))
     }
 
     @Test fun cardWithoutACurrentStatementGetsNoAmount() {
-        assertEquals("Tap to pay it", cardReminderText(cardDue(), quiet = false))
+        assertEquals("Tap to pay it", cardReminderText(context, cardDue(), quiet = false))
     }
 
     private fun LocalDate.plusDays(days: Int) = LocalDate.fromEpochDays(toEpochDays() + days)

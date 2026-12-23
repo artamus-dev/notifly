@@ -39,6 +39,9 @@ internal class BugReportModel(private val reporter: ErrorReporter, private val s
     var submitted by mutableStateOf(saved.get<Boolean>("submitted") ?: false)
         private set
 
+    /** A report being sent is no longer the person's to lose. */
+    val dirty: Boolean get() = description.isNotBlank() && !submitting && !submitted
+
     fun finish() {
         if (submitted) {
             submitted = false

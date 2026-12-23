@@ -39,6 +39,7 @@ import ph.notifly.ui.NotiflyApp
 import ph.notifly.ui.LaunchAnimationState
 import ph.notifly.ui.toDebtReviewDraft
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.res.stringResource
 import androidx.savedstate.read
 import androidx.savedstate.write
 
@@ -126,9 +127,9 @@ class MainActivity : FragmentActivity() {
      */
     private fun authenticate(onSuccess: () -> Unit) {
         val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Unlock Notifly")
+            .setTitle(getString(R.string.unlock_title))
             .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-            .setNegativeButtonText("Use PIN")
+            .setNegativeButtonText(getString(R.string.unlock_use_pin))
             .build()
         BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = onSuccess()
@@ -163,7 +164,7 @@ class MainActivity : FragmentActivity() {
     private fun openSystemSettings(action: String) {
         try { startActivity(Intent(action)) }
         catch (_: ActivityNotFoundException) {
-            messages.trySend("This device has no such settings screen.")
+            messages.trySend(getString(R.string.no_settings_screen))
         }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -225,7 +226,7 @@ class MainActivity : FragmentActivity() {
                 safeLaunchRoute(intent.getStringExtra(EXTRA_ROUTE))?.let(launchModel::openRoute)
             importSharedImage(intent)
             if (intent.getBooleanExtra(ph.notifly.data.local.AppBackup.EXTRA_RESTORE_FAILED, false))
-                messages.trySend("Couldn't restore the backup. Your data was not changed.")
+                messages.trySend(getString(R.string.restore_failed))
         }
         refreshNotificationsAllowed()
         // Started only, so a result arriving mid-rotation waits in the channel for the new activity.
@@ -243,7 +244,7 @@ class MainActivity : FragmentActivity() {
             androidx.compose.runtime.LaunchedEffect(contentUnlocked, demoActive, captureAction) {
                 if (demoActive && captureAction != null) {
                     launchModel.captureAction.value = null
-                    messages.trySend("Switch off demo mode to review this capture.")
+                    messages.trySend(getString(R.string.demo_review_capture))
                     return@LaunchedEffect
                 }
                 if (contentUnlocked && !demoActive && captureAction != null) {
@@ -254,7 +255,7 @@ class MainActivity : FragmentActivity() {
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (_: Exception) {
-                        "transactions?filter=review" to "Open Review to check this transaction."
+                        "transactions?filter=review" to getString(R.string.capture_check_failed)
                     }
                     if (route != null) launchModel.openRoute(route)
                     if (message != null) messages.trySend(message)
@@ -290,12 +291,12 @@ class MainActivity : FragmentActivity() {
             if (pending != null && contentUnlocked && !demoActive) {
                 androidx.compose.material3.AlertDialog(
                     onDismissRequest = launchModel::clearPendingShare,
-                    title = { androidx.compose.material3.Text("Import this image?") },
-                    text = { ph.notifly.ui.ProtectSensitiveWindow(); androidx.compose.material3.Text("Read the shared image on this device and create a draft for review?") },
+                    title = { androidx.compose.material3.Text(stringResource(R.string.share_title)) },
+                    text = { ph.notifly.ui.ProtectSensitiveWindow(); androidx.compose.material3.Text(stringResource(R.string.share_body)) },
                     confirmButton = { androidx.compose.material3.TextButton(onClick = {
                         launchModel.approveShare(contentUnlocked)?.let(::processSharedImage)
-                    }) { androidx.compose.material3.Text("Import") } },
-                    dismissButton = { androidx.compose.material3.TextButton(onClick = launchModel::clearPendingShare) { androidx.compose.material3.Text("Cancel") } },
+                    }) { androidx.compose.material3.Text(stringResource(R.string.share_import)) } },
+                    dismissButton = { androidx.compose.material3.TextButton(onClick = launchModel::clearPendingShare) { androidx.compose.material3.Text(stringResource(R.string.share_cancel)) } },
                 )
             }
                 },
@@ -323,8 +324,8 @@ class MainActivity : FragmentActivity() {
         if (intent.action != Intent.ACTION_SEND) return
         val uri = androidx.core.content.IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, android.net.Uri::class.java) ?: return
         intent.removeExtra(Intent.EXTRA_STREAM)
-        if (demoActive) { messages.trySend("Switch off demo mode to import shared images"); return }
-        if (uri.scheme != "content") { messages.trySend("Only shared content images can be imported."); return }
+        if (demoActive) { messages.trySend(getString(R.string.share_demo)); return }
+        if (uri.scheme != "content") { messages.trySend(getString(R.string.share_content_only)); return }
         if (launchModel.pendingShare.value != null || launchModel.importing.value) return
         val sender = referrer?.takeIf { it.scheme == "android-app" }?.host
         launchModel.offerShare(PendingImageShare(uri, sender))
@@ -332,29 +333,31 @@ class MainActivity : FragmentActivity() {
     private fun processSharedImage(pending: PendingImageShare) {
         val images = sharedImages
         val results = launchModel.shareResults
-        messages.trySend("Reading image…")
+        // Not the activity, which the import outlives across rotation.
+        val strings = applicationContext
+        messages.trySend(getString(R.string.share_reading))
         launchModel.viewModelScope.launch {
             val result = try {
                 when (val result = images.import(pending.uri.toString(), pending.sender)) {
                     is ph.notifly.domain.source.SharedImageResult.Loan -> {
                         val token = launchModel.stageLoanDraft(result.draft.toDebtReviewDraft(result.paidPaymentDrafts, result.imageHandle.orEmpty()))
                         val message = when (result.paidPaymentDrafts) {
-                            0 -> "Loan details read. Review them before saving a debt."
-                            1 -> "Loan details read. One payment draft needs review."
-                            else -> "Loan details read. ${result.paidPaymentDrafts} payment drafts need review."
+                            0 -> strings.getString(R.string.share_loan)
+                            1 -> strings.getString(R.string.share_loan_one_draft)
+                            else -> strings.getString(R.string.share_loan_drafts, result.paidPaymentDrafts)
                         }
                         "debt-review/$token" to message
                     }
-                    is ph.notifly.domain.source.SharedImageResult.Drafted -> if (result.needsAccount) "account-review" to "Draft added from image. Choose its account before it counts."
-                        else "transactions?filter=review" to "Draft added from image. Review it before it counts."
-                    is ph.notifly.domain.source.SharedImageResult.Unrecognized -> "log" to "Couldn't find a transaction in that image."
+                    is ph.notifly.domain.source.SharedImageResult.Drafted -> if (result.needsAccount) "account-review" to strings.getString(R.string.share_draft_account)
+                        else "transactions?filter=review" to strings.getString(R.string.share_draft_review)
+                    is ph.notifly.domain.source.SharedImageResult.Unrecognized -> "log" to strings.getString(R.string.share_nothing_found)
                     is ph.notifly.domain.source.SharedImageResult.Rejected -> null to if (pending.restored && result.message == "Couldn't open that image.")
-                        "Image access expired. Share the image to Notifly again to retry." else result.message
+                        strings.getString(R.string.share_expired) else result.message
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { launchModel.importing.value = false; throw e }
-            catch (_: SecurityException) { null to "Image access expired. Share the image to Notifly again to retry." }
-            catch (_: java.io.FileNotFoundException) { null to "Image access expired. Share the image to Notifly again to retry." }
-            catch (_: Exception) { null to "Couldn't import that image." }
+            catch (_: SecurityException) { null to strings.getString(R.string.share_expired) }
+            catch (_: java.io.FileNotFoundException) { null to strings.getString(R.string.share_expired) }
+            catch (_: Exception) { null to strings.getString(R.string.share_failed) }
             try { results.send(result) } finally { launchModel.importing.value = false }
         }
     }
@@ -389,7 +392,7 @@ class MainActivity : FragmentActivity() {
         lifecycleScope.launch {
             try { installedApps.refresh() }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) { messages.trySend("Couldn't refresh installed apps. Reopen Settings to retry.") }
+            catch (_: Exception) { messages.trySend(getString(R.string.apps_refresh_failed)) }
         }
         lifecycleScope.launch {
             try { appCatalog.refresh() }

@@ -20,6 +20,8 @@ interface TransactionRepository {
     fun observePurchaseRefunds(): Flow<List<PurchaseRefund>> = flowOf(emptyList())
     fun observePurchaseShares(): Flow<List<PurchaseShare>> = flowOf(emptyList())
     fun observeMissionExclusions(): Flow<List<MissionTransactionExclusion>> = flowOf(emptyList())
+    /** Every split line's transaction ID mapped to its purchase's anchor ID; ordinary rows are absent. */
+    fun observePurchaseAnchors(): Flow<Map<Long, Long>> = flowOf(emptyMap())
     suspend fun linkPurchaseRefund(purchaseId: Long, refundTransactionId: Long, personalMinor: Long, friendMinor: Long) { throw IllegalArgumentException("Refunds are unavailable.") }
     suspend fun unlinkPurchaseRefund(refundTransactionId: Long) { throw IllegalArgumentException("Refunds are unavailable.") }
     suspend fun sharePurchase(purchaseId: Long, debt: Debt): Long = throw IllegalArgumentException("Sharing is unavailable.")

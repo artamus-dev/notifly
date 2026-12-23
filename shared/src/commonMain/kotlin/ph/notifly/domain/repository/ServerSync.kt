@@ -1,5 +1,6 @@
 package ph.notifly.domain.repository
 
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
 data class ServerIdentity(val serverId: String, val name: String, val fingerprint: String) {
@@ -34,8 +35,13 @@ data class ServerSyncState(
 
 data class RejectedSyncTransaction(val transactionId: Long, val title: String?, val reason: String)
 
+/** A server advertised on the local network. Unverified: it only fills the URL field. */
+data class NearbyServer(val name: String, val url: String)
+
 interface ServerSync {
     val state: StateFlow<ServerSyncState>
+    /** Scans the local network only while collected; once paired, lists only the paired server. */
+    val nearbyServers: Flow<List<NearbyServer>>
     /** Reads the server identity over TLS without sending secrets; null on failure with the reason in state.message. */
     suspend fun probe(serverUrl: String): ServerIdentity?
     suspend fun pair(serverUrl: String, pairingCode: String, deviceName: String, server: ServerIdentity)

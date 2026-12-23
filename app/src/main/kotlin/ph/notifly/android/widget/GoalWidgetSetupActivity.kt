@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.koin.android.ext.android.inject
+import ph.notifly.android.R
 import ph.notifly.android.protectFinancialDataFollowingLock
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.data.local.Appearance
@@ -76,12 +77,12 @@ class GoalWidgetSetupActivity : ComponentActivity() {
                             val entries = goals.observeEntries().first()
                             val choices = GoalsState(statuses = goals.observeGoals().first().map { GoalStatus(it, entries, schedule, today) }).active
                             if (choices.isEmpty()) {
-                                Toast.makeText(this@GoalWidgetSetupActivity, "Add a goal in Notifly first", Toast.LENGTH_LONG).show()
+                                Toast.makeText(this@GoalWidgetSetupActivity, R.string.widget_setup_goal_first, Toast.LENGTH_LONG).show()
                                 finish()
                             } else value = Setup(glanceId, initial, quiet, choices)
                         } catch (e: CancellationException) { throw e }
                         catch (_: Exception) {
-                            Toast.makeText(this@GoalWidgetSetupActivity, "Couldn't load widget settings. Try again.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this@GoalWidgetSetupActivity, R.string.widget_setup_failed, Toast.LENGTH_LONG).show()
                             finish()
                         }
                     }
