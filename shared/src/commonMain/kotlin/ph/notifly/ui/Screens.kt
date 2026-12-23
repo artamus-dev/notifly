@@ -374,7 +374,7 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             reconcile = if (account.account.currency == "PHP") ({ model.navigate("reconcile/$id"); Unit }) else null)
     }
     Scaffold(
-        floatingActionButton = { AddTransactionFab(expanded = !gridState.canScrollBackward) { model.navigate("edit/0") } },
+        floatingActionButton = { AddTransactionFab(expanded = LocalBottomNavigationClearance.current == 0.dp && !gridState.canScrollBackward) { model.navigate("edit/0") } },
         topBar = {
             Column {
                 TopAppBar(title = { Wordmark(if (demo) "DEMO" else null) }, actions = { UndoAction(); SettingsAction() })
