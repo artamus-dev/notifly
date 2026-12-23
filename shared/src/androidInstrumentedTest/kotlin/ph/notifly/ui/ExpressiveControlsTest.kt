@@ -1,5 +1,6 @@
 package ph.notifly.ui
 
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.unit.dp
@@ -68,13 +69,13 @@ class ExpressiveControlsTest {
         val model = DemoTransactions().let { HomeModel(it, DemoAllowList(), AppPreferences(store), DemoLedger(it)) }
         compose.setContent { NotiflyTheme { HomeScreen(model) } }
         compose.waitUntil { model.state.value.rows.isNotEmpty() }
-        compose.onNodeWithContentDescription("Add").assertExists()
+        compose.onNodeWithContentDescription("Add transaction").assertExists()
         // Two panes on expanded windows; the first scrollable is the balance and accounts.
         compose.onAllNodes(hasScrollAction()).onFirst().performScrollToIndex(3)
-        compose.onNodeWithContentDescription("Add").assertExists()
+        compose.onNodeWithContentDescription("Add transaction").assertExists()
     }
 
-    @Test fun homeMenuReusesAllSixDestinationsAndClosesAfterSelection() {
+    @Test fun homeAddButtonOpensTheNewEntryDirectly() {
         val store = object : DataStore<Preferences> {
             override val data = flowOf(emptyPreferences())
             override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences) = transform(emptyPreferences())
@@ -99,14 +100,30 @@ class ExpressiveControlsTest {
             assertEquals(if (descriptions.single() == "$label, 0 to review") "All clear" else "Needs review",
                 semantics[SemanticsProperties.StateDescription])
         }
-        listOf("Transaction" to "edit/0", "Bill" to "bill/0", "Debt" to "debt-edit/0",
-            "Account" to "account/0", "Category" to "categories", "Budget" to "budgets").forEach { (label, route) ->
-            compose.onNodeWithContentDescription("Add").performClick()
+        compose.onNodeWithContentDescription("Add transaction").performClick()
+        compose.waitUntil { routes.lastOrNull() == "edit/0" }
+        compose.onNodeWithText("Bill").assertDoesNotExist()
+    }
+
+    @Test fun newEntryOffersTheOtherRecordsFromItsTopBar() {
+        val model = DemoTransactions().let { EditorModel(it, 0, ledger = DemoLedger(it), apps = DemoAllowList()) }
+        val chosen = mutableListOf<String>()
+        compose.setContent { NotiflyTheme { EditorDestination("Add transaction", SnackbarHostState(), model, emptyMap(), addOther = { chosen.add(it) }) {} } }
+        compose.waitUntil { model.state.value.ready }
+        listOf("Bill" to "bill/0", "Debt" to "debt-edit/0", "Savings goal" to "goal-edit/0",
+            "Mission" to "todo-edit/0", "Note" to "note-edit/0").forEach { (label, route) ->
+            compose.onNodeWithContentDescription("Add something else").performClick()
             compose.onNodeWithText(label).assertIsDisplayed().performClick()
-            compose.waitUntil { routes.lastOrNull() == route }
-            compose.onNodeWithContentDescription("Add").assertExists()
-            compose.onNodeWithContentDescription("Close add menu").assertDoesNotExist()
+            compose.waitUntil { chosen.lastOrNull() == route }
         }
+        // Unsaved input asks before the form is replaced.
+        compose.runOnIdle { model.edit(title = "[TEST] unsaved") }
+        compose.onNodeWithContentDescription("Add something else").performClick()
+        compose.onNodeWithText("Note").performClick()
+        compose.onNodeWithText("Discard changes?").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(5, chosen.size) }
+        compose.onNodeWithText("Discard").performClick()
+        compose.runOnIdle { assertEquals("note-edit/0", chosen.last()); assertEquals(6, chosen.size) }
     }
 
     @Test fun roundedSettingsGroupRejectsCornerTaps() {

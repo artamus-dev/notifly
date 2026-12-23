@@ -54,14 +54,14 @@ class LaunchRouteLockTest {
         awaitLock()
         compose.runOnIdle { Assert.assertEquals(0, handled) }
         unlock()
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Save favorite").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("More details").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Add transaction").assertExists()
 
         compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         awaitLock()
         unlock()
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Save favorite").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("More details").fetchSemanticsNodes().isNotEmpty() }
         compose.runOnIdle { Assert.assertEquals(1, handled) }
     }
 

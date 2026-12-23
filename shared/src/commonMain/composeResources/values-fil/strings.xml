@@ -474,4 +474,16 @@
     <string name="discard_transaction">Mawawala ang mga binago mo sa transaction na ito.</string>
     <string name="discard_editor">Mawawala ang mga hindi mo pa na-save na pagbabago.</string>
     <string name="discard_covered">Baka may hindi pa na-save na pagbabago sa screen na binuksan mo kanina. Mawawala ang mga iyon kapag umalis ka.</string>
+    <string name="editor_what_for">Para saan?</string>
+    <string name="editor_what_for_optional">Para saan? (opsyonal)</string>
+    <string name="editor_more_details">Iba pang detalye</string>
+    <string name="editor_today_at">Ngayon, %1$s</string>
+    <string name="editor_filled_from_history">Pinunan mula sa history mo sa %1$s. I-tap para baguhin.</string>
+    <string name="transaction_saved">Na-save ang transaction</string>
+    <string name="add_something_else">Iba pang idadagdag</string>
+    <string name="add_bill">Bill</string>
+    <string name="add_debt">Utang</string>
+    <string name="add_goal">Savings goal</string>
+    <string name="add_mission">Mission</string>
+    <string name="add_note">Note</string>
 </resources>

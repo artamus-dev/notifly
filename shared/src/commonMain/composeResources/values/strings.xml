@@ -474,4 +474,16 @@
     <string name="discard_transaction">Your edits to this transaction will be lost.</string>
     <string name="discard_editor">Your unsaved edits will be lost.</string>
     <string name="discard_covered">A screen you opened earlier may have unsaved edits. Leaving will discard them.</string>
+    <string name="editor_what_for">What for?</string>
+    <string name="editor_what_for_optional">What for? (optional)</string>
+    <string name="editor_more_details">More details</string>
+    <string name="editor_today_at">Today, %1$s</string>
+    <string name="editor_filled_from_history">Filled from your %1$s history. Tap to change.</string>
+    <string name="transaction_saved">Transaction saved</string>
+    <string name="add_something_else">Add something else</string>
+    <string name="add_bill">Bill</string>
+    <string name="add_debt">Debt</string>
+    <string name="add_goal">Savings goal</string>
+    <string name="add_mission">Mission</string>
+    <string name="add_note">Note</string>
 </resources>

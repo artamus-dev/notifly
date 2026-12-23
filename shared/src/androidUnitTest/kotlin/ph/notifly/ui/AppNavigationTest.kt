@@ -638,4 +638,76 @@ class AppNavigationTest {
         assertEquals("home", direct.route)
     }
 
+    @Test fun aNewEntryReturnsToWhereAddWasOpened() {
+        for (from in listOf("home", "transactions", "goals", "goal/4")) {
+            val nav = navigation()
+            nav.tab("home")
+            if (from != "home") nav.navigate(from)
+            val origin = nav.controller.currentBackStackEntry
+            nav.open("edit/0")
+            nav.open("transaction-added")
+            assertSame(origin, nav.controller.currentBackStackEntry, from)
+        }
+    }
+
+    @Test fun aNewEntryReturnsToTheFormItCoveredOrThePaneList() {
+        val covered = navigation()
+        covered.navigate("account/4")
+        val form = covered.controller.currentBackStackEntry
+        covered.launch("edit/0")
+        covered.open("transaction-added")
+        assertSame(form, covered.controller.currentBackStackEntry)
+
+        val pane = navigation(wide = true)
+        pane.navigate("transactions")
+        pane.openFromList("edit/0")
+        assertEquals(0L, pane.transactionPane.value)
+        pane.open("transaction-added")
+        assertEquals("transactions", pane.route)
+        assertNull(pane.transactionPane.value)
+    }
+
+    @Test fun aNewEntryFromAShortcutReturnsToTheScreenItWasLaunchedOver() {
+        for (from in listOf("home", "goals", "transactions")) {
+            val nav = navigation()
+            nav.tab("home")
+            if (from != "home") nav.navigate(from)
+            val origin = nav.controller.currentBackStackEntry
+            nav.launch("edit/0")
+            nav.open("transaction-added")
+            assertSame(origin, nav.controller.currentBackStackEntry, from)
+        }
+    }
+
+    @Test fun addingSomethingElseReplacesTheEmptyEntry() {
+        for (target in listOf("bill/0", "debt-edit/0", "goal-edit/0", "todo-edit/0", "note-edit/0")) {
+            val nav = navigation()
+            nav.tab("home")
+            val origin = nav.controller.currentBackStackEntry
+            nav.open("edit/0")
+            nav.replaceAdd(target)
+            assertEquals(target.substringBefore('/'), nav.route?.substringBefore('/'))
+            nav.controller.popBackStack()
+            assertSame(origin, nav.controller.currentBackStackEntry, target)
+        }
+    }
+
+    @Test fun addingSomethingElseKeepsTheFormUnderneathAndClosesTheAddPane() {
+        val covered = navigation()
+        covered.navigate("bill/4")
+        val form = covered.controller.currentBackStackEntry
+        covered.launch("edit/0")
+        covered.replaceAdd("bill/0")
+        assertSame(form, covered.controller.previousBackStackEntry)
+
+        val pane = navigation(wide = true)
+        pane.navigate("transactions")
+        val list = pane.controller.currentBackStackEntry
+        pane.openFromList("edit/0")
+        pane.paneDirty.value = true
+        pane.replaceAdd("bill/0")
+        assertNull(pane.transactionPane.value)
+        assertFalse(pane.paneDirty.value)
+        assertSame(list, pane.controller.previousBackStackEntry)
+    }
 }

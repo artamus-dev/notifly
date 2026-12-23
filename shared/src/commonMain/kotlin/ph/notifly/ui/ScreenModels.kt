@@ -65,6 +65,8 @@ sealed interface UiEvent {
                        val retryUndo: Boolean = false,
                        /** Also shows [text] for an undoable action whose result the screen does not make obvious. */
                        val showText: Boolean = false,
+                       /** Offers Undo even on a form, whose top bar otherwise has none. */
+                       val showOnForms: Boolean = false,
                        /** Nothing changed, so earlier actions stay undoable. */
                        val unchanged: Boolean = false) : UiEvent {
         val undoable get() = undo != null || onUndo != null
@@ -1338,8 +1340,20 @@ data class EditorState(
     val splitSize: Int = 1,
     /** The purchase as stored while the split editor is open; empty otherwise. */
     val splitRows: List<Transaction> = emptyList(), val splitError: String? = null,
+    /** A hand-started new transaction: the quick form, filled from history. */
+    val newManual: Boolean = false,
+    /** The description whose history filled the account or category still showing. */
+    val filledFrom: String? = null,
+    /** The only open account, chosen for a new entry without counting as a change. */
+    val preselectedAccountId: Long? = null,
 ) {
-    private fun fields() = listOf(title, amount, category, type, date, time, accountId, toAccountId, sourceApp, fee, debtId, todoId)
+    /** Whether a field folded under "More details" holds something other than what a new entry starts with. */
+    val hasMoreDetails: Boolean get() = debtId != null || todoId != null || sourceApp != null || opened?.let {
+        val local = it.toLocalDateTime(TimeZone.currentSystemDefault())
+        date != local.date.toString() || time != local.hour.toString().padStart(2, '0') + ":" + local.minute.toString().padStart(2, '0')
+    } == true
+    private fun fields() = listOf(title, amount, category, type, date, time, accountId.takeIf { it != preselectedAccountId },
+        toAccountId, sourceApp, fee, debtId, todoId)
     private val confirmedMember get() = original?.status == TransactionStatus.CONFIRMED
     /** An unconfirmed member can only be resolved, so its group review replaces the editor. */
     val showsDuplicateReview get() = duplicateCandidates.isNotEmpty() && (reviewingDuplicates || !confirmedMember)
@@ -1385,7 +1399,15 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                   private val duplicateId: Long? = null, private val categoryPreferences: AppPreferences? = null,
                   private val rules: MerchantRuleRepository? = null,
                   private val payingCardId: Long? = null, private val payingCardAmountMinor: Long? = null,
-                  startInEditMode: Boolean = false) : ScreenModel() {
+                  startInEditMode: Boolean = false,
+                  private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default) : ScreenModel() {
+    private val newManual = id == 0L && duplicateId == null && draftId == null && captureId == null && billId == null &&
+        payingDebtId == null && payingCardId == null
+    private var history: HistoryIndex = emptyMap()
+    private var merchantRules: List<MerchantRule> = emptyList()
+    /** Set once a field's value is the person's own (picked, restored or from a favorite), so filling leaves it alone. */
+    private var accountByPerson = false
+    private var categoryByPerson = false
     val supportsManualFavorites get() = categoryPreferences != null
     /** Every tag, and the tag IDs on each saved transaction. */
     val tagging: Flow<Pair<List<Tag>, Map<Long, Set<Long>>>> = combine(repository.observeTags(), repository.observeTransactionTags(), ::Pair).guarded()
@@ -1407,7 +1429,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         return (rules?.observe()?.first().orEmpty().matchFor(title, type, active) as? RuleMatch.Found)?.rule
     }
     // Existing rows start read-only so the form doesn't flash, or grab focus, before a confirmed row loads.
-    private val mutableState = MutableStateFlow(EditorState(viewing = id != 0L))
+    private val mutableState = MutableStateFlow(EditorState(viewing = id != 0L, newManual = newManual))
     val state = mutableState.asStateFlow()
     /** Set when this editor records a bill payment: the occurrence being paid and the bill's name. */
     private var billDue: LocalDate? = null
@@ -1433,14 +1455,56 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         if (category == null) return
         // Marked before the edit so the draft written for that state change carries the choice.
         explicitCategory = category.name
+        categoryByPerson = true
         edit(category = category.name)
         mutableState.value = state.value.copy(categoryId = category.id)
         // Re-picking the current category changes no state, so the collector below would not record the choice.
         val s = state.value
         if (keepDraft && s.loaded && s.ready) savedState?.storeEditorDraft(savedKey, draftOf(s, true))
     }
+    fun chooseAccount(id: Long) {
+        accountByPerson = true
+        edit(accountId = id)
+    }
+    /**
+     * Sets the account and category of a new manual entry from the person's history with this description and their
+     * merchant rules, replacing only values they haven't set themselves. Never fills the amount.
+     */
+    private fun refill() {
+        val s = state.value
+        if (!newManual || !s.loaded || !s.ready || s.saving || !keepDraft) return
+        val transfer = s.type == TransactionType.TRANSFER
+        val found = if (transfer) HistoryFill() else history.fillFor(s.title, s.type, s.accounts, s.categories)
+        val only = s.preselectedAccountId
+        var next = s
+        if (!accountByPerson) {
+            next = next.copy(accountId = found.accountId ?: only)
+            if (next.accountId != null) next = next.copy(accountError = null)
+            if (next.currency != s.currency) next = next.copy(amountError =
+                amountProblem(next.currency).takeIf { next.amount.substringAfter('.', "").length > Currencies.digits(next.currency) })
+        }
+        var rule: MerchantRule? = null
+        if (!categoryByPerson && !transfer) {
+            val active = s.categories.filter { !it.archived && it.type == s.type }
+            rule = (merchantRules.matchFor(s.title, s.type, active.map { it.id }.toSet()) as? RuleMatch.Found)?.rule
+            val category = rule?.let { r -> active.first { it.id == r.categoryId } } ?: found.category
+                ?: active.firstOrNull { it.name == "Other" }
+            next = next.copy(category = category?.name ?: "Other", categoryId = category?.id)
+        }
+        val accountFilled = !accountByPerson && only == null && found.accountId != null
+        val categoryFilled = !categoryByPerson && rule == null && found.category != null && found.category.name != "Other"
+        mutableState.value = next.copy(rule = rule, filledFrom = s.title.trim().takeIf { accountFilled || categoryFilled })
+    }
     private var initialized = false
     init {
+        if (newManual) viewModelScope.launch {
+            combine(repository.observeAll().map(::historyIndex).flowOn(computeDispatcher), rules?.observe() ?: flowOf(emptyList()), ::Pair)
+                .guarded().collect { (index, list) ->
+                    history = index
+                    merchantRules = list
+                    refill()
+                }
+        }
         categoryPreferences?.let { preferences ->
             viewModelScope.launch {
                 combine(preferences.manualEntryFavorites, preferences.recentManualEntries, ::Pair).collect { (favorites, recent) ->
@@ -1490,6 +1554,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                             time = local.hour.toString().padStart(2, '0') + ":" + local.minute.toString().padStart(2, '0'))
                     }
                     mutableState.value = initialState.copy(
+                        newManual = newManual,
                         manualEntryFavorites = state.value.manualEntryFavorites,
                         recentManualEntries = state.value.recentManualEntries,
                     )
@@ -1592,7 +1657,12 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     found = if (duplicateId != null) t != null else id == 0L || t != null
                     if (found && id != 0L && duplicateId == null) mutableState.value = state.value.copy(splitSize = repository.splitGroup(id).size)
                     // Fields typed before the process died go back over the freshly loaded row; the loaded values stay the dirty baseline.
-                    if (found && state.value.error == null) savedState?.loadEditorDraft(savedKey)?.let { mutableState.value = state.value.withDraft(it); explicitCategory = it.explicitCategory }
+                    if (found && state.value.error == null) savedState?.loadEditorDraft(savedKey)?.let {
+                        mutableState.value = state.value.withDraft(it)
+                        explicitCategory = it.explicitCategory
+                        accountByPerson = it.accountId != null
+                        categoryByPerson = it.category != "Other" || it.explicitCategory != null
+                    }
                     if (savedState != null) viewModelScope.launch {
                         state.filter { it.loaded }.map { draftOf(it, found) }.distinctUntilChanged()
                             .collect { if (keepDraft) savedState.storeEditorDraft(savedKey, it) }
@@ -1614,12 +1684,17 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                         var next = state.value.copy(accounts = accounts, categories = categories, apps = allowed, debts = lookups.second,
                             duplicateCandidates = group,
                             todos = todoRows, ready = found && (id == 0L || current != null),
+                            preselectedAccountId = if (newManual) accounts.singleOrNull { !it.archived }?.id else null,
                             error = if (id != 0L && current == null) "Transaction no longer exists." else state.value.error)
                         // An account created from this editor's "Create an account" link is picked for it.
                         val added = known?.let { ids -> accounts.filter { it.id !in ids && !it.archived } }.orEmpty()
                         known = accounts.map { it.id }.toSet()
-                        if (next.accountId == null && added.size == 1) next = next.copy(accountId = added.single().id, accountError = null)
+                        if (next.accountId == null && added.size == 1) {
+                            accountByPerson = true
+                            next = next.copy(accountId = added.single().id, accountError = null)
+                        }
                         mutableState.value = next
+                        refill()
                         emit(Unit)
                     }
             }.guarded().collect()
@@ -1642,6 +1717,10 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         val sourceCurrency = state.value.accounts.find { it.id == suggestion }?.currency
         val destinationCurrency = state.value.accounts.find { it.id == toAccountId }?.currency
         val mismatch = sourceCurrency != null && destinationCurrency != null && sourceCurrency != destinationCurrency
+        if (suggestion != state.value.accountId) accountByPerson = true
+        // A category belongs to one type, so an earlier pick goes with it.
+        if (type != state.value.type) explicitCategory = null
+        categoryByPerson = category != state.value.category || (type == state.value.type && categoryByPerson)
         mutableState.value = state.value.copy(title = title, amount = amount,
             category = if (type == TransactionType.TRANSFER) "Transfer" else if (type != state.value.type && chosen == null) "Other" else category,
             categoryId = if (type == TransactionType.TRANSFER) null else chosen?.id, type = type, date = date,
@@ -1651,6 +1730,7 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
             feeError = null, debtId = keptDebt, todoId = todoId.takeIf { type != TransactionType.INCOME },
             accountError = null, toAccountError = null, error = null, titleError = null, dateError = null, timeError = null,
             amountError = sourceCurrency?.takeIf { amount.substringAfter('.', "").length > Currencies.digits(it) }?.let(::amountProblem))
+        refill()
     }
 
     fun applyFavorite(favorite: ManualEntryFavorite) {
@@ -1664,7 +1744,12 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
         edit(title = favorite.title, amount = amountText(favorite.amountMinor, s.accounts.find { it.id == origin }?.currency ?: Currencies.DEFAULT), type = favorite.type,
             date = today, category = category?.name ?: "Other", accountId = origin, toAccountId = destination,
             sourceApp = null, fee = "", debtId = null, todoId = null)
-        mutableState.value = state.value.copy(categoryId = category?.id, time = s.time, accountError = null, toAccountError = null)
+        mutableState.value = state.value.copy(accountId = origin,
+            category = if (favorite.type == TransactionType.TRANSFER) "Transfer" else category?.name ?: "Other",
+            categoryId = category?.id, time = s.time, accountError = null, toAccountError = null)
+        accountByPerson = origin != null
+        categoryByPerson = category != null
+        refill()
     }
 
     fun saveManualFavorite(name: String) {
@@ -1789,7 +1874,8 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
 
     /**
      * Validates the editor fields and asynchronously saves a confirmed transaction, then navigates
-     * to Transactions, or to Bills after linking a bill payment. Bill payments offer Undo that removes
+     * to Transactions, or to Bills after linking a bill payment. A new manual entry instead returns to where it was
+     * opened, with Undo that deletes it. Bill payments offer Undo that removes
      * the settlement and saved transaction. The row, its consumed draft, debt link changes and bill
      * settlement commit as one unit: any failure, including a rejected settlement, leaves storage
      * as it was and shows an error. Metrics and navigation follow only a committed save.
@@ -1894,6 +1980,11 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
                     mutableEvents.emit(UiEvent.Message("Payment recorded", onUndo = { repository.delete(savedId) }))
                 } else if (payingCardId != null && s.original == null && draftId == null) {
                     mutableEvents.emit(UiEvent.Navigate("bills"))
+                } else if (newManual) {
+                    // Resolved before leaving: closing a side pane cancels this model.
+                    val saved = getString(Res.string.transaction_saved)
+                    mutableEvents.emit(UiEvent.Navigate("transaction-added"))
+                    mutableEvents.emit(UiEvent.Message(saved, showText = true, showOnForms = true, onUndo = { repository.delete(savedId) }))
                 } else {
                     mutableEvents.emit(UiEvent.Changed)
                     mutableEvents.emit(UiEvent.Navigate("transactions"))
