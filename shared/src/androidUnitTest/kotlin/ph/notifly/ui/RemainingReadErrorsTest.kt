@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
 import org.junit.Test
 import ph.notifly.data.local.AppPreferences
+import ph.notifly.domain.model.Account
 import ph.notifly.domain.repository.LedgerRepository
 import ph.notifly.domain.repository.TransactionRepository
 import kotlin.test.*
@@ -57,6 +58,23 @@ class RemainingReadErrorsTest {
                 } finally { collector.cancel(); model.viewModelScope.cancel(); runCurrent() }
             }
         } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun aHistoryUpdateKeepsAFailedLookupVisible() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val demo = DemoTransactions()
+        val base = DemoLedger(demo)
+        val ledger = object : LedgerRepository by base {
+            override fun observeAccounts() = flow<List<Account>> { throw IllegalStateException("[TEST] account lookup failed") }
+        }
+        val model = EditorModel(demo, 0, ledger = ledger, apps = DemoAllowList(), computeDispatcher = StandardTestDispatcher(testScheduler))
+        try {
+            runCurrent()
+            assertTrue(model.readState.value.failed)
+            demo.upsert(demo.observeAll().first().first().copy(id = 0, title = "[TEST] later"))
+            runCurrent()
+            assertTrue(model.readState.value.failed)
+        } finally { model.viewModelScope.cancel(); Dispatchers.resetMain() }
     }
 
     @Test fun editorLookupRetryPreservesTypedFields() = runTest {

@@ -1498,8 +1498,9 @@ class EditorModel(private val repository: TransactionRepository, id: Long,
     private var initialized = false
     init {
         if (newManual) viewModelScope.launch {
+            // Not guarded: filling is optional, and its success would hide a failed lookup the form needs.
             combine(repository.observeAll().map(::historyIndex).flowOn(computeDispatcher), rules?.observe() ?: flowOf(emptyList()), ::Pair)
-                .guarded().collect { (index, list) ->
+                .catch { if (it !is Exception) throw it }.collect { (index, list) ->
                     history = index
                     merchantRules = list
                     refill()
