@@ -420,4 +420,10 @@
         <item>Nob</item>
         <item>Dis</item>
     </string-array>
+    <string name="discard_title">Itapon ang mga pagbabago?</string>
+    <string name="discard_confirm">Itapon</string>
+    <string name="discard_keep">Ituloy ang pag-edit</string>
+    <string name="discard_transaction">Mawawala ang mga binago mo sa transaction na ito.</string>
+    <string name="discard_editor">Mawawala ang mga hindi mo pa na-save na pagbabago.</string>
+    <string name="discard_covered">Baka may hindi pa na-save na pagbabago sa screen na binuksan mo kanina. Mawawala ang mga iyon kapag umalis ka.</string>
 </resources>

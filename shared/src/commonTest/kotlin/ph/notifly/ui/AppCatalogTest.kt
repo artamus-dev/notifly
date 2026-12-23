@@ -74,6 +74,16 @@ class PrimaryFallbackTest {
         assertEquals(savings, resolveTransactionAccounts(all, PKG, "Transferred PHP 10 from Test Savings to BPI", TransactionType.TRANSFER, inbound = false).first)
     }
     @Test fun primaryMustBeLinked() { assertFailsWith<IllegalArgumentException> { wallet.copy(linkedApps = emptySet()).validate() } }
+
+    @Test fun onlyAPickTheAlertDoesNotSupportIsAPrimaryFallback() {
+        assertEquals(wallet, primaryFallbackAccount(all, PKG, "You paid PHP 10"))
+        assertNull(primaryFallbackAccount(all, PKG, "Account ending 1234 debited PHP 10"))
+        assertNull(primaryFallbackAccount(all, PKG, "Test Savings received PHP 10"))
+        assertNull(primaryFallbackAccount(all, PKG, "Card ending 9999 charged PHP 10"))
+        assertNull(primaryFallbackAccount(listOf(wallet), PKG, "You paid PHP 10"))
+        val card = Account(9, "[TEST] Card", AccountType.CARD, cardType = "Mastercard", lastFour = "4949")
+        assertNull(primaryFallbackAccount(all + card, PKG, "Your Mastercard 4949 charged PHP 10"))
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

@@ -64,13 +64,13 @@ class PlannerTest {
             spend(5, 70_000, "2026-11-03", type = TransactionType.TRANSFER),         // unlinked transfers never count
             spend(6, 60_000, "2026-11-04", categoryId = FOOD.id),                    // another category
         )
-        val p = todoProgress(promo, rows, CATEGORIES, day("2026-11-05"), ZONE)
+        val p = todoProgress(promo, rows, CATEGORIES, day("2026-11-05"), ZONE, emptyMap())
         assertEquals(listOf(1L), p.counted.map { it.id })
         assertEquals(listOf(3L), p.pending.map { it.id })
         assertFalse(p.done)
         assertEquals(2, p.countLeft)
         assertEquals(0.333f, p.fraction)
-        val reached = todoProgress(promo, rows + spend(7, 50_000, "2026-11-05") + spend(8, 51_000, "2026-11-05"), CATEGORIES, day("2026-11-05"), ZONE)
+        val reached = todoProgress(promo, rows + spend(7, 50_000, "2026-11-05") + spend(8, 51_000, "2026-11-05"), CATEGORIES, day("2026-11-05"), ZONE, emptyMap())
         assertTrue(reached.done)
         assertEquals(1f, reached.fraction)
     }
@@ -84,20 +84,20 @@ class PlannerTest {
             spend(4, 900_000, "2026-11-03", accountId = 2),
             spend(5, 100_000, "2026-11-03", categoryId = null, category = FOOD.name),
         )
-        val p = todoProgress(groceries, rows, CATEGORIES, day("2026-11-05"), ZONE)
+        val p = todoProgress(groceries, rows, CATEGORIES, day("2026-11-05"), ZONE, emptyMap())
         assertEquals(1_300_000, p.doneMinor)
         assertEquals(200_000, p.leftMinor)
         assertEquals(0.866f, p.fraction)
         assertFalse(p.done)
-        assertTrue(todoProgress(groceries, rows + spend(6, 200_000, "2026-11-30"), CATEGORIES, day("2026-11-05"), ZONE).done)
+        assertTrue(todoProgress(groceries, rows + spend(6, 200_000, "2026-11-30"), CATEGORIES, day("2026-11-05"), ZONE, emptyMap()).done)
     }
 
     @Test fun sharesStayExactForAmountsTooLargeToMultiply() {
         val huge = 100_000_000_000_000_000L // ₱1 quadrillion: accepted, and ×1000 overflows a Long
         val total = todo(TodoKind.SPEND_TOTAL, target = huge)
-        assertEquals(1f, todoProgress(total, listOf(spend(1, huge, "2026-11-03")), CATEGORIES, day("2026-11-05"), ZONE).fraction)
-        assertEquals(0.5f, todoProgress(total, listOf(spend(1, huge / 2, "2026-11-03")), CATEGORIES, day("2026-11-05"), ZONE).fraction)
-        assertEquals(0f, todoProgress(total, emptyList(), CATEGORIES, day("2026-11-05"), ZONE).fraction)
+        assertEquals(1f, todoProgress(total, listOf(spend(1, huge, "2026-11-03")), CATEGORIES, day("2026-11-05"), ZONE, emptyMap()).fraction)
+        assertEquals(0.5f, todoProgress(total, listOf(spend(1, huge / 2, "2026-11-03")), CATEGORIES, day("2026-11-05"), ZONE, emptyMap()).fraction)
+        assertEquals(0f, todoProgress(total, emptyList(), CATEGORIES, day("2026-11-05"), ZONE, emptyMap()).fraction)
         assertEquals(999, scaledShare(huge - 1, huge, 1000))
         assertEquals(99, scaledShare(huge - 1, huge, 100))
         assertEquals(499, scaledShare(Long.MAX_VALUE / 2, Long.MAX_VALUE, 1000))
@@ -111,14 +111,14 @@ class PlannerTest {
     @Test fun anExpenseLateOnTheLastDayCountsInTheLocalDay() {
         val daily = todo(TodoKind.SPEND_COUNT, period = TodoPeriod.DAILY, count = 1)
         val late = spend(1, 10_000, "2026-11-03", categoryId = null, at = LocalTime(23, 59))
-        assertTrue(todoProgress(daily, listOf(late), CATEGORIES, day("2026-11-03"), ZONE).done)
-        assertFalse(todoProgress(daily, listOf(late), CATEGORIES, day("2026-11-04"), ZONE).done)
+        assertTrue(todoProgress(daily, listOf(late), CATEGORIES, day("2026-11-03"), ZONE, emptyMap()).done)
+        assertFalse(todoProgress(daily, listOf(late), CATEGORIES, day("2026-11-04"), ZONE, emptyMap()).done)
     }
 
     @Test fun aTickLastsOnlyForThePeriodItWasGivenFor() {
         val weekly = todo(period = TodoPeriod.WEEKLY, doneFor = day("2026-11-02"))
-        assertTrue(todoProgress(weekly, emptyList(), CATEGORIES, day("2026-11-08"), ZONE).done)
-        assertFalse(todoProgress(weekly, emptyList(), CATEGORIES, day("2026-11-09"), ZONE).done)
+        assertTrue(todoProgress(weekly, emptyList(), CATEGORIES, day("2026-11-08"), ZONE, emptyMap()).done)
+        assertFalse(todoProgress(weekly, emptyList(), CATEGORIES, day("2026-11-09"), ZONE, emptyMap()).done)
     }
 
     @Test fun aTaggedExpenseCountsWhateverItsCategoryOrAccountButOnlyInItsWindow() {
@@ -131,7 +131,7 @@ class PlannerTest {
             spend(5, 60_000, "2026-11-03", categoryId = FOOD.id, todoId = 2),                  // tagged elsewhere
             spend(6, 60_000, "2026-11-04"),                                                    // untagged match
         )
-        assertEquals(listOf(6L, 1L, 4L), todoProgress(promo, rows, CATEGORIES, day("2026-11-05"), ZONE).counted.map { it.id })
+        assertEquals(listOf(6L, 1L, 4L), todoProgress(promo, rows, CATEGORIES, day("2026-11-05"), ZONE, emptyMap()).counted.map { it.id })
     }
 
     @Test fun explicitlyLinkedTransfersCountOnceWithoutFeesForEveryKind() {
@@ -141,12 +141,12 @@ class PlannerTest {
             todo(TodoKind.SPEND_COUNT, categoryId = FUEL.id, accountId = 1, count = 1, minEach = 50_000),
             todo(TodoKind.SPEND_TOTAL, categoryId = FUEL.id, accountId = 1, target = 50_000))
         for (todo in todos) {
-            val p = todoProgress(todo, listOf(payment), CATEGORIES, day("2026-11-05"), ZONE)
+            val p = todoProgress(todo, listOf(payment), CATEGORIES, day("2026-11-05"), ZONE, emptyMap())
             assertTrue(p.done, todo.kind.name)
             assertEquals(1, p.countDone)
             assertEquals(50_000L, p.doneMinor)
             for (excluded in listOf(payment.copy(todoId = null), payment.copy(todoId = 2), payment.copy(type = TransactionType.INCOME))) {
-                assertFalse(todoProgress(todo, listOf(excluded), CATEGORIES, day("2026-11-05"), ZONE).done)
+                assertFalse(todoProgress(todo, listOf(excluded), CATEGORIES, day("2026-11-05"), ZONE, emptyMap()).done)
             }
         }
     }
@@ -160,20 +160,20 @@ class PlannerTest {
             payment.copy(id = 4, status = TransactionStatus.DUPLICATE),
             spend(5, 50_000, "2026-10-31", type = TransactionType.TRANSFER, todoId = 1),
             spend(6, 50_000, "2026-12-01", type = TransactionType.TRANSFER, todoId = 1))
-        val p = todoProgress(target, rows, CATEGORIES, day("2026-11-30"), ZONE)
+        val p = todoProgress(target, rows, CATEGORIES, day("2026-11-30"), ZONE, emptyMap())
         assertEquals(listOf(1L), p.counted.map { it.id })
         assertEquals(listOf(3L), p.pending.map { it.id })
         assertEquals(50_000L, p.pendingMinor)
         assertFalse(p.done)
         val confirmed = rows.map { if (it.id == 3L) it.copy(status = TransactionStatus.CONFIRMED) else it }
-        assertTrue(todoProgress(target, confirmed, CATEGORIES, day("2026-11-30"), ZONE).done)
+        assertTrue(todoProgress(target, confirmed, CATEGORIES, day("2026-11-30"), ZONE, emptyMap()).done)
     }
 
     @Test fun transferLinkChangesRecalculateCompletionWithoutRemovingManualChecks() {
         val payment = spend(1, 50_000, "2026-11-03", type = TransactionType.TRANSFER, todoId = 1)
         for (period in TodoPeriod.entries) {
             val check = todo(period = period)
-            fun progress(rows: List<Transaction>, task: Todo = check) = todoProgress(task, rows, CATEGORIES, day("2026-11-03"), ZONE)
+            fun progress(rows: List<Transaction>, task: Todo = check) = todoProgress(task, rows, CATEGORIES, day("2026-11-03"), ZONE, emptyMap())
             assertTrue(progress(listOf(payment)).doneByTag)
             val changedRows = listOf(emptyList(), listOf(payment.copy(todoId = null)),
                 listOf(payment.copy(occurredAt = day("2026-12-01").atTime(12, 0).toInstant(ZONE))),
@@ -184,23 +184,55 @@ class PlannerTest {
                 assertTrue(progress(rows, check.copy(doneFor = period.start(day("2026-11-03")))).done)
             }
         }
-        assertTrue(todoProgress(todo(repeats = false), listOf(payment), CATEGORIES, day("2026-12-01"), ZONE).done)
-        assertFalse(todoProgress(todo(), listOf(payment), CATEGORIES, day("2026-12-01"), ZONE).done)
+        assertTrue(todoProgress(todo(repeats = false), listOf(payment), CATEGORIES, day("2026-12-01"), ZONE, emptyMap()).done)
+        assertFalse(todoProgress(todo(), listOf(payment), CATEGORIES, day("2026-12-01"), ZONE, emptyMap()).done)
     }
 
     @Test fun aTaggedConfirmedExpenseTicksATickOffToDo() {
         val bill = todo(period = TodoPeriod.MONTHLY)
-        val untagged = todoProgress(bill, listOf(spend(1, 169_900, "2026-11-03", categoryId = FOOD.id)), CATEGORIES, day("2026-11-05"), ZONE)
+        val untagged = todoProgress(bill, listOf(spend(1, 169_900, "2026-11-03", categoryId = FOOD.id)), CATEGORIES, day("2026-11-05"), ZONE, emptyMap())
         assertFalse(untagged.done)
         val pending = todoProgress(bill, listOf(spend(1, 169_900, "2026-11-03", status = TransactionStatus.NEEDS_REVIEW, todoId = 1)),
-            CATEGORIES, day("2026-11-05"), ZONE)
+            CATEGORIES, day("2026-11-05"), ZONE, emptyMap())
         assertFalse(pending.done)
         assertEquals(1, pending.countPending)
-        val paid = todoProgress(bill, listOf(spend(1, 169_900, "2026-11-03", todoId = 1)), CATEGORIES, day("2026-11-05"), ZONE)
+        val paid = todoProgress(bill, listOf(spend(1, 169_900, "2026-11-03", todoId = 1)), CATEGORIES, day("2026-11-05"), ZONE, emptyMap())
         assertTrue(paid.done)
         assertTrue(paid.doneByTag)
         assertEquals(1f, paid.fraction)
-        assertFalse(todoProgress(bill, listOf(spend(1, 169_900, "2026-11-03", todoId = 1)), CATEGORIES, day("2026-12-01"), ZONE).done)
+        assertFalse(todoProgress(bill, listOf(spend(1, 169_900, "2026-11-03", todoId = 1)), CATEGORIES, day("2026-12-01"), ZONE, emptyMap()).done)
+    }
+
+    @Test fun aSplitPurchaseCountsOnceAndMeetsTheMinimumWithItsMatchingLines() {
+        val promo = todo(TodoKind.SPEND_COUNT, categoryId = FUEL.id, count = 2, minEach = 50_000)
+        val rows = listOf(
+            spend(1, 30_000, "2026-11-01"), spend(2, 20_000, "2026-11-01", categoryId = FUEL_PREMIUM.id), // 500 together
+            spend(3, 90_000, "2026-11-01", categoryId = FOOD.id),                                        // out of scope
+            spend(4, 30_000, "2026-11-02"), spend(5, 70_000, "2026-11-02", categoryId = FOOD.id),        // only 300 in scope
+        )
+        val purchases = mapOf(1L to 1L, 2L to 1L, 3L to 1L, 4L to 4L, 5L to 4L)
+        fun progress(exclusions: List<MissionTransactionExclusion> = emptyList()) =
+            todoProgress(promo, rows, CATEGORIES, day("2026-11-05"), ZONE, purchases, exclusions)
+        assertEquals(setOf(1L, 2L), progress().counted.map { it.id }.toSet())
+        assertEquals(1, progress().countDone)
+        assertEquals(50_000L, progress().doneMinor)
+        val excluded = progress(listOf(MissionTransactionExclusion(1, 2)))
+        assertEquals(0, excluded.countDone)
+        assertEquals(setOf(1L, 2L, 3L), excluded.excludedIds)
+        // Tagging the purchase brings in the lines outside the category, so it meets the minimum.
+        assertTrue(progress().canAttach(rows[3], rows, ZONE))
+        assertFalse(progress().canAttach(rows[2], rows, ZONE)) // already counted through its siblings
+        assertEquals(listOf(4L, 5L), progress().attachable(rows.drop(2), rows, ZONE).map { it.id })
+    }
+
+    @Test fun spendingTotalsKeepPerLineAmountsAndExclusions() {
+        val total = todo(TodoKind.SPEND_TOTAL, target = 100_000)
+        val rows = listOf(spend(1, 30_000, "2026-11-01"), spend(2, 20_000, "2026-11-01"))
+        val purchases = mapOf(1L to 1L, 2L to 1L)
+        fun progress(exclusions: List<MissionTransactionExclusion> = emptyList()) =
+            todoProgress(total, rows, CATEGORIES, day("2026-11-05"), ZONE, purchases, exclusions)
+        assertEquals(50_000L, progress().doneMinor)
+        assertEquals(30_000L, progress(listOf(MissionTransactionExclusion(1, 2))).doneMinor)
     }
 
     @Test fun validationRejectsMismatchedTargets() {

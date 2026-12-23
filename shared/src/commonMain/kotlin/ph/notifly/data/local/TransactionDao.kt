@@ -18,9 +18,6 @@ import ph.notifly.domain.model.paymentType
 import ph.notifly.domain.model.SplitLine
 import ph.notifly.domain.model.splitBlocker
 import ph.notifly.domain.model.splitLineError
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
-import ph.notifly.domain.model.todoProgress
 import ph.notifly.domain.model.duplicateGroup
 import ph.notifly.domain.model.hasDuplicateReference
 import ph.notifly.domain.model.requiresDuplicateResolution
@@ -57,6 +54,9 @@ interface TransactionDao : ReconciliationQueries {
         require(refund.friendMinor == 0L || sharedReturns(refund.purchaseId) == 0) { "Unlink return payments first." }
         removeRefundRow(id)
     }
+    @Query("""INSERT OR IGNORE INTO mission_transaction_exclusions(todoId, transactionId) SELECT e.todoId, :anchorId
+        FROM mission_transaction_exclusions e JOIN todos t ON t.id = e.todoId WHERE t.kind = 'SPEND_COUNT' AND e.transactionId IN (:removed)""")
+    suspend fun keepCountExclusions(anchorId: Long, removed: List<Long>)
     @Query("DELETE FROM mission_transaction_exclusions WHERE todoId = :todoId AND transactionId = :transactionId") suspend fun removeExclusion(todoId: Long, transactionId: Long)
     @Query("DELETE FROM mission_transaction_exclusions WHERE transactionId = :id") suspend fun removeExclusionsForTransaction(id: Long)
 
@@ -227,6 +227,7 @@ interface TransactionDao : ReconciliationQueries {
     }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertPurchaseLines(rows: List<PurchaseLineEntity>)
+    @Query("SELECT * FROM purchase_lines") fun observePurchaseLines(): Flow<List<PurchaseLineEntity>>
     @Query("SELECT anchorId FROM purchase_lines WHERE transactionId = :id") suspend fun anchorOf(id: Long): Long?
     @Query("SELECT t.* FROM transactions t JOIN purchase_lines l ON l.transactionId = t.id WHERE l.anchorId = :anchorId ORDER BY (t.id = :anchorId) DESC, t.id")
     suspend fun purchaseRows(anchorId: Long): List<TransactionEntity>
@@ -333,9 +334,6 @@ interface TransactionDao : ReconciliationQueries {
 
     @Query("SELECT COUNT(*) FROM bill_payments WHERE transactionId = :id")
     suspend fun billLinks(id: Long): Int
-    @Query("SELECT * FROM todos WHERE kind = 'SPEND_COUNT'")
-    suspend fun countingTodos(): List<TodoEntity>
-    @Query("SELECT * FROM categories") suspend fun splitCategories(): List<CategoryEntity>
 
     @Query("SELECT * FROM merchant_rules") fun observeMerchantRules(): Flow<List<MerchantRuleEntity>>
     @Query("SELECT * FROM merchant_rules WHERE type = :type") suspend fun merchantRules(type: String): List<MerchantRuleEntity>
@@ -391,18 +389,6 @@ interface TransactionDao : ReconciliationQueries {
         splitLineError(total, lines, minimum = if (expected.size > 1) 1 else 2)?.let { throw IllegalArgumentException(it) }
         require(expected.all { billLinks(it.id) == 0 && debtPaymentDirections(it.id).isEmpty() &&
             debtDisbursementDirections(it.id).isEmpty() }) { "Linked bill or debt transactions cannot be split." }
-        val zone = TimeZone.currentSystemDefault()
-        val categories = splitCategories().map { it.toDomain() }
-        val counting = countingTodos().map { it.toDomain() }
-        // A split's lines would each count as a purchase, so the proposed categories matter as well as the stored ones.
-        val proposed = if (lines.size > 1) lines.map { line ->
-            (expected.find { it.id == line.rowId } ?: anchor).copy(amountMinor = line.amountMinor, category = line.category, categoryId = line.categoryId)
-        } else emptyList()
-        require((expected + proposed).none { row ->
-            val day = row.occurredAt.toLocalDateTime(zone).date
-            counting.any { val progress = todoProgress(it, listOf(row), categories, day, zone); progress.counted.isNotEmpty() || progress.pending.isNotEmpty() }
-        }) { "This purchase contributes to a count-based mission and cannot be split." }
-
         val kept = lines.mapNotNull { it.rowId }
         require(lines.first().rowId == anchor.id && kept.distinct().size == kept.size && kept.all { id -> current.any { it.id == id } }) {
             "Reopen the whole purchase before splitting it."
@@ -424,6 +410,8 @@ interface TransactionDao : ReconciliationQueries {
         edits.forEach { (row, line) ->
             saveLocally(row.copy(amountMinor = line.amountMinor, category = line.category, categoryId = line.categoryId, note = line.note), fromGroup = true)
         }
+        // A count mission excludes whole purchases, so an exclusion stored on a removed line moves to the anchor.
+        keepCountExclusions(anchor.id, removed.map { it.id })
         removed.forEach { deleteRowLocally(it.id) }
         val ids = lines.map { line ->
             line.rowId ?: run {
@@ -550,7 +538,7 @@ interface TransactionDao : ReconciliationQueries {
             require(previous!!.amountMinor == entity.amountMinor && previous.type == entity.type && previous.currency == entity.currency) {
                 "Change the amounts of a split purchase with Edit split."
             }
-            require(entity.todoId == null && entity.toAccountId == null) { "A split purchase can't be tagged to a mission or turned into a transfer." }
+            require(entity.toAccountId == null) { "A split purchase can't be turned into a transfer." }
         }
         val matches = duplicateGroupFor(previous ?: entity)
         val candidate = if (previous == null && matches.any { entity.toDomain().hasDuplicateReference(it.copy(amountMinor = purchaseTotal(it.id) ?: it.amountMinor).toDomain()) })
@@ -572,11 +560,12 @@ interface TransactionDao : ReconciliationQueries {
         }
         if (valid.status == "CONFIRMED") enqueue(PendingChangeEntity(transactionId = id, operation = "UPSERT"))
         else if (previous?.status == "CONFIRMED") enqueue(PendingChangeEntity(transactionId = id, operation = "DELETE"))
-        // Every line of a split purchase shares one status, date, account and title.
+        // Every line of a split purchase shares one status, date, account, title and mission tag.
         if (inSplit && (previous!!.status != valid.status || previous.occurredAtMillis != valid.occurredAtMillis ||
-                previous.accountId != valid.accountId || previous.title != valid.title)) {
+                previous.accountId != valid.accountId || previous.title != valid.title || previous.todoId != valid.todoId)) {
             purchaseGroup(id).filter { it.id != id }.forEach {
-                saveLocally(it.copy(status = valid.status, occurredAtMillis = valid.occurredAtMillis, accountId = valid.accountId, title = valid.title), fromGroup = true)
+                saveLocally(it.copy(status = valid.status, occurredAtMillis = valid.occurredAtMillis, accountId = valid.accountId, title = valid.title,
+                    todoId = valid.todoId), fromGroup = true)
             }
         }
         return id

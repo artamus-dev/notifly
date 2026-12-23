@@ -93,6 +93,7 @@ import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import ph.notifly.android.MainActivity
 import ph.notifly.android.R
+import ph.notifly.android.service.createNotificationChannels
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.data.local.Appearance
 import ph.notifly.domain.model.satSub
@@ -126,7 +127,6 @@ import ph.notifly.ui.observePersonalSpending
 import ph.notifly.ui.budgetLeft
 import ph.notifly.domain.model.budgetSchedule
 import ph.notifly.ui.capturesOn
-import ph.notifly.ui.dueLabel
 import ph.notifly.ui.duesWithin
 import ph.notifly.ui.money
 import ph.notifly.ui.periodLabel
@@ -198,7 +198,7 @@ internal fun Frame(color: ColorProvider, modifier: GlanceModifier = GlanceModifi
 @Composable
 private fun StatusMark(confirmed: Boolean, size: Dp, tint: ColorProvider? = null) = Image(
     ImageProvider(if (confirmed) R.drawable.symbol_check_circle_filled else R.drawable.symbol_radio_button_unchecked),
-    contentDescription = if (confirmed) "Confirmed" else "Needs review",
+    contentDescription = LocalContext.current.getString(if (confirmed) R.string.widget_confirmed else R.string.widget_needs_review),
     modifier = GlanceModifier.size(size),
     colorFilter = ColorFilter.tint(tint ?: if (confirmed) GlanceTheme.colors.primary else GlanceTheme.colors.tertiary),
 )
@@ -216,7 +216,7 @@ private fun Pesos(minor: Long, size: TextUnit, color: ColorProvider, widthDp: Fl
         return paint.measureText(label) <= widthDp * metrics.density
     }
     while (!fits() && sp > 12f) sp -= 1f
-    Text(if (fits()) label else "Open app", style = style(sp.sp, color, FontWeight.Medium), maxLines = 1)
+    Text(if (fits()) label else context.getString(R.string.widget_open_app), style = style(sp.sp, color, FontWeight.Medium), maxLines = 1)
 }
 
 private fun Context.appLabel(packageName: String?): String? = packageName?.let {
@@ -252,12 +252,13 @@ suspend fun publishWidgetPreviews(context: Context) {
     if (results.all { it == GlanceAppWidgetManager.SET_WIDGET_PREVIEWS_RESULT_SUCCESS }) published.edit().putLong("installed", installed).apply()
 }
 
-/** Midnight, a clock change or a time-zone change: dates on every widget may have moved. */
+/** Midnight, a clock, time-zone or language change: the text on every widget may be stale. */
 class WidgetClockReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         // Our own midnight alarm carries no action. A reboot clears it, so boot re-arms it.
-        val known = setOf(Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_BOOT_COMPLETED)
+        val known = setOf(Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_LOCALE_CHANGED)
         if (intent.action != null && intent.action !in known) return
+        if (intent.action == Intent.ACTION_LOCALE_CHANGED) createNotificationChannels(context)
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             try { refreshWidgets(context.applicationContext) } finally { pending.finish() }
@@ -273,10 +274,10 @@ internal fun PrivateWidget() {
     Frame(GlanceTheme.colors.surface, GlanceModifier.padding(horizontal = 16.dp, vertical = if (strip) 4.dp else 12.dp)
         .clickable(open(context, "home"))) {
         Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            if (strip) Text("Notifly · Open app to view", style = style(12.sp, GlanceTheme.colors.onSurface), maxLines = 1)
+            if (strip) Text(context.getString(R.string.widget_private_strip), style = style(12.sp, GlanceTheme.colors.onSurface), maxLines = 1)
             else {
-                Text("Notifly", style = style(16.sp, GlanceTheme.colors.onSurface, FontWeight.Medium))
-                Text("Open app to view", style = style(12.sp, GlanceTheme.colors.onSurfaceVariant))
+                Text(context.getString(R.string.app_name), style = style(16.sp, GlanceTheme.colors.onSurface, FontWeight.Medium))
+                Text(context.getString(R.string.widget_private_text), style = style(12.sp, GlanceTheme.colors.onSurfaceVariant))
             }
         }
     }
@@ -325,24 +326,24 @@ internal fun Captures(all: List<WidgetCapture>, quiet: Boolean) {
         Row(GlanceModifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically) {
             Spacer(GlanceModifier.width(0.dp).height(28.dp))
-            Text("Today", style = style(if (wide) 16.sp else 14.sp, GlanceTheme.colors.onSurface, FontWeight.Medium), modifier = GlanceModifier.defaultWeight(), maxLines = 1)
+            Text(context.getString(R.string.widget_today), style = style(if (wide) 16.sp else 14.sp, GlanceTheme.colors.onSurface, FontWeight.Medium), modifier = GlanceModifier.defaultWeight(), maxLines = 1)
             if (all.isNotEmpty()) {
                 if (wide) {
                     StatusMark(confirmed = pending == 0, size = 16.dp)
                     Spacer(GlanceModifier.width(6.dp))
                 }
                 Text(when {
-                    pending > 0 -> "$pending to review"
-                    wide && !stacked -> "Every ping, checked"
-                    else -> "All checked"
+                    pending > 0 -> context.getString(R.string.widget_to_review, pending)
+                    wide && !stacked -> context.getString(R.string.widget_every_ping)
+                    else -> context.getString(R.string.widget_all_checked)
                 }, style = style(if (wide) 13.sp else 12.sp, if (pending > 0) GlanceTheme.colors.tertiary else muted, FontWeight.Medium), maxLines = 1)
             }
         }
         if (all.isEmpty()) {
             Column(GlanceModifier.fillMaxSize().clickable(open(context, "home")), verticalAlignment = Alignment.CenterVertically) {
-                Text("Quiet so far today.", style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 18.sp,
+                Text(context.getString(R.string.widget_quiet_title), style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 18.sp,
                     fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic))
-                Text("Pings from your allowed apps land here.", style = style(12.sp, muted))
+                Text(context.getString(R.string.widget_quiet_body), style = style(12.sp, muted))
             }
             return@Frame
         }
@@ -363,7 +364,7 @@ internal fun Captures(all: List<WidgetCapture>, quiet: Boolean) {
                     StatusMark(row.confirmed, 20.dp)
                     Spacer(GlanceModifier.width(12.dp))
                     Column(GlanceModifier.defaultWeight()) {
-                        Text(if (quiet) label ?: when (row.type) { TransactionType.INCOME -> "Money in"; TransactionType.EXPENSE -> "Payment"; TransactionType.TRANSFER -> "Transfer" } else row.title, style = style(14.sp, GlanceTheme.colors.onSurface), maxLines = 1)
+                        Text(if (quiet) label ?: when (row.type) { TransactionType.INCOME -> context.getString(R.string.widget_money_in); TransactionType.EXPENSE -> context.getString(R.string.widget_payment); TransactionType.TRANSFER -> context.getString(R.string.widget_transfer) } else row.title, style = style(14.sp, GlanceTheme.colors.onSurface), maxLines = 1)
                         if (metadata) Text(listOfNotNull(label, time).joinToString(" · "), style = style(12.sp, muted), maxLines = 1)
                         if (stacked) Pesos(row.amountMinor, 14.sp, amountColor, LocalSize.current.width.value - 70f, prefix = sign)
                     }
@@ -421,6 +422,14 @@ class BillsWidget : GlanceAppWidget(), KoinComponent {
     }
 }
 
+internal fun dueText(context: Context, dueOn: LocalDate, today: LocalDate): String =
+    when (val days = (dueOn.toEpochDays() - today.toEpochDays()).toInt()) {
+        0 -> context.getString(R.string.widget_due_today)
+        1 -> context.getString(R.string.widget_due_tomorrow)
+        else -> if (days < 0) context.resources.getQuantityString(R.plurals.widget_overdue, -days, -days)
+            else context.getString(R.string.widget_due_days, days)
+    }
+
 @Composable
 private fun dueColor(due: WidgetDue, today: LocalDate): ColorProvider = when {
     due.dueOn < today -> GlanceTheme.colors.error
@@ -447,16 +456,16 @@ internal fun Bills(dues: List<WidgetDue>, today: LocalDate, quiet: Boolean) {
             Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 Column(GlanceModifier.defaultWeight()) {
                     if (first == null) {
-                        Text("Nothing due soon", style = style(14.sp, GlanceTheme.colors.onSurface, FontWeight.Medium), maxLines = 1)
-                        if (!oneLine) Text("Next 5 days are clear", style = style(12.sp, muted), maxLines = 1)
+                        Text(context.getString(R.string.widget_nothing_due_soon), style = style(14.sp, GlanceTheme.colors.onSurface, FontWeight.Medium), maxLines = 1)
+                        if (!oneLine) Text(context.getString(R.string.widget_next_days_clear), style = style(12.sp, muted), maxLines = 1)
                     } else if (oneLine) {
-                        Text("${dueLabel(first.dueOn, today)} · ${first.name}" + if (dues.size > 1) " · +${dues.size - 1}" else "",
+                        Text("${dueText(context, first.dueOn, today)} · ${first.name}" + if (dues.size > 1) " · +${dues.size - 1}" else "",
                             style = style(12.sp, dueColor(first, today), FontWeight.Medium), maxLines = 1)
                     } else {
                         Text(first.name, style = style(15.sp, GlanceTheme.colors.onSurface, FontWeight.Medium), maxLines = 1)
                         Row {
-                            Text(dueLabel(first.dueOn, today) + if (first.owed) " · owed" else "", style = style(12.sp, dueColor(first, today), FontWeight.Medium), maxLines = 1)
-                            if (dues.size > 1) Text(" · +${dues.size - 1}" + if (showAmount) " more" else "", style = style(12.sp, muted), maxLines = 1)
+                            Text(dueText(context, first.dueOn, today) + if (first.owed) " · " + context.getString(R.string.widget_owed) else "", style = style(12.sp, dueColor(first, today), FontWeight.Medium), maxLines = 1)
+                            if (dues.size > 1) Text(" · +${dues.size - 1}" + if (showAmount) " " + context.getString(R.string.widget_more) else "", style = style(12.sp, muted), maxLines = 1)
                         }
                     }
                 }
@@ -469,14 +478,14 @@ internal fun Bills(dues: List<WidgetDue>, today: LocalDate, quiet: Boolean) {
         top = if (context.resources.configuration.fontScale > 1.15f) 8.dp else 12.dp, bottom = 4.dp).clickable(open(context, "bills"))) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Spacer(GlanceModifier.width(0.dp).height(28.dp))
-            Text("Due soon", style = style(if (size.width < 180.dp) 14.sp else 16.sp, GlanceTheme.colors.onSurface, FontWeight.Medium), modifier = GlanceModifier.defaultWeight(), maxLines = 1)
-            if (size.width >= 250.dp) Text("Next 5 days", style = style(12.sp, muted))
+            Text(context.getString(R.string.widget_due_soon), style = style(if (size.width < 180.dp) 14.sp else 16.sp, GlanceTheme.colors.onSurface, FontWeight.Medium), modifier = GlanceModifier.defaultWeight(), maxLines = 1)
+            if (size.width >= 250.dp) Text(context.getString(R.string.widget_next_days), style = style(12.sp, muted))
         }
         if (dues.isEmpty()) {
             Column(GlanceModifier.fillMaxSize().clickable(open(context, "bills")), verticalAlignment = Alignment.CenterVertically) {
-                Text("Nothing due.", style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 18.sp,
+                Text(context.getString(R.string.widget_nothing_due), style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 18.sp,
                     fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic))
-                Text("Bills, installments and card dues show here 5 days ahead.", style = style(12.sp, muted))
+                Text(context.getString(R.string.widget_bills_empty), style = style(12.sp, muted))
             }
             return@Frame
         }
@@ -487,7 +496,7 @@ internal fun Bills(dues: List<WidgetDue>, today: LocalDate, quiet: Boolean) {
                     Spacer(GlanceModifier.width(0.dp).height(if (stacked) 72.dp else 56.dp))
                     Column(GlanceModifier.defaultWeight()) {
                         Text(due.name, style = style(14.sp, GlanceTheme.colors.onSurface), maxLines = 1)
-                        Text(dueLabel(due.dueOn, today) + if (due.owed) " · owed" else "", style = style(12.sp, dueColor(due, today), FontWeight.Medium), maxLines = 1)
+                        Text(dueText(context, due.dueOn, today) + if (due.owed) " · " + context.getString(R.string.widget_owed) else "", style = style(12.sp, dueColor(due, today), FontWeight.Medium), maxLines = 1)
                         if (stacked && showAmount) Pesos(due.amountMinor, 14.sp, GlanceTheme.colors.onSurface, size.width.value - 38f)
                     }
                     if (showAmount && !stacked) { Spacer(GlanceModifier.width(8.dp)); Amount(due) }
@@ -593,31 +602,31 @@ internal fun Budget(config: BudgetWidgetConfig?, data: BudgetData, today: LocalD
     if (config == null || left == null) {
         Frame(GlanceTheme.colors.primaryContainer, pad.clickable(if (follow) open(context, "budgets") else setup)) {
             Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                if (!oneLine) Text("Remaining budget", style = style(16.sp, text, FontWeight.Medium), maxLines = 1)
-                Text(if (follow) "Set an overall budget in Budgets" else if (lostSchedule) "Pay schedule removed · tap to fix" else "Tap to set it up",
+                if (!oneLine) Text(context.getString(R.string.widget_budget_label), style = style(16.sp, text, FontWeight.Medium), maxLines = 1)
+                Text(context.getString(if (follow) R.string.widget_budget_set_overall else if (lostSchedule) R.string.widget_budget_schedule_removed else R.string.widget_tap_setup),
                     style = style(12.sp, dim), maxLines = 1)
             }
         }
         return
     }
     val over = left.leftMinor < 0
-    val days = if (left.daysLeft == 1) "last day" else "${left.daysLeft} days to go"
+    val days = if (left.daysLeft == 1) context.getString(R.string.widget_last_day) else context.getString(R.string.widget_days_to_go, left.daysLeft)
     val progress = if (left.limitMinor <= 0) 1f else (left.spentMinor.toFloat() / left.limitMinor).coerceIn(0f, 1f)
     @Composable fun Bar() = LinearProgressIndicator(progress, GlanceModifier.fillMaxWidth().height(4.dp),
         color = if (over) GlanceTheme.colors.tertiary else GlanceTheme.colors.primary, backgroundColor = schemes.of(0.16f) { onPrimaryContainer })
     /** Pending never changes the remaining figure and stays on its own line. */
     @Composable fun Details() {
-        if (!quiet && !over) Text("${money(left.perDayMinor)} a day", style = style(12.sp, text, FontWeight.Medium), maxLines = 1)
+        if (!quiet && !over) Text(context.getString(R.string.widget_per_day, money(left.perDayMinor)), style = style(12.sp, text, FontWeight.Medium), maxLines = 1)
         if (left.pendingMinor > 0) Row(verticalAlignment = Alignment.CenterVertically) {
             StatusMark(false, 14.dp, tint = text)
             Spacer(GlanceModifier.width(6.dp))
-            Text(if (quiet) "Pending hidden" else "${money(left.pendingMinor)} pending", style = style(12.sp, dim), maxLines = 1)
+            Text(if (quiet) context.getString(R.string.widget_pending_hidden) else context.getString(R.string.widget_amount_pending, money(left.pendingMinor)), style = style(12.sp, dim), maxLines = 1)
         }
     }
     @Composable fun Summary(modifier: GlanceModifier) = Column(modifier) {
         Pesos(if (over) satSub(left.spentMinor, left.limitMinor) else left.leftMinor,
             if (size.height < 170.dp && largeText) 20.sp else if (wide) 28.sp else 20.sp, text, size.width.value - 32f)
-        Text(if (over) "over · $days" else "left · $days", style = style(12.sp, dim), maxLines = 1)
+        Text(context.getString(if (over) R.string.widget_over_days else R.string.widget_left_days, days), style = style(12.sp, dim), maxLines = 1)
         Spacer(GlanceModifier.height(6.dp))
         Bar()
     }
@@ -625,14 +634,14 @@ internal fun Budget(config: BudgetWidgetConfig?, data: BudgetData, today: LocalD
         if (oneLine) {
             Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 Pesos(left.leftMinor, 16.sp, text, size.width.value - 32f,
-                    if (size.width >= 180.dp) if (over) " over" else " left" else "")
+                    if (size.width >= 180.dp) " " + context.getString(if (over) R.string.widget_over else R.string.widget_left) else "")
             }
             return@Frame
         }
         if (compact) {
             Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 Pesos(left.leftMinor, 16.sp, text, size.width.value - 32f,
-                    if (size.width >= 180.dp) if (over) " over" else " left" else "")
+                    if (size.width >= 180.dp) " " + context.getString(if (over) R.string.widget_over else R.string.widget_left) else "")
                 Spacer(GlanceModifier.height(4.dp))
                 Bar()
             }
@@ -640,7 +649,7 @@ internal fun Budget(config: BudgetWidgetConfig?, data: BudgetData, today: LocalD
         }
         Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             if (size.height >= 170.dp) {
-                Text("Remaining budget", style = style(16.sp, text, FontWeight.Medium), maxLines = 1)
+                Text(context.getString(R.string.widget_budget_label), style = style(16.sp, text, FontWeight.Medium), maxLines = 1)
                 Spacer(GlanceModifier.height(8.dp))
             }
             if (size.height >= 170.dp || (!largeText && left.pendingMinor == 0L)) {
@@ -657,13 +666,13 @@ internal fun Budget(config: BudgetWidgetConfig?, data: BudgetData, today: LocalD
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     StatusMark(false, 14.dp, tint = text)
                     Spacer(GlanceModifier.width(6.dp))
-                    Text("${money(left.pendingMinor)} pending", style = style(12.sp, text), maxLines = 1)
+                    Text(context.getString(R.string.widget_amount_pending, money(left.pendingMinor)), style = style(12.sp, text), maxLines = 1)
                 }
             } else if (left.pendingMinor > 0) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     StatusMark(false, 14.dp, tint = text)
                     Spacer(GlanceModifier.width(6.dp))
-                    Text("Pending", style = style(12.sp, text), maxLines = 1)
+                    Text(context.getString(R.string.widget_pending), style = style(12.sp, text), maxLines = 1)
                 }
             }
         }

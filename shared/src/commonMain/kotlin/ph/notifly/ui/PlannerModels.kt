@@ -40,7 +40,6 @@ data class PlannerState(
     val today: LocalDate = today(),
     val loaded: Boolean = false,
     val transactions: List<Transaction> = emptyList(),
-    val exclusions: List<MissionTransactionExclusion> = emptyList(),
 ) {
     fun of(period: TodoPeriod) = todos.filter { it.todo.period == period }
     fun progress(id: Long) = todos.firstOrNull { it.todo.id == id } ?: ended.firstOrNull { it.todo.id == id }
@@ -48,13 +47,13 @@ data class PlannerState(
 
 /** Builds [PlannerState] from stored rows; split out so the widget and tests measure progress the same way. */
 fun plannerState(todos: List<Todo>, notes: List<Note>, transactions: List<Transaction>, categories: List<Category>,
-                 accounts: List<Account>, hideAmounts: Boolean, today: LocalDate,
+                 accounts: List<Account>, hideAmounts: Boolean, today: LocalDate, purchases: Map<Long, Long>,
                  zone: TimeZone = TimeZone.currentSystemDefault(), exclusions: List<MissionTransactionExclusion> = emptyList()): PlannerState {
-    val (ended, current) = todos.map { todoProgress(it, transactions, categories, today, zone, exclusions) }.partition { it.todo.endedBy(today) }
+    val (ended, current) = todos.map { todoProgress(it, transactions, categories, today, zone, purchases, exclusions) }.partition { it.todo.endedBy(today) }
     // Open items first, then done; each keeps the order it was added in.
     return PlannerState(current.sortedBy { it.done }, ended.sortedByDescending { it.window.start }, notes,
         categories.associate { it.id to it.name }, accounts.associate { it.id to it.name }, hideAmounts, today, loaded = true,
-        transactions = transactions, exclusions = exclusions)
+        transactions = transactions)
 }
 
 private data class PlannerRows(val todos: List<Todo>, val notes: List<Note>, val transactions: List<Transaction>,
@@ -64,8 +63,8 @@ class PlannerModel(private val planner: PlannerRepository, private val transacti
                    preferences: AppPreferences, private val debts: DebtRepository? = null) : ScreenModel() {
     val state = combine(planner.observeTodos(), planner.observeNotes(), transactions.observePersonalSpending(debts, keepZeroPayments = true), ledger.observeCategories(),
         ledger.observeAccounts(), ::PlannerRows)
-        .combine(combine(preferences.hideAmounts, localToday(), transactions.observeMissionExclusions(), ::Triple)) { rows, (hide, day, exclusions) ->
-            plannerState(rows.todos, rows.notes, rows.transactions, rows.categories, rows.accounts, hide, day, exclusions = exclusions)
+        .combine(combine(preferences.hideAmounts, localToday(), combine(transactions.observeMissionExclusions(), transactions.observePurchaseAnchors(), ::Pair), ::Triple)) { rows, (hide, day, links) ->
+            plannerState(rows.todos, rows.notes, rows.transactions, rows.categories, rows.accounts, hide, day, links.second, exclusions = links.first)
         }.flowOn(Dispatchers.Default).guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PlannerState())
 
     /** Ticks or unticks a hand-checked to-do for its current period; spending to-dos tick themselves. */
@@ -79,10 +78,12 @@ class PlannerModel(private val planner: PlannerRepository, private val transacti
         transactions.atomically {
             val todo = requireNotNull(planner.todo(todoId)) { "This mission no longer exists." }
             val transaction = requireNotNull(transactions.byId(transactionId)) { "This transaction no longer exists." }
-            val adjusted = transactions.observePersonalSpending(debts).first().find { it.id == transactionId }
+            val rows = transactions.observePersonalSpending(debts).first()
+            val adjusted = rows.find { it.id == transactionId }
             val exclusions = transactions.observeMissionExclusions().first()
-            val progress = todoProgress(todo, emptyList(), emptyList(), today(), TimeZone.currentSystemDefault(), exclusions)
-            require(adjusted != null && progress.canAttach(adjusted, TimeZone.currentSystemDefault())) {
+            val progress = todoProgress(todo, emptyList(), emptyList(), today(), TimeZone.currentSystemDefault(),
+                transactions.observePurchaseAnchors().first(), exclusions)
+            require(adjusted != null && progress.canAttach(adjusted, rows, TimeZone.currentSystemDefault())) {
                 "This transaction is no longer eligible. If it's in another mission, remove it there first."
             }
             transactions.upsert(transaction.copy(todoId = todoId))
@@ -90,9 +91,16 @@ class PlannerModel(private val planner: PlannerRepository, private val transacti
         mutableEvents.emit(UiEvent.Message("Transaction attached"))
     }
 
-    fun exclude(todoId: Long, transactionId: Long) = work { transactions.setMissionExcluded(todoId, transactionId, true) }
+    fun exclude(todoId: Long, transactionId: Long) = work { setExcluded(todoId, transactionId, true) }
 
-    fun restore(todoId: Long, transactionId: Long) = work { transactions.setMissionExcluded(todoId, transactionId, false) }
+    fun restore(todoId: Long, transactionId: Long) = work { setExcluded(todoId, transactionId, false) }
+
+    private suspend fun setExcluded(todoId: Long, transactionId: Long, excluded: Boolean) = transactions.atomically {
+        // A count mission counts purchases, so every line goes in or out together and a re-split can't drop the exclusion.
+        val ids = if (planner.todo(todoId)?.kind == TodoKind.SPEND_COUNT) transactions.splitGroup(transactionId).map { it.id }
+            else listOf(transactionId)
+        ids.forEach { transactions.setMissionExcluded(todoId, it, excluded) }
+    }
 
     fun detach(todoId: Long, transactionId: Long) = work {
         transactions.atomically {

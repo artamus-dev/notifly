@@ -39,7 +39,8 @@ class SplitPurchaseTest {
         val reference = listOf(NotificationIdentifier(IdentifierType.REFERENCE, "[TEST] reference"))
         assertNull(row.splitBlocker())
         assertNull(row.copy(identifiers = reference).splitBlocker())
-        listOf(row.copy(type = TransactionType.TRANSFER, toAccountId = 2), row.copy(todoId = 3),
+        assertNull(row.copy(todoId = 3).splitBlocker())
+        listOf(row.copy(type = TransactionType.TRANSFER, toAccountId = 2),
             row.copy(status = TransactionStatus.DUPLICATE), row.copy(id = 0))
             .forEach { assertNotNull(it.splitBlocker()) }
     }

@@ -56,6 +56,31 @@ class MissionBulkActionsTest {
         } finally { model.viewModelScope.cancel(); h.close(); Dispatchers.resetMain() }
     }
 
+    @Test fun addingOneOrBothLinesOfASplitPurchaseTagsItWholeAndUndoes() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val h = harness(); val planner = DemoPlanner()
+        val model = TransactionsModel(h.transactions, h.ledger, zone = zone, planner = planner)
+        try {
+            h.seed()
+            val id = planner.saveTodo(mission().copy(accountId = 2, minEachMinor = 450))
+            val original = h.transactions.byId(h.transactions.upsert(row()))!!
+            h.transactions.allocate(listOf(original), listOf(
+                SplitLine(300, original.category, original.categoryId, "", original.id), SplitLine(200, original.category, original.categoryId, "")))
+            val lines = h.transactions.splitGroup(original.id)
+            val events = mutableListOf<UiEvent.Message>()
+            val collector = launch(UnconfinedTestDispatcher()) { model.events.collect { events += it as UiEvent.Message } }
+            suspend fun tags() = h.transactions.splitGroup(original.id).map { it.todoId }
+            for (selection in listOf(lines.takeLast(1), lines)) {
+                model.addToMission(h.transactions.splitGroup(original.id).filter { row -> selection.any { it.id == row.id } }, id).join()
+                assertEquals(listOf<Long?>(id, id), tags())
+                assertEquals("Added ${selection.size} transaction${if (selection.size == 1) "" else "s"} to [TEST] purchases", events.last().text)
+                events.last().onUndo!!()
+                assertEquals(listOf<Long?>(null, null), tags())
+            }
+            collector.cancel()
+        } finally { model.viewModelScope.cancel(); h.close(); Dispatchers.resetMain() }
+    }
+
     @Test fun removalIncludesDanglingTagsAndUndoPreservesLaterAssignments() = runTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         val h = harness(); val model = TransactionsModel(h.transactions, h.ledger)

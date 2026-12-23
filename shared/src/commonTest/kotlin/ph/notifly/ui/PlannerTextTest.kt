@@ -22,32 +22,32 @@ private fun spend(id: Long, minor: Long, status: TransactionStatus = Transaction
         categoryId = FUEL.id, occurredAt = TODAY.atStartOfDayIn(ZONE), sourceApp = null, captureId = null, accountId = CARD.id)
 
 private fun state(todos: List<Todo>, rows: List<Transaction>, hidden: Boolean = false) =
-    plannerState(todos, emptyList(), rows, listOf(FUEL), listOf(CARD), hidden, TODAY, ZONE)
+    plannerState(todos, emptyList(), rows, listOf(FUEL), listOf(CARD), hidden, TODAY, emptyMap(), ZONE)
 
 class PlannerTextTest {
     @Test fun attachmentReusesWindowMinimumAndTagRules() {
         val todo = Todo(9, "[TEST] Attach", TodoPeriod.DAILY, TodoKind.SPEND_COUNT,
             accountId = 99, categoryId = 99, targetCount = 2, minEachMinor = 500,
             startedOn = TODAY, createdAt = EPOCH)
-        val progress = todoProgress(todo, emptyList(), emptyList(), TODAY, ZONE)
+        val progress = todoProgress(todo, emptyList(), emptyList(), TODAY, ZONE, emptyMap())
         val expense = spend(20, 500)
-        assertTrue(progress.canAttach(expense, ZONE)) // Explicit tags override account/category.
-        assertTrue(progress.canAttach(expense.copy(status = TransactionStatus.NEEDS_REVIEW), ZONE))
-        assertFalse(progress.canAttach(expense.copy(amountMinor = 499), ZONE))
-        assertFalse(progress.canAttach(expense.copy(amountMinor = 0), ZONE))
-        assertFalse(progress.canAttach(expense.copy(type = TransactionType.INCOME), ZONE))
-        assertTrue(progress.canAttach(expense.copy(type = TransactionType.TRANSFER, toAccountId = 6), ZONE))
-        assertFalse(progress.canAttach(expense.copy(type = TransactionType.TRANSFER, status = TransactionStatus.DUPLICATE), ZONE))
-        assertFalse(progress.canAttach(expense.copy(todoId = 77), ZONE))
-        assertFalse(progress.canAttach(expense.copy(todoId = todo.id), ZONE))
-        assertFalse(progress.canAttach(expense.copy(occurredAt = EPOCH), ZONE))
+        assertTrue(progress.canAttach(expense, emptyList(), ZONE)) // Explicit tags override account/category.
+        assertTrue(progress.canAttach(expense.copy(status = TransactionStatus.NEEDS_REVIEW), emptyList(), ZONE))
+        assertFalse(progress.canAttach(expense.copy(amountMinor = 499), emptyList(), ZONE))
+        assertFalse(progress.canAttach(expense.copy(amountMinor = 0), emptyList(), ZONE))
+        assertFalse(progress.canAttach(expense.copy(type = TransactionType.INCOME), emptyList(), ZONE))
+        assertTrue(progress.canAttach(expense.copy(type = TransactionType.TRANSFER, toAccountId = 6), emptyList(), ZONE))
+        assertFalse(progress.canAttach(expense.copy(type = TransactionType.TRANSFER, status = TransactionStatus.DUPLICATE), emptyList(), ZONE))
+        assertFalse(progress.canAttach(expense.copy(todoId = 77), emptyList(), ZONE))
+        assertFalse(progress.canAttach(expense.copy(todoId = todo.id), emptyList(), ZONE))
+        assertFalse(progress.canAttach(expense.copy(occurredAt = EPOCH), emptyList(), ZONE))
         // A row the to-do already lists by category stays out of the candidates, confirmed or in review.
         val byCategory = todo.copy(accountId = null, categoryId = FUEL.id)
         for (status in listOf(TransactionStatus.CONFIRMED, TransactionStatus.NEEDS_REVIEW)) {
             val listed = expense.copy(status = status)
-            assertFalse(todoProgress(byCategory, listOf(listed), listOf(FUEL), TODAY, ZONE).canAttach(listed, ZONE))
+            assertFalse(todoProgress(byCategory, listOf(listed), listOf(FUEL), TODAY, ZONE, emptyMap()).canAttach(listed, emptyList(), ZONE))
             val transfer = listed.copy(type = TransactionType.TRANSFER, toAccountId = 6)
-            assertTrue(todoProgress(byCategory, listOf(transfer), listOf(FUEL), TODAY, ZONE).canAttach(transfer, ZONE))
+            assertTrue(todoProgress(byCategory, listOf(transfer), listOf(FUEL), TODAY, ZONE, emptyMap()).canAttach(transfer, emptyList(), ZONE))
         }
     }
 

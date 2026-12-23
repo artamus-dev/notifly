@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import ph.notifly.android.R
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.data.local.Appearance
 import ph.notifly.domain.model.Account
@@ -106,20 +107,21 @@ class PlannerWidget : GlanceAppWidget(), KoinComponent {
             status = TransactionStatus.CONFIRMED, category = "", categoryId = category, occurredAt = now, sourceApp = null, captureId = null, accountId = 1)
         val rows = listOf(spent(1, 60_000, 1), spent(2, 75_000, 1), spent(3, 820_000, 2))
         val categories = listOf(Category(1, "Fuel", TransactionType.EXPENSE), Category(2, "Groceries", TransactionType.EXPENSE))
-        val state = plannerState(todos, emptyList(), rows, categories, emptyList(), hideAmounts = false, today = today)
+        val state = plannerState(todos, emptyList(), rows, categories, emptyList(), hideAmounts = false, today = today, purchases = emptyMap())
         val schemes = schemes(context, Appearance())
         provideContent { WidgetTheme(schemes) { PlannerBody(state, quiet = false, schemes) } }
     }
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val data = combine(planner.observeTodos(), transactions.observePersonalSpending(debts), ledger.observeCategories(), ledger.observeAccounts(),
-            looks(preferences), ::PlannerData).combine(transactions.observeMissionExclusions(), ::Pair)
+            looks(preferences), ::PlannerData)
+            .combine(combine(transactions.observeMissionExclusions(), transactions.observePurchaseAnchors(), ::Pair), ::Pair)
         val seed = data.first()
         provideContent {
             val state by data.collectAsState(seed)
             val today by todayFlow().collectAsState(today())
             val schemes = schemes(LocalContext.current, state.first.look.appearance)
-            val planner = plannerState(state.first.todos, emptyList(), state.first.rows, state.first.categories, state.first.accounts, state.first.look.quiet, today, exclusions = state.second)
+            val planner = plannerState(state.first.todos, emptyList(), state.first.rows, state.first.categories, state.first.accounts, state.first.look.quiet, today, state.second.second, exclusions = state.second.first)
             WidgetTheme(schemes) { PlannerBody(planner, state.first.look.quiet, schemes) }
         }
     }
@@ -151,14 +153,14 @@ internal fun PlannerBody(state: PlannerState, quiet: Boolean, schemes: Schemes) 
         top = if (context.resources.configuration.fontScale > 1.15f) 8.dp else 12.dp, bottom = 4.dp).clickable(open(context, "planner"))) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Spacer(GlanceModifier.width(0.dp).height(28.dp))
-            Text("Missions", style = style(16.sp, text, FontWeight.Medium), modifier = GlanceModifier.defaultWeight(), maxLines = 1)
+            Text(context.getString(R.string.widget_planner_label), style = style(16.sp, text, FontWeight.Medium), modifier = GlanceModifier.defaultWeight(), maxLines = 1)
             val open = state.todos.count { !it.done }
-            if (state.todos.isNotEmpty()) Text(if (open == 0) "All done" else "$open open", style = style(13.sp, dim, FontWeight.Medium), maxLines = 1)
+            if (state.todos.isNotEmpty()) Text(if (open == 0) context.getString(R.string.widget_missions_all_done) else context.getString(R.string.widget_missions_open, open), style = style(13.sp, dim, FontWeight.Medium), maxLines = 1)
         }
         if (rows.isEmpty()) {
             Column(GlanceModifier.fillMaxSize().clickable(open(context, "planner")), verticalAlignment = Alignment.CenterVertically) {
-                Text("No missions yet", style = style(14.sp, text, FontWeight.Medium), maxLines = 1)
-                Text("Add daily, weekly or monthly missions in Notifly", style = style(12.sp, dim), maxLines = 2)
+                Text(context.getString(R.string.widget_missions_empty), style = style(14.sp, text, FontWeight.Medium), maxLines = 1)
+                Text(context.getString(R.string.widget_missions_add), style = style(12.sp, dim), maxLines = 2)
             }
             return@Frame
         }
@@ -167,7 +169,7 @@ internal fun PlannerBody(state: PlannerState, quiet: Boolean, schemes: Schemes) 
                 when (row) {
                     is PlannerWidgetRow.Heading -> Row(GlanceModifier.fillMaxWidth().padding(top = if (LocalSize.current.height <= 110.dp) 0.dp else 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(row.period.title(), style = style(13.sp, text, FontWeight.Medium), modifier = GlanceModifier.defaultWeight(), maxLines = 1)
-                        Text("${row.done} of ${row.total}", style = style(12.sp, dim), maxLines = 1)
+                        Text(context.getString(R.string.widget_missions_count, row.done, row.total), style = style(12.sp, dim), maxLines = 1)
                     }
                     is PlannerWidgetRow.Item -> PlannerItem(row.progress, state, wide, schemes)
                 }
@@ -188,7 +190,7 @@ private fun PlannerItem(p: TodoProgress, state: PlannerState, wide: Boolean, sch
         // A tagged expense ticked it, so a tap opens the app instead of adding a hand tick that would outlive the tag.
         CheckBox(checked = p.done, onCheckedChange = if (p.doneByTag) open(context, "planner")
             else actionRunCallback<ToggleTodoAction>(actionParametersOf(ToggleTodoAction.TodoIdKey to p.todo.id)),
-            text = p.todo.title + if (p.done) " · Done" else "", style = style(14.sp, if (p.done) dim else text), maxLines = 1,
+            text = p.todo.title + if (p.done) " · " + context.getString(R.string.widget_done) else "", style = style(14.sp, if (p.done) dim else text), maxLines = 1,
             colors = CheckboxDefaults.colors(checkedColor = GlanceTheme.colors.primary, uncheckedColor = GlanceTheme.colors.onPrimaryContainer),
             modifier = GlanceModifier.fillMaxWidth().height(48.dp).padding(end = 6.dp))
         return

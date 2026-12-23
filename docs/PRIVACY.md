@@ -2,7 +2,7 @@
 
 **Effective date:** [DATE OF PUBLICATION]
 
-**Last updated:** 22 December 2026
+**Last updated:** 23 December 2026
 
 **Personal information controller:** [DEVELOPER'S LEGAL NAME], an independent app
 developer in the Philippines
@@ -85,6 +85,11 @@ If you restore a backup that this phone made while paired with the same server,
 Notifly keeps the pairing and queues the restored confirmed peso transactions
 again where the server may not have them. With two-way sync it compares both
 ledgers and asks you before uploading. If you restore any other backup while paired, uploads stay paused.
+
+While the server address field is open, Notifly looks for Notifly servers that
+announce themselves on your local network. It sends only a standard discovery
+query, with none of your data, and does not store the results, except the address
+of a server you pair with.
 
 The connection uses HTTPS only. Before you pair, Notifly contacts the server
 without sending any secret and shows its certificate fingerprint for you to

@@ -1153,8 +1153,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
         val missionRows by model.missionRows.collectAsState()
         var chosenId by rememberSaveable { mutableStateOf<Long?>(null) }
         val chosen = missions.find { it.todo.id == chosenId }
-        val adjustedById = missionRows.associateBy { it.id }
-        val eligible = selectedRows.filter { adjustedById[it.id]?.let { adjusted -> chosen?.canAttach(adjusted, zone) } == true }
+        val eligible = chosen?.attachable(selectedRows, missionRows, zone).orEmpty()
         AlertDialog(onDismissRequest = { if (!batchBusy) missionDialog = false }, title = { Text("Add to mission") },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.md)) {
                 if (missions.isEmpty()) Text("No current missions. Add one from Missions & notes.")
@@ -1165,6 +1164,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                     if (eligible.size < selectedRows.size) Text(
                         "${selectedRows.size - eligible.size} stay unchanged: income, transactions already in a mission or already counted by it, amounts below its minimum, and dates outside its period.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (chosen.hasSplitLine(eligible)) Text(SPLIT_JOINS_WHOLE, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (eligible.any { it.status == TransactionStatus.NEEDS_REVIEW }) Text(
                         "Transactions in review count once you confirm them.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -1535,6 +1535,7 @@ private fun guessNote(state: EditorState, selected: Long?, inbound: Boolean = fa
         AccountGuess.NAME -> "Guessed · account name in notification"
         AccountGuess.ONLY_LINKED -> "Guessed · only account linked to this app"
         AccountGuess.HISTORY -> "Guessed · you used it for this before"
+        AccountGuess.DEFAULT -> "Guessed · no account in the alert"
         null -> null
     }
 }

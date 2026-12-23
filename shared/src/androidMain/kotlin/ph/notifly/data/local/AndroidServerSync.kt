@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
@@ -24,6 +26,7 @@ import ph.notifly.data.repository.TransactionRepositoryImpl
 import ph.notifly.domain.model.MAX_SYNC_INTEGER
 import ph.notifly.domain.model.syncTextLength
 import ph.notifly.domain.model.toSyncTransaction
+import ph.notifly.domain.repository.NearbyServer
 import ph.notifly.domain.repository.ServerIdentity
 import ph.notifly.domain.repository.RejectedSyncTransaction
 import ph.notifly.domain.repository.ServerSync
@@ -49,6 +52,12 @@ class AndroidServerSync internal constructor(
     private val mutex = Mutex()
     private val mutableState = MutableStateFlow(ServerSyncState())
     override val state = mutableState.asStateFlow()
+    override val nearbyServers = flow<List<NearbyServer>> {
+        val paired = state.value.paired
+        val serverId = credential?.getString("serverId")
+        // An unreadable saved connection has no id to match, so offer nothing.
+        if (!paired || serverId != null) emitAll(discoverServers(context, serverId.takeIf { paired }))
+    }
     @Volatile private var credential: JSONObject? = null
     private var restoring = false
     private var started = false

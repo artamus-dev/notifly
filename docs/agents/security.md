@@ -135,6 +135,9 @@ that enforces it. Each line gives the control, where it lives, and why it exists
 - A package's primary account (`Account.primaryApps`, `defaultFor`) catches alerts that name no account
   when several accounts are linked. A contradictory last-four still blocks the fallback
   (`matchAccount`), and a name match wins over the primary. Transfers never use the primary: only a single linked account or an explicit match resolves them.
+  Notification capture that would use the primary first takes a unique confirmed-history match for the same
+  app and parsed merchant, and prefixes the capture reason with an on-device note naming the account
+  (`defaultAccountNote`); a merchant rule's account drops the note.
 - Capture trusts the sending package for the allow-list, not the message author. For an app the
   person marks as an unverified messaging source, Android `MessagingStyle` sender labels can be
   blocked per app; a notification is dropped before its text is read if any included sender matches.
@@ -206,6 +209,12 @@ that enforces it. Each line gives the control, where it lives, and why it exists
   and never logged. `ServerHttp` disables redirects and caps responses at 1 MiB. Restore can
   resume the same pairing only with a device-bound proof over the backup database. Otherwise
   uploads stay paused. See [the restore decision](../adr/0013-preserve-self-hosted-pairing-on-verified-restore.md).
+- LAN discovery (`ServerDiscovery.kt`, `_notifly._tcp`) runs only while the dialog shows a URL
+  field. mDNS is spoofable: a result only fills that field, sends no secret, and the fingerprint
+  comparison and pairing code stay mandatory. The URL is built from the resolved address and port,
+  never from TXT text; names are stripped of control and format characters and capped, as is the
+  list. After pairing only the saved server id is offered, and that id is still checked over TLS
+  (`probeReplacement`, `trustReplacement`). Names, addresses and ids are never logged.
 - The server stores the data encrypted at rest (SQLCipher-compatible ChaCha20 cipher, key held by
   its owner), but the owner can read it. Sync is not end-to-end encrypted.
 - The Sentry DSN is in the APK by design; it only permits submitting events. Abuse is limited

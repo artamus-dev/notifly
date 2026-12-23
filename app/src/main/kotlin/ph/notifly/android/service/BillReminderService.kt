@@ -16,6 +16,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.koin.android.ext.android.inject
 import ph.notifly.android.MainActivity
+import ph.notifly.android.R
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.diagnostics.ErrorReporter
 import ph.notifly.domain.diagnostics.ErrorSite
@@ -100,7 +101,7 @@ class BillReminderService : JobService() {
                 RoutineNotificationKind.entries.filter { notificationChannelEnabled(this, channelFor(it)) }.toSet(),
                 preferences.paySchedule.first())
             if (notice != null && postReminder(this, ROUTINE_NOTIFICATION_ID, notice.title, notice.text,
-                    "Notifly has an update", notice.route, channelFor(notice.kind))) {
+                    getString(R.string.notification_public_update), notice.route, channelFor(notice.kind))) {
                 preferences.markRoutineNotificationSent(today.toString(), notice.summaryWeek, notice.budgetKeys)
             }
         }
@@ -121,7 +122,7 @@ class BillReminderService : JobService() {
         }
         armDueSnoozeAlarm(this, preferences.dueReminderSnoozes.first().values, now.toEpochMilliseconds())
         if (!reminderSlotPassed(now, zone) || !notificationChannelEnabled(this, NotificationChannelType.DUE)) return
-        val candidates = loadDueReminders(bills, debts, transactions, ledger, statementRepo, preferences, today, zone, lead, quiet)
+        val candidates = loadDueReminders(this, bills, debts, transactions, ledger, statementRepo, preferences, today, zone, lead, quiet)
         val current = candidates.map { it.key }.toSet()
         preferences.retainDueReminderState(current)
         val gone = cancelStaleDueReminders(this, current)
@@ -149,8 +150,8 @@ class BillReminderService : JobService() {
             getSystemService(NotificationManager::class.java).cancel(NotificationChannelType.CAPTURE.id, CAPTURE_NOTIFICATION_ID)
         } else if (preferences.notificationSettings.first().captureAlerts && preferences.onboardingComplete.first() &&
             !preferences.captureAlertSent.first() && postReminder(this, CAPTURE_NOTIFICATION_ID,
-                "Notification access is off", "Open Settings to restore capture from your allowed apps.",
-                "Notifly needs attention", "settings", NotificationChannelType.CAPTURE)) {
+                getString(R.string.capture_alert_title), getString(R.string.capture_alert_text),
+                getString(R.string.notification_public_attention), "settings", NotificationChannelType.CAPTURE)) {
             preferences.setCaptureAlertSent(true)
         }
     }
@@ -161,8 +162,8 @@ class BillReminderService : JobService() {
             preferences.setScheduledBackupAlertSent(false)
             getSystemService(NotificationManager::class.java).cancel(NotificationChannelType.BACKUP.id, SCHEDULED_BACKUP_NOTIFICATION_ID)
         } else if (!preferences.scheduledBackupAlertSent.first() && postReminder(this, SCHEDULED_BACKUP_NOTIFICATION_ID,
-                "Weekly backup didn't run", "Open Settings to see why.",
-                "Notifly needs attention", "settings", NotificationChannelType.BACKUP)) {
+                getString(R.string.scheduled_backup_title), getString(R.string.scheduled_backup_text),
+                getString(R.string.notification_public_attention), "settings", NotificationChannelType.BACKUP)) {
             preferences.setScheduledBackupAlertSent(true)
         }
     }
@@ -177,8 +178,8 @@ class BillReminderService : JobService() {
         if (backupStatus(last, firstAdded, now)?.stale != true) {
             getSystemService(NotificationManager::class.java).cancel(NotificationChannelType.BACKUP.id, BACKUP_NOTIFICATION_ID)
         } else if (!sent && postReminder(this, BACKUP_NOTIFICATION_ID,
-                "No backup in $BACKUP_STALE_DAYS days", "Open Settings to save an encrypted backup file.",
-                "Notifly has a reminder", "settings", NotificationChannelType.BACKUP)) {
+                getString(R.string.backup_reminder_title, BACKUP_STALE_DAYS), getString(R.string.backup_reminder_text),
+                getString(R.string.backup_reminder_public), "settings", NotificationChannelType.BACKUP)) {
             preferences.markBackupReminderSent(last)
         }
     }
@@ -239,7 +240,8 @@ class BillReminderService : JobService() {
         /** Posts a ledger-free test reminder; returns false, posting nothing, when notifications are not allowed. */
         fun sendTestReminder(context: Context): Boolean {
             if (!canPostReminders(context)) return false
-            return postReminder(context, TEST_NOTIFICATION_ID, "Test reminder", "Reminders are working.", "Test reminder", null)
+            val title = context.getString(R.string.test_reminder_title)
+            return postReminder(context, TEST_NOTIFICATION_ID, title, context.getString(R.string.test_reminder_text), title, null)
         }
     }
 }

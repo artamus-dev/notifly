@@ -15,6 +15,7 @@ import kotlinx.datetime.LocalDate
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import ph.notifly.android.MainActivity
+import ph.notifly.android.R
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.diagnostics.ErrorReporter
 import ph.notifly.domain.diagnostics.ErrorSite
@@ -30,14 +31,14 @@ internal const val GOAL_GROUP = "ph.notifly.GOALS"
 internal fun postGoalReminder(context: Context, goal: Goal, askMinor: Long, day: LocalDate, quiet: Boolean, locked: Boolean): Boolean {
     if (!notificationChannelEnabled(context, NotificationChannelType.GOAL)) return false
     val id = goalNotificationId(goal.id)
-    val builder = goalNotification(context, goal, "Payday: ${goal.name}",
-        if (quiet) "Time to set aside for ${goal.name}." else "Set aside ${money(askMinor)} today.")
+    val builder = goalNotification(context, goal, context.getString(R.string.goal_payday_title, goal.name),
+        if (quiet) context.getString(R.string.goal_time_to_set_aside, goal.name) else context.getString(R.string.goal_set_aside_today, money(askMinor)))
     if (!locked) {
-        val label = if (quiet) "Set aside" else "Set aside ${money(askMinor)}"
+        val label = if (quiet) context.getString(R.string.goal_set_aside) else context.getString(R.string.goal_set_aside_amount, money(askMinor))
         builder.addAction(goalAction(context, label, id * 4 + 1, Intent(context, GoalReminderReceiver::class.java)
             .setAction(GoalReminderReceiver.ACTION_SET_ASIDE).putExtra(GoalReminderReceiver.EXTRA_GOAL, goal.id)
             .putExtra(GoalReminderReceiver.EXTRA_DAY, day.toEpochDays()).putExtra(GoalReminderReceiver.EXTRA_AMOUNT, askMinor)))
-        builder.addAction(goalAction(context, "Skip", id * 4 + 2, Intent(context, GoalReminderReceiver::class.java)
+        builder.addAction(goalAction(context, context.getString(R.string.action_skip), id * 4 + 2, Intent(context, GoalReminderReceiver::class.java)
             .setAction(GoalReminderReceiver.ACTION_SKIP).putExtra(GoalReminderReceiver.EXTRA_GOAL, goal.id)))
     }
     context.getSystemService(NotificationManager::class.java).notify(NotificationChannelType.GOAL.id, id, builder.build())
@@ -52,7 +53,7 @@ private fun goalNotification(context: Context, goal: Goal, title: String, text: 
         .putExtra(MainActivity.EXTRA_ROUTE, "goal/${goal.id}")
     val open = PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     val publicVersion = Notification.Builder(context, channel).setSmallIcon(android.R.drawable.ic_popup_reminder)
-        .setContentTitle("Goal reminder").build()
+        .setContentTitle(context.getString(R.string.goal_public)).build()
     return Notification.Builder(context, channel).setSmallIcon(android.R.drawable.ic_popup_reminder)
         .setContentTitle(title).setContentText(text)
         .setCategory(Notification.CATEGORY_REMINDER)
@@ -98,9 +99,9 @@ internal class GoalReminderReceiver : BroadcastReceiver(), KoinComponent {
                 val undo = Intent(context, GoalReminderReceiver::class.java).setAction(ACTION_UNDO)
                     .putExtra(EXTRA_GOAL, goalId).putExtra(EXTRA_ENTRY, entryId)
                 val quiet = preferences.hideAmounts.first()
-                manager.notify(tag, id, goalNotification(context, goal, "Set aside for ${goal.name}",
-                    if (quiet) "Recorded." else "Recorded ${money(amount)}.")
-                    .addAction(goalAction(context, "Undo", id * 4 + 3, undo))
+                manager.notify(tag, id, goalNotification(context, goal, context.getString(R.string.goal_recorded_title, goal.name),
+                    if (quiet) context.getString(R.string.goal_recorded_quiet) else context.getString(R.string.goal_recorded, money(amount)))
+                    .addAction(goalAction(context, context.getString(R.string.action_undo), id * 4 + 3, undo))
                     .setTimeoutAfter(10_000).setOnlyAlertOnce(true).build())
             }
             ACTION_UNDO -> {

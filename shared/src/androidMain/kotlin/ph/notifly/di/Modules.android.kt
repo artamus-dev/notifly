@@ -23,7 +23,7 @@ actual val androidModule: Module = module {
     single { ph.notifly.data.local.appPreferences(get()) }
     single { ph.notifly.data.local.ScheduledBackupRunner(androidContext(), get<AppDatabase>(), get()) }
     single { ModelNotificationParser(get(), get(), get()) }
-    single<TransactionSource> { NotificationTransactionSource(get(), get(), get(), get(), get(), get(), get(), get()) }
+    single<TransactionSource> { NotificationTransactionSource(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single { ph.notifly.data.share.SharedImageReader(get()) }
     single { ph.notifly.data.share.OcrModels(androidContext()) }
     single<ph.notifly.data.share.AccurateOcrModel> { get<ph.notifly.data.share.OcrModels>() }

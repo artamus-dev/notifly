@@ -14,7 +14,6 @@ fun Transaction.splitBlocker(): String? = when {
     id <= 0 -> "Save this transaction before splitting it."
     type == TransactionType.TRANSFER || toAccountId != null || feeMinor != 0L -> "Transfers can't be split."
     status != TransactionStatus.CONFIRMED && status != TransactionStatus.NEEDS_REVIEW -> "Resolve this duplicate before splitting it."
-    todoId != null -> "This transaction is tagged to a mission and can't be split."
     else -> null
 }
 

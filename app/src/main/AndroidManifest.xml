@@ -222,9 +222,10 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_planner" />
         </receiver>
-        <!-- Rolls widget dates over at midnight and after clock or time-zone changes. -->
+        <!-- Rolls widget dates over at midnight and after clock or time-zone changes; redraws after a language change. -->
         <receiver android:name=".widget.WidgetClockReceiver" android:exported="false">
             <intent-filter>
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

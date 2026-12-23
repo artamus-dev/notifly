@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Bundle
+import androidx.annotation.StringRes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -19,6 +20,7 @@ import kotlinx.datetime.atTime
 import kotlinx.datetime.plus
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
+import ph.notifly.android.R
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import ph.notifly.data.local.AppPreferences
@@ -54,9 +56,9 @@ internal data class DueReminder(
     val key: String get() = "${kind.code}:$itemId:${dueOn.toEpochDays()}"
 }
 
-internal enum class DueSnooze(val label: String, val action: String) {
-    HOUR("Snooze 1 hour", "ph.notifly.due.SNOOZE_HOUR"),
-    TOMORROW("Remind tomorrow", "ph.notifly.due.SNOOZE_TOMORROW"),
+internal enum class DueSnooze(@StringRes val label: Int, val action: String) {
+    HOUR(R.string.snooze_hour, "ph.notifly.due.SNOOZE_HOUR"),
+    TOMORROW(R.string.snooze_tomorrow, "ph.notifly.due.SNOOZE_TOMORROW"),
 }
 
 /** "Tomorrow" is only offered before the due date: a payment due today would be overdue by then. */
@@ -80,17 +82,21 @@ internal fun dueRemindersToPost(candidates: List<DueReminder>, snoozes: Map<Stri
         (reminder.kind != DueKind.CARD && reminder.days == 0L && reminder.key !in dueDaySent)
 }.sortedWith(compareBy<DueReminder> { it.days }.thenBy { it.key })
 
-private fun dueWhen(days: Long) = when (days) { 0L -> "today"; 1L -> "tomorrow"; else -> "in $days days" }
+private fun dueWhen(context: Context, days: Long) = when (days) {
+    0L -> context.getString(R.string.due_when_today)
+    1L -> context.getString(R.string.due_when_tomorrow)
+    else -> context.getString(R.string.due_when_days, days)
+}
 
 /** Names an amount only when the bank asked for one: a card with no current statement has just a balance estimate. */
-internal fun cardReminderText(card: CardDuePayment, quiet: Boolean): String =
-    if (quiet || card.owed) "Tap to pay it" else "${money(card.amountMinor)} still due · Tap to pay it"
+internal fun cardReminderText(context: Context, card: CardDuePayment, quiet: Boolean): String =
+    if (quiet || card.owed) context.getString(R.string.due_tap_pay) else context.getString(R.string.due_amount_pay, money(card.amountMinor))
 
 /**
  * Confirmed bills, debt installments and card dues from today through [lead] days, including those already reminded.
  * A billing window counts from its first day. [quiet] omits amounts, and so does a card with no current statement.
  */
-internal suspend fun loadDueReminders(bills: BillRepository, debts: DebtRepository, transactions: TransactionRepository,
+internal suspend fun loadDueReminders(context: Context, bills: BillRepository, debts: DebtRepository, transactions: TransactionRepository,
     ledger: LedgerRepository, statementRepo: CardStatementRepository, preferences: AppPreferences,
     today: LocalDate, zone: TimeZone, lead: Int, quiet: Boolean): List<DueReminder> = buildList {
     bills.observeBills().first().filter { it.status == TransactionStatus.CONFIRMED && it.replacedByDebtId == null }.forEach { bill ->
@@ -99,9 +105,10 @@ internal suspend fun loadDueReminders(bills: BillRepository, debts: DebtReposito
         val opens = bill.windowStart(due)
         val days = due.toEpochDays() - today.toEpochDays()
         if (opens.toEpochDays() - today.toEpochDays() > lead || days < 0) return@forEach
-        val whenText = if (opens < due) billWindowText(opens, due) else dueWhen(days)
-        add(DueReminder(DueKind.BILL, bill.id, due, days, bill.remindedFor == due, bill.id.toInt(), "${bill.name} due $whenText",
-            if (quiet) "Tap to mark it paid" else "${money(bill.amountMinor)} · Tap to mark it paid", "A bill is due $whenText", "bills"))
+        val whenText = if (opens < due) context.getString(R.string.due_when_window, billWindowText(opens, due)) else dueWhen(context, days)
+        add(DueReminder(DueKind.BILL, bill.id, due, days, bill.remindedFor == due, bill.id.toInt(), context.getString(R.string.due_bill_title, bill.name, whenText),
+            if (quiet) context.getString(R.string.due_tap_mark_paid) else context.getString(R.string.due_amount_mark_paid, money(bill.amountMinor)),
+            context.getString(R.string.due_bill_public, whenText), "bills"))
     }
     val rows = transactions.observeAll().first()
     val statuses = debtStatuses(debts.observeDebts().first(), debts.observePayments().first(), rows, today)
@@ -112,10 +119,11 @@ internal suspend fun loadDueReminders(bills: BillRepository, debts: DebtReposito
         val due = status.nextDue ?: return@forEach
         val days = due.dueOn.toEpochDays() - today.toEpochDays()
         if (days > lead || days < 0) return@forEach
-        val whenText = dueWhen(days)
+        val whenText = dueWhen(context, days)
         add(DueReminder(DueKind.DEBT, debt.id, due.dueOn, days, debt.remindedFor == due.dueOn,
-            BillReminderService.DEBT_NOTIFICATION_OFFSET + debt.id.toInt(), "${debt.name} payment due $whenText",
-            if (quiet) "Tap to record it" else "${money(due.amountMinor)} · Tap to record it", "A payment is due $whenText", "debt/${debt.id}"))
+            BillReminderService.DEBT_NOTIFICATION_OFFSET + debt.id.toInt(), context.getString(R.string.due_payment_title, debt.name, whenText),
+            if (quiet) context.getString(R.string.due_tap_record) else context.getString(R.string.due_amount_record, money(due.amountMinor)),
+            context.getString(R.string.due_payment_public, whenText), "debt/${debt.id}"))
     }
     val accounts = ledger.observeAccounts().first()
     val cards = accountBalances(accounts, rows).filter { it.account.type == AccountType.CARD }.map { CardOwed(it.account, it.estimate) }
@@ -125,11 +133,11 @@ internal suspend fun loadDueReminders(bills: BillRepository, debts: DebtReposito
         val account = card.account
         val days = card.dueOn.toEpochDays() - today.toEpochDays()
         if (days > lead || days < 0) return@forEach
-        val whenText = dueWhen(days)
+        val whenText = dueWhen(context, days)
         add(DueReminder(DueKind.CARD, account.id, card.dueOn, days, reminded[account.id] == card.dueOn,
-            BillReminderService.CARD_NOTIFICATION_OFFSET + account.id.toInt(), "${account.name} payment due $whenText",
-            cardReminderText(card, quiet),
-            "A card payment is due $whenText", "bills"))
+            BillReminderService.CARD_NOTIFICATION_OFFSET + account.id.toInt(), context.getString(R.string.due_payment_title, account.name, whenText),
+            cardReminderText(context, card, quiet),
+            context.getString(R.string.due_card_public, whenText), "bills"))
     }
 }
 
@@ -150,7 +158,7 @@ internal fun postDueReminder(context: Context, reminder: DueReminder): Boolean =
             val pending = PendingIntent.getBroadcast(context, reminder.notificationId, intent,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             builder.addAction(Notification.Action.Builder(
-                Icon.createWithResource(context, android.R.drawable.ic_popup_reminder), option.label, pending).build())
+                Icon.createWithResource(context, android.R.drawable.ic_popup_reminder), context.getString(option.label), pending).build())
         }
     }
 
@@ -175,8 +183,9 @@ internal fun refreshDueSummary(context: Context, posted: Set<String> = emptySet(
     // Cancelling a group summary also cancels its children, so it is only removed once none are left.
     if (count == 0) return context.getSystemService(NotificationManager::class.java).cancel(DUE_SUMMARY_ID)
     if (count < 2) return
-    BillReminderService.postReminder(context, DUE_SUMMARY_ID, "Payments due", "$count payments due soon",
-        "Payments due", "bills") { builder ->
+    val title = context.getString(R.string.due_summary_title)
+    BillReminderService.postReminder(context, DUE_SUMMARY_ID, title, context.getString(R.string.due_summary_text, count),
+        title, "bills") { builder ->
         builder.setGroup(DUE_GROUP).setGroupSummary(true).setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
             .setOnlyAlertOnce(true).setSortKey("")
     }
@@ -212,7 +221,7 @@ internal class DueSnoozeReceiver : BroadcastReceiver(), KoinComponent {
         val zone = TimeZone.currentSystemDefault()
         val lead = preferences.billReminderDays.first()
         val current = lead?.let {
-            loadDueReminders(bills, debts, transactions, ledger, statementRepo, preferences,
+            loadDueReminders(context, bills, debts, transactions, ledger, statementRepo, preferences,
                 now.toLocalDateTime(zone).date, zone, it, quiet = true).firstOrNull { reminder -> reminder.key == key }
         }
         if (current != null) {

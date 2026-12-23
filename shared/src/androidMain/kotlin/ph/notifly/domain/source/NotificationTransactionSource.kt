@@ -33,6 +33,7 @@ class NotificationTransactionSource(
     private val ledger: ph.notifly.domain.repository.LedgerRepository,
     private val billParser: ph.notifly.data.parser.BillReminderParser,
     private val statementParser: ph.notifly.data.parser.CardStatementParser,
+    private val transactions: ph.notifly.domain.repository.TransactionRepository,
     private val metrics: TransactionMetrics = TransactionMetrics.None,
     private val packageLastUpdateTimeMillis: Long = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime,
 ) : TransactionSource {
@@ -125,8 +126,19 @@ class NotificationTransactionSource(
                 val draft = result.draft
                 val accounts = ledger.observeAccounts().first()
                 val (from, to) = ph.notifly.domain.model.resolveTransactionAccounts(accounts, event.sourceApp, body, draft.type, draft.inbound)
-                val account = if (draft.type == TransactionType.TRANSFER && draft.inbound == true) to else from
-                val reason = if (account == null) "Choose an account before creating this transaction. ${result.reason}" else result.reason
+                var account = if (draft.type == TransactionType.TRANSFER && draft.inbound == true) to else from
+                var note = ""
+                val primary = if (draft.type == TransactionType.TRANSFER) null
+                    else ph.notifly.domain.model.primaryFallbackAccount(accounts, event.sourceApp, body)
+                if (primary != null) {
+                    val past = draft.merchant?.let { merchant ->
+                        ph.notifly.domain.model.historyGuess(accounts.filter { event.sourceApp in it.linkedApps },
+                            transactions.observeByStatus(TransactionStatus.CONFIRMED).first(), event.sourceApp, merchant)
+                    }
+                    account = past ?: primary
+                    note = ph.notifly.domain.model.defaultAccountNote(account.name, fromHistory = past != null)
+                }
+                val reason = if (account == null) "Choose an account before creating this transaction. ${result.reason}" else note + result.reason
                 val captured = captures.recordDraft(RawCapture(sourceApp = sourceAppLabel, capturedAt = now, body = body, extras = content.extras, identifiers = identifiers,
                     result = CaptureResult.NEEDS_REVIEW, matchedAmount = draft.matchedAmount,
                     matchedDirection = draft.matchedDirection, reason = reason, fingerprint = fingerprint),

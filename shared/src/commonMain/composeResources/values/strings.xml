@@ -420,4 +420,10 @@
         <item>Nov</item>
         <item>Dec</item>
     </string-array>
+    <string name="discard_title">Discard changes?</string>
+    <string name="discard_confirm">Discard</string>
+    <string name="discard_keep">Keep editing</string>
+    <string name="discard_transaction">Your edits to this transaction will be lost.</string>
+    <string name="discard_editor">Your unsaved edits will be lost.</string>
+    <string name="discard_covered">A screen you opened earlier may have unsaved edits. Leaving will discard them.</string>
 </resources>
