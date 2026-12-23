@@ -923,7 +923,7 @@ class TransactionsModel(private val repository: TransactionRepository, private v
         if (!row.inlineEligible(state.value.duplicateIds)) return
         val category = row.categoryId ?: bulkCategories.value.find { it.type == row.type && it.name == row.category && !it.archived }?.id
         editCorrection(InlineCorrection(row.id, amountText(row.amountMinor), row.accountId.takeIf { it > 0 }, category,
-            amountText(row.amountMinor), row.accountId.takeIf { it > 0 }, row.categoryId))
+            amountText(row.amountMinor), row.accountId.takeIf { it > 0 }, row.categoryId, openedCategory = category))
     }
     fun reviewFilter(value: ReviewFilter) { reviewFilter.value = value; savedState?.set("review-filter", value.name) }
     val bulkCategories = ledger.observeCategories().guarded().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())

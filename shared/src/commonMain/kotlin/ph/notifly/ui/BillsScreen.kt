@@ -2,6 +2,7 @@
 
 package ph.notifly.ui
 
+import androidx.compose.ui.semantics.heading
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import notifly.shared.generated.resources.Res
@@ -138,14 +139,14 @@ fun BillsScreen(model: BillsModel, appLabels: Map<String, String> = emptyMap(), 
         (payingDueOn?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: b.nextDue)?.let { BillDue(b, it) }
     } }
     val openPaySheet: (BillDue) -> Unit = { due -> payingId = due.bill.id; payingDueOn = due.dueOn.toString() }
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = { MediumFlexibleTopAppBar(title = { Text("Bills") }, subtitle = if (demo) { { Text("Demo") } } else null,
+        topBar = { TopAppBar(title = { Text("Bills", Modifier.semantics { heading() }) }, subtitle = { if (demo) Text("Demo") },
             actions = { UndoAction(); SettingsAction() }, scrollBehavior = scrollBehavior) },
         snackbarHost = { if (snackbar != null) AppSnackbarHost(snackbar) },
         floatingActionButton = {
-            AddTransactionFab("Add bill", expanded = tab == 1 || !listState.canScrollBackward) {
+            AddTransactionFab("Add bill", expanded = LocalBottomNavigationClearance.current == 0.dp && (tab == 1 || !listState.canScrollBackward)) {
                 model.navigate(if (tab == 1) "bill/0?due=$selectedDay" else "bill/0")
             }
         },

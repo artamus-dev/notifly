@@ -2,6 +2,8 @@
 
 package ph.notifly.ui
 
+import kotlinx.coroutines.flow.first
+import androidx.compose.foundation.gestures.animateScrollBy
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
@@ -917,6 +919,23 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
             } } },
         )
     }
+    val correctionId = model.correction?.id
+    val capsuleHeight = with(LocalDensity.current) { LocalBottomNavigationClearance.current.roundToPx() }
+    // Saved so a recreated screen keeps its scroll position instead of revealing the form again.
+    var revealedCorrection by rememberSaveable { mutableStateOf<Long?>(null) }
+    LaunchedEffect(correctionId) {
+        if (correctionId == revealedCorrection) return@LaunchedEffect
+        revealedCorrection = correctionId
+        val index = visibleRows.indexOfFirst { it.id == correctionId }
+        if (index < 0) return@LaunchedEffect
+        // A row opened from search gets its final viewport only once the filter bar is back.
+        snapshotFlow { searchBar.currentValue }.first { it == SearchBarValue.Collapsed }
+        if (listState.layoutInfo.visibleItemsInfo.none { it.index == index }) listState.scrollToItem(index)
+        withFrameNanos {}
+        val item = listState.layoutInfo.visibleItemsInfo.find { it.index == index } ?: return@LaunchedEffect
+        val covered = item.offset + item.size - (listState.layoutInfo.viewportEndOffset - capsuleHeight)
+        if (covered > 0) listState.animateScrollBy(minOf(covered, item.offset).toFloat())
+    }
     val rowCorner by animateDpAsState(if (selectionMode) 16.dp else 0.dp, label = "selectionCorner")
     Scaffold(
         topBar = { AnimatedContent(selectionMode, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "topBar") { selecting ->
@@ -1012,7 +1031,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
             }
         },
         snackbarHost = { if (snackbar != null) AppSnackbarHost(snackbar) },
-        floatingActionButton = { if (!selectionMode && model.correction == null && !LocalFabInRail.current) AddTransactionFab(expanded = !listState.canScrollBackward) { model.navigate("edit/0") } }
+        floatingActionButton = { if (!selectionMode && model.correction == null && !LocalFabInRail.current) AddTransactionFab(expanded = LocalBottomNavigationClearance.current == 0.dp && !listState.canScrollBackward) { model.navigate("edit/0") } }
     ) { padding ->
     val searching = searchBar.currentValue == SearchBarValue.Expanded
     Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
