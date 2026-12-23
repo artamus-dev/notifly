@@ -240,7 +240,7 @@ fun AccountReviewScreen(model: LedgerSettingsModel, appLabels: Map<String, Strin
             } }
             val deleteSelected = stringResource(Res.string.review_delete_selected_drafts)
             IconTooltip(deleteSelected) { IconButton(enabled = !busy, onClick = { deleting = true }) {
-                Icon(painterResource(Res.drawable.symbol_delete), deleteSelected)
+                Icon(painterResource(Res.drawable.symbol_delete), deleteSelected, tint = MaterialTheme.colorScheme.error)
             } }
             if (assigning) {
                 val count = s.drafts.count { it.id in ids && it.type != TransactionType.TRANSFER }
@@ -281,7 +281,7 @@ fun BillReviewScreen(model: BillsModel, appLabels: Map<String, String> = emptyMa
             } }
             val deleteBills = stringResource(Res.string.bills_delete_selected)
             IconTooltip(deleteBills) { IconButton(enabled = !busy, onClick = { deleting = true }) {
-                Icon(painterResource(Res.drawable.symbol_delete), deleteBills)
+                Icon(painterResource(Res.drawable.symbol_delete), deleteBills, tint = MaterialTheme.colorScheme.error)
             } }
             if (assigning) ReviewAccountDialog(accounts, busy, pluralStringResource(Res.plurals.bills_assign_note, ids.size, ids.size), stringResource(Res.string.review_assign), { assigning = false }) {
                 model.reviewBills(ids, BillReviewAction.ACCOUNT, it) { assigning = false; clear() }

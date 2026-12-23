@@ -69,6 +69,8 @@ class GoalsModel(private val goals: GoalRepository, ledger: LedgerRepository, pr
     fun photo(goalId: Long) = goals.observeImage(goalId)
     /** Deletes the goal; Undo restores it with its set-asides, withdrawals and cover photo. */
     fun delete(goal: Goal) = work {
+        // A second tap would record an Undo without the set-asides.
+        if (goals.byId(goal.id) == null) return@work
         val removed = goals.observeEntries().first().filter { it.goalId == goal.id }
         val cover = goals.observeImage(goal.id).first()
         goals.delete(goal.id)

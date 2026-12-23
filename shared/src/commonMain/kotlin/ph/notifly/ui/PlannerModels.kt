@@ -110,6 +110,7 @@ class PlannerModel(private val planner: PlannerRepository, private val transacti
 
     /** Deletes the to-do; Undo restores it as it was. */
     fun delete(todo: Todo) = work {
+        if (planner.todo(todo.id) == null) return@work
         val undo = planner.deleteTodoRecoverably(todo)
         mutableEvents.emit(UiEvent.Message("${todo.title} deleted", onUndo = undo))
     }
@@ -118,6 +119,7 @@ class PlannerModel(private val planner: PlannerRepository, private val transacti
 
     /** Deletes the note; Undo restores it as it was. */
     fun delete(note: Note) = work {
+        if (planner.note(note.id) == null) return@work
         planner.deleteNote(note.id)
         mutableEvents.emit(UiEvent.Message("Note deleted", onUndo = { planner.saveNote(note) }))
     }
@@ -304,6 +306,7 @@ class TodoEditorModel(private val planner: PlannerRepository, ledger: LedgerRepo
     fun delete() {
         val todo = state.value.existing ?: return
         work {
+            if (planner.todo(todo.id) == null) return@work
             val undo = planner.deleteTodoRecoverably(todo)
             keepDraft = false
             savedState?.remove<SavedState>(savedKey)
@@ -409,6 +412,7 @@ class NoteEditorModel(private val planner: PlannerRepository, id: Long, private 
     fun delete() {
         val note = state.value.existing ?: return
         work {
+            if (planner.note(note.id) == null) return@work
             planner.deleteNote(note.id)
             keepDraft = false
             savedState?.remove<SavedState>(savedKey)

@@ -408,7 +408,7 @@ fun NotiflyApp(
                 val m = viewModel(key = "settings-pane-log-$demo") { LogModel(captures, preferences) }; Events(m, handle)
                 val logWide = route == "log" && wide
                 AppDestination("Notification log", snackbar, onBack = onBack, maxWidth = if (logWide) Dp.Infinity else FormWidth) {
-                    LogScreen(m, appLabels, isDebugBuild, twoPane = logWide, onMessage = { handle(UiEvent.Message(it)) })
+                    LogScreen(m, appLabels, isDebugBuild, twoPane = logWide, demo = demo, onMessage = { handle(UiEvent.Message(it)) })
                 }
             },
             "capture-health" to { onBack ->

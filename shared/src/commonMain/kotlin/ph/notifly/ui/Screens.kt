@@ -904,7 +904,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
     val searchInput = @Composable {
         SearchBarDefaults.InputField(searchField, searchBar,
             onSearch = { model.rememberSearch(searchField.text.toString()); scope.launch { searchBar.animateToCollapsed() } },
-            placeholder = { Text(if (demo) "Search demo transactions" else "Search transactions") },
+            placeholder = { Text(if (demo) "Search demo transactions" else "Search transactions", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             leadingIcon = {
                 if (searchBar.currentValue == SearchBarValue.Expanded) IconTooltip("Close search") {
                     IconButton(onClick = { scope.launch { searchBar.animateToCollapsed() } }) {

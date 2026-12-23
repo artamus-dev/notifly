@@ -28,7 +28,7 @@ import kotlin.time.Clock
 class ReviewBatchTest {
     private val models = mutableListOf<ScreenModel>()
     private fun <T : ScreenModel> track(model: T) = model.also { models += it }
-    private fun check(block: suspend (LedgerHarness) -> Unit) = runTest {
+    private fun check(block: suspend TestScope.(LedgerHarness) -> Unit) = runTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         val h = LedgerHarness(Room.inMemoryDatabaseBuilder<AppDatabase>(ApplicationProvider.getApplicationContext())
             .setDriver(AndroidSQLiteDriver()).build())
@@ -173,6 +173,22 @@ class ReviewBatchTest {
         assertTrue(h.bills.observeBills().first().isEmpty())
         undoBills()
         assertEquals(bills, h.bills.observeBills().first())
+    }
+
+    @Test fun deletingAGoalTwiceKeepsOneUndoWithItsSetAsides() = check { h ->
+        val goals = DemoGoals()
+        val entries = goals.observeEntries().first()
+        val goal = goals.observeGoals().first().first { g -> entries.any { it.goalId == g.id } }
+        val model = track(GoalsModel(goals, h.ledger, prefs()))
+        val messages = mutableListOf<UiEvent.Message>()
+        val collect = launch(start = CoroutineStart.UNDISPATCHED) { model.events.filterIsInstance<UiEvent.Message>().toList(messages) }
+        model.delete(goal).join()
+        model.delete(goal).join()
+        testScheduler.advanceUntilIdle()
+        messages.single().onUndo!!()
+        assertEquals(entries.filter { it.goalId == goal.id }.sumOf { it.amountMinor },
+            goals.observeEntries().first().filter { it.goalId == goal.id }.sumOf { it.amountMinor })
+        collect.cancel()
     }
 
     @Test fun billLinkRollbackAndExplicitConfirmation() = check { h ->

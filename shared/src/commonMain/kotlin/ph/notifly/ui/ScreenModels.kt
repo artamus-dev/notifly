@@ -306,6 +306,7 @@ class HomeModel(
     fun deleteStatement(statement: CardStatement) {
         val repo = statements ?: return
         work {
+            if (repo.observeStatements().first().none { it.id == statement.id }) return@work
             repo.delete(statement.id)
             mutableEvents.emit(UiEvent.Message("Statement deleted", onUndo = { repo.save(statement, today()) }))
         }
@@ -2193,6 +2194,7 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
     }
     /** Deletes the bill and emits Undo to restore the supplied bill, without its payment history; non-cancellation failures become UI messages. */
     fun dismiss(bill: Bill) = work {
+        if (bills.observeBills().first().none { it.id == bill.id }) return@work
         bills.delete(bill.id)
         mutableEvents.emit(UiEvent.Message("${bill.name} bill dismissed", onUndo = { bills.save(bill) }))
     }
@@ -2471,7 +2473,7 @@ class BillEditorModel(private val bills: BillRepository, ledger: LedgerRepositor
     /** Saves the edits, then confirms; confirming may update an existing bill from the same app instead. */
     fun confirm() = finish { bills.confirm(bills.save(it)); "${it.name} bill confirmed" }
     fun dismiss() = work {
-        val bill = state.value.original ?: return@work
+        val bill = state.value.original?.takeIf { b -> bills.observeBills().first().any { it.id == b.id } } ?: return@work
         bills.delete(bill.id)
         discardSavedDraft()
         mutableEvents.emit(UiEvent.Navigate("bills"))

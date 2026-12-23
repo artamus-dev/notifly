@@ -115,6 +115,8 @@ class DebtsModel(private val debts: DebtRepository, private val transactions: Tr
     }
     /** Deletes the debt; Undo restores it with its links. Linked transactions are never touched. */
     fun delete(debt: Debt) = work {
+        // A second tap would record an Undo without the linked payments.
+        if (debts.byId(debt.id) == null) return@work
         val links = debts.observePayments().first().filter { it.debtId == debt.id }
         val shared = transactions.observePurchaseShares().first().any { it.debtId == debt.id }
         debts.delete(debt.id)

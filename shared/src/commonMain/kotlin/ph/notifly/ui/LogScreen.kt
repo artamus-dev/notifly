@@ -99,7 +99,7 @@ private fun CaptureResult?.icon() = when (this) {
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun LogScreen(model: LogModel, appLabels: Map<String, String> = emptyMap(), isDebugBuild: Boolean = false,
-              twoPane: Boolean = false, onMessage: (String) -> Unit = {}) {
+              twoPane: Boolean = false, demo: Boolean = false, onMessage: (String) -> Unit = {}) {
     val s by model.state.collectAsState()
     val read by model.readState.collectAsState()
     var expanded by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -125,11 +125,13 @@ fun LogScreen(model: LogModel, appLabels: Map<String, String> = emptyMap(), isDe
         Column(Modifier.padding(horizontal = Space.lg)) {
             SettingsGroup {
                 SettingsRow("Keep raw text on device", checked = s.keepRaw, onCheckedChange = model::retain)
-                SettingsChoiceRow("Keep log entries for", s.retentionDays, RawCapture.RETENTION_CHOICES, { "$it days" }) { days ->
+                // The setting is shared with the real log, which demo mode can't count or warn about.
+                if (demo) SettingsRow("Keep log entries for", "Switch off demo mode to change how long entries are kept")
+                else SettingsChoiceRow("Keep log entries for", s.retentionDays, RawCapture.RETENTION_CHOICES, { "$it days" }) { days ->
                     if (days != s.retentionDays) model.keepFor(days) { count -> shorten = days to count }
                 }
             }
-            Text("Raw text stays on device and is removed with its log entry after ${s.retentionDays} days. Text that mentions a one-time password, PIN or verification code is never kept. Exports contain metadata only.", style = MaterialTheme.typography.bodySmall)
+            Text("Raw text stays on device and is removed with its log entry after ${s.retentionDays} days. Text that mentions a one-time password, PIN or verification code is never kept. Exports contain metadata only.", Modifier.padding(top = Space.sm), style = MaterialTheme.typography.bodySmall)
         }
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (isDebugBuild) IconTooltip("Export CSV") { IconButton(onClick = {
