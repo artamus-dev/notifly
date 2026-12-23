@@ -253,7 +253,7 @@ class TodoEditorModel(private val planner: PlannerRepository, ledger: LedgerRepo
         work {
             if (id != 0L) {
                 val todo = planner.todo(id)
-                if (todo == null) { mutableEvents.emit(UiEvent.Message("Mission no longer exists.")); return@work }
+                if (todo == null) { mutableEvents.emit(UiEvent.Message("Mission no longer exists.", unchanged = true)); return@work }
                 mutableState.value = mutableState.value.copy(title = todo.title, period = todo.period, kind = todo.kind,
                     categoryId = todo.categoryId, accountId = todo.accountId, count = todo.targetCount?.toString().orEmpty(),
                     minEach = todo.minEachMinor?.let(::amountText).orEmpty(), target = todo.targetMinor?.let(::amountText).orEmpty(),
@@ -375,7 +375,7 @@ class NoteEditorModel(private val planner: PlannerRepository, id: Long, private 
         work {
             if (id != 0L) {
                 val note = planner.note(id)
-                if (note == null) { mutableEvents.emit(UiEvent.Message("Note no longer exists.")); return@work }
+                if (note == null) { mutableEvents.emit(UiEvent.Message("Note no longer exists.", unchanged = true)); return@work }
                 mutableState.value = mutableState.value.copy(title = note.title, body = note.body, pinned = note.pinned, existing = note)
             }
             mutableState.value = mutableState.value.copy(loaded = true)

@@ -55,7 +55,7 @@ class MerchantRulesModel(private val rules: MerchantRuleRepository, private val 
     }
     fun applyToWaiting(rule: MerchantRule) = work {
         val changed = rules.applyToWaiting(rule)
-        mutableEvents.emit(UiEvent.Message(if (changed == 0) "Nothing to apply" else "Applied to $changed in review"))
+        mutableEvents.emit(UiEvent.Message(if (changed == 0) "Nothing to apply" else "Applied to $changed in review", unchanged = changed == 0))
         mutablePreview.value = rules.preview(rule)
     }
 }

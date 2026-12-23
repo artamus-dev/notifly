@@ -57,7 +57,7 @@ class SpendableModel(bills: BillsModel, ledger: LedgerRepository, transactions: 
     fun setChoice(key: String, on: Boolean) { work { repository.setChoice(key, on) } }
     fun saveIncome(income: ExpectedIncome, onSaved: () -> Unit) { work {
         runCatching { repository.saveIncome(income) }.onSuccess { onSaved() }
-            .onFailure { if (it is IllegalArgumentException) mutableEvents.emit(UiEvent.Message(it.message ?: "Check the income and try again.")) else throw it }
+            .onFailure { if (it is IllegalArgumentException) mutableEvents.emit(UiEvent.Message(it.message ?: "Check the income and try again.", unchanged = true)) else throw it }
     } }
     fun deleteIncome(id: Long) { work { repository.deleteIncome(id) } }
 }

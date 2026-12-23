@@ -241,6 +241,36 @@ class ReviewBatchTest {
         }
     }
 
+    @Test fun aRepeatedDraftDiscardOffersOneUndo() = check { h ->
+        val id = h.draft()
+        val gate = CompletableDeferred<Unit>()
+        val slow = object : LedgerRepository by h.ledger {
+            override suspend fun deleteDraft(id: Long) { gate.await(); h.ledger.deleteDraft(id) }
+        }
+        val model = track(LedgerSettingsModel(slow, h.apps, h.transactions))
+        val messages = mutableListOf<UiEvent.Message>()
+        val collect = launch(start = CoroutineStart.UNDISPATCHED) { model.events.filterIsInstance<UiEvent.Message>().toList(messages) }
+        val taps = List(2) { model.discardDraft(id) }
+        gate.complete(Unit)
+        taps.joinAll()
+        testScheduler.advanceUntilIdle()
+        messages.single().onUndo!!()
+        assertEquals(id, h.ledger.observeDrafts().first().single().id)
+        collect.cancel()
+    }
+
+    @Test fun choosingTheCategoryATransactionAlreadyHasIsReportedAsUnchanged() = check { h ->
+        val category = h.ledger.observeCategories().first().first { it.type == TransactionType.EXPENSE && !it.archived }
+        val row = transaction(h)
+        val model = track(TransactionsModel(h.transactions, h.ledger))
+        val messages = mutableListOf<UiEvent.Message>()
+        val collect = launch(start = CoroutineStart.UNDISPATCHED) { model.events.filterIsInstance<UiEvent.Message>().toList(messages) }
+        repeat(2) { model.changeCategory(listOf(row), category.id).join() }
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf(false, true), messages.map { it.unchanged })
+        collect.cancel()
+    }
+
     @Test fun billLinkRollbackAndExplicitConfirmation() = check { h ->
         val row = transaction(h).copy(identifiers = listOf(NotificationIdentifier(IdentifierType.REFERENCE, "[TEST] unique")))
         h.transactions.upsert(row)

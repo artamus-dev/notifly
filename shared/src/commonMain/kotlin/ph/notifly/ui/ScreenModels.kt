@@ -66,7 +66,7 @@ sealed interface UiEvent {
                        /** Also shows [text] for an undoable action whose result the screen does not make obvious. */
                        val showText: Boolean = false,
                        /** Nothing changed, so earlier actions stay undoable. */
-                       val failed: Boolean = false) : UiEvent {
+                       val unchanged: Boolean = false) : UiEvent {
         val undoable get() = undo != null || onUndo != null
     }
     /** A change saved without a message, so an earlier Undo on the same screen must not overwrite it. */
@@ -157,10 +157,10 @@ open class ScreenModel : ViewModel() {
     /** Runs UI work in this model's scope, preserving cancellation and reporting other failures to the user. */
     protected fun work(block: suspend () -> Unit) = viewModelScope.launch {
         try { block() } catch (e: CancellationException) { throw e }
-        catch (e: IllegalArgumentException) { mutableEvents.emit(UiEvent.Message(e.message ?: "Check the entered values.", failed = true)) }
+        catch (e: IllegalArgumentException) { mutableEvents.emit(UiEvent.Message(e.message ?: "Check the entered values.", unchanged = true)) }
         catch (e: Exception) {
             reporter.report(e, ErrorSite.SCREEN_MODEL)
-            mutableEvents.emit(UiEvent.Message("Couldn't save or load data. Try again.", failed = true))
+            mutableEvents.emit(UiEvent.Message("Couldn't save or load data. Try again.", unchanged = true))
         }
     }
     /** [work] that runs one delete at a time, so a repeated delete finds its row gone instead of offering a second, wrong Undo. */
@@ -323,7 +323,7 @@ class HomeModel(
         }
         val current = accountBalances(listOf(account), repository.observeAll().first()).single()
         val adjustment = balanceAdjustment(current, targetMinor, Clock.System.now())
-        if (adjustment == null) { mutableEvents.emit(UiEvent.Message("${account.name} already has that balance")); return@work }
+        if (adjustment == null) { mutableEvents.emit(UiEvent.Message("${account.name} already has that balance", unchanged = true)); return@work }
         val saved = repository.upsert(adjustment)
         mutableEvents.emit(UiEvent.Message("Balance adjustment recorded", onUndo = { repository.delete(saved) }))
     }
@@ -976,7 +976,7 @@ class TransactionsModel(private val repository: TransactionRepository, private v
     /** Restores the view's filters and search exactly as saved; choices that no longer match anything are reported, never dropped. */
     fun openView(view: SavedLedgerView): Boolean {
         val restored = try { view.toFilters(today(), state.value.filters.hideRewards) } catch (e: IllegalArgumentException) {
-            work { mutableEvents.emit(UiEvent.Message(e.message ?: "This view can't be opened.")) }
+            work { mutableEvents.emit(UiEvent.Message(e.message ?: "This view can't be opened.", unchanged = true)) }
             return false
         }
         val unmatched = view.unmatchedChoices(state.value)
@@ -984,7 +984,7 @@ class TransactionsModel(private val repository: TransactionRepository, private v
         search(view.query)
         reviewFilter(ReviewFilter.ALL)
         if (unmatched > 0) work {
-            mutableEvents.emit(UiEvent.Message("“${view.name}” opened. ${if (unmatched == 1) "1 saved choice matches" else "$unmatched saved choices match"} no transactions."))
+            mutableEvents.emit(UiEvent.Message("“${view.name}” opened. ${if (unmatched == 1) "1 saved choice matches" else "$unmatched saved choices match"} no transactions.", unchanged = true))
         }
         return true
     }
@@ -1149,7 +1149,7 @@ class TransactionsModel(private val repository: TransactionRepository, private v
             preferences.rememberCategory(categoryId)
             onDone()
             mutableEvents.emit(UiEvent.Message(if (changed == 0) "Selected transactions already use this category"
-                else "Category updated for $changed transaction${if (changed == 1) "" else "s"}"))
+                else "Category updated for $changed transaction${if (changed == 1) "" else "s"}", unchanged = changed == 0))
         }.releasingBatch()
     }
     fun addToMission(rows: List<Transaction>, todoId: Long, onDone: () -> Unit = {}): Job {
@@ -1226,7 +1226,7 @@ class TransactionsModel(private val repository: TransactionRepository, private v
                 attach -> "Tagged $count “${tag.name}”"
                 else -> "Removed “${tag.name}” from $count"
             }
-            mutableEvents.emit(UiEvent.Message(text, showText = true, onUndo = if (changed.isEmpty()) null else ({
+            mutableEvents.emit(UiEvent.Message(text, showText = true, unchanged = changed.isEmpty(), onUndo = if (changed.isEmpty()) null else ({
                 // Rows or the tag deleted since stay deleted; Undo reverts the rest.
                 repository.atomically {
                     if (repository.observeTags().first().any { it.id == tag.id })
@@ -2208,7 +2208,8 @@ class BillsModel(private val bills: BillRepository, private val transactions: Tr
     }
     fun dismissStatementDraft(draft: StatementDraft) {
         val repo = statements ?: return
-        work {
+        deleting {
+            if (repo.observeDrafts().first().none { it.id == draft.id }) return@deleting
             repo.deleteDraft(draft.id)
             mutableEvents.emit(UiEvent.Message(getString(Res.string.statement_draft_dismissed), onUndo = { repo.restoreDraft(draft) }))
         }

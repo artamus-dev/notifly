@@ -150,13 +150,11 @@ class LedgerSettingsModel(private val ledger: LedgerRepository, apps: AllowListR
             finally { mutableBusy.value = false }
         }
     }
-    fun discardDraft(id: Long) = work {
-        val draft = ledger.observeDrafts().first().find { it.id == id }
+    fun discardDraft(id: Long) = deleting {
+        val draft = ledger.observeDrafts().first().find { it.id == id } ?: return@deleting
         ledger.deleteDraft(id)
-        draft?.let {
-            recordDiscard(it.sourceApp, it.type)
-            mutableEvents.emit(UiEvent.Message(getPluralString(Res.plurals.review_drafts_discarded, 1, 1), onUndo = { ledger.restoreDraft(it) }, retryUndo = true))
-        }
+        recordDiscard(draft.sourceApp, draft.type)
+        mutableEvents.emit(UiEvent.Message(getPluralString(Res.plurals.review_drafts_discarded, 1, 1), onUndo = { ledger.restoreDraft(draft) }, retryUndo = true))
     }
     fun reviewDrafts(ids: Set<Long>, accountId: Long? = null, onDone: () -> Unit = {}) : kotlinx.coroutines.Job {
         if (ids.isEmpty() || !mutableBusy.compareAndSet(false, true)) return work {}

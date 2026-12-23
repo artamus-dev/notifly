@@ -282,7 +282,7 @@ fun NotiflyApp(
         is UiEvent.Changed -> undo.clear()
         is UiEvent.Message -> { event.undo?.let { navigation.showUndo(it.id) }
             // A save can finish after the app locks; its Undo must not wait behind the lock.
-            if (event.undoable) undoScreen()?.takeUnless { holdMessages }?.let { undo.push(event, it) } else if (!event.failed) undo.clear()
+            if (event.undoable) undoScreen()?.takeUnless { holdMessages }?.let { undo.push(event, it) } else if (!event.unchanged) undo.clear()
             if (!event.undoable || event.showText) showText(event.text)
         }
     } }
