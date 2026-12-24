@@ -56,6 +56,8 @@ interface TransactionRepository {
     /** Reverts only the unchanged confirmed snapshot. A stale or repeated undo returns false. */
     suspend fun undoCapture(expectedConfirmed: Transaction): Boolean = false
     suspend fun upsert(transaction: Transaction): Long
+    /** Puts a review row back as it was, even when the account or category it had is archived since. */
+    suspend fun restoreReview(previous: Transaction) { upsert(previous) }
     /** The rows of the purchase holding [id], anchor first; just that row when it isn't split. */
     suspend fun splitGroup(id: Long): List<Transaction> = listOfNotNull(byId(id))
     /**

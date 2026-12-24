@@ -3,7 +3,6 @@
 package ph.notifly.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -11,20 +10,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.lifecycle.SavedStateHandle
-import androidx.savedstate.SavedState
-import androidx.savedstate.read
-import androidx.savedstate.savedState
+import androidx.compose.ui.text.style.TextOverflow
 import notifly.shared.generated.resources.*
-import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import ph.notifly.domain.model.*
 import ph.notifly.ui.theme.Space
-
-enum class ReviewFilter(val label: StringResource) {
-    ALL(Res.string.review_filter_all), ACCOUNTS(Res.string.review_filter_accounts), DUPLICATES(Res.string.review_filter_duplicates)
-}
 
 internal val TransactionType.typeLabel get() = when (this) {
     TransactionType.INCOME -> Res.string.type_income
@@ -49,29 +40,20 @@ internal fun reviewDuplicateIds(rows: List<Transaction>): Set<Long> {
         references.groupBy({ it.first }, { it.second }).values.filter { it.distinct().size > 1 }.flatten()
 }
 
-internal data class InlineCorrection(val id: Long, val amount: String, val accountId: Long?, val categoryId: Long?,
-    val baselineAmount: String, val baselineAccount: Long?, val baselineCategory: Long?, val error: String? = null,
-    // Differs from the stored baseline when the form prefills a category from the row's name.
-    val openedCategory: Long? = baselineCategory) {
-    val dirty get() = amount != baselineAmount || accountId != baselineAccount || categoryId != openedCategory
+internal class ReviewGroups(val answer: List<Transaction>, val ready: List<Transaction>)
+
+/** Splits the queue by what it needs from the person; each side keeps the list's date order. */
+internal fun reviewGroups(rows: List<Transaction>, accountIssueIds: Set<Long>, duplicateIds: Set<Long>): ReviewGroups {
+    val (answer, ready) = rows.partition { it.id in accountIssueIds || it.id in duplicateIds }
+    return ReviewGroups(answer, ready)
 }
 
-internal fun SavedStateHandle.loadReviewCorrection(): InlineCorrection? = get<SavedState>("review-correction")?.read {
-    InlineCorrection(getLong("id"), getString("amount"),
-        if (contains("account")) getLong("account") else null, if (contains("category")) getLong("category") else null,
-        getString("baselineAmount"), if (contains("baselineAccount")) getLong("baselineAccount") else null,
-        if (contains("baselineCategory")) getLong("baselineCategory") else null, getStringOrNull("error"),
-        if (contains("openedCategory")) getLong("openedCategory") else if (contains("baselineCategory")) getLong("baselineCategory") else null)
-}
-
-internal fun SavedStateHandle.storeReviewCorrection(edit: InlineCorrection?) {
-    if (edit == null) remove<SavedState>("review-correction") else set("review-correction", savedState {
-        putLong("id", edit.id); putString("amount", edit.amount); putString("baselineAmount", edit.baselineAmount)
-        edit.accountId?.let { putLong("account", it) }; edit.categoryId?.let { putLong("category", it) }
-        edit.baselineAccount?.let { putLong("baselineAccount", it) }; edit.baselineCategory?.let { putLong("baselineCategory", it) }
-        edit.openedCategory?.let { putLong("openedCategory", it) }
-        edit.error?.let { putString("error", it) }
-    })
+/** The draft editor's two sources: past use of this description, else accounts linked to the app. Offered, never preselected. */
+internal fun draftAccountSuggestions(draft: CapturedDraft, accounts: List<Account>, transactions: List<Transaction>): List<Long> {
+    val history = if (draft.accountHint == null) historyLeaders(accounts, transactions, draft.sourceApp, draft.title) else emptyList()
+    return history.ifEmpty {
+        accounts.filter { !it.archived && it.currency == Currencies.DEFAULT && draft.sourceApp in it.linkedApps }.sortedBy { it.name.lowercase() }
+    }.take(2).map { it.id }
 }
 
 internal data class ReviewTotal(val currency: String, val type: TransactionType, val minor: Long?)
@@ -93,42 +75,55 @@ internal fun reviewBatch(rows: List<Transaction>, duplicateIds: Set<Long>): Revi
     return ReviewBatch(eligible, duplicates, selected.size - eligible.size - duplicates, totals)
 }
 
+/** Actions for the queue as a whole. */
 @Composable
-internal fun ReviewFilterChips(chosen: ReviewFilter, select: (ReviewFilter) -> Unit, assignAccounts: (() -> Unit)? = null, reviewSync: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Space.lg), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-        ReviewFilter.entries.forEach { filter -> FilterChip(selected = chosen == filter,
-            onClick = { select(filter) }, label = { Text(stringResource(filter.label)) }) }
-        val sync = LocalSyncAttention.current
-        if (sync.any) reviewSync?.let { TextButton(onClick = it) { Text(stringResource(Res.string.sync_review_title)) } }
+internal fun ReviewQueueActions(assignAccounts: (() -> Unit)?, reviewSync: () -> Unit) {
+    val sync = LocalSyncAttention.current.any
+    if (assignAccounts == null && !sync) return
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
         assignAccounts?.let { TextButton(onClick = it) { Text(stringResource(Res.string.review_assign_accounts)) } }
+        if (sync) TextButton(onClick = reviewSync) { Text(stringResource(Res.string.sync_review_title)) }
     }
 }
 
+/** Account and category of a row in review; a draft without an open account asks for one instead. Neither choice confirms. */
 @Composable
-internal fun InlineCorrectionForm(edit: InlineCorrection, accounts: List<Account>, categories: List<Category>,
-    row: Transaction, busy: Boolean, change: (InlineCorrection) -> Unit, save: () -> Unit, close: () -> Unit, fullEditor: () -> Unit) {
-    val choices = categories.filter { it.type == row.type && (!it.archived || it.id == row.categoryId) }
-    val accountChoices = accounts.filter { (!it.archived || it.id == row.accountId) && it.currency == row.currency }
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
-        Column(Modifier.fillMaxWidth().padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
-            Text(stringResource(Res.string.correction_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-            Text(stringResource(Res.string.correction_note), style = MaterialTheme.typography.bodySmall)
-            MoneyField(edit.amount, { if (!busy) change(edit.copy(amount = it, error = null)) },
-                label = { Text(stringResource(Res.string.correction_amount)) }, modifier = Modifier.fillMaxWidth(),
-                isError = parseAmountMinor(edit.amount) == null,
-                supportingText = if (parseAmountMinor(edit.amount) == null) {{ Text(stringResource(Res.string.amount_invalid)) }} else null)
-            AccountPicker(stringResource(Res.string.account), edit.accountId, accountChoices) { if (!busy) change(edit.copy(accountId = it, error = null)) }
-            ChoiceField(stringResource(Res.string.category), choices.find { it.id == edit.categoryId }?.name ?: stringResource(Res.string.choose_category), choices,
-                label = { it.name }) { if (!busy) change(edit.copy(categoryId = it.id, error = null)) }
-            edit.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                Button(enabled = !busy, onClick = save) { Text(stringResource(if (busy) Res.string.saving else Res.string.correction_save)) }
-                TextButton(enabled = !busy, onClick = close) { Text(stringResource(Res.string.correction_close)) }
-                TextButton(enabled = !busy, onClick = fullEditor) { Text(stringResource(Res.string.correction_full_editor)) }
+internal fun ReviewChoiceChips(row: Transaction, accountName: String?, accounts: List<Account>, categories: List<Category>,
+    suggested: List<Long>, busy: Boolean, chooseAccount: (Long) -> Unit, chooseCategory: (Long) -> Unit) {
+    val choices = accounts.filter { it.currency == row.currency }
+    val ordered = pickerSections(choices, suggested.toSet(), emptyList())
+    val sections = ordered.associate { (kind, account) -> account.id to kind.title }
+    val accountChip: @Composable (String, String) -> Unit = { text, description ->
+        ChoiceChip(text, description, ordered.map { it.second }, label = { it.pickerLabel() }, enabled = !busy, emptyLabel = "accounts",
+            leading = { AccountSymbol(it) }, section = { sections[it.id].orEmpty() }) { chooseAccount(it.id) }
+    }
+    Column(Modifier.fillMaxWidth().padding(start = Space.lg, end = Space.lg, bottom = Space.sm)) {
+        val asks = row.asksForAccount(accounts)
+        if (asks) Text(stringResource(if (row.type == TransactionType.INCOME) Res.string.review_ask_received else Res.string.review_ask_paid),
+            style = MaterialTheme.typography.titleSmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            if (asks) {
+                val offered = suggested.mapNotNull { id -> choices.find { it.id == id } }
+                offered.forEach { account -> AssistChip(onClick = { chooseAccount(account.id) }, enabled = !busy,
+                    label = { Text(account.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }) }
+                if (offered.isEmpty()) stringResource(Res.string.review_choose_account).let { accountChip(it, it) }
+                else accountChip(stringResource(Res.string.review_more), stringResource(Res.string.review_more_accounts))
+            } else {
+                val account = accountName ?: stringResource(Res.string.review_choose_account)
+                accountChip(account, stringResource(Res.string.review_chip_account, account))
+                val available = categories.filter { it.type == row.type && (!it.archived || it.id == row.categoryId) }
+                    .recommended(LocalCategoryChoices.current)
+                val category = row.category.ifBlank { stringResource(Res.string.choose_category) }
+                ChoiceChip(category, stringResource(Res.string.review_chip_category, category), available,
+                    label = { item -> categories.find { it.id == item.parentId }?.let { "${it.name} › ${item.name}" } ?: item.name },
+                    enabled = !busy, emptyLabel = "categories") { chooseCategory(it.id) }
             }
         }
     }
 }
+
+/** True for a captured draft that no open account can receive yet. */
+internal fun Transaction.asksForAccount(accounts: List<Account>) = id < 0 && accounts.none { it.id == accountId }
 
 @Composable
 internal fun ReviewBatchDialog(batch: ReviewBatch, busy: Boolean, dismiss: () -> Unit, confirm: () -> Unit) {

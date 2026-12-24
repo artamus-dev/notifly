@@ -31,29 +31,28 @@ class ExceptionReviewUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val at = Instant.parse("2026-01-01T10:00:00Z")
 
-    @Test fun lightQueueCorrectionsAndDuplicateExclusions() = exercise(ThemeMode.LIGHT, 1f)
-    @Test fun darkLargeTextQueueCorrectionsAndDuplicateExclusions() = exercise(ThemeMode.DARK, 1.5f)
+    @Test fun lightQueueChipsAndDuplicateExclusions() = exercise(ThemeMode.LIGHT, 1f)
+    @Test fun darkLargeTextQueueChipsAndDuplicateExclusions() = exercise(ThemeMode.DARK, 1.5f)
 
-    @Test fun changingExceptionFiltersRestoresThePreviousReviewPosition() {
-        val source = DemoTransactions((1L..30L).map { id -> Transaction(id = id, title = "[TEST] Row$id", amountMinor = 100,
+    @Test fun confirmAllTakesOnlyTheReadyGroup() {
+        fun row(id: Long, account: Long) = Transaction(id = id, title = "[TEST] Row$id", amountMinor = 100,
             type = TransactionType.EXPENSE, status = TransactionStatus.NEEDS_REVIEW, category = "Other", occurredAt = at,
-            sourceApp = null, captureId = null, accountId = 1) })
+            sourceApp = null, captureId = null, accountId = account)
+        val source = DemoTransactions(listOf(row(1, 1), row(2, 1), row(3, 99)))
         val ledger = object : LedgerRepository by DemoLedger(source) {
             override fun observeDrafts() = MutableStateFlow(emptyList<CapturedDraft>())
         }
         val model = TransactionsModel(source, ledger, initialFilters = TransactionFilters(needsReview = true))
         compose.setContent { NotiflyTheme { Surface { TransactionsScreen(model) } } }
-        compose.waitUntil(5_000) { model.state.value.rows.size == 30 }
-        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(15)
-        compose.onNodeWithContentDescription("[TEST] Row15,", substring = true).assertIsDisplayed()
-        val position = compose.onNode(hasScrollToIndexAction()).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
-        compose.onNodeWithText("Account issues").performScrollTo().performClick()
-        compose.waitUntil(5_000) { model.state.value.reviewFilter == ReviewFilter.ACCOUNTS && model.state.value.rows.isEmpty() }
-        compose.onNodeWithText("All in review").performScrollTo().performClick()
-        compose.waitUntil(5_000) { model.state.value.rows.size == 30 }
-        val restored = compose.onNode(hasScrollToIndexAction()).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
-        assertEquals("Review position after switching filters", position, restored, 0.01f)
-        compose.onNodeWithContentDescription("[TEST] Row15,", substring = true).assertIsDisplayed()
+        compose.waitUntil(5_000) { model.state.value.rows.size == 3 }
+        compose.onNodeWithText("Needs an answer · 1").assertIsDisplayed()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Confirm all 2"))
+        compose.onNodeWithContentDescription("Add transaction").assertDoesNotExist()
+        compose.onNodeWithText("Confirm all 2").performClick()
+        compose.onNodeWithText("Confirm 2 transactions?").assertExists()
+        compose.onNodeWithText("Confirm", useUnmergedTree = true).performClick()
+        compose.waitUntil(5_000) { runBlocking { source.observeAll().first().count { it.status == TransactionStatus.CONFIRMED } == 2 } }
+        assertEquals(TransactionStatus.NEEDS_REVIEW, runBlocking { source.byId(3)!!.status })
     }
 
     private fun exercise(theme: ThemeMode, scale: Float) {
@@ -79,22 +78,16 @@ class ExceptionReviewUiTest {
             }
         }
         compose.waitUntil(5_000) { model.state.value.rows.size == 4 && model.bulkCategories.value.isNotEmpty() }
-        compose.onNodeWithText("Account issues").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("[TEST] Missing account,", substring = true).assertExists().performClick()
-        compose.onNodeWithText("Amount (PHP)").performScrollTo().performTextReplacement("67.89")
-        compose.onNodeWithText("Possible duplicates").performScrollTo().performClick()
-        compose.onNodeWithText("Discard corrections?").assertIsDisplayed()
-        compose.onNodeWithText("Keep editing").performClick()
-        compose.onNodeWithText("Choose an account").performScrollTo().performClick()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Choose account"))
+        compose.onNodeWithText("Which account paid?").assertExists()
+        capture("${theme.name.lowercase()}-question")
+        compose.onNodeWithText("Choose account").performClick()
         val account = runBlocking { ledger.observeAccounts().first().first { !it.archived } }
-        compose.onNodeWithText(account.name).performClick()
-        capture("${theme.name.lowercase()}-correction")
-        compose.onNodeWithText("Save corrections").performScrollTo().performClick()
-        compose.waitUntil(5_000) { drafts.value.isEmpty() && model.correction == null }
+        compose.onNodeWithText(account.pickerLabel()).performClick()
+        compose.waitUntil(5_000) { drafts.value.isEmpty() && !model.batchBusy.value }
         val saved = runBlocking { source.observeAll().first().single { it.title == "[TEST] Missing account" } }
-        assertEquals(6_789L, saved.amountMinor)
+        assertEquals(2_345L, saved.amountMinor)
         assertEquals(TransactionStatus.NEEDS_REVIEW, saved.status)
-        compose.onNodeWithText("All in review").performScrollTo().performClick()
         compose.waitUntil(5_000) { model.state.value.rows.size == 4 }
         capture("${theme.name.lowercase()}-queue")
         val ordinary = hasContentDescription("[TEST] Ordinary draft,", substring = true)

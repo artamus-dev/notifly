@@ -449,7 +449,7 @@ interface TransactionDao : ReconciliationQueries {
             require(!linked) { "This transaction is tied to a debt. Unlink it before changing its type." }
         }
         val account = requireNotNull(accountById(entity.accountId)) { "Choose an account." }
-        require(!account.archived || previous?.accountId == account.id) { "Choose an active account." }
+        require(!account.archived || restoring || previous?.accountId == account.id) { "Choose an active account." }
         require(entity.currency == account.currency) { "This account is in ${account.currency}. A transaction must use its account's currency." }
         if (entity.type == "TRANSFER") {
             val to = requireNotNull(entity.toAccountId?.let { accountById(it) }) { "Choose a destination account." }
@@ -464,7 +464,7 @@ interface TransactionDao : ReconciliationQueries {
         val category = if (entity.categoryId != null) requireNotNull(categoryById(entity.categoryId)) { "Choose an existing category." }
             else categoryForName(entity.category, entity.type)
         require(category != null && category.type == entity.type)
-        require(!category.archived || importing || previous?.categoryId == category.id) { "Choose an active category." }
+        require(!category.archived || importing || restoring || previous?.categoryId == category.id) { "Choose an active category." }
         return entity.copy(category = category.name, categoryId = category.id)
     }
 
@@ -530,7 +530,7 @@ interface TransactionDao : ReconciliationQueries {
      * @throws IllegalArgumentException if the title is blank or the amount is not positive.
      */
     @androidx.room.Transaction
-    suspend fun saveLocally(entity: TransactionEntity, importing: Boolean = false, fromGroup: Boolean = false): Long {
+    suspend fun saveLocally(entity: TransactionEntity, importing: Boolean = false, fromGroup: Boolean = false, restoring: Boolean = false): Long {
         require(entity.title.isNotBlank() && entity.amountMinor > 0)
         val previous = if (entity.id != 0L) byId(entity.id) else null
         val inSplit = !fromGroup && previous != null && anchorOf(previous.id) != null
@@ -543,7 +543,7 @@ interface TransactionDao : ReconciliationQueries {
         val matches = duplicateGroupFor(previous ?: entity)
         val candidate = if (previous == null && matches.any { entity.toDomain().hasDuplicateReference(it.copy(amountMinor = purchaseTotal(it.id) ?: it.amountMinor).toDomain()) })
             entity.copy(status = "DUPLICATE") else entity
-        val valid = validated(candidate, importing)
+        val valid = validated(candidate, importing, restoring)
         require(previous == null || previous.status == "CONFIRMED" || valid.status != "CONFIRMED" ||
             !matches.map { it.toDomain() }.requiresDuplicateResolution()) {
             "Choose which duplicate transaction to keep before confirming."
@@ -565,7 +565,7 @@ interface TransactionDao : ReconciliationQueries {
                 previous.accountId != valid.accountId || previous.title != valid.title || previous.todoId != valid.todoId)) {
             purchaseGroup(id).filter { it.id != id }.forEach {
                 saveLocally(it.copy(status = valid.status, occurredAtMillis = valid.occurredAtMillis, accountId = valid.accountId, title = valid.title,
-                    todoId = valid.todoId), fromGroup = true)
+                    todoId = valid.todoId), fromGroup = true, restoring = restoring)
             }
         }
         return id

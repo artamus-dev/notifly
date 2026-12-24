@@ -118,6 +118,12 @@ class TransactionRepositoryImpl(
         return dao.saveLocally(transaction.toEntity())
     }
 
+    override suspend fun restoreReview(previous: Transaction) {
+        ledger?.initialize()
+        require(previous.status == TransactionStatus.NEEDS_REVIEW)
+        dao.saveLocally(previous.toEntity(), restoring = true)
+    }
+
     override suspend fun splitGroup(id: Long): List<Transaction> { ledger?.initialize(); return dao.purchaseGroup(id).map { it.toDomain() } }
 
     override suspend fun duplicateGroupOf(id: Long): List<Transaction> {

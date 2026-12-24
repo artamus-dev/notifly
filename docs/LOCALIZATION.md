@@ -8,7 +8,7 @@ without a Filipino value falls back to English.
 ## What is localized
 
 Translated today: first-run onboarding steps 1–3, the setup guide, the review queues (drafts, detected bills,
-duplicates, inline corrections and batch confirm), the bill pay sheet, purchase
+duplicates, review queue choices and batch confirm), the bill pay sheet, purchase
 refund and IOU actions, and bug reporting. In the Android app module:
 notifications and their channels, home-screen widgets, the widget picker and
 shortcut labels, the fingerprint prompt, and shared-image import messages.

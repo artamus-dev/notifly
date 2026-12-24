@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -383,14 +384,53 @@ internal fun <T> ChoiceField(title: String, value: String, options: List<T>,
                 text = { Text(if (options.isEmpty()) "No $emptyLabel available" else "No matching $emptyLabel") },
                 enabled = false, onClick = {})
             val sectionOf = section?.takeIf { !(searchable && searching && search.isNotEmpty()) && options.size > 5 && options.map(it).distinct().size > 1 }
-            filtered.forEachIndexed { index, item ->
-                if (sectionOf != null && (index == 0 || sectionOf(filtered[index - 1]) != sectionOf(item))) DropdownMenuItem(
-                    text = { Text(sectionOf(item), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) },
-                    enabled = false, onClick = {})
-                DropdownMenuItem(
-                    text = { Text(label(item)) }, modifier = Modifier.heightIn(min = 48.dp),
-                    leadingIcon = leading?.let { content -> { content(item) } },
-                    onClick = { choose(item); close() }) }
+            ChoiceMenuItems(filtered, sectionOf, leading, label) { choose(it); close() }
+        }
+    }
+}
+
+internal val PickerSection.title get() = when (this) {
+    PickerSection.SUGGESTED -> "Suggested"
+    PickerSection.PINNED -> "Pinned"
+    PickerSection.FREQUENT -> "Frequently used"
+    PickerSection.ALL -> "All accounts"
+}
+
+/** The options behind [ChoiceField] and [ChoiceChip], with a heading before each new [section]. */
+@Composable
+private fun <T> ChoiceMenuItems(items: List<T>, section: ((T) -> String)?, leading: (@Composable (T) -> Unit)?,
+    label: (T) -> String, choose: (T) -> Unit) {
+    items.forEachIndexed { index, item ->
+        if (section != null && (index == 0 || section(items[index - 1]) != section(item))) DropdownMenuItem(
+            text = { Text(section(item), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) },
+            enabled = false, onClick = {})
+        DropdownMenuItem(
+            text = { Text(label(item)) }, modifier = Modifier.heightIn(min = 48.dp),
+            leadingIcon = leading?.let { content -> { content(item) } },
+            onClick = { choose(item) })
+    }
+}
+
+/** A chip that opens [ChoiceField]'s menu, for changing a value in place. [description] is its accessible name. */
+@Composable
+internal fun <T> ChoiceChip(text: String, description: String, options: List<T>, label: (T) -> String, enabled: Boolean = true,
+    emptyLabel: String = "options", leading: (@Composable (T) -> Unit)? = null, section: ((T) -> String)? = null,
+    choose: (T) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    // A menu is its own window, so it would stay above the lock screen.
+    val locked = LocalAppLocked.current
+    LaunchedEffect(locked) { if (locked) expanded = false }
+    Box {
+        AssistChip(onClick = { expanded = true }, enabled = enabled,
+            label = { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            trailingIcon = { Icon(painterResource(Res.drawable.symbol_expand_more), null, Modifier.size(AssistChipDefaults.IconSize)) },
+            modifier = Modifier.semantics { contentDescription = description })
+        DropdownMenu(expanded, { expanded = false }) {
+            if (options.isEmpty()) DropdownMenuItem(text = { Text("No $emptyLabel available") }, enabled = false, onClick = {})
+            ChoiceMenuItems(options, section?.takeIf { options.size > 5 && options.map(it).distinct().size > 1 }, leading, label) {
+                expanded = false
+                choose(it)
+            }
         }
     }
 }
@@ -400,12 +440,7 @@ internal fun AccountPicker(title: String, selected: Long?, accounts: List<Accoun
     suggested: Set<Long> = emptySet(), frequent: List<Long> = emptyList(), note: String? = null, choose: (Long) -> Unit) {
     val account = accounts.find { it.id == selected }
     val ordered = remember(accounts, suggested, frequent) { pickerSections(accounts, suggested, frequent) }
-    val sectionLabel = remember(ordered) { ordered.associate { (kind, a) -> a.id to when (kind) {
-        PickerSection.SUGGESTED -> "Suggested"
-        PickerSection.PINNED -> "Pinned"
-        PickerSection.FREQUENT -> "Frequently used"
-        PickerSection.ALL -> "All accounts"
-    } } }
+    val sectionLabel = remember(ordered) { ordered.associate { (kind, a) -> a.id to kind.title } }
     ChoiceField(title, account?.pickerLabel() ?: "Choose an account", ordered.map { it.second }, error, searchable = searchable, emptyLabel = "accounts",
         supporting = listOfNotNull(note, account?.let { listOfNotNull(it.type.name.lowercase().replaceFirstChar { c -> c.uppercase() },
             it.cardType, it.lastFour?.let { digits -> "Ending $digits" }).joinToString(" · ") }).joinToString(" · ").ifEmpty { null },
