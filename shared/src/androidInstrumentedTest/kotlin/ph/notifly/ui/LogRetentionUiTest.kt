@@ -11,10 +11,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.compose.KoinApplication
+import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.model.CaptureResult
@@ -26,6 +28,8 @@ import kotlin.time.Duration.Companion.days
 @RunWith(AndroidJUnit4::class)
 class LogRetentionUiTest {
     @get:Rule val compose = createComposeRule()
+    // KoinApplication reuses a Koin that an earlier test left running.
+    @Before fun stopLeftoverKoin() = stopKoin()
     private val preferences = AppPreferences(object : DataStore<Preferences> {
         private val state = MutableStateFlow(emptyPreferences())
         override val data = state

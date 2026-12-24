@@ -71,10 +71,13 @@ class BackupRestoreSyncCredentialTest {
         val live = EncryptedDatabase.open(context)
         live.ledgerDao().saveAccount(Account(1, "[TEST] Wallet", AccountType.WALLET))
         val original = live.insert()
+        val deleted = live.insert()
+        live.transactionDao().deleteLocally(deleted)
+        val deletedChange = live.transactionDao().pendingChanges().single { it.transactionId == deleted }
         val snapshot = backup()
+        // Restore never deletes rows the backup does not know about (ADR 0013), so this one must not be queued.
         val later = live.insert()
         live.transactionDao().deleteLocally(later)
-        val deletedChange = live.transactionDao().pendingChanges().single { it.transactionId == later }
         val highChange = live.transactionDao().pendingChanges().maxOf { it.id }
         live.transactionDao().acknowledge(highChange)
         val sync = AndroidServerSync(context, live)
@@ -87,10 +90,10 @@ class BackupRestoreSyncCredentialTest {
             assertTrue(restarted.state.value.paired)
             assertFalse(restarted.state.value.restorePaused)
             val pending = restored.transactionDao().pendingChanges()
-            assertEquals(setOf(original, later), pending.map { it.transactionId }.toSet())
+            assertEquals(setOf(original, deleted), pending.map { it.transactionId }.toSet())
             assertTrue(pending.all { it.id > highChange })
-            assertEquals("DELETE", pending.single { it.transactionId == later }.operation)
-            assertTrue(pending.single { it.transactionId == later }.id > deletedChange.id)
+            assertEquals("DELETE", pending.single { it.transactionId == deleted }.operation)
+            assertTrue(pending.single { it.transactionId == deleted }.id > deletedChange.id)
             assertTrue(restored.insert() > later)
         } finally { restored.close() }
     }

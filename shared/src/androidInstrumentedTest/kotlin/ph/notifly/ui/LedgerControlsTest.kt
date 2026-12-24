@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
@@ -29,6 +30,13 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class LedgerControlsTest {
     @get:Rule val compose = createComposeRule()
+
+    // An open menu is a second window and can hold focus of its own.
+    private fun focusedField() = compose.onNode(isFocused() and hasSetTextAction())
+
+    // The keyboard may still be sliding in and moving the menu, so a tap at a measured position can miss.
+    private fun pick(option: String) = compose.onNode(hasText(option) and hasAnyAncestor(isPopup()))
+        .performSemanticsAction(SemanticsActions.OnClick)
     @Test fun categoryFiltersShowAndKeepTheSelectedType() {
         val model = LedgerSettingsModel(DemoLedger(DemoTransactions()), DemoAllowList())
         compose.setContent { NotiflyTheme { CategoriesScreen(model) } }
@@ -245,7 +253,9 @@ class LedgerControlsTest {
         compose.runOnIdle { dark = true; editor.edit(type = TransactionType.INCOME) }
         compose.onNodeWithText("Mission").assertDoesNotExist()
         compose.onNodeWithText("Category").performScrollTo().performClick()
-        compose.onNodeWithText("Salary").performScrollTo().assertIsDisplayed().performClick()
+        // The menu shrinks when the keyboard arrives and can push the option out of view again.
+        compose.waitUntil(5_000) { compose.onNodeWithText("Salary").performScrollTo().isDisplayed() }
+        pick("Salary")
         compose.runOnIdle { Assert.assertEquals("Salary", editor.state.value.category) }
         compose.onNodeWithText("Source details").performScrollTo().performClick()
         compose.onNodeWithText("Source app").performScrollTo().performClick()
@@ -300,7 +310,7 @@ class LedgerControlsTest {
             if (title == "Source app" && compose.onAllNodesWithText("Source app").fetchSemanticsNodes().isEmpty())
                 compose.onNodeWithText("Source details").performScrollTo().performClick()
             compose.onNodeWithText(title).performScrollTo().performClick() }
-        fun type(query: String) { compose.onNode(isFocused()).performTextInput(query) }
+        fun type(query: String) { focusedField().performTextInput(query) }
         fun unchanged(account: Long?, destination: Long?, category: String, source: String?) {
             compose.runOnIdle {
                 Assert.assertEquals(account, editor.state.value.accountId)
@@ -317,12 +327,12 @@ class LedgerControlsTest {
         unchanged(1, null, editor.state.value.category, "com.paymaya")
         compose.onNodeWithContentDescription("Clear search").performClick()
         compose.onNodeWithText("Maya wallet").assertExists()
-        compose.onNode(isFocused()).performImeAction()
+        focusedField().performImeAction()
         Assert.assertEquals(2, transactions.observeAll().value.size)
         open("Account")
         compose.onAllNodesWithText("GCash wallet").assertCountEquals(2)
         compose.onNodeWithText("Maya wallet").assertExists()
-        compose.onNodeWithText("Maya wallet").performClick()
+        pick("Maya wallet")
         unchanged(2, null, editor.state.value.category, "com.paymaya")
 
         compose.runOnIdle { editor.edit(type = TransactionType.TRANSFER, accountId = 1, toAccountId = null) }
@@ -333,7 +343,7 @@ class LedgerControlsTest {
         compose.onNodeWithContentDescription("Clear search").performClick()
         compose.onNodeWithText("GCash wallet").assertExists()
         type("  maYa ")
-        compose.onNodeWithText("Maya wallet").performClick()
+        pick("Maya wallet")
         unchanged(2, null, "Transfer", "com.paymaya")
 
         open("To account")
@@ -342,7 +352,7 @@ class LedgerControlsTest {
         unchanged(2, null, "Transfer", "com.paymaya")
         compose.onNodeWithContentDescription("Clear search").performClick()
         compose.onNodeWithText("GCash wallet").assertExists()
-        compose.onNodeWithText("GCash wallet").performClick()
+        pick("GCash wallet")
         unchanged(2, 1, "Transfer", "com.paymaya")
 
         compose.runOnIdle { editor.edit(type = TransactionType.INCOME) }
@@ -354,7 +364,7 @@ class LedgerControlsTest {
         compose.onNodeWithContentDescription("Clear search").performClick()
         compose.onNodeWithText("Other").assertExists()
         type("Salary")
-        compose.onAllNodesWithText("Salary").get(1).performClick()
+        pick("Salary")
         unchanged(2, null, "Salary", "com.paymaya")
 
         compose.runOnIdle { editor.edit(type = TransactionType.EXPENSE) }
@@ -362,7 +372,7 @@ class LedgerControlsTest {
         type("salary")
         compose.onNodeWithText("No matching categories").assertExists()
         unchanged(2, null, "Other", "com.paymaya")
-        compose.onNode(isFocused()).performImeAction()
+        focusedField().performImeAction()
 
         compose.onNodeWithText("Source details").performScrollTo().performClick()
         open("Source app")
@@ -373,12 +383,12 @@ class LedgerControlsTest {
         type("com.pay")
         compose.onNodeWithText("com.paymaya").assertExists()
         unchanged(2, null, "Other", "com.paymaya")
-        compose.onNodeWithText("com.paymaya").performClick()
+        pick("com.paymaya")
         open("Source app")
         type("MAN")
         compose.onNodeWithText("Manual").assertExists()
         unchanged(2, null, "Other", "com.paymaya")
-        compose.onNodeWithText("Manual").performClick()
+        pick("Manual")
         unchanged(2, null, "Other", null)
     }
 
@@ -417,7 +427,7 @@ class LedgerControlsTest {
         for (field in fields) {
             val (title, selected, query, match, excluded) = field
             val noun = field[5]
-            compose.runOnIdle { editor.edit(title = "Search dismissal", amount = "25",
+            compose.runOnIdle { editor.edit(title = "Search dismissal", amount = "25.00",
                 type = if (title.endsWith("account")) TransactionType.TRANSFER else TransactionType.INCOME,
                 accountId = 2, toAccountId = 1, category = "Other", sourceApp = "com.paymaya") }
             val before = editor.state.value
@@ -428,18 +438,18 @@ class LedgerControlsTest {
             }
             fun unchanged() { compose.runOnIdle { Assert.assertEquals(before, editor.state.value) } }
             open()
-            compose.onNode(isFocused()).performTextInput("zz-no-match")
+            focusedField().performTextInput("zz-no-match")
             compose.onNodeWithText("No matching $noun").assertExists()
             unchanged()
             if (title == "Source app") screenshotPopup("search-source-no-matches.png")
             compose.onNodeWithContentDescription("Clear search").performClick()
             compose.onNode(hasText(match).and(hasAnyAncestor(isPopup()))).assertExists()
             unchanged()
-            compose.onNode(isFocused()).performTextInput(query)
+            focusedField().performTextInput(query)
             compose.onNode(hasText(match).and(hasAnyAncestor(isPopup()))).assertExists()
             compose.onNode(hasText(excluded).and(hasAnyAncestor(isPopup()))).assertDoesNotExist()
             // Selecting the query text must not reset the filter to the entire option list.
-            compose.onNode(isFocused()).performTextInputSelection(TextRange(0, query.length))
+            focusedField().performTextInputSelection(TextRange(0, query.length))
             compose.onNode(hasText(excluded).and(hasAnyAncestor(isPopup()))).assertDoesNotExist()
             unchanged()
             if (title == "Source app") screenshotPopup("search-source-filtered.png")
@@ -455,13 +465,13 @@ class LedgerControlsTest {
             unchanged()
             open()
             compose.onNode(hasText(match).and(hasAnyAncestor(isPopup()))).assertExists()
-            compose.onNode(isFocused()).performTextInput("uncommitted")
-            compose.onNode(isFocused()).performImeAction()
+            focusedField().performTextInput("uncommitted")
+            focusedField().performImeAction()
             compose.onNode(isPopup()).assertDoesNotExist()
             compose.onNodeWithText(selected).assertExists()
             unchanged()
             open()
-            compose.onNode(isFocused()).performTextInput("uncommitted")
+            focusedField().performTextInput("uncommitted")
             compose.runOnIdle { focusManager.clearFocus() }
             compose.onNode(isPopup()).assertDoesNotExist()
             compose.onNodeWithText(selected).assertExists()
@@ -486,9 +496,9 @@ class LedgerControlsTest {
         compose.waitUntil { editor.state.value.ready }
         compose.onNodeWithText("Account").performScrollTo().performClick()
         compose.onNodeWithText("No accounts available").assertExists()
-        compose.onNode(isFocused()).performTextInput("missing")
+        focusedField().performTextInput("missing")
         compose.onNodeWithText("No accounts available").assertExists()
-        compose.onNode(isFocused()).performImeAction()
+        focusedField().performImeAction()
         compose.onNodeWithText("Create an account").assertExists()
         compose.runOnIdle { emptyCategories = true }
         compose.onNodeWithText("Category").performClick()
@@ -520,20 +530,20 @@ class LedgerControlsTest {
         compose.onAllNodesWithText("Archived from").assertCountEquals(2)
         compose.onNode(hasText("Archived destination").and(hasAnyAncestor(isPopup()))).assertDoesNotExist()
         compose.onNode(hasText("Other archived").and(hasAnyAncestor(isPopup()))).assertDoesNotExist()
-        compose.onNode(isFocused()).performImeAction()
+        focusedField().performImeAction()
         compose.onNodeWithText("To account").performScrollTo().performClick()
         compose.onAllNodesWithText("Archived destination").assertCountEquals(2)
         compose.onNode(hasText("Archived from").and(hasAnyAncestor(isPopup()))).assertDoesNotExist()
         compose.onNode(hasText("Other archived").and(hasAnyAncestor(isPopup()))).assertDoesNotExist()
-        compose.onNode(isFocused()).performImeAction()
+        focusedField().performImeAction()
         // A retained legacy category remains searchable even when it is absent from eligible categories.
         compose.runOnIdle { editor.edit(type = TransactionType.EXPENSE, category = "Retained category") }
         compose.onNodeWithText("Category").performScrollTo().performClick()
-        compose.onNode(isFocused()).performTextInput("  ReTAIN ")
+        focusedField().performTextInput("  ReTAIN ")
         compose.onNodeWithText("Retained category").assertExists()
         compose.onNodeWithText("Hidden category").assertDoesNotExist()
         compose.onNodeWithText("Income only").assertDoesNotExist()
-        compose.onNodeWithText("Retained category").performClick()
+        pick("Retained category")
         Assert.assertEquals("Retained category", editor.state.value.category)
     }
 
@@ -566,8 +576,8 @@ class LedgerControlsTest {
         compose.waitForIdle()
         screenshotPopup("search-menu-dark-large.png")
         val longName = accounts.last().name
-        compose.onNode(isFocused()).performTextInput("Account 24")
-        compose.onNodeWithText(longName).assertExists().performClick()
+        focusedField().performTextInput("Account 24")
+        pick(longName)
         compose.runOnIdle { Assert.assertEquals(24L, editor.state.value.accountId) }
     }
 

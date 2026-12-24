@@ -1,13 +1,13 @@
 package ph.notifly.ui
 
+import android.view.KeyEvent
 import androidx.compose.material3.SnackbarHostState
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -21,10 +21,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.koin.core.context.stopKoin
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.ui.theme.NotiflyTheme
 import notifly.shared.generated.resources.Res
@@ -34,6 +36,8 @@ import org.jetbrains.compose.resources.painterResource
 @RunWith(AndroidJUnit4::class)
 class ExpressiveControlsTest {
     @get:Rule val compose = createComposeRule()
+    // KoinApplication reuses a Koin that an earlier test left running.
+    @Before fun stopLeftoverKoin() = stopKoin()
 
     @Test fun everyMaterialSymbolLoadsInCompose() {
         val symbols = Res.allDrawableResources.filterKeys { it.startsWith("symbol_") }
@@ -222,22 +226,22 @@ class ExpressiveControlsTest {
         compose.runOnIdle { assertEquals("14:30", time); assertEquals(1, updates) }
     }
 
-    @Test fun expandedSearchHidesFiltersAfterKeyboardDismissal() {
+    @Test fun expandedSearchShowsOnlyItsOwnFiltersAfterKeyboardDismissal() {
         val source = DemoTransactions()
         val model = TransactionsModel(source, DemoLedger(source))
-        var keyboard: SoftwareKeyboardController? = null
         var imeVisible = false
         compose.setContent {
-            keyboard = LocalSoftwareKeyboardController.current
             imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
             NotiflyTheme { TransactionsScreen(model) }
         }
         compose.onNodeWithText("All").assertExists()
         compose.onNode(hasSetTextAction()).performClick()
         compose.onAllNodesWithContentDescription("Close search").onLast().assertExists()
-        compose.runOnIdle { keyboard?.hide() }
-        compose.waitUntil { !imeVisible }
-        compose.onNodeWithText("All").assertDoesNotExist()
+        compose.waitUntil(5_000) { imeVisible }
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.waitUntil(5_000) { !imeVisible }
+        // The filters behind the search stay hidden; the only ones left belong to the search window.
+        compose.onNodeWithText("All").assert(hasAnyAncestor(isDialog()) or hasAnyAncestor(isPopup()))
         compose.onAllNodesWithContentDescription("Close search").onLast().performClick()
         compose.onNodeWithText("All").assertExists()
     }

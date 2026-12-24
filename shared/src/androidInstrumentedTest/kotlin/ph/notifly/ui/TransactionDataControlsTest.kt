@@ -13,6 +13,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.foundation.layout.Column
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
+import org.junit.Before
+import org.koin.core.context.stopKoin
 import ph.notifly.domain.model.Transaction
 import ph.notifly.domain.model.TransactionType
 import androidx.compose.runtime.*
@@ -41,6 +43,8 @@ import org.junit.Assert.assertTrue
 @RunWith(AndroidJUnit4::class)
 class TransactionDataControlsTest {
     @get:Rule val compose = createComposeRule()
+    // KoinApplication reuses a Koin that an earlier test left running.
+    @Before fun stopLeftoverKoin() = stopKoin()
 
     private fun screenshot(context: Context, name: String) {
         compose.waitForIdle()

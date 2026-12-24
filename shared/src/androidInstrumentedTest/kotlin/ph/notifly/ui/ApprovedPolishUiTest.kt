@@ -20,9 +20,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.core.context.stopKoin
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.model.*
 import ph.notifly.domain.repository.LedgerRepository
@@ -32,6 +34,8 @@ import kotlin.time.Clock
 @RunWith(AndroidJUnit4::class)
 class ApprovedPolishUiTest {
     @get:Rule val compose = createComposeRule()
+    // KoinApplication reuses a Koin that an earlier test left running.
+    @Before fun stopLeftoverKoin() = stopKoin()
 
     private fun preferences() = AppPreferences(object : DataStore<Preferences> {
         private val state = MutableStateFlow(emptyPreferences())

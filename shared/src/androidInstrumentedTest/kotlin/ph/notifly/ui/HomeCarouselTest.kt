@@ -199,8 +199,8 @@ class HomeCarouselTest {
 
     @Test fun tickingATodayToDoMarksItDone() {
         start(emptyList())
-        compose.onNodeWithText("Current balance").assertExists()
-        carousel().performScrollTo()
+        compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Current balance"))
+        showCarousel()
         compose.onNode(hasContentDescription("Log cash spending") and isToggleable()).assertIsOff().performClick()
         compose.waitUntil(5_000) { runBlocking { planner.todo(3) }?.doneFor != null }
         compose.onNode(hasContentDescription("Log cash spending") and isToggleable()).assertIsOn()
