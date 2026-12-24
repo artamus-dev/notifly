@@ -69,7 +69,7 @@ class ReviewCorrectionsTest {
             assertNotNull(h.transactions.byId(transactionId))
             message.await().onUndo!!()
             assertEquals(draft, h.ledger.observeDrafts().first().single())
-        } finally { model.viewModelScope.cancel(); h.close(); Dispatchers.resetMain() }
+        } finally { model.stop(); h.close(); Dispatchers.resetMain() }
     }
 
     @Test fun changedAmountsRequireAFreshBatchPreviewBeforeConfirmation() = runTest {
@@ -89,7 +89,7 @@ class ReviewCorrectionsTest {
             assertTrue(done)
             assertEquals(20_002, h.transactions.byId(id)!!.amountMinor)
             assertEquals(TransactionStatus.CONFIRMED, h.transactions.byId(id)!!.status)
-        } finally { model.viewModelScope.cancel(); h.close(); Dispatchers.resetMain() }
+        } finally { model.stop(); h.close(); Dispatchers.resetMain() }
     }
 
 
@@ -102,7 +102,7 @@ class ReviewCorrectionsTest {
             h.seed()
             h.db.ledgerDao().saveAccount(Account(2, "[TEST] bank", AccountType.BANK))
             block(h, model)
-        } finally { model.viewModelScope.cancel(); h.close(); Dispatchers.resetMain() }
+        } finally { model.stop(); h.close(); Dispatchers.resetMain() }
     }
 
     /** Runs [action] and returns the message it emitted. */

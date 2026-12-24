@@ -1,12 +1,12 @@
 package ph.notifly.ui
 
-import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.room.useWriterConnection
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -25,6 +25,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import ph.notifly.data.local.AppDatabase
 import ph.notifly.domain.model.*
+import java.util.concurrent.Executors
 import kotlin.test.*
 import kotlin.time.Clock
 
@@ -109,7 +110,9 @@ class SplitTransactionTest {
     }
 
     @Test fun theEditorSplitsATaggedPurchaseThatAlreadyCounts() = runTest {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        // One real main thread, as in the app: on an unconfined Main the loader can overwrite openSplit from another thread.
+        val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        Dispatchers.setMain(main)
         val h = harness()
         try {
             h.seed()
@@ -118,16 +121,17 @@ class SplitTransactionTest {
             h.db.plannerDao().upsertTodo(Todo(1, "[TEST] Purchases", TodoPeriod.DAILY, TodoKind.SPEND_COUNT,
                 targetCount = 3, startedOn = day, createdAt = Clock.System.now()).toEntity())
             h.transactions.upsert(original.copy(todoId = 1))
-            val editor = h.editor(original.id).also { it.startEditing() }
+            val editor = h.editor(original.id)
             suspend fun await(done: (EditorState) -> Boolean) =
                 withContext(Dispatchers.Default) { withTimeout(15_000) { editor.state.first(done) } }
-            editor.openSplit()
+            withContext(main) { editor.startEditing(); editor.openSplit() }
             val row = await { it.splitRows.isNotEmpty() }.splitRows.single()
-            editor.allocatePurchase(listOf(line(row, 6_000, row.id), line(row, 4_000)))
+            withContext(main) { editor.allocatePurchase(listOf(line(row, 6_000, row.id), line(row, 4_000))) }
             val saved = await { !it.saving }
             assertNull(saved.splitError)
             assertEquals(listOf<Long?>(1, 1), h.transactions.splitGroup(original.id).map { it.todoId })
-        } finally { h.close(); Dispatchers.resetMain() }
+            editor.stop()
+        } finally { h.close(); Dispatchers.resetMain(); main.close() }
     }
 
     @Test fun aSplitPurchaseTaggedToADeletedMissionCanStillBeDeletedAndRestored() = runTest {
@@ -177,7 +181,7 @@ class SplitTransactionTest {
             h.resplit(original.id, 10_000)
             assertEquals(0, count())
             assertEquals(listOf(id to original.id), h.transactions.observeMissionExclusions().first().map { it.todoId to it.transactionId })
-        } finally { model.viewModelScope.cancel(); h.close(); Dispatchers.resetMain() }
+        } finally { model.stop(); h.close(); Dispatchers.resetMain() }
     }
 
     private fun line(of: Transaction, amount: Long, rowId: Long? = null) = SplitLine(amount, of.category, of.categoryId, of.note, rowId)

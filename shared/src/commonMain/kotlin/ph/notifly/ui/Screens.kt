@@ -273,6 +273,8 @@ fun TransactionRow(
             if (stackAmount) amount()
         }
     }
+    // Outside the two branches below, so the ring can close into the tick when one gives way to the other.
+    val tick = key(transaction.id) { statusTick(!needsReview) }
     val trailing: @Composable () -> Unit = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (!stackAmount) amount()
@@ -285,7 +287,7 @@ fun TransactionRow(
                                 StatusMark(confirmed = false)
                             }
                         }
-                    } else Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { StatusMark(confirmed = !needsReview) }
+                    } else Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { StatusMark(confirmed = !needsReview, tick = tick) }
                 }
                 if (!selectionMode) trailingAction?.invoke()
             }
@@ -932,6 +934,8 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
         if (reviewing && s.rows.isEmpty()) Box(Modifier.padding(horizontal = Space.lg)) { queueActions() }
         if (read.failed && !read.loaded) {
             ReadErrorState(model::retryRead, Modifier.fillMaxSize())
+        } else if (s.everyPingChecked(read.failed)) {
+            EmptyState(stringResource(Res.string.review_checked_title), stringResource(Res.string.review_checked_body), Modifier.fillMaxSize())
         } else if (s.rows.isEmpty() && (s.query.isNotBlank() || filtering)) {
             val query = s.query.trim()
             EmptyState(if (query.isEmpty()) "Nothing matches these filters" else "No matches for “$query”",
@@ -950,8 +954,11 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
             val entry: @Composable LazyItemScope.(Transaction) -> Unit = { t ->
                 Column(Modifier.animateItem()) {
                     val toggle = { if (t.id > 0) selectedIds = if (t.id in selectedIds) selectedIds - t.id else selectedIds + t.id }
-                    val open = { guarded { model.navigate(if (t.id < 0) "draft/${-t.id}" else "edit/${t.id}") } }
-                    val chips = reviewing && !selectionMode && t.inlineEligible(s.duplicateIds)
+                    // Confirmed but still in the queue to show its tick. A second tap here must not open it.
+                    val stamped = reviewing && t.status == TransactionStatus.CONFIRMED
+                    val open = { guarded { if (!stamped) model.navigate(if (t.id < 0) "draft/${-t.id}" else "edit/${t.id}") } }
+                    val chips = reviewing && !selectionMode &&
+                        (if (stamped) t.copy(status = TransactionStatus.NEEDS_REVIEW) else t).inlineEligible(s.duplicateIds)
                     val row: @Composable (Modifier) -> Unit = { rowModifier ->
                         TransactionRow(
                             t, appLabels, open,
@@ -1009,7 +1016,7 @@ fun TransactionsScreen(model: TransactionsModel, appLabels: Map<String, String> 
                         )
                     }
                     if (chips) ReviewChoiceChips(t, s.accountNames[t.accountId], bulkAccounts, bulkCategories,
-                        s.accountSuggestions[t.id].orEmpty(), batchBusy,
+                        s.accountSuggestions[t.id].orEmpty(), batchBusy || stamped,
                         { account -> guarded { model.correct(t, accountId = account) } },
                         { category -> guarded { model.correct(t, categoryId = category) } })
                 }
@@ -2839,7 +2846,7 @@ private fun SampleSlip() {
                         color = if (confirmed) scheme.onSurfaceVariant else scheme.tertiary)
                 }
                 Text("−$amount", style = MaterialTheme.typography.titleMedium.tabular(), color = MaterialTheme.accents.expense)
-                Crossfade(confirmed, label = "sample-confirm") { StatusMark(confirmed = it) }
+                StatusMark(confirmed, tick = statusTick(confirmed))
             }
         }
     }

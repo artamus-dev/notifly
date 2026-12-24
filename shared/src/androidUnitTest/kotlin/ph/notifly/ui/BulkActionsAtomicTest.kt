@@ -73,7 +73,7 @@ class BulkActionsAtomicTest {
             assertEquals(List(3) { TransactionStatus.CONFIRMED }, ids.map { h.transactions.byId(it)!!.status })
             assertEquals(3, h.db.transactionDao().pendingChanges().size)
             collector.cancel()
-        } finally { model.viewModelScope.cancel(); h.close(); Dispatchers.resetMain() }
+        } finally { model.stop(); h.close(); Dispatchers.resetMain() }
     }
 
     @Test fun thirdRowDeleteFailureRestoresEarlierDeletesBillPaymentsAndDebtLinks() = runTest {

@@ -132,7 +132,7 @@ class TransactionReuseTest {
             assertEquals(TransactionStatus.NEEDS_REVIEW, h.transactions.byId(ids[1])!!.status)
             assertEquals(category.name, h.transactions.byId(ids[1])!!.category)
             assertEquals(selected[2], h.transactions.byId(ids[2]))
-        } finally { model.viewModelScope.cancel(); h.close(); Dispatchers.resetMain() }
+        } finally { model.stop(); h.close(); Dispatchers.resetMain() }
     }
 
     @Test fun bulkCategorySkipsRowsAlreadyInTheCategory() = runTest {
@@ -152,7 +152,7 @@ class TransactionReuseTest {
             assertEquals(1, writes)
             assertEquals(already, h.transactions.byId(already.id))
             assertEquals(category.id, h.transactions.byId(other.id)!!.categoryId)
-        } finally { model.viewModelScope.cancel(); h.close(); Dispatchers.resetMain() }
+        } finally { model.stop(); h.close(); Dispatchers.resetMain() }
     }
 
     @Test fun bulkCategoryFailureRollsBackAndKeepsSelection() = runTest {
@@ -176,7 +176,7 @@ class TransactionReuseTest {
             assertFalse(model.batchBusy.value)
             assertEquals(rows.toSet(), h.transactions.observeAll().first().toSet())
             assertTrue(h.db.transactionDao().pendingChanges().isEmpty())
-        } finally { model.viewModelScope.cancel(); h.close(); Dispatchers.resetMain() }
+        } finally { model.stop(); h.close(); Dispatchers.resetMain() }
     }
 }
 

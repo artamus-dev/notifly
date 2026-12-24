@@ -2,7 +2,6 @@
 
 package ph.notifly.ui
 
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -351,7 +350,7 @@ private fun SetupStepRow(step: SetupStep, facts: SetupFacts, demo: Boolean, open
     val reason = stringResource(copy.reason)
     val detail = if (step.done && !demo) step.id.detail(facts) ?: reason else reason
     SettingsRow(title, listOfNotNull(words, detail).joinToString(" · "), onClick = open,
-        leadingContent = if (demo) null else { { Crossfade(step.done, label = "setup-step") { StatusMark(confirmed = it) } } },
+        leadingContent = if (demo) null else { { key(step.id) { StatusMark(step.done, tick = statusTick(step.done)) } } },
         trailingContent = if (demo || step.done) null else { { SkipMenu(title, step.skipped, skip) } })
 }
 

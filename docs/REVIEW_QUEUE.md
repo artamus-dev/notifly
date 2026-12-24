@@ -22,6 +22,14 @@ on the row's ring. **Confirm all** closes the Ready group when it holds two or m
 previews their totals first and confirms exactly those rows. The add button is hidden while
 the filter is on because it would cover the rings.
 
+A saved confirm closes the ring into the tick and vibrates once; Confirm all vibrates once
+for the whole group. The confirmed row stays for a moment to show its tick while the save
+and Undo happen at once. A refused confirm shows no tick and does not vibrate.
+
+When no stored row or captured draft waits and no other filter or search is on, the queue
+says "Every ping, checked." It is never shown while loading or after a read error, nor while
+"Hide interest & cashback" hides rows that still wait.
+
 Home shows the queue one row at a time: ready rows first in queue order, then rows that
 need an answer, with the same chips and the same rules. A draft with no open account keeps
 Confirm disabled until one is chosen, a draft that has one opens its editor, and a possible
