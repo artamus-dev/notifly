@@ -18,10 +18,12 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.compose.KoinApplication
+import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.ui.theme.NotiflyTheme
@@ -30,6 +32,8 @@ import ph.notifly.ui.theme.ThemeMode
 @RunWith(AndroidJUnit4::class)
 class TelemetryRowTest {
     @get:Rule val compose = createComposeRule()
+    // KoinApplication reuses a Koin that an earlier test left running.
+    @Before fun stopLeftoverKoin() = stopKoin()
 
     @Test fun textOpensDetailsWhileOnlyTheSwitchToggles() {
         val store = object : DataStore<Preferences> {

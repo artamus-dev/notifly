@@ -34,8 +34,10 @@ import kotlin.time.Instant
 @RunWith(AndroidJUnit4::class)
 class HomeEvidenceTest {
     @get:Rule val compose = createComposeRule()
-    private val transactions = DemoTransactions(emptyList())
     private val fixedAt = Instant.parse("2026-01-01T00:00:00Z")
+    private val transactions = DemoTransactions(listOf(Transaction(1, "[TEST] Grocery run", 245_050,
+        type = TransactionType.EXPENSE, status = TransactionStatus.NEEDS_REVIEW, category = "Other", occurredAt = fixedAt,
+        sourceApp = null, captureId = null, accountId = 2)))
     private val accounts = listOf(
         Account(1, "Everyday rewards credit card", AccountType.CARD, cardType = "Visa",
             balanceMinor = 1750000, creditLimitMinor = 5000000, balanceAsOf = fixedAt),
@@ -82,7 +84,7 @@ class HomeEvidenceTest {
             put("screen", "Home")
             put("theme", theme)
             put("fontScale", fontScale.toDouble())
-            put("fixture", "home-v1")
+            put("fixture", "home-v2")
             put("fixtureInstant", fixedAt.toString())
             put("width", image.width)
             put("height", image.height)

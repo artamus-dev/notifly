@@ -99,7 +99,8 @@ class GoalWidgetPreviewTest {
                                         check(labels.isNotEmpty()) { "$name $sizeName: no rendered text" }
                                         for (label in labels) {
                                             val layout = checkNotNull(label.layout)
-                                            val lineBottom = layout.getLineBottom(layout.lineCount - 1) + label.compoundPaddingTop
+                                            // The layout also measures lines past maxLines, which are never drawn.
+                                            val lineBottom = layout.getLineBottom(minOf(layout.lineCount, label.maxLines) - 1) + label.compoundPaddingTop
                                             check(lineBottom + label.compoundPaddingBottom <= label.height) {
                                                 "$name $sizeName $theme: '${label.text}' needs $lineBottom, height=${label.height}"
                                             }

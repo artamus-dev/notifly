@@ -7,6 +7,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -68,8 +69,9 @@ class StatsControlsTest {
         val model = InsightsModel(transactions, preferences, ledger)
         try {
             compose.setContent {
-                val density = LocalDensity.current
-                CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+                // Shrinks a layout wider than the device to fit; otherwise its first column would be off screen.
+                val fit = minOf(LocalDensity.current.density, LocalWindowInfo.current.containerSize.width / width.toFloat())
+                CompositionLocalProvider(LocalDensity provides Density(fit, fontScale)) {
                     NotiflyTheme(themeMode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT) {
                         Surface(Modifier.requiredSize(width.dp, 800.dp).testTag("stats")) { InsightsScreen(model) }
                     }

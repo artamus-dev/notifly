@@ -30,9 +30,11 @@ import kotlinx.datetime.atTime
 import kotlinx.datetime.toInstant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.core.context.stopKoin
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.model.Account
 import ph.notifly.domain.model.AccountType
@@ -48,6 +50,8 @@ import kotlinx.datetime.toLocalDateTime
 @RunWith(AndroidJUnit4::class)
 class MonthlyReportUiTest {
     @get:Rule val compose = createComposeRule()
+    // KoinApplication reuses a Koin that an earlier test left running.
+    @Before fun stopLeftoverKoin() = stopKoin()
 
     private val zone = TimeZone.currentSystemDefault()
 

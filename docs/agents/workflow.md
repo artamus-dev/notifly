@@ -164,10 +164,6 @@ Report settings that could not be restored.
 
 Known failures, so a red run is not misread as a regression:
 
-- `ExpressiveControlsTest#timePickerCancelPreservesValueAndConfirmUpdatesIt` fails with
-  "Failed to inject touch input" on the Android 17 emulator images, on `master` too.
-- `ExpressiveControlsTest#expandedSearchHidesFiltersAfterKeyboardDismissal` fails on the
-  Android 17 `notifly_fold` emulator at both its own and phone width, at `dfeb8a4` too.
 - `BulkActionsAtomicTest` can miss its UI event under heavy parallel Gradle load; rerun
   the class alone before treating it as a failure.
 A passing test does not prove manual expanded-window, iOS, Figma or sync verification.

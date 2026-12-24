@@ -1,5 +1,7 @@
 package ph.notifly.ui
 
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusManager
@@ -9,7 +11,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -23,7 +25,7 @@ import ph.notifly.ui.theme.NotiflyTheme
 
 @RunWith(AndroidJUnit4::class)
 class BudgetsControlsTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test fun repeatedSaveScrollsToAndFocusesAnOffscreenInvalidCategory() {
         val ledger = DemoLedger(DemoTransactions())
@@ -121,6 +123,9 @@ class BudgetsControlsTest {
         model.loadGroups(emptyList())
         model.plannedIncomeDraft = "1000.01"
         model.addGroup()
+        // As in the app; otherwise the keyboard pushes the whole window up and the row off screen.
+        @Suppress("DEPRECATION")
+        compose.runOnUiThread { compose.activity.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE) }
         model.updateGroup(model.groupDrafts!!.single().copy(name = "Essentials", amount = "12.34", percent = true, categoryIds = setOf(category.id)))
         compose.setContent { NotiflyTheme { Surface(Modifier.fillMaxSize()) { BudgetsScreen(model) } } }
         compose.waitUntil { model.state.value != null }

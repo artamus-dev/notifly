@@ -66,6 +66,10 @@ class ReviewQueueUiTest {
             return saved
         }
     }
+    // Review lists drafts with the transactions, and the demo ledger starts with one.
+    private fun withoutDrafts(source: DemoTransactions, bills: DemoBills) = object : LedgerRepository by DemoLedger(source, bills) {
+        override fun observeDrafts() = MutableStateFlow(emptyList<CapturedDraft>())
+    }
     private fun chooseAccount(name: String) {
         compose.onNodeWithText("Choose an active account").performClick()
         compose.onNodeWithText(name).performClick()
@@ -305,7 +309,7 @@ class ReviewQueueUiTest {
         val day = now.toLocalDateTime(TimeZone.currentSystemDefault()).date
         runBlocking { bills.save(Bill(name = "[TEST] Large-text match", amountMinor = 10_000,
             startsOn = day, repeat = BillRepeat.WEEKLY, status = TransactionStatus.CONFIRMED, createdAt = now)) }
-        val model = TransactionsModel(source, DemoLedger(source, bills), bills, initialFilters = TransactionFilters(needsReview = true))
+        val model = TransactionsModel(source, withoutDrafts(source, bills), bills, initialFilters = TransactionFilters(needsReview = true))
         compose.setContent { NotiflyTheme {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, 1.5f)) {
@@ -318,7 +322,7 @@ class ReviewQueueUiTest {
         compose.onNodeWithContentDescription("More transaction actions").performClick()
         compose.onNodeWithText("Assign bill").performClick()
         compose.onNodeWithText("Choose a bill").performScrollTo().assertIsDisplayed().performClick()
-        compose.onNodeWithText("[TEST] Large-text match · $day").performClick()
+        compose.onNodeWithText("[TEST] Large-text match · ${dateWithYear(day)}").performClick()
         compose.onNodeWithText("Assign bill and confirm").assertIsEnabled()
     }
 
@@ -331,7 +335,7 @@ class ReviewQueueUiTest {
         val day = now.toLocalDateTime(TimeZone.currentSystemDefault()).date
         val billId = runBlocking { bills.save(Bill(name = "[TEST] Match", amountMinor = 10_000,
             startsOn = day, repeat = BillRepeat.MONTHLY, status = TransactionStatus.CONFIRMED, createdAt = now)) }
-        val model = TransactionsModel(source, DemoLedger(source, bills), bills, initialFilters = TransactionFilters(needsReview = true))
+        val model = TransactionsModel(source, withoutDrafts(source, bills), bills, initialFilters = TransactionFilters(needsReview = true))
         compose.setContent { NotiflyTheme { TransactionsScreen(model) } }
         compose.waitUntil(5_000) { model.state.value.rows.size == 2 && model.bulkAccounts.value.size > 1 }
         compose.onNode(hasContentDescription("[TEST] Expense 1", substring = true) and hasContentDescription("Needs review", substring = true)).performTouchInput { longClick() }
@@ -350,7 +354,7 @@ class ReviewQueueUiTest {
         compose.onNodeWithContentDescription("More transaction actions").performClick()
         compose.onNodeWithText("Assign bill").performClick()
         compose.onNodeWithText("Choose a bill").performClick()
-        compose.onNodeWithText("[TEST] Match · $day").performClick()
+        compose.onNodeWithText("[TEST] Match · ${dateWithYear(day)}").performClick()
         compose.onNodeWithText("Assign bill and confirm").performClick()
         compose.waitUntil(5_000) { runBlocking { source.byId(1) }?.status == TransactionStatus.CONFIRMED }
         assertEquals(1L, runBlocking { bills.observePayments().first().single { it.billId == billId } }.transactionId)

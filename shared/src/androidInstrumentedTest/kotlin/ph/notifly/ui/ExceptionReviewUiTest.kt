@@ -83,7 +83,8 @@ class ExceptionReviewUiTest {
         capture("${theme.name.lowercase()}-question")
         compose.onNodeWithText("Choose account").performClick()
         val account = runBlocking { ledger.observeAccounts().first().first { !it.archived } }
-        compose.onNodeWithText(account.pickerLabel()).performClick()
+        // The other rows' account chips show the same name.
+        compose.onNode(hasText(account.pickerLabel()) and hasAnyAncestor(isPopup())).performClick()
         compose.waitUntil(5_000) { drafts.value.isEmpty() && !model.batchBusy.value }
         val saved = runBlocking { source.observeAll().first().single { it.title == "[TEST] Missing account" } }
         assertEquals(2_345L, saved.amountMinor)

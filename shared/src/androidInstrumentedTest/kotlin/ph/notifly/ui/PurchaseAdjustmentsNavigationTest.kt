@@ -1,6 +1,7 @@
 package ph.notifly.ui
 
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.datastore.core.DataStore
@@ -56,7 +57,9 @@ class PurchaseAdjustmentsNavigationTest {
         assertEquals("[TEST] Friend", runBlocking { debts.byId(share.debtId) }!!.counterparty)
 
         scrollTo("Record refund")
-        compose.onAllNodesWithText("Record refund").onLast().performClick()
+        // The IOU dialog and its keyboard may still be closing, so a tap here can miss.
+        compose.onAllNodesWithText("Record refund").onLast().performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Choose an account").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Choose an account").performClick()
         compose.onNodeWithText("Maya wallet").performClick()
         // Fields can start below the fold on compact devices and large fonts.

@@ -26,10 +26,14 @@ import androidx.compose.ui.unit.dp
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import org.junit.*
 import org.junit.runner.RunWith
+import org.koin.compose.KoinApplication
+import org.koin.core.context.stopKoin
+import org.koin.dsl.module
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.ui.theme.*
 import notifly.shared.generated.resources.*
@@ -37,6 +41,8 @@ import notifly.shared.generated.resources.*
 @RunWith(AndroidJUnit4::class)
 class NavigationRefinementsTest {
     @get:Rule val compose = createComposeRule()
+    // KoinApplication reuses a Koin that an earlier test left running.
+    @Before fun stopLeftoverKoin() = stopKoin()
 
     @Test fun floatingTabsKeepTouchTargetsAndSelectionAtLargeText() {
         val items = listOf(
@@ -117,9 +123,14 @@ class NavigationRefinementsTest {
             override val data = state
             override suspend fun updateData(transform: suspend (Preferences) -> Preferences) = transform(state.value).also { state.value = it }
         }
-        val model = LogModel(DemoCaptures(), AppPreferences(store))
+        val preferences = AppPreferences(store)
+        val model = LogModel(DemoCaptures(), preferences)
         var debug by mutableStateOf(false)
-        compose.setContent { NotiflyTheme { LogScreen(model, isDebugBuild = debug) } }
+        compose.setContent {
+            KoinApplication(application = { modules(module { single { preferences } }) }) {
+                NotiflyTheme { LogScreen(model, isDebugBuild = debug) }
+            }
+        }
         compose.waitUntil { model.state.value.captures.isNotEmpty() }
         compose.onNodeWithContentDescription("Export CSV").assertDoesNotExist()
         compose.runOnIdle { debug = true }
@@ -147,6 +158,8 @@ class NavigationRefinementsTest {
 
     @OptIn(ExperimentalMaterial3AdaptiveApi::class)
     @Test fun scaffoldPaneFocusDoesNotFocusFirstFieldInTouchMode() {
+        // Earlier tests that press keys leave the device in keyboard mode.
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
         lateinit var input: InputModeManager
         compose.setContent {
             input = LocalInputModeManager.current

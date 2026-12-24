@@ -451,7 +451,8 @@ internal fun Bills(dues: List<WidgetDue>, today: LocalDate, quiet: Boolean) {
     if (size.height < 110.dp) {
         val first = dues.firstOrNull()
         val oneLine = size.height < 64.dp || context.resources.configuration.fontScale > 1.15f
-        Frame(GlanceTheme.colors.surface, GlanceModifier.padding(horizontal = 16.dp, vertical = 8.dp)
+        // The strip centers its one line; padding would clip it at the largest font sizes.
+        Frame(GlanceTheme.colors.surface, GlanceModifier.padding(horizontal = 16.dp, vertical = if (size.height < 64.dp) 0.dp else 8.dp)
             .clickable(open(context, if (dues.size == 1) first!!.route else "bills"))) {
             Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 Column(GlanceModifier.defaultWeight()) {

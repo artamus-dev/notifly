@@ -17,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.*
 import org.junit.runner.RunWith
 import org.koin.compose.KoinApplication
+import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import ph.notifly.data.local.AppPreferences
 import ph.notifly.domain.diagnostics.ErrorReporter
@@ -27,6 +28,8 @@ import ph.notifly.ui.theme.ThemeMode
 @RunWith(AndroidJUnit4::class)
 class BugReportUiTest {
     @get:Rule val compose = createAndroidComposeRule<FoldableTestActivity>()
+    // KoinApplication reuses a Koin that an earlier test left running.
+    @Before fun stopLeftoverKoin() = stopKoin()
     private var database: ph.notifly.data.local.AppDatabase? = null
     @After fun clearContent() { FoldableTestActivity.content = {}; database?.close() }
 
