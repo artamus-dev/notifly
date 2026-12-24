@@ -273,6 +273,8 @@
     <string name="pay_no_history">No unlinked expenses to choose from.</string>
     <string name="pay_no_match">No expenses match that search.</string>
     <string name="pay_record">Record payment</string>
+    <string name="pay_change_details">Change details</string>
+    <string name="pay_choose_account">Choose an account.</string>
     <string name="pay_skip">Skip this one</string>
     <string name="pay_confirm_link">Confirm and link</string>
     <string name="pay_link">Link</string>

@@ -273,6 +273,8 @@
     <string name="pay_no_history">Walang hindi naka-link na expense na mapipili.</string>
     <string name="pay_no_match">Walang expense na tugma sa hinanap.</string>
     <string name="pay_record">Itala ang bayad</string>
+    <string name="pay_change_details">Baguhin ang detalye</string>
+    <string name="pay_choose_account">Pumili ng account.</string>
     <string name="pay_skip">Laktawan ito</string>
     <string name="pay_confirm_link">I-confirm at i-link</string>
     <string name="pay_link">I-link</string>
