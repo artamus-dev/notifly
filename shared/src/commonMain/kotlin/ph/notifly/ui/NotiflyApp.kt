@@ -460,6 +460,9 @@ fun NotiflyApp(
                     val goalActions = viewModel { GoalsModel(goals, ledger, preferences) }; Events(goalActions, handle)
                     val plannerActions = viewModel { PlannerModel(planner, transactions, ledger, preferences, debts) }; Events(plannerActions, handle)
                     val spendableModel = spendableModelFor(bills, transactions, ledger, preferences, debts, cardStatements, goals, spendableRepository)
+                    val homeBills = spendableBillsModel(bills, transactions, ledger, preferences, debts, cardStatements, goals); Events(homeBills, handle)
+                    val reviewModel = viewModel { TransactionsModel(transactions, ledger, bills, TransactionFilters(needsReview = true), debts,
+                        preferences = if (demo) null else preferences) }; Events(reviewModel, handle)
                     HomeScreen(m, appLabels, snackbar, demo,
                     allowed.filter { it.listening }.map { it.label }, permissionAvailable, requestPermission,
                     settled = transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible, goals = goalStatuses, animated = animationsEnabled,
@@ -472,7 +475,8 @@ fun NotiflyApp(
                         else -> null
                     }, goalsModel = goalActions, planner = plannerActions,
                     spendableCard = { val s by spendableModel.state.collectAsState(); val read by spendableModel.readState.collectAsState(); Events(spendableModel, handle)
-                        SpendableCard(s, stale = read.failed, retry = spendableModel::retryRead) { navigation.navigate("spendable") } }) }
+                        SpendableCard(s, stale = read.failed, retry = spendableModel::retryRead) { navigation.navigate("spendable") } },
+                    reviewModel = reviewModel, billsModel = homeBills) }
                 composable("spendable") {
                     val sm = spendableModelFor(bills, transactions, ledger, preferences, debts, cardStatements, goals, spendableRepository)
                     Events(sm, handle)
@@ -1242,11 +1246,18 @@ private fun Events(model: ScreenModel, handle: (UiEvent) -> Unit) {
     LaunchedEffect(model) { model.events.collect { current(it) } }
 }
 
+/** One bills model per destination, shared by the Spendable estimate and Home's Pay button. */
+@Composable
+private fun spendableBillsModel(bills: ph.notifly.domain.repository.BillRepository, transactions: ph.notifly.domain.repository.TransactionRepository,
+    ledger: ph.notifly.domain.repository.LedgerRepository, preferences: ph.notifly.data.local.AppPreferences, debts: ph.notifly.domain.repository.DebtRepository,
+    statements: ph.notifly.domain.repository.CardStatementRepository, goals: ph.notifly.domain.repository.GoalRepository) =
+    viewModel(key = "spendable-bills") { BillsModel(bills, transactions, ledger, preferences, debts, statements = statements, goals = goals) }
+
 @Composable
 private fun spendableModelFor(bills: ph.notifly.domain.repository.BillRepository, transactions: ph.notifly.domain.repository.TransactionRepository,
     ledger: ph.notifly.domain.repository.LedgerRepository, preferences: ph.notifly.data.local.AppPreferences, debts: ph.notifly.domain.repository.DebtRepository,
     statements: ph.notifly.domain.repository.CardStatementRepository, goals: ph.notifly.domain.repository.GoalRepository,
     spendable: ph.notifly.domain.repository.SpendableRepository): SpendableModel {
-    val source = viewModel(key = "spendable-bills") { BillsModel(bills, transactions, ledger, preferences, debts, statements = statements, goals = goals) }
+    val source = spendableBillsModel(bills, transactions, ledger, preferences, debts, statements, goals)
     return viewModel(key = "spendable") { SpendableModel(source, ledger, transactions, spendable, preferences) }
 }

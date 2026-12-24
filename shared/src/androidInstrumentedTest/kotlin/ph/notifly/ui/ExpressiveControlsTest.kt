@@ -88,18 +88,6 @@ class ExpressiveControlsTest {
             NotiflyTheme { HomeScreen(model) }
         }
         compose.waitUntil { model.state.value.loaded }
-        listOf("Transactions", "Bills", "Accounts").forEach { label ->
-            val card = compose.onNode(hasContentDescription("$label, ", substring = true))
-            card.assertHasClickAction()
-            val semantics = card.fetchSemanticsNode().config
-            assertEquals(emptyList<androidx.compose.ui.text.AnnotatedString>(),
-                semantics.getOrElse(SemanticsProperties.Text) { emptyList() })
-            val descriptions = semantics[SemanticsProperties.ContentDescription]
-            assertEquals(1, descriptions.size)
-            org.junit.Assert.assertTrue(descriptions.single().matches(Regex("$label, \\d+ to review")))
-            assertEquals(if (descriptions.single() == "$label, 0 to review") "All clear" else "Needs review",
-                semantics[SemanticsProperties.StateDescription])
-        }
         compose.onNodeWithContentDescription("Add transaction").performClick()
         compose.waitUntil { routes.lastOrNull() == "edit/0" }
         compose.onNodeWithText("Bill").assertDoesNotExist()
@@ -140,7 +128,7 @@ class ExpressiveControlsTest {
         compose.setContent {
             NotiflyTheme {
                 androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.width(220.dp)) {
-                    NextBillLine(NextBill("[TEST] Electricity", 123456789L, -2), 0, hidden) {}
+                    NextBillLine(NextBill("[TEST] Electricity", 123456789L, -2, null, kotlinx.datetime.LocalDate(2026, 1, 1)), hidden, {})
                     androidx.compose.material3.Text("Below bill")
                 }
             }

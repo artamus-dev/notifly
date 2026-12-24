@@ -22,6 +22,12 @@ on the row's ring. **Confirm all** closes the Ready group when it holds two or m
 previews their totals first and confirms exactly those rows. The add button is hidden while
 the filter is on because it would cover the rings.
 
+Home shows the queue one row at a time: ready rows first in queue order, then rows that
+need an answer, with the same chips and the same rules. A draft with no open account keeps
+Confirm disabled until one is chosen, a draft that has one opens its editor, and a possible
+duplicate opens the duplicate review instead of offering Confirm. Later only moves past a
+row for this session, and Undo of a confirm brings that row back.
+
 With two or more drafts, the Needs an answer group links to the existing Assign accounts
 flow for bulk assignment; its separate Assign and confirm action explicitly confirms the
 selected drafts.

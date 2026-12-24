@@ -45,7 +45,6 @@ typography:
 rounded:
   chip: "10dp"
   fab: "20dp"
-  tray: "18dp"
   card: "24dp"
   hero: "28dp"
   full: "999dp"
@@ -62,11 +61,6 @@ components:
     textColor: "{colors.gata}"
     rounded: "{rounded.hero}"
     padding: "12dp 12dp 20dp 20dp"
-  review-action:
-    backgroundColor: "{colors.halaya}"
-    textColor: "{colors.gata}"
-    rounded: "{rounded.tray}"
-    padding: "12dp 8dp"
   button-primary:
     backgroundColor: "{colors.lilac}"
     textColor: "{colors.halaya-deep}"
@@ -93,7 +87,7 @@ Name: Notifly
 Colors: primary: ube #7443E6; neutral: night #110D17; error: error #BA1A1A; primary: lilac #CBB6FF; primary: halaya #3A1F66; primary: halaya-deep #26134A; primary: mist #E8DEFF (+10 more in the sidecar)
 Fonts: Fraunces (display); Geist (headline, title, body, label); Geist Mono (stamp)
 Spacing: xs 4dp, sm 8dp, md 12dp, lg 16dp, xl 20dp, xxl 24dp
-Radius: chip 10dp, fab 20dp, tray 18dp, card 24dp, hero 28dp, full 999dp
+Radius: chip 10dp, fab 20dp, card 24dp, hero 28dp, full 999dp
 North Star: "The Checked Receipt"
 Rules:
 - The Ring-and-Tick Rule. Pending is always an outlined ring in the tertiary role; confirmed is always a filled circle in `accents.confirmed` with a check.

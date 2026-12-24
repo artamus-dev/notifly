@@ -52,20 +52,21 @@ class HomeEvidenceTest {
             transform(state.value).also { state.value = it }
     }
     private val model = HomeModel(transactions, DemoAllowList(), AppPreferences(store), ledger)
+    private val review = TransactionsModel(transactions, ledger, initialFilters = TransactionFilters(needsReview = true))
 
     private fun capture(dark: Boolean, fontScale: Float) {
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
                 NotiflyTheme(themeMode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT) {
-                    Surface(Modifier.fillMaxSize()) { HomeScreen(model, demo = true) }
+                    Surface(Modifier.fillMaxSize()) { HomeScreen(model, demo = true, reviewModel = review) }
                 }
             }
         }
-        compose.waitUntil(10_000) { model.state.value.loaded }
+        compose.waitUntil(10_000) { model.state.value.loaded && review.state.value.rows.isNotEmpty() }
         compose.mainClock.advanceTimeBy(1500)
         compose.waitForIdle()
-        compose.onNodeWithText("Everyday rewards credit card").assertExists()
+        compose.waitUntil(10_000) { model.state.value.accounts.size == accounts.size }
         val runId = InstrumentationRegistry.getArguments().getString("evidenceRunId") ?: "manual"
         require(runId.matches(Regex("[A-Za-z0-9_-]+")))
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()

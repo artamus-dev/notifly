@@ -44,7 +44,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.adaptive.layout.AnimatedPane
@@ -54,6 +53,7 @@ import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
 import androidx.compose.material3.adaptive.layout.calculateThreePaneScaffoldValue
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -109,6 +109,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlin.math.abs
@@ -125,14 +126,15 @@ import ph.notifly.ui.theme.accents
 import ph.notifly.ui.theme.tabular
 import ph.notifly.ui.theme.Space
 import ph.notifly.ui.theme.balance
-import ph.notifly.ui.theme.tray
 
 private val FAB_HEIGHT = 56.dp
 private val FAB_MARGIN = 16.dp
 internal val FAB_CLEARANCE: androidx.compose.ui.unit.Dp
     @Composable get() = FAB_HEIGHT + FAB_MARGIN * 2 + LocalBottomNavigationClearance.current
-/** Account tiles Home shows before "Show all". */
-private const val HOME_ACCOUNT_LIMIT = 6
+/** Accounts Home lists before "All". */
+internal const val HOME_ACCOUNT_LIMIT = 4
+internal fun homeVisibleAccounts(accounts: List<AccountBalance>, showAll: Boolean, reordering: Boolean) =
+    if (showAll || reordering) accounts else accounts.take(HOME_ACCOUNT_LIMIT)
 internal const val SWIPE_THRESHOLD = 0.6f
 
 /** Shared by swipeable rows: confirm from the start, a delete that deepens toward [SWIPE_THRESHOLD] from the end. */
@@ -308,8 +310,9 @@ fun TransactionRow(
  * Recent activity gets its own scrollable pane when the adaptive layout allows two horizontal panes.
  * [listeningApps] contains display labels used in the empty state; [requestAccess] opens notification access setup.
  * [settled] is false while Home is entering or leaving, such as under a predictive-back preview.
- * [setupCard] sits below the review row and the next bill; callers pass it only while the setup guide has something to show.
+ * [setupCard] sits below the review slip and the next bill; callers pass it only while the setup guide has something to show.
  * [planner] adds the to-do and note cards that swipe alongside Goals.
+ * Without [reviewModel] Home shows no review slip, and without [billsModel] a bill due next has no Pay button.
  */
 @Composable
 fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
@@ -317,12 +320,16 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                listeningApps: List<String> = emptyList(), accessOn: Boolean = true, requestAccess: () -> Unit = {},
                settled: Boolean = true, goals: List<GoalStatus> = emptyList(), animated: Boolean = true,
                setupCard: (@Composable () -> Unit)? = null, goalsModel: GoalsModel? = null, planner: PlannerModel? = null,
-               spendableCard: (@Composable () -> Unit)? = null) {
+               spendableCard: (@Composable () -> Unit)? = null, reviewModel: TransactionsModel? = null, billsModel: BillsModel? = null) {
     val s by model.state.collectAsState()
+    val review = reviewModel?.state?.collectAsState()?.value
+    val reviewRead = reviewModel?.readState?.collectAsState()?.value
+    var payingBill by rememberSaveable { mutableStateOf<Long?>(null) }
+    var payingDueOn by rememberSaveable { mutableStateOf<String?>(null) }
     val plannerState = planner?.state?.collectAsState()?.value
     val read by model.readState.collectAsState()
     val saving by model.savingOrder.collectAsState(false)
-    // Archived accounts keep naming their rows but get no tile; both totals still count them.
+    // Archived accounts keep naming their rows but aren't listed; both totals still count them.
     val homeAccounts = remember(s.accounts) { s.accounts.filterNot { it.account.archived } }
     val currentAccounts by rememberUpdatedState(homeAccounts)
     val pendingRows = s.rows.filter { it.status != TransactionStatus.CONFIRMED }
@@ -338,7 +345,6 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
     val accounts = drag.order?.let { preview ->
         homeAccountOrder(homeAccounts, preview.map { it.account.id })
     } ?: homeAccounts
-    val balances = remember(accounts) { accounts.map { money(it.estimate, it.account.currency) } }
     val density = LocalDensity.current
     val edge = with(density) { 64.dp.toPx() }
     val scrollStep = with(density) { 12.dp.toPx() }
@@ -377,12 +383,18 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             adjust = { target, record -> model.adjustBalance(id, target, record) }, reset = { model.setBalance(id, null) },
             reconcile = if (account.account.currency == "PHP") ({ model.navigate("reconcile/$id"); Unit }) else null)
     }
+    // Its own window, so it waits for Home to settle like the account sheet.
+    if (settled && billsModel != null) payingBill?.let { id ->
+        HomePaySheet(billsModel, id, LocalDate.parse(payingDueOn!!)) { payingBill = null }
+    }
     Scaffold(
-        floatingActionButton = { AddTransactionFab(expanded = LocalBottomNavigationClearance.current == 0.dp && !gridState.canScrollBackward) { model.navigate("edit/0") } },
+        // Hidden while reordering, where it would cover the drag handles.
+        floatingActionButton = { if (!reordering) AddTransactionFab(expanded = LocalBottomNavigationClearance.current == 0.dp && !gridState.canScrollBackward) { model.navigate("edit/0") } },
         topBar = {
             Column {
                 TopAppBar(title = { Wordmark(if (demo) "DEMO" else null) }, actions = { UndoAction(); SettingsAction() })
-                ReadErrorBanner(read.failed && read.loaded, model::retryRead, Modifier.padding(horizontal = Space.lg))
+                ReadErrorBanner(read.failed && read.loaded || reviewRead?.failed == true, { model.retryRead(); reviewModel?.retryRead() },
+                    Modifier.padding(horizontal = Space.lg))
             }
         },
         snackbarHost = { if (snackbar != null) AppSnackbarHost(snackbar) },
@@ -392,45 +404,44 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
       val twoPane = directive.maxHorizontalPartitions > 1
       val syncAttention = LocalSyncAttention.current
       val main: @Composable () -> Unit = {
-        LazyVerticalGrid(columns = GridCells.Adaptive(180.dp * maxOf(1f, LocalDensity.current.fontScale)),
+        LazyVerticalGrid(columns = GridCells.Fixed(1),
             modifier = Modifier.fillMaxSize().padding(horizontal = Space.lg)
                 .onGloballyPositioned { drag.coordinates = it }
                 .accountDragGestures(drag, reordering && !saving, { currentAccounts }, model::reorderAccounts),
-            state = gridState, horizontalArrangement = Arrangement.spacedBy(Space.md),
-            contentPadding = PaddingValues(bottom = FAB_CLEARANCE)) {
-            item(key = "balance", span = { GridItemSpan(maxLineSpan) }) {
+            state = gridState, contentPadding = PaddingValues(bottom = FAB_CLEARANCE)) {
+            item(key = "balance") {
                 Box(Modifier.padding(bottom = Space.sm)) { BalanceHero(s.net, pendingRows.size, pendingTotal, s.locked, s.lockedAccounts, s.otherCurrencies, s.hideAmounts, s.loaded, model::hideAmounts) }
             }
-            if (syncAttention.any) item(key = "sync-review", span = { GridItemSpan(maxLineSpan) }) {
+            if (syncAttention.any) item(key = "sync-review") {
                 SyncAttentionLine { model.navigate("sync-review") }
             }
             // Nothing to review means no section; the hero's pending line already says so.
-            if (pendingRows.size + s.detectedBills + s.drafts > 0) item(key = "reviews", span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.animateItem()) { HomeReviews(pendingRows.size, s.detectedBills, s.drafts, model::navigate) }
+            if (review?.rows.orEmpty().isNotEmpty() || s.detectedBills > 0) item(key = "reviews") {
+                Box(Modifier.animateItem()) {
+                    HomeReviewSection(model, reviewModel, review, s.detectedBills, s.hideAmounts, appLabels, animated)
+                }
             }
-            item(key = "next-bill", span = { GridItemSpan(maxLineSpan) }) {
-                NextBillLine(s.nextBill, 0, s.hideAmounts) { model.navigate("bills") }
+            item(key = "next-bill") {
+                NextBillLine(s.nextBill, s.hideAmounts, { model.navigate("bills") },
+                    pay = s.nextBill?.let { next ->
+                        if (next.payRoute != null) { { model.navigate(next.payRoute); Unit } }
+                        else if (billsModel != null) { { payingDueOn = next.dueOn.toString(); payingBill = next.billId } } else null
+                    })
             }
-            if (setupCard != null) item(key = "setup-guide", span = { GridItemSpan(maxLineSpan) }) { setupCard() }
-            if (spendableCard != null) item(key = "spendable", span = { GridItemSpan(maxLineSpan) }) { spendableCard() }
-            // To-do periods lead, then Goals and Notes; see homeCards.
-            val goalsCard: (@Composable () -> Unit)? = if (goals.isEmpty()) null else { {
-                HomeGoalsCard(goals.take(3), s.hideAmounts, animated, goalsModel?.takeIf { settled }) { model.navigate(it) }
-            } }
-            val cards = homeCards(goalsCard, plannerState?.copy(hideAmounts = s.hideAmounts), planner?.takeIf { settled }, animated, model::navigate)
-            if (cards.isNotEmpty()) item(key = "goals", span = { GridItemSpan(maxLineSpan) }) { HomeCarousel(cards) }
+            if (setupCard != null) item(key = "setup-guide") { setupCard() }
             if (accounts.isNotEmpty()) {
-                item(key = "accounts-heading", span = { GridItemSpan(maxLineSpan) }) {
-                    AccountsHeader(s.net, s.hideAmounts, s.loaded, accounts.size >= 2, reordering,
-                        autoSort = { drag.cancel(); model.autoSortAccounts() }) {
+                item(key = "accounts-heading") {
+                    AccountsHeader(s.net, s.hideAmounts, s.loaded, accounts.size, showAllAccounts, { showAllAccounts = !showAllAccounts },
+                        reordering, autoSort = { drag.cancel(); model.autoSortAccounts() }) {
                         if (reordering) finishReordering() else { openAccountId = null; reordering = true }
                     }
                 }
-                items(if (showAllAccounts || reordering) accounts else accounts.take(HOME_ACCOUNT_LIMIT), key = { "account:" + it.account.id }) { account ->
+                val visible = homeVisibleAccounts(accounts, showAllAccounts, reordering)
+                itemsIndexed(visible, key = { _, it -> "account:" + it.account.id }) { position, account ->
                     val id = account.account.id
                     val index = accounts.indexOfFirst { it.account.id == id }
                     val dragging = drag.draggedId == id
-                    val tileModifier = Modifier.padding(top = 12.dp).zIndex(if (dragging) 1f else 0f)
+                    val rowModifier = Modifier.padding(top = ListItemDefaults.SegmentedGap).zIndex(if (dragging) 1f else 0f)
                         .animateItem(placementSpec = if (dragging) null else androidx.compose.animation.core.spring())
                         .graphicsLayer {
                             val offset = drag.translation(id)
@@ -451,23 +462,23 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                                 }
                             }
                         }
-                    AccountTile(account, balances, s.hideAmounts, s.loaded, reordering, id in revealedIds,
-                        toggleReveal = { revealedIds = if (id in revealedIds) revealedIds - id else revealedIds + id }, tileModifier,
-                        handleModifier = Modifier.onGloballyPositioned { drag.handles[id] = it },
+                    AccountRow(account, ListItemDefaults.segmentedShapes(position, visible.size), s.hideAmounts, s.loaded, reordering,
+                        id in revealedIds, toggleReveal = { revealedIds = if (id in revealedIds) revealedIds - id else revealedIds + id },
+                        rowModifier, handleModifier = Modifier.onGloballyPositioned { drag.handles[id] = it },
                         edit = { openAccountId = account.account.id })
                     DisposableEffect(id) { onDispose { drag.handles.remove(id) } }
                 }
-                if (accounts.size > HOME_ACCOUNT_LIMIT && !reordering) item(key = "accounts-more", span = { GridItemSpan(maxLineSpan) }) {
-                    TextButton(onClick = { showAllAccounts = !showAllAccounts }, modifier = Modifier.padding(top = Space.sm)) {
-                        Text(if (showAllAccounts) "Show fewer" else "Show all ${accounts.size} accounts")
-                        Icon(painterResource(Res.drawable.symbol_expand_more), contentDescription = null,
-                            modifier = Modifier.padding(start = Space.xs).size(18.dp).rotate(if (showAllAccounts) 180f else 0f))
-                    }
-                }
             }
-            if (!twoPane) item(key = "recent", span = { GridItemSpan(maxLineSpan) }) {
+            if (!twoPane) item(key = "recent") {
                 HomeRecent(s, appLabels, accessOn, listeningApps, requestAccess, model)
             }
+            if (spendableCard != null) item(key = "spendable") { Box(Modifier.padding(top = Space.lg)) { spendableCard() } }
+            // To-do periods lead, then Goals and Notes; see homeCards.
+            val goalsCard: (@Composable () -> Unit)? = if (goals.isEmpty()) null else { {
+                HomeGoalsCard(goals.take(3), s.hideAmounts, animated, goalsModel?.takeIf { settled }) { model.navigate(it) }
+            } }
+            val cards = homeCards(goalsCard, plannerState?.copy(hideAmounts = s.hideAmounts), planner?.takeIf { settled }, animated, model::navigate)
+            if (cards.isNotEmpty()) item(key = "goals") { HomeCarousel(cards, Modifier.padding(top = Space.md)) }
         }
       }
       BoxWithConstraints(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
@@ -562,58 +573,6 @@ private fun HomeRecent(s: LedgerState, appLabels: Map<String, String>, accessOn:
 }
 }
 
-/** Shown only while something awaits review; every shortcut stays navigable, including zero counts. [accounts] counts drafts awaiting account assignment. Shortcuts stack as full-width rows when three side-by-side labels cannot fit at the current font scale. */
-@Composable
-private fun HomeReviews(transactions: Int, bills: Int, accounts: Int, navigate: (String) -> Unit) {
-    val shortcuts = listOf(Triple("Transactions", transactions, "transactions?filter=review") to Res.drawable.symbol_receipt_long,
-        Triple("Bills", bills, "bill-review") to Res.drawable.symbol_event_upcoming,
-        Triple("Accounts", accounts, "account-review") to Res.drawable.symbol_account_balance_wallet)
-    Column {
-        SectionHeader("Review")
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = Space.sm)) {
-            // Three cells, two gaps and padding around a "Transactions" label at its 10sp autosize floor.
-            val stacked = maxWidth < (64 + 200 * LocalDensity.current.fontScale).dp
-            if (stacked) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                shortcuts.forEach { (action, icon) -> ReviewShortcut(action, icon, true, Modifier.fillMaxWidth(), navigate) }
-            } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                shortcuts.forEach { (action, icon) -> ReviewShortcut(action, icon, false, Modifier.weight(1f), navigate) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReviewShortcut(action: Triple<String, Int, String>, icon: DrawableResource, stacked: Boolean, modifier: Modifier,
-                           navigate: (String) -> Unit) {
-    val (label, count, route) = action
-    val active = count > 0
-    Surface(onClick = { navigate(route) }, modifier = modifier.semantics {
-        contentDescription = "$label, $count to review"
-        stateDescription = if (active) "Needs review" else "All clear"
-    }, shape = MaterialTheme.shapes.tray,
-        color = if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-        contentColor = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) {
-        val iconAndCount: @Composable () -> Unit = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-                Icon(painterResource(icon), null, Modifier.size(20.dp))
-                Text(count.toString(), style = MaterialTheme.typography.titleMedium.tabular())
-            }
-        }
-        val labelText: @Composable () -> Unit = {
-            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1,
-                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 12.sp))
-        }
-        if (stacked) Row(Modifier.clearAndSetSemantics {}.padding(horizontal = Space.sm, vertical = Space.md),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            iconAndCount()
-            labelText()
-        } else Column(Modifier.clearAndSetSemantics {}.padding(horizontal = Space.sm, vertical = Space.md), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-            iconAndCount()
-            labelText()
-        }
-    }
-}
-
 /** Shows an add button whose [label] is also its accessible name when collapsed. */
 @Composable
 internal fun AddTransactionFab(label: String = "Add transaction", expanded: Boolean, onClick: () -> Unit) {
@@ -671,104 +630,98 @@ private fun BalanceHero(net: Long, pending: Int, pendingTotal: Long, locked: Lon
     }
 }
 
-/** Displays the net account [total] in centavos, which leaves out locked accounts like the headline, and offers [reorder] when reordering is available or already active. */
+/**
+ * Displays the net account [total] in centavos, which leaves out locked accounts like the headline. Offers all [count]
+ * accounts when some are folded away, and reordering when there are two or more or it is already active.
+ */
 @Composable
-private fun AccountsHeader(total: Long, hidden: Boolean, loaded: Boolean, canReorder: Boolean, reordering: Boolean,
-                           autoSort: () -> Unit, reorder: () -> Unit) {
+private fun AccountsHeader(total: Long, hidden: Boolean, loaded: Boolean, count: Int, showAll: Boolean, toggleShowAll: () -> Unit,
+                           reordering: Boolean, autoSort: () -> Unit, reorder: () -> Unit) {
     Column {
-        SectionHeader("Accounts") {
-            if (reordering) TextButton(onClick = autoSort) { Text("Sort automatically") }
-            if (canReorder || reordering) TextButton(onClick = reorder) { Text(if (reordering) "Done" else "Reorder") }
+        // Wraps so the actions drop under the title at large text.
+        FlowRow(Modifier.fillMaxWidth().padding(start = Space.xs, top = Space.xxl), horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically) {
+            Text("Accounts", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+            FlowRow {
+                if (reordering) TextButton(onClick = autoSort) { Text("Sort automatically") }
+                else if (count > HOME_ACCOUNT_LIMIT) TextButton(onClick = toggleShowAll) { Text(if (showAll) "Show fewer" else "All $count") }
+                if (count >= 2 || reordering) TextButton(onClick = reorder) { Text(if (reordering) "Done" else "Reorder") }
+            }
         }
         AnimatedMoney(total, hidden, "home-accounts", loaded, style = MaterialTheme.typography.titleMedium.tabular(),
             modifier = Modifier.padding(horizontal = Space.xs), maxLines = Int.MAX_VALUE)
         Text(if (reordering) "Drag a handle to move an account. Moves are saved on this device. Automatic order puts cards first and locked accounts last."
             else "Estimated from confirmed transactions. Tap an account for its history or to adjust its balance.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = Space.xs))
+            modifier = Modifier.padding(start = Space.xs, end = Space.xs, bottom = Space.sm))
     }
 }
 
 /**
- * Shows an account estimate and card utilization, obscuring both when [hidden].
+ * One account with its estimate and card utilization, both obscured when [hidden].
  * A locked account also stays obscured until [revealed]; its lock button calls [toggleReveal].
- * [balances] contains all displayed estimates in centavos so tiles reserve the same number of balance lines.
  * Reordering replaces the [edit] tap action, and the lock or card mark, with a drag handle using [handleModifier].
  */
 @Composable
-private fun AccountTile(account: AccountBalance, balances: List<String>, hidden: Boolean, loaded: Boolean, reordering: Boolean,
-                        revealed: Boolean, toggleReveal: () -> Unit, modifier: Modifier, handleModifier: Modifier, edit: () -> Unit) {
+private fun AccountRow(account: AccountBalance, shapes: ListItemShapes, hidden: Boolean, loaded: Boolean, reordering: Boolean,
+                       revealed: Boolean, toggleReveal: () -> Unit, modifier: Modifier, handleModifier: Modifier, edit: () -> Unit) {
     val card = account.account.type == AccountType.CARD
     val locked = account.account.excludedFromBalance
     val masked = hidden || (locked && !revealed)
     val percent = account.creditUtilizationPercent
     val name = account.account.name
-    Surface(modifier = modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)
-        .then(if (reordering) Modifier else Modifier.clickable(onClickLabel = "Show $name transactions", onClick = edit))
-        .semantics(mergeDescendants = true) {},
-        shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(start = Space.md, end = Space.xs, top = Space.xs, bottom = Space.md)) {
-        val balanceStyle = MaterialTheme.typography.titleMedium.tabular()
-        val measurer = rememberTextMeasurer()
-        val textWidth = constraints.maxWidth - with(LocalDensity.current) { Space.sm.roundToPx() }
-        val balanceLines = remember(balances, textWidth, balanceStyle) {
-            balances.maxOfOrNull { value ->
-                measurer.measure(value, style = balanceStyle,
-                    constraints = androidx.compose.ui.unit.Constraints(maxWidth = textWidth.coerceAtLeast(0))).lineCount
-            } ?: 1
-        }
-        Column {
-            // Reserve two name lines on every tile; controls retain a 48dp minimum at large font scales.
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                AccountIcon(account.account)
-                Text(name, style = MaterialTheme.typography.titleSmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f))
-                if (reordering || locked || card) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                    when {
-                        reordering -> Box(handleModifier.size(48.dp), contentAlignment = Alignment.Center) {
-                            Icon(painterResource(Res.drawable.symbol_drag_indicator), contentDescription = "Drag to reorder",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        locked -> IconToggleButton(checked = revealed, onCheckedChange = { toggleReveal() }, enabled = !hidden) {
-                            Icon(painterResource(if (revealed && !hidden) Res.drawable.symbol_lock_open else Res.drawable.symbol_lock),
-                                contentDescription = if (revealed && !hidden) "Hide $name balance" else "Show $name balance",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        card -> CardNetworkMark(account.account.cardType, describe = true)
-                    }
+    val colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+    val leading: @Composable () -> Unit = { AccountIcon(account.account) }
+    val title: @Composable () -> Unit = {
+        Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+    val trailing: (@Composable () -> Unit)? = if (!reordering && !locked && !card) null else { {
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            when {
+                reordering -> Box(handleModifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(Res.drawable.symbol_drag_indicator), contentDescription = "Drag to reorder",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            }
-            Column(Modifier.padding(end = Space.sm), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                AnimatedMoney(account.estimate, masked, "account-${account.account.id}", loaded, style = balanceStyle,
-                    modifier = Modifier.fillMaxWidth(), minLines = balanceLines, maxLines = Int.MAX_VALUE, currency = account.account.currency)
-                val status = listOfNotNull("Archived".takeIf { account.account.archived }, "Locked".takeIf { locked })
-                    .joinToString(" · ").ifEmpty { if (card) "" else "Balance" }
-                if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.labelMedium, maxLines = 1,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                val barTarget = if (card && percent != null && !masked) percent.coerceAtMost(100) / 100f else 0f
-                val barId = account.account.id
-                val firstShow = remember(barId) { barRevealed.add(barId) }
-                var barStarted by remember(barId) { mutableStateOf(!firstShow) }
-                val entranceHeld = LocalEntranceHeld.current
-                LaunchedEffect(barId, entranceHeld) { if (!entranceHeld) barStarted = true }
-                val barProgress by animateFloatAsState(if (barStarted) barTarget else 0f, tween(700, easing = EmphasizedDecelerate), label = "Utilization")
-                val barColor by animateColorAsState(utilizationColor(percent ?: 0), tween(300), label = "Utilization color")
-                if (card && percent != null) Text(if (masked) "Utilization hidden" else "${if (percent >= 1000) "999+" else percent}%",
-                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = if (masked) MaterialTheme.colorScheme.onSurfaceVariant else barColor,
-                    modifier = Modifier.semantics { if (!masked) contentDescription = "${if (percent >= 1000) "999+" else percent}% of credit limit used" })
-                // Every tile reserves the bar slot, spaced like the bottom padding, so rows line up.
-                Box(Modifier.padding(top = Space.sm).fillMaxWidth().height(4.dp)) {
-                    if (card && percent != null && !masked) LinearProgressIndicator(
-                        progress = { barProgress }, modifier = Modifier.fillMaxSize(),
-                        color = barColor, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        drawStopIndicator = {})
+                locked -> IconToggleButton(checked = revealed, onCheckedChange = { toggleReveal() }, enabled = !hidden) {
+                    Icon(painterResource(if (revealed && !hidden) Res.drawable.symbol_lock_open else Res.drawable.symbol_lock),
+                        contentDescription = if (revealed && !hidden) "Hide $name balance" else "Show $name balance",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                card -> CardNetworkMark(account.account.cardType, describe = true)
             }
         }
+    } }
+    val supporting: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            AnimatedMoney(account.estimate, masked, "account-${account.account.id}", loaded, style = MaterialTheme.typography.titleMedium.tabular(),
+                modifier = Modifier.fillMaxWidth(), maxLines = Int.MAX_VALUE, currency = account.account.currency)
+            val status = listOfNotNull("Archived".takeIf { account.account.archived }, "Locked".takeIf { locked })
+                .joinToString(" · ")
+            if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val barTarget = if (card && percent != null && !masked) percent.coerceAtMost(100) / 100f else 0f
+            val barId = account.account.id
+            val firstShow = remember(barId) { barRevealed.add(barId) }
+            var barStarted by remember(barId) { mutableStateOf(!firstShow) }
+            val entranceHeld = LocalEntranceHeld.current
+            LaunchedEffect(barId, entranceHeld) { if (!entranceHeld) barStarted = true }
+            val barProgress by animateFloatAsState(if (barStarted) barTarget else 0f, tween(700, easing = EmphasizedDecelerate), label = "Utilization")
+            val barColor by animateColorAsState(utilizationColor(percent ?: 0), tween(300), label = "Utilization color")
+            if (card && percent != null) Text(if (masked) "Utilization hidden" else "${if (percent >= 1000) "999+" else percent}%",
+                style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (masked) MaterialTheme.colorScheme.onSurfaceVariant else barColor,
+                modifier = Modifier.semantics { if (!masked) contentDescription = "${if (percent >= 1000) "999+" else percent}% of credit limit used" })
+            if (card && percent != null && !masked) LinearProgressIndicator(
+                progress = { barProgress }, modifier = Modifier.fillMaxWidth().height(4.dp),
+                color = barColor, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                drawStopIndicator = {})
         }
     }
+    if (reordering) SegmentedListItem(shapes = shapes, colors = colors, modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+        leadingContent = leading, supportingContent = supporting, trailingContent = trailing, content = title)
+    else SegmentedListItem(onClick = edit, shapes = shapes, colors = colors,
+        modifier = modifier.fillMaxWidth().semantics { onClick(label = "Show $name transactions", action = null) },
+        leadingContent = leading, supportingContent = supporting, trailingContent = trailing, content = title)
 }
 
 /** Account ids whose utilization bar has already filled this launch. */
