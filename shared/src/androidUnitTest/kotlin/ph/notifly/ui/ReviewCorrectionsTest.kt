@@ -3,6 +3,8 @@ package ph.notifly.ui
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
+import androidx.savedstate.SavedState
+import androidx.savedstate.write
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.*
@@ -139,6 +141,46 @@ class ReviewCorrectionsTest {
             assertEquals(20_002, h.transactions.byId(id)!!.amountMinor)
             assertEquals(TransactionStatus.CONFIRMED, h.transactions.byId(id)!!.status)
         } finally { model.viewModelScope.cancel(); h.close(); Dispatchers.resetMain() }
+    }
+
+    @Test fun prefilledCategoryIsNotAnEditAndStillGuardsAgainstOutsideChanges() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val h = harness()
+        val saved = SavedStateHandle()
+        val model = TransactionsModel(h.transactions, h.ledger, savedState = saved)
+        var restored: TransactionsModel? = null
+        try {
+            h.seed()
+            h.draft()
+            val draft = h.ledger.observeDrafts().first().single()
+            val row = draft.reviewRow()
+            assertNull(row.categoryId)
+            val categories = withContext(Dispatchers.Default) { withTimeout(15_000) { model.bulkCategories.first { it.isNotEmpty() } } }
+            val other = categories.first { it.type == row.type && it.name == row.category }
+
+            model.startCorrection(row)
+            assertEquals(other.id, model.correction!!.categoryId)
+            assertFalse(model.correction!!.dirty)
+            val recreated = TransactionsModel(h.transactions, h.ledger, savedState = saved)
+            restored = recreated
+            assertEquals(model.correction, recreated.correction)
+            assertTrue(model.correction!!.copy(amount = "1.00").dirty)
+            assertTrue(model.correction!!.copy(categoryId = null).dirty)
+            // State written before openedCategory existed still loads.
+            saved.get<SavedState>("review-correction")!!.write { remove("openedCategory") }
+            assertEquals(model.correction!!.copy(openedCategory = null), saved.loadReviewCorrection())
+
+            h.ledger.deleteDraft(draft.id)
+            h.ledger.restoreDraft(draft.copy(amountMinor = draft.amountMinor + 1))
+            model.saveCorrection().join()
+            assertNotNull(model.correction?.error)
+            assertTrue(h.transactions.observeAll().first().isEmpty())
+
+            model.startCorrection(h.ledger.observeDrafts().first().single().reviewRow())
+            model.saveCorrection().join()
+            assertNull(model.correction)
+            assertEquals(other.id, h.transactions.observeAll().first().single().categoryId)
+        } finally { restored?.viewModelScope?.cancel(); model.viewModelScope.cancel(); h.close(); Dispatchers.resetMain() }
     }
 
     @Test fun staleDuplicateAndZeroAmountCannotBeSavedOrConfirmed() = runTest {

@@ -1,5 +1,6 @@
 package ph.notifly.ui
 
+import androidx.compose.ui.semantics.heading
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.DrawableResource
@@ -492,7 +493,7 @@ fun NotiflyApp(
                     val end = entry.arguments?.read { getStringOrNull("end") }?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
                     val m = viewModel { InsightsModel(transactions, preferences, ledger, debts) }; Events(m, handle)
                     LaunchedEffect(start, end) { if (start != null && end != null && start <= end) m.select(InsightRange.Custom(start, end)) }
-                    AppDestination("Stats", snackbar, actions = { SettingsAction() }, flexible = true, subtitle = if (demo) "Demo" else null) { InsightsScreen(m, appLabels) } }
+                    AppDestination("Stats", snackbar, actions = { SettingsAction() }, topLevel = true, subtitle = if (demo) "Demo" else null) { InsightsScreen(m, appLabels) } }
                 composable("weekly-summary?week={week}", arguments = listOf(
                     navArgument("week") { type = NavType.StringType; nullable = true; defaultValue = null })) { entry ->
                     val week = entry.arguments?.read { getStringOrNull("week") }?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
@@ -1099,7 +1100,7 @@ internal fun ThreePaneScaffoldPaneScope.TouchSafePane(content: @Composable () ->
 
 /**
  * Wraps centered, width-limited content with a top bar and destination actions.
- * [flexible] enables a collapsing bar without a back arrow; [subtitle] is used only in that mode.
+ * [topLevel] gives a heading bar without a back arrow; [subtitle] is used only in that mode.
  * Otherwise, [onBack] supplies the top-bar back action. [sticky] suppresses this wrapper's snackbar host and Undo.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1111,13 +1112,13 @@ private fun AppDestination(
     actions: @Composable RowScope.() -> Unit = {},
     sticky: Boolean = false,
     maxWidth: Dp = WideWidth,
-    /** A medium flexible bar that collapses as the content scrolls; for top-level screens with no back arrow. */
-    flexible: Boolean = false,
+    /** A single-row bar with a heading title; for top-level screens with no back arrow. */
+    topLevel: Boolean = false,
     subtitle: String? = null,
     content: @Composable () -> Unit,
 ) {
     val actionSlot = remember { DestinationActionSlot() }
-    val scrollBehavior = if (flexible) TopAppBarDefaults.exitUntilCollapsedScrollBehavior() else null
+    val scrollBehavior = if (topLevel) TopAppBarDefaults.pinnedScrollBehavior() else null
     val destination: @Composable () -> Unit = { CompositionLocalProvider(LocalDestinationActionSlot provides actionSlot) {
         Scaffold(
             modifier = if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier,
@@ -1128,8 +1129,8 @@ private fun AppDestination(
                 }
                 val selectionBar = actionSlot.selectionBar
                 if (selectionBar != null) selectionBar()
-                else if (scrollBehavior != null) MediumFlexibleTopAppBar(title = { Text(title) },
-                    subtitle = subtitle?.let { { Text(it) } }, actions = barActions, scrollBehavior = scrollBehavior)
+                else if (scrollBehavior != null) TopAppBar(title = { Text(title, Modifier.semantics { heading() }) },
+                    subtitle = { subtitle?.let { Text(it) } }, actions = barActions, scrollBehavior = scrollBehavior)
                 else TopAppBar(title = { Text(title) }, navigationIcon = {
                     if (onBack != null) IconTooltip("Back") { IconButton(onClick = onBack) {
                         Icon(painterResource(Res.drawable.symbol_arrow_back), "Back", modifier = mirroredIconModifier())

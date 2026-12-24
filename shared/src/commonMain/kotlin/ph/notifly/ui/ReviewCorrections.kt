@@ -50,15 +50,18 @@ internal fun reviewDuplicateIds(rows: List<Transaction>): Set<Long> {
 }
 
 internal data class InlineCorrection(val id: Long, val amount: String, val accountId: Long?, val categoryId: Long?,
-    val baselineAmount: String, val baselineAccount: Long?, val baselineCategory: Long?, val error: String? = null) {
-    val dirty get() = amount != baselineAmount || accountId != baselineAccount || categoryId != baselineCategory
+    val baselineAmount: String, val baselineAccount: Long?, val baselineCategory: Long?, val error: String? = null,
+    // Differs from the stored baseline when the form prefills a category from the row's name.
+    val openedCategory: Long? = baselineCategory) {
+    val dirty get() = amount != baselineAmount || accountId != baselineAccount || categoryId != openedCategory
 }
 
 internal fun SavedStateHandle.loadReviewCorrection(): InlineCorrection? = get<SavedState>("review-correction")?.read {
     InlineCorrection(getLong("id"), getString("amount"),
         if (contains("account")) getLong("account") else null, if (contains("category")) getLong("category") else null,
         getString("baselineAmount"), if (contains("baselineAccount")) getLong("baselineAccount") else null,
-        if (contains("baselineCategory")) getLong("baselineCategory") else null, getStringOrNull("error"))
+        if (contains("baselineCategory")) getLong("baselineCategory") else null, getStringOrNull("error"),
+        if (contains("openedCategory")) getLong("openedCategory") else if (contains("baselineCategory")) getLong("baselineCategory") else null)
 }
 
 internal fun SavedStateHandle.storeReviewCorrection(edit: InlineCorrection?) {
@@ -66,6 +69,7 @@ internal fun SavedStateHandle.storeReviewCorrection(edit: InlineCorrection?) {
         putLong("id", edit.id); putString("amount", edit.amount); putString("baselineAmount", edit.baselineAmount)
         edit.accountId?.let { putLong("account", it) }; edit.categoryId?.let { putLong("category", it) }
         edit.baselineAccount?.let { putLong("baselineAccount", it) }; edit.baselineCategory?.let { putLong("baselineCategory", it) }
+        edit.openedCategory?.let { putLong("openedCategory", it) }
         edit.error?.let { putString("error", it) }
     })
 }

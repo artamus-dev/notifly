@@ -2,6 +2,7 @@
 
 package ph.notifly.ui
 
+import androidx.compose.ui.semantics.heading
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -75,13 +76,13 @@ fun DebtsScreen(model: DebtsModel, snackbar: SnackbarHostState? = null, demo: Bo
     var filter by rememberSaveable { mutableStateOf(DebtDirection.entries.size) }
     var showPaidOff by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = { MediumFlexibleTopAppBar(title = { Text("Debts") }, subtitle = if (demo) { { Text("Demo") } } else null,
+        topBar = { TopAppBar(title = { Text("Debts", Modifier.semantics { heading() }) }, subtitle = { if (demo) Text("Demo") },
             actions = { if (snackbar != null) UndoAction(); SettingsAction() }, scrollBehavior = scrollBehavior) },
         snackbarHost = { if (snackbar != null) AppSnackbarHost(snackbar) },
-        floatingActionButton = { AddTransactionFab("Add debt", expanded = !listState.canScrollBackward) { model.navigate("debt-edit/0") } },
+        floatingActionButton = { AddTransactionFab("Add debt", expanded = LocalBottomNavigationClearance.current == 0.dp && !listState.canScrollBackward) { model.navigate("debt-edit/0") } },
     ) { padding ->
         ReadContent(model, Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
