@@ -75,6 +75,7 @@ internal class AppNavigation(
             return
         }
         when {
+            route == "transactions" && target == "transaction-added" -> transactionPane.value = null
             wide && route == "transactions" && target.startsWith("edit/") -> transactionPane.value = target.removePrefix("edit/").toLongOrNull()
             route == "transactions" && target == "transactions" -> transactionPane.value = null
             wide && route == "bills" && target.startsWith("bill/") -> billPane.value = target
@@ -182,8 +183,26 @@ internal class AppNavigation(
         }
     }
 
+    /** Swaps a fresh Add form for another kind of record, so Back returns to where Add was opened. */
+    fun replaceAdd(target: String) {
+        if (beforeNavigate?.invoke { replaceAdd(target) } == true) return
+        if (route == "edit/{id}") controller.popBackStack()
+        else {
+            transactionPane.value = null
+            paneDirty.value = false
+        }
+        // Not single-top: a form underneath of the same kind must keep its fields.
+        controller.navigate(target)
+    }
+
     fun navigate(target: String) {
         if (beforeNavigate?.invoke { navigate(target) } == true) return
+        // A finished new entry goes back to the screen Add was opened from.
+        if (target == "transaction-added") {
+            if (route == "edit/{id}" && controller.popBackStack()) return
+            navigate("transactions")
+            return
+        }
         if (target == "todo-deleted") {
             if (route == "todo-edit/{id}") controller.popBackStack()
             if (route == "todo/{id}") {

@@ -373,8 +373,8 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
             adjust = { target, record -> model.adjustBalance(id, target, record) }, reset = { model.setBalance(id, null) },
             reconcile = if (account.account.currency == "PHP") ({ model.navigate("reconcile/$id"); Unit }) else null)
     }
-    Box(Modifier.fillMaxSize()) {
     Scaffold(
+        floatingActionButton = { AddTransactionFab(expanded = LocalBottomNavigationClearance.current == 0.dp && !gridState.canScrollBackward) { model.navigate("edit/0") } },
         topBar = {
             Column {
                 TopAppBar(title = { Wordmark(if (demo) "DEMO" else null) }, actions = { UndoAction(); SettingsAction() })
@@ -480,8 +480,6 @@ fun HomeScreen(model: HomeModel, appLabels: Map<String, String> = emptyMap(),
                 }
             } })
       }
-    }
-    HomeAddMenu(model::navigate)
     }
 }
 
@@ -608,48 +606,6 @@ private fun ReviewShortcut(action: Triple<String, Int, String>, icon: DrawableRe
         } else Column(Modifier.clearAndSetSemantics {}.padding(horizontal = Space.sm, vertical = Space.md), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
             iconAndCount()
             labelText()
-        }
-    }
-}
-
-/** Home's existing creation routes, plus category and budget management, behind one Material FAB. */
-@Composable
-private fun HomeAddMenu(navigate: (String) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None),
-        isBackEnabled = expanded, onBackCompleted = { expanded = false })
-    Box(Modifier.fillMaxSize()) {
-        if (expanded) Box(Modifier.matchParentSize()
-            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f))
-            .clickable(onClickLabel = "Close add menu") { expanded = false })
-        FloatingActionButtonMenu(expanded = expanded,
-            modifier = Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(16.dp).offset(y = -LocalBottomNavigationClearance.current),
-            button = {
-                IconTooltip(if (expanded) "Close add menu" else "Add") {
-                    ToggleFloatingActionButton(checked = expanded, onCheckedChange = { expanded = it },
-                        modifier = Modifier.semantics {
-                            contentDescription = if (expanded) "Close add menu" else "Add"
-                            stateDescription = if (expanded) "Expanded" else "Collapsed"
-                        }) {
-                        Icon(painterResource(if (expanded) Res.drawable.symbol_clear else Res.drawable.symbol_add), null)
-                    }
-                }
-            }) {
-            listOf(
-                Triple("Transaction", "edit/0", Res.drawable.symbol_receipt_long),
-                Triple("Bill", "bill/0", Res.drawable.symbol_event_upcoming),
-                Triple("Debt", "debt-edit/0", Res.drawable.symbol_handshake),
-                Triple("Savings goal", "goal-edit/0", Res.drawable.symbol_savings),
-                Triple("Mission", "todo-edit/0", Res.drawable.symbol_checklist),
-                Triple("Note", "note-edit/0", Res.drawable.symbol_sticky_note_2),
-                Triple("Account", "account/0", Res.drawable.symbol_account_balance_wallet),
-                Triple("Category", "categories", Res.drawable.symbol_list),
-                Triple("Budget", "budgets", Res.drawable.symbol_pie_chart),
-            ).forEach { (label, route, icon) ->
-                FloatingActionButtonMenuItem(onClick = { expanded = false; navigate(route) },
-                    icon = { Icon(painterResource(icon), null) }, text = { Text(label) })
-            }
         }
     }
 }
@@ -1575,19 +1531,25 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
     var renameFavoriteId by rememberSaveable { mutableStateOf<String?>(null) }
     var renameFavoriteName by rememberSaveable { mutableStateOf("") }
     var deleteFavoriteId by rememberSaveable { mutableStateOf<String?>(null) }
+    val quick = s.newManual
     val titleFocus = remember { FocusRequester() }
     val amountFocus = remember { FocusRequester() }
     val feeFocus = remember { FocusRequester() }
     val listState = rememberLazyListState()
+    // Null until the person or a folded value decides, so a choice to collapse also survives recreation.
+    var moreDetails by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val reviewing = s.original?.status == TransactionStatus.NEEDS_REVIEW || s.fromDraft
-    LaunchedEffect(Unit) { if (s.original == null && !s.viewing) titleFocus.requestFocus() }
+    LaunchedEffect(Unit) { if (s.original == null && !s.viewing) (if (quick) amountFocus else titleFocus).requestFocus() }
+    LaunchedEffect(s.loaded, s.hasMoreDetails) { if (quick && s.loaded && s.hasMoreDetails && moreDetails == null) moreDetails = true }
     LaunchedEffect(s.titleError, s.amountError, s.dateError, s.timeError, s.feeError, s.accountError, s.toAccountError) {
+        if (quick && (s.dateError != null || s.timeError != null)) moreDetails = true
         when {
-            s.titleError != null -> { listState.animateScrollToItem(2); titleFocus.requestFocus() }
-            s.amountError != null -> { listState.animateScrollToItem(3); amountFocus.requestFocus() }
-            s.accountError != null || s.toAccountError != null -> listState.animateScrollToItem(4)
-            s.feeError != null -> { listState.animateScrollToItem(5); feeFocus.requestFocus() }
-            s.dateError != null || s.timeError != null -> listState.animateScrollToItem(6)
+            // The topmost field with an error; the quick form puts the amount above the description.
+            s.titleError != null && !(quick && s.amountError != null) -> { listState.animateScrollToItem(2); titleFocus.requestFocus() }
+            s.amountError != null -> { listState.animateScrollToItem(if (quick) 1 else 3); amountFocus.requestFocus() }
+            s.accountError != null || s.toAccountError != null -> listState.animateScrollToItem(if (quick) 3 else 4)
+            s.feeError != null -> { listState.animateScrollToItem(if (quick) 4 else 5); feeFocus.requestFocus() }
+            s.dateError != null || s.timeError != null -> listState.animateScrollToItem(if (quick) 5 else 6)
         }
     }
     val confirming = s.original?.status == TransactionStatus.NEEDS_REVIEW || s.fromDraft
@@ -1613,24 +1575,17 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                 Text(saveLabel)
             }
     }, topBarAction = { TextButton(onClick = model::save, enabled = saveEnabled) { Text(saveLabel) } }) { contentModifier ->
-        LazyColumn(contentModifier.padding(horizontal = Space.lg), state = listState, contentPadding = PaddingValues(bottom = Space.lg), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item {
-            AnimatedVisibility(reviewing) {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
-                    Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        StatusMark(confirmed = false, size = 16.dp)
-                        Text(s.sourceReason ?: "Parsed on your device. Check the details before confirming.",
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
-                    }
-                }
-            }
-        }
-        item {
+        val typeSelector: @Composable () -> Unit = {
             Segments(TransactionType.entries.map { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } },
                 TransactionType.entries.indexOf(s.type)) { model.edit(type = TransactionType.entries[it]) }
-            val recentTypes = s.recentManualEntries.map { it.type }.distinct().filter { it != s.type }
-            RecentValueChips("Recent types", recentTypes.map { it.filterLabel() }) { model.edit(type = recentTypes[it]) }
+            // The segments already offer every type, and history fills the rest of a new expense or income.
+            if (!quick) {
+                val recentTypes = s.recentManualEntries.map { it.type }.distinct().filter { it != s.type }
+                RecentValueChips("Recent types", recentTypes.map { it.filterLabel() }) { model.edit(type = recentTypes[it]) }
+            }
+        }
+        val historyFills = quick && s.type != TransactionType.TRANSFER
+        val favorites: @Composable () -> Unit = {
             if (model.supportsManualFavorites && s.original == null && s.captureId == null && !s.fromDraft) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (s.manualEntryFavorites.isNotEmpty()) OutlinedButton(onClick = { favoriteManager = true }) { Text("Favorites (${s.manualEntryFavorites.size})") }
@@ -1638,31 +1593,36 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                 }
             }
         }
-        item {
-            OutlinedTextField(s.title, { model.edit(title = it) }, label = { Text(if (s.titleRequired) "Description" else "Description (optional)") },
+        val titleField: @Composable () -> Unit = {
+            val label = if (quick) stringResource(if (s.titleRequired) Res.string.editor_what_for else Res.string.editor_what_for_optional)
+                else if (s.titleRequired) "Description" else "Description (optional)"
+            OutlinedTextField(s.title, { model.edit(title = it) }, label = { Text(label) },
                 isError = s.titleError != null, supportingText = s.titleError?.let { { Text(it) } },
                 modifier = Modifier.fillMaxWidth().focusRequester(titleFocus), singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                keyboardActions = KeyboardActions(onNext = { amountFocus.requestFocus() }))
+                keyboardOptions = KeyboardOptions(imeAction = if (quick) ImeAction.Done else ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { amountFocus.requestFocus() }, onDone = { if (s.ready && !s.saving) model.save() }))
             val recentTitles = s.recentManualEntries.map { it.title }.filter(String::isNotBlank).distinct().take(4)
             RecentValueChips("Recent descriptions", recentTitles) { model.edit(title = recentTitles[it]) }
         }
-        item {
+        val amountField: @Composable () -> Unit = {
             MoneyField(s.amount, { model.edit(amount = it) }, currency = s.currency,
                 label = { Text(if (s.type == TransactionType.TRANSFER) "Amount to transfer (${s.currency})" else "Amount (${s.currency})") },
                 isError = s.amountError != null, supportingText = s.amountError?.let { { Text(it) } },
                 placeholder = { Text("0.00") },
                 modifier = Modifier.fillMaxWidth().focusRequester(amountFocus),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { if (s.ready && !s.saving) model.save() }))
-            val recentAmounts = s.recentManualEntries.filter { e -> s.accounts.find { it.id == e.accountId }?.currency == s.currency }
-                .map { it.amountMinor }.distinct().take(4)
-            RecentValueChips("Recent amounts", recentAmounts.map { money(it, s.currency) }) { model.edit(amount = amountText(recentAmounts[it], s.currency)) }
+                textStyle = if (quick) MaterialTheme.typography.balance else LocalTextStyle.current,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = if (quick) ImeAction.Next else ImeAction.Done),
+                keyboardActions = KeyboardActions(onNext = { titleFocus.requestFocus() }, onDone = { if (s.ready && !s.saving) model.save() }))
+            if (!historyFills) {
+                val recentAmounts = s.recentManualEntries.filter { e -> s.accounts.find { it.id == e.accountId }?.currency == s.currency }
+                    .map { it.amountMinor }.distinct().take(4)
+                RecentValueChips("Recent amounts", recentAmounts.map { money(it, s.currency) }) { model.edit(amount = amountText(recentAmounts[it], s.currency)) }
+            }
         }
-        item {
+        val accountFields: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (s.type == TransactionType.TRANSFER) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!quick) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(painterResource(Res.drawable.symbol_swap_horiz), null, tint = MaterialTheme.colorScheme.primary)
                         Text("Move money between your accounts", style = MaterialTheme.typography.titleMedium)
                     }
@@ -1672,10 +1632,12 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                 AccountPicker(if (s.type == TransactionType.TRANSFER) "From account" else "Account",
                     s.accountId, s.accounts.filter { (!it.archived || it.id == s.original?.accountId) && (s.original == null || it.currency == s.original?.currency) &&
                         ((s.captureId == null && !s.fromDraft) || it.currency == Currencies.DEFAULT) }, s.accountError,
-                    suggested = s.suggestedAccountIds, frequent = s.frequentAccountIds, note = guessNote(s, s.accountId)) { model.edit(accountId = it) }
-                val recentAccountIds = s.recentManualEntries.mapNotNull { it.accountId }.distinct().filter { id -> s.accounts.any { it.id == id && !it.archived && it.id != s.accountId } }.take(4)
-                RecentValueChips("Recent accounts", recentAccountIds.mapNotNull { id -> s.accounts.find { it.id == id }?.name }) {
-                    model.edit(accountId = recentAccountIds[it])
+                    suggested = s.suggestedAccountIds, frequent = s.frequentAccountIds, note = guessNote(s, s.accountId), choose = model::chooseAccount)
+                if (!historyFills) {
+                    val recentAccountIds = s.recentManualEntries.mapNotNull { it.accountId }.distinct().filter { id -> s.accounts.any { it.id == id && !it.archived && it.id != s.accountId } }.take(4)
+                    RecentValueChips("Recent accounts", recentAccountIds.mapNotNull { id -> s.accounts.find { it.id == id }?.name }) {
+                        model.chooseAccount(recentAccountIds[it])
+                    }
                 }
                 if (s.type == TransactionType.TRANSFER) {
                     Icon(painterResource(Res.drawable.symbol_arrow_downward), null,
@@ -1693,68 +1655,71 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                 }
             }
         }
-        item {
-            // One item, so the field indices the error scroll targets stay put.
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (s.type == TransactionType.TRANSFER) {
-                    val origin = s.accounts.find { it.id == s.accountId }
-                    if (s.feeRequired) {
-                        MoneyField(s.fee, { model.edit(fee = it) }, currency = s.currency, label = { Text("Transfer fee (${s.currency}) · Required") },
-                            supportingText = { Text(s.feeError ?: "Charged to ${origin?.name}. Enter 0 if this transfer was free.") },
-                            isError = s.feeError != null, placeholder = { Text("0.00") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth().focusRequester(feeFocus))
-                    } else Text(if (origin?.freeTransfer == true) "Free transfer · No fee" else "Choose a From account to set the fee.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    val amount = parseAmountMinor(s.amount, s.currency)
-                    val fee = if (!s.feeRequired) 0L else parseFeeMinor(s.fee, s.currency)
-                    if (origin != null && amount != null && fee != null && amount <= Long.MAX_VALUE - fee) {
-                        Text("Total from ${origin.name}: ${money(amount + fee, s.currency)}\nTo account receives: ${money(amount, s.currency)}",
-                            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
-                    }
-                } else {
-                    val choices = s.categories.filter { it.type == s.type && (!it.archived || it.id == s.original?.categoryId) }.nested()
-                    val names = choices.associate { it.id to it.name }
-                    CategoryField(s.category, choices.map { it.name },
-                        choices.mapNotNull { c -> c.parentId?.let { names[it] }?.let { c.name to it } }.toMap(),
-                        choices.associate { it.name to it.id },
-                        suggestionIds = choices.filterNot { it.archived }.map { it.id }.toSet()) { model.chooseCategory(it) }
-                    val recentCategoryIds = s.recentManualEntries.filter { it.type == s.type }
-                        .mapNotNull { it.categoryId }.distinct().filter { id -> choices.any { it.id == id } }.take(4)
-                    val recentCategories = recentCategoryIds.mapNotNull { id -> choices.find { it.id == id }?.name }
-                    RecentValueChips("Recent categories", recentCategories) { model.chooseCategoryId(recentCategoryIds[it]) }
-                    s.rule?.takeIf { names[it.categoryId] == s.category }?.let { rule ->
-                        TextButton(onClick = { model.navigate("merchant-rule/${rule.id}") }) {
-                            Icon(painterResource(Res.drawable.symbol_label), null, Modifier.padding(end = Space.sm).size(18.dp))
-                            Text("From your rule for ${rule.pattern}")
-                        }
-                    }
-                    val payable = s.debts.filter { it.direction.paymentType == s.type && !it.billedToCard && (it.paidOffAt == null || it.id == s.debtId) }
-                    if (payable.isNotEmpty() || s.debtId != null) {
-                        val options = listOf<Debt?>(null) + payable
-                        ChoiceField("Debt", s.debts.find { it.id == s.debtId }?.name ?: "None", options,
-                            supporting = if (s.type == TransactionType.EXPENSE) "Pays down a debt you owe" else "Repays money owed to you",
-                            label = { it?.name ?: "None" }) { model.edit(debtId = it?.id) }
-                    }
-                }
-                if (s.type != TransactionType.INCOME) {
-                    val today = remember { kotlin.time.Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date }
-                    val taggable = s.todos.filter { !it.endedBy(today) || it.id == s.todoId }
-                        .sortedWith(compareBy<Todo> { it.period }.thenBy { it.title.lowercase() })
-                    if (taggable.isNotEmpty() || s.todoId != null) {
-                        ChoiceField("Mission", s.todos.find { it.id == s.todoId }?.title ?: if (s.todoId != null) "Deleted mission" else "None",
-                            listOf<Todo?>(null) + taggable,
-                            supporting = "Counts when confirmed in the mission's period, regardless of category or account. Minimums still apply.",
-                            label = { it?.let { todo -> "${todo.title} · ${todo.period.title()}" } ?: "None" }) { model.edit(todoId = it?.id) }
-                    }
+        val transferFee: @Composable () -> Unit = {
+            val origin = s.accounts.find { it.id == s.accountId }
+            if (s.feeRequired) {
+                MoneyField(s.fee, { model.edit(fee = it) }, currency = s.currency, label = { Text("Transfer fee (${s.currency}) · Required") },
+                    supportingText = { Text(s.feeError ?: "Charged to ${origin?.name}. Enter 0 if this transfer was free.") },
+                    isError = s.feeError != null, placeholder = { Text("0.00") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth().focusRequester(feeFocus))
+            } else Text(if (origin?.freeTransfer == true) "Free transfer · No fee" else "Choose a From account to set the fee.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val amount = parseAmountMinor(s.amount, s.currency)
+            val fee = if (!s.feeRequired) 0L else parseFeeMinor(s.fee, s.currency)
+            if (origin != null && amount != null && fee != null && amount <= Long.MAX_VALUE - fee) {
+                Text("Total from ${origin.name}: ${money(amount + fee, s.currency)}\nTo account receives: ${money(amount, s.currency)}",
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+        val debtField: @Composable () -> Unit = {
+            val payable = s.debts.filter { it.direction.paymentType == s.type && !it.billedToCard && (it.paidOffAt == null || it.id == s.debtId) }
+            if (s.type != TransactionType.TRANSFER && (payable.isNotEmpty() || s.debtId != null)) {
+                val options = listOf<Debt?>(null) + payable
+                ChoiceField("Debt", s.debts.find { it.id == s.debtId }?.name ?: "None", options,
+                    supporting = if (s.type == TransactionType.EXPENSE) "Pays down a debt you owe" else "Repays money owed to you",
+                    label = { it?.name ?: "None" }) { model.edit(debtId = it?.id) }
+            }
+        }
+        val categoryFields: @Composable () -> Unit = {
+            val choices = s.categories.filter { it.type == s.type && (!it.archived || it.id == s.original?.categoryId) }.nested()
+            val names = choices.associate { it.id to it.name }
+            CategoryField(s.category, choices.map { it.name },
+                choices.mapNotNull { c -> c.parentId?.let { names[it] }?.let { c.name to it } }.toMap(),
+                choices.associate { it.name to it.id },
+                suggestionIds = choices.filterNot { it.archived }.map { it.id }.toSet()) { model.chooseCategory(it) }
+            if (!historyFills) {
+                val recentCategoryIds = s.recentManualEntries.filter { it.type == s.type }
+                    .mapNotNull { it.categoryId }.distinct().filter { id -> choices.any { it.id == id } }.take(4)
+                val recentCategories = recentCategoryIds.mapNotNull { id -> choices.find { it.id == id }?.name }
+                RecentValueChips("Recent categories", recentCategories) { model.chooseCategoryId(recentCategoryIds[it]) }
+            }
+            s.rule?.takeIf { names[it.categoryId] == s.category }?.let { rule ->
+                TextButton(onClick = { model.navigate("merchant-rule/${rule.id}") },
+                    modifier = Modifier.semantics { if (quick) liveRegion = LiveRegionMode.Polite }) {
+                    Icon(painterResource(Res.drawable.symbol_label), null, Modifier.padding(end = Space.sm).size(18.dp))
+                    Text("From your rule for ${rule.pattern}")
                 }
             }
         }
-        item { DateTimeFields(s.date, s.time, onDate = { model.edit(date = it) }, onTime = { model.edit(time = it) },
+        val missionField: @Composable () -> Unit = {
+            if (s.type != TransactionType.INCOME) {
+                val today = remember { kotlin.time.Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date }
+                val taggable = s.todos.filter { !it.endedBy(today) || it.id == s.todoId }
+                    .sortedWith(compareBy<Todo> { it.period }.thenBy { it.title.lowercase() })
+                if (taggable.isNotEmpty() || s.todoId != null) {
+                    ChoiceField("Mission", s.todos.find { it.id == s.todoId }?.title ?: if (s.todoId != null) "Deleted mission" else "None",
+                        listOf<Todo?>(null) + taggable,
+                        supporting = "Counts when confirmed in the mission's period, regardless of category or account. Minimums still apply.",
+                        label = { it?.let { todo -> "${todo.title} · ${todo.period.title()}" } ?: "None" }) { model.edit(todoId = it?.id) }
+                }
+            }
+        }
+        val dateFields: @Composable () -> Unit = { DateTimeFields(s.date, s.time, onDate = { model.edit(date = it) }, onTime = { model.edit(time = it) },
             dateError = s.dateError, timeError = s.timeError,
             focusDateError = s.titleError == null && s.amountError == null && s.feeError == null && s.dateError != null,
             focusTimeError = s.titleError == null && s.amountError == null && s.feeError == null && s.dateError == null && s.timeError != null,
             note = "Before this account's balance date — won't change its balance.".takeIf { s.beforeBalanceDate }) }
-        item {
+        val sourceDetails: @Composable () -> Unit = {
             val sourceLabel = s.sourceApp?.let { appLabels[it] ?: it } ?: "Manual"
             Column {
                 ListItem(headlineContent = { Text("Source details") }, supportingContent = { Text("Selected source: $sourceLabel") },
@@ -1781,6 +1746,73 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
                     }
                 }
             }
+        }
+        LazyColumn(contentModifier.padding(horizontal = Space.lg), state = listState, contentPadding = PaddingValues(bottom = Space.lg), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        if (quick) {
+            // The error scroll above counts on this order.
+            item { typeSelector() }
+            item { amountField() }
+            item { titleField() }
+            item { accountFields() }
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (s.type == TransactionType.TRANSFER) transferFee() else categoryFields()
+                    // Always composed, so TalkBack announces the note when it appears.
+                    Box(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+                        s.filledFrom?.let { Text(stringResource(Res.string.editor_filled_from_history, it),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                }
+            }
+            item {
+                val expanded = moreDetails == true
+                Column {
+                    ListItem(headlineContent = { Text(stringResource(Res.string.editor_more_details)) },
+                        supportingContent = { MoreDetailsSummary(s) },
+                        trailingContent = { Icon(painterResource(Res.drawable.symbol_expand_more), null,
+                            Modifier.rotate(if (expanded) 180f else 0f)) },
+                        modifier = Modifier.clip(MaterialTheme.shapes.large).clickable { moreDetails = !expanded }
+                            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" })
+                    AnimatedVisibility(expanded) {
+                        Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            dateFields()
+                            debtField()
+                            missionField()
+                            favorites()
+                            sourceDetails()
+                        }
+                    }
+                }
+            }
+        } else {
+            item {
+                AnimatedVisibility(reviewing) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+                        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            StatusMark(confirmed = false, size = 16.dp)
+                            Text(s.sourceReason ?: "Parsed on your device. Check the details before confirming.",
+                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                        }
+                    }
+                }
+            }
+            item { typeSelector(); favorites() }
+            item { titleField() }
+            item { amountField() }
+            item { accountFields() }
+            item {
+                // One item, so the field indices the error scroll targets stay put.
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    if (s.type == TransactionType.TRANSFER) transferFee() else {
+                        categoryFields()
+                        debtField()
+                    }
+                    missionField()
+                }
+            }
+            item { dateFields() }
+            item { sourceDetails() }
         }
         // Only a saved transaction carries tags; they save immediately, apart from the form's Save.
         s.original?.id?.takeIf { it > 0 }?.let { id -> item {
@@ -1837,6 +1869,24 @@ private fun EditorScreenContent(model: EditorModel, appLabels: Map<String, Strin
     if (s.splitRows.isNotEmpty()) SplitEditorSheet(s.splitRows, s.categories, s.saving, s.splitError,
         onSave = model::allocatePurchase, onDismiss = model::closeSplit)
     if (delete) DeleteUnsavedDialog("Delete transaction?", onDelete = { delete = false; model.delete() }, onDismiss = { delete = false })
+}
+
+/** The collapsed row names the date, since a wrong one is easy to miss once folded away. */
+@Composable
+private fun MoreDetailsSummary(s: EditorState) {
+    val date = runCatching { LocalDate.parse(s.date) }.getOrNull()
+    val today = remember { kotlin.time.Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date }
+    val shortDate = rememberLocalShortDate()
+    val time = formatTime(s.time, is24HourClock())
+    Column {
+        Text(when {
+            date == null -> "${s.date}, $time"
+            date == today -> stringResource(Res.string.editor_today_at, time)
+            date.year == today.year -> "${shortDate(date)}, $time"
+            else -> "${shortDate(date)} ${date.year}, $time"
+        })
+        if (s.beforeBalanceDate) Text("Before this account's balance date — won't change its balance.")
+    }
 }
 
 @Composable

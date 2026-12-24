@@ -117,6 +117,23 @@ Before an account is archived, Notifly lists what still uses it:
 None of these block archiving. Archived accounts move into a collapsed **Archived** section on
 the Accounts screen. Turning **Archived** off restores the account with its links.
 
+## Adding a transaction by hand
+
+Tap the add button, enter the amount and **What for?**, then save. The date and time
+start at now; **More details** holds them with debt, mission, favorites and source
+details. After saving you return to the screen you started from, and **Undo** in the
+top bar deletes the new entry.
+
+For a new expense or income, a description that matches confirmed records of the same
+type fills the account and category you used most. Matching ignores case and
+surrounding spaces. A tie fills nothing, a merchant rule sets the category first,
+archived accounts and categories are never used, and the amount is never filled. A
+value you pick yourself is never replaced. If you have only one account, it is
+already selected.
+
+Bill, Debt, Savings goal, Mission and Note are under **Add something else** at the top
+of a new entry. Add accounts, categories and budgets from Settings.
+
 ## Reusing transactions and changing categories
 
 When a captured transaction has the same explicit Reference ID, exact amount and

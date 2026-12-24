@@ -233,6 +233,8 @@ class LedgerControlsTest {
         compose.runOnIdle { editor.edit(title = "Transfer", amount = "25", type = TransactionType.TRANSFER, accountId = 1, toAccountId = 2) }
         compose.onNodeWithText("From account").assertExists()
         compose.onNodeWithText("To account").performScrollTo().assertExists()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("More details"))
+        compose.onNodeWithText("More details").performClick()
         compose.onNodeWithText("Mission").performScrollTo().performClick()
         compose.onNodeWithText("Log cash spending", substring = true).performScrollTo().performClick()
         compose.runOnIdle { Assert.assertEquals(3L, editor.state.value.todoId) }

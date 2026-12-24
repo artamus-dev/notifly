@@ -702,7 +702,8 @@ fun NotiflyApp(
                         val form = em.state.collectAsState().value
                         SideEffect { if (form.loaded) navigation.paneDirty.value = form.dirty }
                         DisposableEffect(id) { onDispose { if (paneId != id) { navigation.paneDirty.value = false; editors.release("pane-$id") } } }
-                        EditorDestination(if (id == 0L) "Add transaction" else "Edit transaction", snackbar, em, appLabels, paneBack = true) { paneId = null }
+                        EditorDestination(if (id == 0L) "Add transaction" else "Edit transaction", snackbar, em, appLabels, paneBack = true,
+                            addOther = if (id == 0L) navigation::replaceAdd else null) { paneId = null }
                     } }
                     val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo())
                     ListDetailPaneScaffold(directive,
@@ -779,7 +780,8 @@ fun NotiflyApp(
                     val id = it.arguments?.read { getLong("id") } ?: 0L
                     val editing = it.arguments?.read { getBoolean("editing") } ?: false
                     val m = viewModel { EditorModel(transactions, id, captures, ledger = ledger, apps = apps, bills = bills, debts = debts, planner = planner, savedState = createSavedStateHandle(), categoryPreferences = if (demo) null else preferences, rules = if (demo) null else rules, startInEditMode = editing) }; Events(m, handle)
-                    EditorDestination(if (id == 0L) "Add transaction" else "Edit transaction", snackbar, m, appLabels) { if (!nav.popBackStack()) navigation.navigate("home") }
+                    EditorDestination(if (id == 0L) "Add transaction" else "Edit transaction", snackbar, m, appLabels,
+                        addOther = if (id == 0L) navigation::replaceAdd else null) { if (!nav.popBackStack()) navigation.navigate("home") }
                 }
                 composable("import") {
                     val m = viewModel { TransactionImportModel(transactions, ledger) }
@@ -1124,7 +1126,7 @@ private fun AppDestination(
             modifier = if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier,
             topBar = {
                 val barActions: @Composable RowScope.() -> Unit = {
-                    if (!sticky && snackbar != null) UndoAction()
+                    if (snackbar != null && (!sticky || LocalUndo.current?.stack?.latest?.showOnForms == true)) UndoAction()
                     actions(); actionSlot.action?.invoke(this)
                 }
                 val selectionBar = actionSlot.selectionBar
@@ -1152,15 +1154,44 @@ private fun AppDestination(
 /** Both the top-bar arrow and system Back ask before throwing away edits. */
 @Composable
 internal fun EditorDestination(title: String, snackbar: SnackbarHostState, model: EditorModel,
-                              appLabels: Map<String, String>, paneBack: Boolean = false, exit: () -> Unit) {
+                              appLabels: Map<String, String>, paneBack: Boolean = false,
+                              /** Set on a fresh Add form: swaps it for another kind of record. */
+                              addOther: ((String) -> Unit)? = null, exit: () -> Unit) {
     val s by model.state.collectAsState()
     var discard by rememberSaveable { mutableStateOf(false) }
+    // The route chosen from the add menu while the discard question is open; null means plain Back.
+    var other by rememberSaveable { mutableStateOf<String?>(null) }
     fun back() { if (s.duplicateReviewBack) model.reviewDuplicates(false) else if (s.dirty) discard = true else exit() }
     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = s.dirty || paneBack || s.duplicateReviewBack, onBackCompleted = ::back)
     AppDestination(if (s.showsDuplicateReview) stringResource(Res.string.duplicate_review_open) else if (s.viewing) "Transaction" else title,
-        snackbar, maxWidth = FormWidth, sticky = true, onBack = ::back) { EditorScreen(model, appLabels) }
+        snackbar, maxWidth = FormWidth, sticky = true, onBack = ::back,
+        actions = { if (addOther != null) AddOtherMenu { if (s.dirty) { other = it; discard = true } else addOther(it) } }) {
+        EditorScreen(model, appLabels)
+    }
     if (discard) DiscardDialog(stringResource(Res.string.discard_transaction),
-        onDiscard = { discard = false; exit() }, onDismiss = { discard = false })
+        onDiscard = { discard = false; other?.let { addOther?.invoke(it) } ?: exit() }, onDismiss = { discard = false; other = null })
+}
+
+/** The other kinds of record Add can start, behind the Add transaction form. */
+@Composable
+private fun AddOtherMenu(choose: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val label = stringResource(Res.string.add_something_else)
+    Box {
+        IconTooltip(label) { IconButton(onClick = { open = true }) { Icon(painterResource(Res.drawable.symbol_more_vert), label) } }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            listOf(
+                Triple(Res.string.add_bill, "bill/0", Res.drawable.symbol_event_upcoming),
+                Triple(Res.string.add_debt, "debt-edit/0", Res.drawable.symbol_handshake),
+                Triple(Res.string.add_goal, "goal-edit/0", Res.drawable.symbol_savings),
+                Triple(Res.string.add_mission, "todo-edit/0", Res.drawable.symbol_checklist),
+                Triple(Res.string.add_note, "note-edit/0", Res.drawable.symbol_sticky_note_2),
+            ).forEach { (name, route, icon) ->
+                DropdownMenuItem(text = { Text(stringResource(name)) }, leadingIcon = { Icon(painterResource(icon), null) },
+                    onClick = { open = false; choose(route) })
+            }
+        }
+    }
 }
 
 /** Lets a tab tap or list row ask before dropping this editor's unsaved fields, only while it is on screen. */
