@@ -40,6 +40,9 @@ class CaptureRepositoryImpl(
 
     override suspend fun hasReceipt(fingerprint: String): Boolean = dao.hasReceipt(fingerprint)
 
+    override suspend fun releaseUnusedReceipt(fingerprint: String) =
+        writeLock.withLock { dao.releaseUnusedReceipt(fingerprint) }
+
     override suspend fun record(capture: RawCapture): Long = writeLock.withLock {
         dao.recordOnce(retained(capture).toEntity())
     }

@@ -9,6 +9,7 @@ env:
   NOTIFLY_VERSION: ${{ github.ref_name }}
 
 permissions:
+  actions: read
   contents: write
 
 defaults:
@@ -27,6 +28,21 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      # Pushes to master skip lint, the emulator and the security scan, so a tag needs its own proof.
+      - name: Require full checks on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          commit=$(git rev-parse HEAD)
+          for workflow in ci.yml security-scan.yml; do
+            passed=$(gh run list --workflow "$workflow" --commit "$commit" --event workflow_dispatch \
+              --status success --limit 1 --json databaseId --jq length)
+            if [ "$passed" -eq 0 ]; then
+              echo "::error::No successful manual $workflow run on $commit. Run: gh workflow run $workflow --ref $GITHUB_REF_NAME. Then re-run this job."
+              exit 1
+            fi
+          done
 
       - name: Set up JDK
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0

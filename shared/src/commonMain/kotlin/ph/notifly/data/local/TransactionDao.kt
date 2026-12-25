@@ -515,6 +515,10 @@ interface TransactionDao : ReconciliationQueries {
     @Query("SELECT * FROM pending_changes ORDER BY id")
     suspend fun pendingChanges(): List<PendingChangeEntity>
 
+    /** The rows [pendingChanges] refer to; a deleted transaction has none. */
+    @Query("SELECT * FROM transactions WHERE id IN (SELECT transactionId FROM pending_changes)")
+    suspend fun pendingRows(): List<TransactionEntity>
+
     @Query("SELECT COUNT(*) FROM pending_changes")
     fun observePendingCount(): Flow<Int>
 

@@ -8,7 +8,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 
-const val DATABASE_VERSION = 51
+const val DATABASE_VERSION = 52
 
 @Database(
     entities = [PurchaseLineEntity::class, ExpectedIncomeEntity::class, SpendableChoiceEntity::class, RecurringDismissalEntity::class, PurchaseRefundEntity::class, PurchaseShareEntity::class, MissionTransactionExclusionEntity::class, ReconciliationEvidenceEntity::class, ReconciliationEntity::class, TransactionEntity::class, RawCaptureEntity::class, AllowedAppEntity::class, BlockedSenderEntity::class, PendingChangeEntity::class, CaptureReceiptEntity::class, AccountEntity::class, AccountAppEntity::class, CategoryEntity::class, CapturedDraftEntity::class, BillEntity::class, BillPaymentEntity::class, BudgetGroupEntity::class, BudgetGroupCategoryEntity::class, FinancialConfigEntity::class, RecordIdentityAliasEntity::class, DebtEntity::class, DebtPaymentEntity::class, GoalEntity::class, GoalEntryEntity::class, GoalImageEntity::class, TodoEntity::class, NoteEntity::class, MerchantRuleEntity::class, NotificationTemplateEntity::class, CardStatementEntity::class, StatementDraftEntity::class, ImportBatchEntity::class, ImportBatchRowEntity::class, CsvColumnMappingEntity::class, TagEntity::class, TransactionTagEntity::class, SyncRecordEntity::class, SyncStateEntity::class],
@@ -39,6 +39,17 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
 }
 
 val databaseMigrations = arrayOf(
+    object : androidx.room.migration.Migration(51, 52) {
+        /**
+         * Older versions kept the fingerprint of the capture whose ID a merged transfer lost, so it looks unused. Detaching
+         * every entry nothing points to keeps those receipts blocked. Unrecognized entries never reached a merge.
+         */
+        override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+            connection.prepare("UPDATE raw_captures SET fingerprint = NULL WHERE fingerprint IS NOT NULL AND result <> 'UNRECOGNIZED' " +
+                "AND NOT EXISTS (SELECT 1 FROM captured_drafts d WHERE d.captureId = raw_captures.id) " +
+                "AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.captureId = raw_captures.id)").use { it.step() }
+        }
+    },
     object : androidx.room.migration.Migration(50, 51) {
         /** Adds two-way sync bookkeeping. Sync IDs come later: rows already uploaded must adopt the server's. */
         override fun migrate(connection: androidx.sqlite.SQLiteConnection) {

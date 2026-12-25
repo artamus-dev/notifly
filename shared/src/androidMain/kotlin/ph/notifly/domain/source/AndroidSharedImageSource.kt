@@ -101,6 +101,7 @@ class AndroidSharedImageSource(
 
             var drafted = false
             val financeApps = apps.filter { it.finance && it.packageName != sourcePackage }.map { it.label }
+            captures.releaseUnusedReceipt(fingerprint)
             val id = when (val result = parseShared(receipts, parser, sourceLabel, text, financeApps)) {
                 is ParseOutcome.Unrecognized -> captures.record(RawCapture(sourceApp = logLabel, capturedAt = now, body = text,
                     result = CaptureResult.UNRECOGNIZED, reason = "From a shared image. ${result.reason}", fingerprint = fingerprint))

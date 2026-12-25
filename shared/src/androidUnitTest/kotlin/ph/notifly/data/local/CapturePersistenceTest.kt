@@ -154,12 +154,17 @@ class CapturePersistenceTest {
             db.seedTestAccounts()
             val repository = CaptureRepositoryImpl(db.rawCaptureDao(), preferences = preferences)
             val capture = RawCapture(sourceApp = "wallet", capturedAt = Clock.System.now(), body = "private",
-                result = CaptureResult.UNRECOGNIZED, reason = "Not recognized")
+                extras = mapOf("android.title" to "private"), result = CaptureResult.UNRECOGNIZED, reason = "Not recognized")
+            suspend fun stored() = db.rawCaptureDao().observeLog(null).first().map { it.toDomain() }
+            preferences.setKeepRawText(true)
             repository.record(capture)
+            assertEquals("private", stored().single().body)
+            preferences.setKeepRawText(false)
             assertNull(repository.observeLog().first().single().body)
             repository.redactBodies()
             repository.record(capture)
-            assertTrue(db.rawCaptureDao().observeLog(null).first().all { it.body == null })
+            assertEquals(2, stored().size)
+            assertTrue(stored().all { it.body == null && it.extras.isEmpty() })
         } finally { db.close(); storeJob.cancel(); storeJob.join(); file.delete() }
     }
     @Test fun duplicateDeliveryIsAtomicAndAlwaysNeedsReview() = runTest {
@@ -202,6 +207,55 @@ class CapturePersistenceTest {
             .setDriver(AndroidSQLiteDriver()).build()
         finance.forEach { db.allowedAppDao().upsert(AllowedAppEntity(it, it, "Bank", listening = true, finance = true)) }
         return db
+    }
+
+    @Test fun importsCanRepeatOnlyOnceNothingUsesThem() = runTest {
+        val db = transferDb()
+        try {
+            db.seedTestAccounts()
+            val captures = CaptureRepositoryImpl(db.rawCaptureDao())
+            val now = Clock.System.now()
+            fun draft(account: Long?, app: String = "com.maya") = CapturedDraft(title = "[TEST] receipt", amountMinor = 50_000,
+                type = TransactionType.EXPENSE, inbound = false, occurredAt = now, sourceApp = app, accountId = account)
+            fun capture(id: String) = RawCapture(sourceApp = "[TEST]", capturedAt = now, body = null,
+                result = CaptureResult.NEEDS_REVIEW, reason = "[TEST]", fingerprint = id)
+            suspend fun reimport(id: String, draft: CapturedDraft): Boolean {
+                captures.releaseUnusedReceipt(id)
+                return captures.recordDraft(capture(id), draft) != -1L
+            }
+
+            captures.record(capture("unread"))
+            assertTrue(reimport("unread", draft(null)), "an unrecognized import can be read again")
+            assertFalse(reimport("unread", draft(null)), "its draft is still waiting")
+            db.ledgerDao().deleteDraft(db.ledgerDao().drafts().single().id)
+            assertTrue(reimport("unread", draft(1)))
+            assertFalse(reimport("unread", draft(1)), "its transaction still exists")
+            db.transactionDao().deleteLocally(db.transactionDao().all().single().id)
+            assertTrue(reimport("unread", draft(1)))
+            assertEquals(4, captures.observeLog().first().size, "every attempt stays in the log")
+
+            // The second leg merges into the first one's transfer, which keeps only the first capture's ID.
+            val second = draft(2, "com.maribank").copy(type = TransactionType.INCOME, inbound = true)
+            assertTrue(captures.recordDraft(capture("merged"), second) > 0)
+            val transfer = db.transactionDao().all().single()
+            assertEquals("TRANSFER", transfer.type)
+            db.transactionDao().saveLocally(transfer.copy(amountMinor = 60_000))
+            assertFalse(reimport("merged", second), "an edited transfer still uses the merged receipt")
+            db.transactionDao().deleteLocally(transfer.id)
+
+            // Here the waiting draft is the side whose capture ID is lost.
+            val waiting = draft(1).copy(type = TransactionType.TRANSFER)
+            assertTrue(captures.recordDraft(capture("waiting"), waiting) > 0)
+            assertEquals(1, db.ledgerDao().drafts().size)
+            assertTrue(captures.recordDraft(capture("arriving"), second) > 0)
+            assertEquals("TRANSFER", db.transactionDao().all().single().type)
+            assertFalse(reimport("waiting", waiting))
+            assertFalse(reimport("arriving", second))
+            db.transactionDao().deleteLocally(db.transactionDao().all().single().id)
+
+            captures.clearLog()
+            assertFalse(reimport("arriving", second), "without a log entry its use is unknown")
+        } finally { db.close() }
     }
 
     @Test fun transferPairMergesIntoOneConfirmedRow() = runTest {

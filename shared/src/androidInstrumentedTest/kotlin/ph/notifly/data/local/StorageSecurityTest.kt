@@ -114,12 +114,7 @@ class StorageSecurityTest {
         val plain = getRoomDatabase(getDatabaseBuilder(source))
         seed(plain)
         plain.close()
-        val bytes = ByteArrayOutputStream().also { target ->
-            ZipOutputStream(target).use { zip ->
-                zip.putNextEntry(ZipEntry("preferences.txt")); zip.write("[TEST] legacy".toByteArray()); zip.closeEntry()
-                zip.putNextEntry(ZipEntry("notifly.db")); zip.write(source.getDatabasePath(DATABASE_NAME).readBytes()); zip.closeEntry()
-            }
-        }.toByteArray()
+        val bytes = legacyArchive(source)
         val destination = fixture()
         assertFails { AppBackup.stage(destination, bytes.inputStream(), charArrayOf()) }
         val staged = AppBackup.stage(destination, bytes.inputStream(), charArrayOf(), legacy = true)
@@ -127,6 +122,34 @@ class StorageSecurityTest {
         assertEquals(1L, count(destination, staged.database.path))
         assertFalse(EncryptedDatabase.isPlaintext(staged.database))
         AppBackup.discard(staged)
+    }
+
+    private fun legacyArchive(source: Context) = ByteArrayOutputStream().also { target ->
+        ZipOutputStream(target).use { zip ->
+            zip.putNextEntry(ZipEntry("preferences.txt")); zip.write("[TEST] legacy".toByteArray()); zip.closeEntry()
+            zip.putNextEntry(ZipEntry("notifly.db")); zip.write(source.getDatabasePath(DATABASE_NAME).readBytes()); zip.closeEntry()
+        }
+    }.toByteArray()
+
+    @Test fun rejectsNewerSchemasAndHiddenTriggersOrViews() = runBlocking {
+        for ((sql, message) in listOf(
+            "PRAGMA user_version = ${DATABASE_VERSION + 1}" to "Unsupported backup version",
+            "CREATE TRIGGER planted AFTER INSERT ON transactions BEGIN DELETE FROM accounts; END" to "Unexpected schema objects",
+            "CREATE VIEW planted AS SELECT * FROM transactions" to "Unexpected schema objects",
+        )) {
+            val source = fixture()
+            val plain = getRoomDatabase(getDatabaseBuilder(source))
+            seed(plain)
+            plain.close()
+            BundledSQLiteDriver().open(source.getDatabasePath(DATABASE_NAME).path).use { it.execSQL(sql) }
+            val destination = fixture()
+            val failure = assertFailsWith<IllegalArgumentException>(sql) {
+                AppBackup.stage(destination, legacyArchive(source).inputStream(), charArrayOf(), legacy = true)
+            }
+            assertEquals(message, failure.message)
+            assertTrue(destination.getDatabasePath(DATABASE_NAME).parentFile!!.list().orEmpty().isEmpty(), "nothing staged is left behind")
+            assertTrue(destination.cacheDir.list().orEmpty().isEmpty(), "the unpacked copy is deleted")
+        }
     }
 
     @Test fun rejectsUnknownAndDuplicateArchiveEntriesBeforeOpeningSQLite() = runBlocking {

@@ -125,6 +125,16 @@ class NotificationCaptureAtomicityTest {
         } finally { db.close() }
     }
 
+    @Test fun notificationsFromOtherAppsCauseNoDatabaseWork() = runTest {
+        val db = database()
+        try {
+            CaptureRepositoryImpl(db.rawCaptureDao()).record(RawCapture(sourceApp = "[TEST]", capturedAt = Clock.System.now() - 400.days,
+                body = null, result = CaptureResult.UNRECOGNIZED, reason = "[TEST] expired"))
+            source(db).capture(NotificationEvent("music", "[TEST] player", 1, readSenderLabels = { error("read") }) { error("read") })
+            assertEquals(1, db.rawCaptureDao().observeLog(null).first().size, "the expired entry waits for scheduled cleanup")
+        } finally { db.close() }
+    }
+
     @Test fun billCaptureAndItsReceiptCommitTogether() = runTest {
         val db = database()
         try {
