@@ -2,9 +2,6 @@
 
 ## Setup and checks
 
-For Windows runner WSL scan or emulator disk failures, use the
-[PR #129 recovery recipe and read-only diagnostic](ci-pr129.md).
-
 Use the committed wrapper, JDK 17 and SDK versions in `gradle/libs.versions.toml`.
 Keep working dependencies/wrapper unchanged during setup. Run:
 
@@ -153,7 +150,7 @@ bills. It writes four captures plus fixture metadata to test-app storage; the ru
 pulls them under project-root `temp/` and records commit/dirty state, device/API,
 resolution/density, theme/font scale, fixture version and image hashes. Keep the same
 fixture and device geometry for before/after comparisons. The screenshots exclude
-system chrome. PR CI uploads results/screenshots even on failure.
+system chrome. Manual CI runs upload results/screenshots even on failure.
 
 Capture files, videos and scratch files (PR bodies, JSON inputs) belong under the repo's
 ignored `temp/`, never tracked source. Git Bash's `/tmp` is invisible to native Python and Node. Before changing
@@ -369,24 +366,19 @@ The organization's free plan includes 2,000 Linux minutes a month, shared by all
 repositories, and every job rounds up to a full minute. When they run out, jobs fail within seconds
 with no steps and no log; that is not a code failure.
 
-Before opening a PR or marking one ready, read the minutes used this month (needs an organization
-owner's login) and the current variable:
+At 2,000 used, jobs cannot start without a paid budget: put local results in the PR body and tell the
+user. Read the minutes used this month with an organization owner's login:
 
 ```sh
 gh api organizations/artamus-dev/settings/billing/usage --jq '[.usageItems[] | select((.unitType | ascii_downcase) == "minutes" and (.date | startswith(now | strftime("%Y-%m")))) | .quantity] | add // 0'
-gh variable list
 ```
-
-- Over 1,700 used: run `gh variable set SKIP_UI_EVIDENCE --body true`, which turns off the emulator
-  on every PR, and list the emulator checks under "Not run" in the PR body.
-- 1,700 or less with the variable set: run `gh variable delete SKIP_UI_EVIDENCE`.
-- 2,000 used: jobs cannot start without a paid budget. Put local results in the PR body and tell the user.
 
 To spend fewer minutes:
 
 - Keep work in progress as a draft PR: Android CI and the security scan skip drafts. Push in batches.
-- Pushes to master run only unit tests and the debug build. Lint and the emulator run on PRs.
+- PRs run tests, build and lint; pushes to master skip lint. Only a manual run starts the emulator, so run
+  `tools/run_android_checks.py` locally for UI changes and put the result in the PR body.
 - Retargeting a stacked PR to master starts neither Android CI nor the security scan. Before merging it,
   push to it, or close and reopen it.
-- Before tagging a release, run every check on master: `gh workflow run ci.yml` and
+- Before tagging a release, run every check on master (the release job stops without them): `gh workflow run ci.yml` and
   `gh workflow run security-scan.yml`. Keep about 60 minutes for these and the release build.
