@@ -7,7 +7,6 @@ import org.junit.Test
 import ph.notifly.domain.model.CaptureResult
 import ph.notifly.domain.model.RawCapture
 import ph.notifly.domain.repository.BillRepository
-import ph.notifly.domain.repository.FakeCaptureRepository
 import kotlin.test.*
 import kotlin.time.Clock
 
@@ -15,7 +14,7 @@ import kotlin.time.Clock
 class BillSourceTextTest {
     @Test fun reviewHidesTheSourceOnceItsBodyIsGone() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val captures = FakeCaptureRepository()
+        val captures = DemoCaptures()
         val captureId = captures.record(RawCapture(sourceApp = "[TEST] Telco", capturedAt = Clock.System.now(),
             body = "[TEST] Bill due", result = CaptureResult.PARSED, reason = "[TEST]"))
         val demo = DemoBills()
