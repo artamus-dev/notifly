@@ -26,6 +26,37 @@ import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 class MigrationTest {
+    @Test fun upgradeFrom51KeepsReceiptsOfOlderMergedTransfersBlocked() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-51-${System.nanoTime()}.db"
+        val schema = JSONObject(java.io.File("schemas/ph.notifly.data.local.AppDatabase/51.json").readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { sqlite ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                sqlite.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sqlite.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            listOf("kept" to "NEEDS_REVIEW", "lost" to "NEEDS_REVIEW", "draft" to "NEEDS_REVIEW", "unread" to "UNRECOGNIZED").forEachIndexed { i, (id, result) ->
+                sqlite.execSQL("INSERT INTO raw_captures(id,sourceApp,capturedAtMillis,result,reason,fingerprint) VALUES (${i + 1},'[TEST]',1000,'$result','[TEST]','$id')")
+                sqlite.execSQL("INSERT INTO capture_receipts(fingerprint) VALUES ('$id')")
+            }
+            sqlite.execSQL("INSERT INTO transactions(id,title,amountMinor,currency,type,status,category,occurredAtMillis,createdAtMillis,captureId,note) VALUES (1,'[TEST] Transfer',50000,'PHP','TRANSFER','CONFIRMED','Transfer',1000,1000,1,'')")
+            sqlite.execSQL("INSERT INTO captured_drafts(id,captureId,title,amountMinor,type,occurredAtMillis,sourceApp) VALUES (1,3,'[TEST] Draft',15000,'EXPENSE',1000,'')")
+            sqlite.version = 51
+        }
+        val db = Room.databaseBuilder<AppDatabase>(context, name).setDriver(AndroidSQLiteDriver())
+            .addMigrations(*databaseMigrations).build()
+        try {
+            val dao = db.rawCaptureDao()
+            assertEquals(mapOf(1L to "kept", 2L to null, 3L to "draft", 4L to "unread"),
+                dao.observeLog(null).first().associate { it.id to it.fingerprint })
+            listOf("kept", "lost", "draft", "unread").forEach { dao.releaseUnusedReceipt(it) }
+            assertEquals(listOf(true, true, true, false), listOf("kept", "lost", "draft", "unread").map { dao.hasReceipt(it) })
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
     @Test fun upgradeFrom50AddsEmptySyncStateAndKeepsTheUploadQueue() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-50-${System.nanoTime()}.db"

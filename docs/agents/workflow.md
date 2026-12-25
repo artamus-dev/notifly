@@ -260,6 +260,7 @@ commit as any Open or Accepted entry.
 
 | KI | Status | Expect |
 |---|---|---|
+| 048 | Open | A deleted shared receipt stays blocked if its log entry is gone, it was merged into a transfer, or it was deleted before database version 52. |
 | 045 | Open | Most screens stay English in Filipino; widgets and most notifications are translated. |
 | 041 | Open | Only PHP transactions sync to the self-hosted server. |
 | 030 | Accepted | An allowed SMS or chat app lets anyone add a fake review item; capture trusts the sending package. |

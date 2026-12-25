@@ -53,9 +53,9 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 - **Found:** 2026-12-25
 - **Tracking:** #311
 
-**Symptoms:** Sharing a receipt again after deleting its draft or transaction says "That image was already imported." This happens when its activity log entry was cleared or has expired, or when it had been merged with the other side of a transfer.
+**Symptoms:** Sharing a receipt again after deleting its draft or transaction says "That image was already imported." This happens when its activity log entry was cleared or has expired, when it had been merged with the other side of a transfer, or when it was deleted before updating to the version that fixed re-sharing.
 
-**Cause:** The hash that blocks repeats outlives the log entry, and a merged transfer keeps only one side's capture ID. In both cases nothing shows whether the receipt is still in use, so `RawCaptureDao.releaseUnusedReceipt` keeps it blocked rather than risk a duplicate.
+**Cause:** The hash that blocks repeats outlives the log entry, and a merged transfer keeps only one side's capture ID. Older versions did not record which side a merge dropped, so the 51 to 52 migration treats every unused receipt from before it as possibly merged. In these cases nothing shows whether the receipt is still in use, so `RawCaptureDao.releaseUnusedReceipt` keeps it blocked rather than risk a duplicate.
 
 **Workaround:** Add the transaction by hand.
 
