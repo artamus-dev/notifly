@@ -48,8 +48,8 @@ class NotificationTransactionSource(
     override fun observe() = captures.observeLog()
         .let { flow -> kotlinx.coroutines.flow.flow { flow.collect { rows -> rows.firstOrNull()?.let { emit(it) } } } }
     /**
-     * Purges expired captures, then records nonblank notifications from allowed packages.
-     * Rejected packages produce no log entry or content read. Parsed drafts remain awaiting review;
+     * Records nonblank notifications from allowed packages, purging expired captures first.
+     * Rejected packages cause no write, log entry or content read. Parsed drafts remain awaiting review;
      * the repository may merge matching transfer legs. Only a new capture increments the app's count.
      * Bill reminders are logged and proposed as one-time bills awaiting review before transaction parsing;
      * matching reminder captures do not become transaction drafts.
@@ -60,11 +60,11 @@ class NotificationTransactionSource(
     override suspend fun capture(event: NotificationEvent) = capture(event) {}
 
     suspend fun capture(event: NotificationEvent, onParsed: suspend (Long) -> Unit) {
-        ledger.initialize()
-        captures.purgeExpired()
         if (!allowList.isAllowed(event.sourceApp)) {
             return
         }
+        ledger.initialize()
+        captures.purgeExpired()
         val blockedSenders = allowList.blockedSenderLabels(event.sourceApp)
         if (blockedSenders.isNotEmpty() && notificationHasBlockedSender(event.readSenderLabels(), blockedSenders)) {
             return

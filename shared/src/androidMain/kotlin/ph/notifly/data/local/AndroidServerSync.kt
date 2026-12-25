@@ -363,7 +363,8 @@ class AndroidServerSync internal constructor(
     private suspend fun refreshQueue(): Boolean {
         val (count, rejected) = transaction {
             val changes = dao.pendingChanges()
-            changes.size to changes.mapNotNull { change -> rejection(change, dao.byId(change.transactionId)) }
+            val rows = dao.pendingRows().associateBy { it.id }
+            changes.size to changes.mapNotNull { change -> rejection(change, rows[change.transactionId]) }
         }
         mutableState.update { it.copy(pendingCount = count, rejected = rejected) }
         return count > rejected.size

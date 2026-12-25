@@ -33,6 +33,25 @@ interface RawCaptureDao : LedgerDao {
         return record(capture)
     }
 
+    /**
+     * Detaches [fingerprint] from its log entry when no draft or transaction came from it, returning 1, or 0 when one still does.
+     * A receipt merged into a transfer leaves no capture ID there, so any merged transfer of [amountMinor] with
+     * [sourceApp] on either side counts as using it.
+     */
+    @Query("UPDATE raw_captures SET fingerprint = NULL WHERE fingerprint = :fingerprint " +
+        "AND NOT EXISTS (SELECT 1 FROM captured_drafts d WHERE d.captureId = raw_captures.id) " +
+        "AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.captureId = raw_captures.id " +
+        "OR (t.type = 'TRANSFER' AND t.amountMinor = :amountMinor AND (t.fromApp = :sourceApp OR t.toApp = :sourceApp)))")
+    suspend fun detachUnusedFingerprint(fingerprint: String, amountMinor: Long?, sourceApp: String?): Int
+
+    @Query("DELETE FROM capture_receipts WHERE fingerprint = :fingerprint")
+    suspend fun deleteReceipt(fingerprint: String)
+
+    @androidx.room.Transaction
+    suspend fun releaseUnusedReceipt(fingerprint: String, amountMinor: Long?, sourceApp: String?) {
+        if (detachUnusedFingerprint(fingerprint, amountMinor, sourceApp) > 0) deleteReceipt(fingerprint)
+    }
+
     @Insert
     suspend fun insertTransactionRow(entity: TransactionEntity): Long
 

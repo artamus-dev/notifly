@@ -7,6 +7,12 @@ import ph.notifly.domain.model.RawCapture
 interface CaptureRepository {
     fun observeLog(filter: CaptureResult? = null): Flow<List<RawCapture>>
     suspend fun hasReceipt(fingerprint: String): Boolean
+    /**
+     * Lets something the person imports by hand be imported again once its draft or transaction is gone, or if it never
+     * made one. [amountMinor] and [sourceApp] are what it reads as now, null when unrecognized. The old log entry stays.
+     * Once that entry is cleared or expires, nothing shows whether the import is still in use, so it stays blocked.
+     */
+    suspend fun releaseUnusedReceipt(fingerprint: String, amountMinor: Long?, sourceApp: String?)
     suspend fun record(capture: RawCapture): Long
     suspend fun recordDraft(capture: RawCapture, draft: ph.notifly.domain.model.CapturedDraft): Long
     /**
