@@ -467,7 +467,7 @@ class DemoCaptures : CaptureRepository {
         list.filter { filter == null || it.result == filter }.sortedByDescending { it.capturedAt }
     }
     override suspend fun hasReceipt(fingerprint: String) = fingerprint in receipts
-    override suspend fun releaseUnusedReceipt(fingerprint: String, amountMinor: Long?, sourceApp: String?) = Unit
+    override suspend fun releaseUnusedReceipt(fingerprint: String) = Unit
     override suspend fun record(capture: RawCapture): Long {
         capture.fingerprint?.let { if (!receipts.add(it)) return -1L }
         val id = (rows.value.maxOfOrNull { it.id } ?: 0) + 1

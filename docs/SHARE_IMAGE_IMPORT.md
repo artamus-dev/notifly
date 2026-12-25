@@ -117,8 +117,8 @@ Share sheet ─▶ MainActivity (ACTION_SEND, image/*)
   UnionBank reuses `share.jpeg` for different receipts.
 - Sharing the same image again is refused only while its draft or transaction exists.
   After that is deleted, or if nothing was recognized, the image is read again and
-  gets a new log entry. Once the old log entry is cleared or expires, nothing shows
-  whether the import is still in use, so the image stays refused.
+  gets a new log entry. It stays refused when nothing shows whether the import is
+  still in use ([KI-048](../KNOWN_ISSUES.md)).
 - The result shows in a snackbar: parsed opens review, unrecognized opens the log
   entry, and a draft with no account opens Assign accounts.
 

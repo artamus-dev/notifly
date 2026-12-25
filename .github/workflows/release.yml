@@ -39,7 +39,7 @@ jobs:
             passed=$(gh run list --workflow "$workflow" --commit "$commit" --event workflow_dispatch \
               --status success --limit 1 --json databaseId --jq length)
             if [ "$passed" -eq 0 ]; then
-              echo "::error::No successful manual $workflow run on $commit. Run it on master, then re-run this job."
+              echo "::error::No successful manual $workflow run on $commit. Run: gh workflow run $workflow --ref $GITHUB_REF_NAME. Then re-run this job."
               exit 1
             fi
           done

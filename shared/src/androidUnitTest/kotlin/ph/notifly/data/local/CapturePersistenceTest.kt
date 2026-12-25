@@ -220,7 +220,7 @@ class CapturePersistenceTest {
             fun capture(id: String) = RawCapture(sourceApp = "[TEST]", capturedAt = now, body = null,
                 result = CaptureResult.NEEDS_REVIEW, reason = "[TEST]", fingerprint = id)
             suspend fun reimport(id: String, draft: CapturedDraft): Boolean {
-                captures.releaseUnusedReceipt(id, draft.amountMinor, draft.sourceApp)
+                captures.releaseUnusedReceipt(id)
                 return captures.recordDraft(capture(id), draft) != -1L
             }
 
@@ -237,12 +237,24 @@ class CapturePersistenceTest {
             // The second leg merges into the first one's transfer, which keeps only the first capture's ID.
             val second = draft(2, "com.maribank").copy(type = TransactionType.INCOME, inbound = true)
             assertTrue(captures.recordDraft(capture("merged"), second) > 0)
+            val transfer = db.transactionDao().all().single()
+            assertEquals("TRANSFER", transfer.type)
+            db.transactionDao().saveLocally(transfer.copy(amountMinor = 60_000))
+            assertFalse(reimport("merged", second), "an edited transfer still uses the merged receipt")
+            db.transactionDao().deleteLocally(transfer.id)
+
+            // Here the waiting draft is the side whose capture ID is lost.
+            val waiting = draft(1).copy(type = TransactionType.TRANSFER)
+            assertTrue(captures.recordDraft(capture("waiting"), waiting) > 0)
+            assertEquals(1, db.ledgerDao().drafts().size)
+            assertTrue(captures.recordDraft(capture("arriving"), second) > 0)
             assertEquals("TRANSFER", db.transactionDao().all().single().type)
-            assertFalse(reimport("merged", second), "a merged receipt is still in use")
+            assertFalse(reimport("waiting", waiting))
+            assertFalse(reimport("arriving", second))
+            db.transactionDao().deleteLocally(db.transactionDao().all().single().id)
 
             captures.clearLog()
-            db.transactionDao().deleteLocally(db.transactionDao().all().single().id)
-            assertFalse(reimport("merged", second), "without a log entry its use is unknown")
+            assertFalse(reimport("arriving", second), "without a log entry its use is unknown")
         } finally { db.close() }
     }
 

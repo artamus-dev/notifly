@@ -33,23 +33,21 @@ interface RawCaptureDao : LedgerDao {
         return record(capture)
     }
 
-    /**
-     * Detaches [fingerprint] from its log entry when no draft or transaction came from it, returning 1, or 0 when one still does.
-     * A receipt merged into a transfer leaves no capture ID there, so any merged transfer of [amountMinor] with
-     * [sourceApp] on either side counts as using it.
-     */
+    /** Detaches [fingerprint] from its log entry when no draft or transaction came from it, returning 1, or 0 otherwise. */
     @Query("UPDATE raw_captures SET fingerprint = NULL WHERE fingerprint = :fingerprint " +
         "AND NOT EXISTS (SELECT 1 FROM captured_drafts d WHERE d.captureId = raw_captures.id) " +
-        "AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.captureId = raw_captures.id " +
-        "OR (t.type = 'TRANSFER' AND t.amountMinor = :amountMinor AND (t.fromApp = :sourceApp OR t.toApp = :sourceApp)))")
-    suspend fun detachUnusedFingerprint(fingerprint: String, amountMinor: Long?, sourceApp: String?): Int
+        "AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.captureId = raw_captures.id)")
+    suspend fun detachUnusedFingerprint(fingerprint: String): Int
+
+    @Query("UPDATE raw_captures SET fingerprint = NULL WHERE id = :id")
+    suspend fun detachFingerprint(id: Long)
 
     @Query("DELETE FROM capture_receipts WHERE fingerprint = :fingerprint")
     suspend fun deleteReceipt(fingerprint: String)
 
     @androidx.room.Transaction
-    suspend fun releaseUnusedReceipt(fingerprint: String, amountMinor: Long?, sourceApp: String?) {
-        if (detachUnusedFingerprint(fingerprint, amountMinor, sourceApp) > 0) deleteReceipt(fingerprint)
+    suspend fun releaseUnusedReceipt(fingerprint: String) {
+        if (detachUnusedFingerprint(fingerprint) > 0) deleteReceipt(fingerprint)
     }
 
     @Insert
@@ -176,6 +174,9 @@ interface RawCaptureDao : LedgerDao {
                 identifiers = encodeIdentifiers((other?.identifiers.orEmpty() +
                     decodeIdentifiers(otherDraft?.identifiers).orEmpty() + decodeIdentifiers(incoming.identifiers).orEmpty()).distinct())))
             otherDraft?.let { deleteDraft(it.id) }
+            // The transfer keeps one capture's ID. The other entry gives up its fingerprint, so releaseUnusedReceipt never frees it.
+            val lost = if (other != null) captureId else otherDraft?.captureId
+            lost?.let { detachFingerprint(it) }
         } else if (accountId != null && (incoming.type != "TRANSFER" || incoming.toAccountId != null) && inbound != null) {
             val category = ruleCategoryId(incoming.title, incoming.type)?.let { categoryById(it) }
                 ?: if (incoming.type == "EXPENSE") appCategory(incoming.sourceApp) else null

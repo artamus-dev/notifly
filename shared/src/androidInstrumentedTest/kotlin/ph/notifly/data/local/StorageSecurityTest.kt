@@ -148,6 +148,7 @@ class StorageSecurityTest {
             }
             assertEquals(message, failure.message)
             assertTrue(destination.getDatabasePath(DATABASE_NAME).parentFile!!.list().orEmpty().isEmpty(), "nothing staged is left behind")
+            assertTrue(destination.cacheDir.list().orEmpty().isEmpty(), "the unpacked copy is deleted")
         }
     }
 

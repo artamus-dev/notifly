@@ -44,6 +44,21 @@ IDs are `KI-NNN`, assigned in order and never reused. Sections run Open, Resolve
 
 ## Open
 
+### KI-048: Some deleted receipts cannot be shared again
+
+- **Status:** Open
+- **Severity:** Low
+- **Area:** capture
+- **Affects:** All versions with shared image import
+- **Found:** 2026-12-25
+- **Tracking:** #311
+
+**Symptoms:** Sharing a receipt again after deleting its draft or transaction says "That image was already imported." This happens when its activity log entry was cleared or has expired, or when it had been merged with the other side of a transfer.
+
+**Cause:** The hash that blocks repeats outlives the log entry, and a merged transfer keeps only one side's capture ID. In both cases nothing shows whether the receipt is still in use, so `RawCaptureDao.releaseUnusedReceipt` keeps it blocked rather than risk a duplicate.
+
+**Workaround:** Add the transaction by hand.
+
 ### KI-045: Most screens stay in English when the app language is Filipino
 
 - **Status:** Open

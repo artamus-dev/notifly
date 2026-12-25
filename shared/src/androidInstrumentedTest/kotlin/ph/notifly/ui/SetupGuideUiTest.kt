@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -38,10 +39,11 @@ class SetupGuideUiTest {
         compose.onNodeWithText("Track a debt").assertExists()
         compose.onNodeWithText("Loans, installments and money owed to you.").assertExists()
         compose.onNodeWithText("Skipped (1)").assertDoesNotExist()
-        compose.onNodeWithText("More options").assertDoesNotExist()
+        compose.onAllNodesWithContentDescription("More options for", substring = true).assertCountEquals(0)
     }
     @Test fun skippedStepsStayCollapsedUntilOpened() {
         showGuide(demo = false)
+        assertTrue(compose.onAllNodesWithContentDescription("More options for", substring = true).fetchSemanticsNodes().isNotEmpty())
         scrollTo("Skipped (1)")
         compose.onNodeWithText("Track a debt").assertDoesNotExist()
         compose.onNodeWithText("Skipped (1)").performClick()
