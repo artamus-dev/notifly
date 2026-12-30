@@ -87,6 +87,12 @@ private fun String.syncTrim() = trim { char ->
     char in '\u0009'..'\u000D' || char in '\u2000'..'\u200A' || char in " \u00A0\u1680\u2028\u2029\u202F\u205F\u3000\uFEFF"
 }
 
+/** An account name as the server accepts it: trimmed and at most 200 characters. Null when nothing is left to send. */
+fun syncAccountName(name: String): String? {
+    val cut = name.syncTrim().take(200)
+    return (if (cut.lastOrNull()?.isHighSurrogate() == true) cut.dropLast(1) else cut).syncTrim().ifEmpty { null }
+}
+
 /** Counts text as the server does: trimmed, then validator.js MaxLength. */
 fun syncTextLength(text: String): Int {
     val trimmed = text.syncTrim()

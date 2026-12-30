@@ -116,6 +116,54 @@ class SyncLedgerTest {
         assertEquals(1, b.dao.all().size)
     }
 
+    @Test fun accountNamesTravelWithoutRaisingAReview() = phones { a, b, server ->
+        val (mine, theirs) = shared(a, b)
+        a.add(700, "[TEST] Move", "TRANSFER", to = 2)
+        assertNull(a.ledger.outgoing(100) { _, _ -> false }.single().accounts)
+        assertEquals(SyncAccountNames("Maya", "MariBank"), a.ledger.outgoing(100, accountNames = true) { _, _ -> false }.single().accounts)
+        a.sync()
+        a.db.ledgerDao().enqueueAccountNames(null)
+        assertEquals(2, a.dao.pendingChanges().size)
+        val before = server.head
+        a.sync(); b.sync()
+        assertEquals(before + 2, server.head)
+        assertEquals(listOf(SyncReviewKind.NEW), b.items().map { it.kind }) // Only the transfer, which is new there.
+        assertEquals(1_000 to 1_000L, a.dao.byId(mine)!!.amountMinor.toInt() to b.dao.byId(theirs)!!.amountMinor)
+        a.repository.delete(mine)
+        assertNull(a.ledger.outgoing(100, accountNames = true) { _, _ -> false }.single().accounts)
+    }
+
+    @Test fun accountMoveRightAfterAnUploadIsStillSent() = phones { a, _, server ->
+        val id = a.add(); a.sync()
+        a.dao.saveLocally(a.dao.byId(id)!!.copy(accountId = 2))
+        a.download()
+        assertEquals("MariBank", a.ledger.outgoing(100, accountNames = true) { _, _ -> false }.single().accounts?.account)
+        a.upload()
+        assertEquals(2, server.head)
+        assertTrue(a.items().isEmpty() && a.dao.pendingChanges().isEmpty())
+    }
+
+    @Test fun renamingAnAccountSendsItsTransactionsAgain() = phones { a, _, _ ->
+        val spent = a.add(); val moved = a.add(700, "[TEST] Move", "TRANSFER", to = 2); a.add(status = "NEEDS_REVIEW", title = "[TEST] Draft")
+        a.sync()
+        suspend fun save(id: Long, name: String) = a.db.ledgerDao().saveAccount(Account(id, name, AccountType.WALLET, pinned = true))
+        save(1, "Maya")
+        assertTrue(a.dao.pendingChanges().isEmpty())
+        a.db.ledgerDao().saveAccount(Account(2, "[TEST] Savings", AccountType.BANK))
+        val sent = a.ledger.outgoing(100, accountNames = true) { _, _ -> false }.single()
+        assertEquals(moved to SyncAccountNames("Maya", "[TEST] Savings"), a.dao.pendingChanges().single().transactionId to sent.accounts)
+        save(1, "[TEST] Wallet")
+        assertEquals(setOf(spent, moved), a.dao.pendingChanges().map { it.transactionId }.toSet())
+    }
+
+    @Test fun sendingNamesLeavesUndecidedVersionsAlone() = phones { a, b, _ ->
+        val (mine, _) = shared(a, b)
+        a.edit(mine, 2_000); a.sync(); b.sync()
+        b.db.ledgerDao().enqueueAccountNames(null)
+        assertTrue(b.dao.pendingChanges().isEmpty())
+        assertEquals(SyncReviewKind.CHANGED, b.items().single().kind)
+    }
+
     @Test fun bulkAcceptIsAllOrNothing() = phones { a, b, server ->
         repeat(5) { a.add(title = "[TEST] $it") }; a.sync(); b.sync()
         val items = b.items()

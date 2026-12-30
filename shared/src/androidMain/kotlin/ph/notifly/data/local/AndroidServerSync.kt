@@ -179,17 +179,21 @@ class AndroidServerSync internal constructor(
         val token = saved.getString("token")
         val pin = saved.getString("pin")
         // Checks revocation and the sync mode; an empty queue still has to receive other devices' changes.
-        val mode = when (http.request(url, "/api/v1/devices/me", pin, token, network = network).optString("syncMode")) {
+        val device = http.request(url, "/api/v1/devices/me", pin, token, network = network)
+        // A server that does not list this refuses the whole batch when a name is in it.
+        val accountNames = device.optBoolean("syncAccountNames")
+        val mode = when (device.optString("syncMode")) {
             "TWO_WAY" -> SyncMode.TWO_WAY
             "WAITING" -> SyncMode.WAITING_FOR_APPROVAL
             else -> SyncMode.UPLOAD_ONLY
         }
         mutableState.update { it.copy(mode = mode) }
-        if (mode == SyncMode.TWO_WAY) return@operation twoWay(saved, network)
+        if (mode == SyncMode.TWO_WAY) return@operation twoWay(saved, network, accountNames)
         require(!saved.optBoolean(TWO_WAY) || mode == SyncMode.WAITING_FOR_APPROVAL) {
             "This server no longer offers two-way sync, so nothing was sent. Disconnect and pair again to continue."
         }
         require(mode != SyncMode.WAITING_FOR_APPROVAL) { "Waiting for approval. Approve this device in the server dashboard, then sync." }
+        queueAccountNames(accountNames)
         var delivered = 0
         val skipped = mutableSetOf<Long>()
         while (true) {
@@ -210,7 +214,8 @@ class AndroidServerSync internal constructor(
                             json.put("transaction", JSONObject().put("id", transaction.id).put("title", transaction.title)
                                 .put("amountMinor", transaction.amountMinor).put("currency", transaction.currency)
                                 .put("type", transaction.type.name).put("category", transaction.category)
-                                .put("occurredAtMillis", transaction.occurredAtMillis).put("feeMinor", transaction.feeMinor))
+                                .put("occurredAtMillis", transaction.occurredAtMillis).put("feeMinor", transaction.feeMinor)
+                                .putAccountNames(if (accountNames) dao.syncAccountNames(row) else null))
                         }
                         built += change to json
                     }
@@ -243,8 +248,16 @@ class AndroidServerSync internal constructor(
         return retry
     }
 
+    /** Rows uploaded before the server accepted account names need one more upload to get theirs. */
+    private suspend fun queueAccountNames(accepted: Boolean) {
+        val saved = requireNotNull(credential)
+        if (saved.optBoolean(ACCOUNT_NAMES) == accepted) return
+        if (accepted) database.ledgerDao().enqueueAccountNames(null)
+        saveCredential(JSONObject(saved.toString()).put(ACCOUNT_NAMES, accepted))
+    }
+
     /** Receives first, so an upload is always based on what the server holds now. */
-    private suspend fun twoWay(saved: JSONObject, network: Network?) {
+    private suspend fun twoWay(saved: JSONObject, network: Network?, accountNames: Boolean) {
         // The server refuses the upload-only protocol from the first request on.
         if (!saved.optBoolean(TWO_WAY)) saveCredential(JSONObject(saved.toString()).put(TWO_WAY, true))
         val url = saved.getString("url")
@@ -259,11 +272,13 @@ class AndroidServerSync internal constructor(
                 "The server sent changes this app cannot read. Nothing was changed." }
             ledger.receive(after, page.rows, page.headRevision, last = page.nextAfter == null)
         } while (page.nextAfter != null)
+        // Comparing drops queued rows the server already has, so names wait until it is over.
+        if (!ledger.awaitsApproval()) queueAccountNames(accountNames)
         var delivered = 0
         val skipped = mutableSetOf<Long>()
         while (true) {
             currentCoroutineContext().ensureActive()
-            val batch = ledger.outgoing(TwoWayProtocol.PAGE) { change, row -> (rejection(change, row) != null).also { if (it) skipped += change.id } }
+            val batch = ledger.outgoing(TwoWayProtocol.PAGE, accountNames) { change, row -> (rejection(change, row) != null).also { if (it) skipped += change.id } }
             if (batch.isEmpty()) break
             val results = TwoWayProtocol.results(http.request(url, TwoWayProtocol.CHANGES, pin, token, TwoWayProtocol.request(batch), network), batch)
             ledger.delivered(results)
@@ -306,8 +321,9 @@ class AndroidServerSync internal constructor(
         }
         if (!replaced && pause) saveCredential(requireNotNull(saved))
         // The new database is already safe. If saving fails, the pairing stays paused.
-        if (replaced && resume && saved != null && saved.optBoolean("restorePaused")) {
-            runCatching { saveCredential(JSONObject(saved.toString()).put("restorePaused", false)) }
+        // The backup may hold older account names than the server, so they are sent again.
+        if (replaced && resume && saved != null) {
+            runCatching { saveCredential(JSONObject(saved.toString()).put("restorePaused", false).put(ACCOUNT_NAMES, false)) }
         }
         replaced
     }
@@ -398,6 +414,7 @@ class AndroidServerSync internal constructor(
 
     companion object {
         private const val TWO_WAY = "twoWay"
+        private const val ACCOUNT_NAMES = "accountNames"
         private const val CREDENTIAL_FILE = "server-connection.v2"
         private const val LEGACY_CREDENTIAL_FILE = "server-connection.v1"
         private val credentialLock = Any()

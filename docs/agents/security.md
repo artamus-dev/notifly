@@ -185,7 +185,8 @@ that enforces it. Each line gives the control, where it lives, and why it exists
   PDFs are refused. Rows become `NEEDS_REVIEW` drafts through the same preview and batch undo as CSV; transfer rows are left out.
 - Every PendingIntent uses `FLAG_IMMUTABLE`.
 - Self-hosted sync (Settings > Self-hosted server) sends only the confirmed PHP fields in
-  `SyncTransaction`. On first pair all confirmed PHP rows are queued; a queue entry is
+  `SyncTransaction`, plus the names of the row's accounts (`SyncAccountNames`) when the server reports
+  `syncAccountNames`. Account ids, last four digits and balances are never sent. On first pair all confirmed PHP rows are queued; a queue entry is
   acknowledged only after the server's 200, so a failure keeps it.
 - Two-way sync (ADR 0017, `SyncLedger`) runs only when the server reports `TWO_WAY` for this device.
   Server rows are untrusted input: `TwoWayProtocol` refuses fractions, strings and out-of-range

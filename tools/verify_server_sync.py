@@ -140,6 +140,7 @@ def main():
         assert ledger["total"] == 1
         assert ledger["items"][0]["amountMinor"] == 12345
         assert ledger["items"][0]["title"].startswith("[TEST]")
+        assert ledger["items"][0]["accountName"] == "[TEST] Wallet"
         assert not {"note", "captureId", "sourceApp", "rawText", "identifiers"}.intersection(ledger["items"][0])
         probe(args.primary, "unsafe", primary_name)
         assert api("/api/v2/admin/ledger")["items"][0]["amountMinor"] == 12345
