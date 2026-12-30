@@ -22,7 +22,8 @@ Confirmed transactions only, the same fields as `SyncTransaction`. Accounts, cat
 Account names are the one addition to those fields, so the server can show which accounts money moved between. They are labels for the server owner, not synced content:
 
 - They are sent only to a server that reports `syncAccountNames`; an older one refuses the whole batch.
-- The first sync with such a server sends every confirmed transaction once more, after any merge preview is approved. Renaming an account sends its transactions again, and so does restoring a backup.
+- The first sync with such a server sends every confirmed transaction once more, after any merge preview is approved. Renaming an account sends its transactions again at the next sync, and a restored backup sends all of them. Both are queued after the download, so another phone's edit is not mistaken for a conflict.
+- Sending a name gives the row a new revision. Another phone that edited or deleted the same row and has not synced yet is asked to choose a version, as after any other upload.
 - This app does not read them back and does not compare them, so a different name is never a conflict and never picks an account here. With several phones, the server shows the names from the phone that uploaded the row last.
 - A row with an undecided server version is not sent again for its names. Accepting an incoming transaction still uploads nothing, so the server learns its account only when the row is next sent.
 

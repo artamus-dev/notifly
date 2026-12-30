@@ -250,12 +250,15 @@ class BackupRestoreSyncCredentialTest {
     /** Accepts every change and records what was sent. */
     private class NameServer(var me: JSONObject) {
         val sent = mutableListOf<JSONObject>()
+        /** Served to a device that has read nothing yet. */
+        val rows = JSONArray()
         private var revision = 0L
         val http = ServerHttp { url, _ ->
             FakeHttps(url) { json ->
                 200 to when {
                     url.path == "/api/v1/devices/me" -> me
-                    json.length() == 0 -> JSONObject().put("rows", JSONArray()).put("headRevision", revision).put("nextAfter", JSONObject.NULL)
+                    json.length() == 0 -> JSONObject()
+                        .put("rows", if (url.query.startsWith("after=0&")) rows else JSONArray()).put("headRevision", revision).put("nextAfter", JSONObject.NULL)
                     else -> JSONObject().put("results", JSONArray().also { results ->
                         val changes = json.getJSONArray("changes")
                         for (index in 0 until changes.length()) changes.getJSONObject(index).let { change ->
@@ -284,13 +287,17 @@ class BackupRestoreSyncCredentialTest {
             val restarted = AndroidServerSync(context, live, server.http)
             restarted.upload()
             assertTrue(server.names().isEmpty())
+            live.ledgerDao().saveAccount(Account(1, "[TEST] Savings", AccountType.WALLET))
+            assertTrue(live.transactionDao().pendingChanges().isEmpty())
+            restarted.upload()
+            assertEquals(listOf("[TEST] Savings"), server.names())
             // A downgraded server refuses names again; once it is updated, rows sent meanwhile get theirs.
             server.me = JSONObject()
             live.insert(); restarted.upload()
             assertEquals(listOf(null), server.names())
             server.me = JSONObject().put("syncAccountNames", true)
             restarted.upload()
-            assertEquals(List(2) { "[TEST] Wallet" }, server.names())
+            assertEquals(List(2) { "[TEST] Savings" }, server.names())
             assertTrue(live.transactionDao().pendingChanges().isEmpty())
         } finally { live.close() }
     }
@@ -325,6 +332,29 @@ class BackupRestoreSyncCredentialTest {
             restarted.upload()
             assertTrue(server.names().isEmpty())
         } finally { restored.close() }
+    }
+
+    @Test fun changeDroppedByTheFirstTwoWayComparisonStillSendsItsAccount(): Unit = runBlocking(Dispatchers.IO) {
+        pair()
+        val server = NameServer(JSONObject().put("syncAccountNames", true))
+        val live = EncryptedDatabase.open(context)
+        val dao = live.transactionDao()
+        try {
+            live.ledgerDao().saveAccount(Account(1, "[TEST] Wallet", AccountType.WALLET))
+            live.ledgerDao().saveAccount(Account(2, "[TEST] Bank", AccountType.BANK))
+            val id = live.insert()
+            val sync = AndroidServerSync(context, live, server.http)
+            sync.upload()
+            assertEquals(listOf("[TEST] Wallet"), server.names())
+            dao.saveLocally(requireNotNull(dao.byId(id)).copy(accountId = 2))
+            server.me.put("syncMode", "TWO_WAY")
+            server.rows.put(JSONObject().put("syncId", "00000000-0000-4000-8000-000000000001").put("revision", 1).put("deleted", false)
+                .put("ownTransactionId", id).put("transaction", JSONObject().put("title", "[TEST] Restore").put("amountMinor", 1234)
+                    .put("currency", "PHP").put("type", "EXPENSE").put("category", "Other").put("occurredAtMillis", 1_790_000_000_000L).put("feeMinor", 0)))
+            sync.upload()
+            assertEquals(listOf("[TEST] Bank"), server.names())
+            assertTrue(dao.pendingChanges().isEmpty())
+        } finally { live.close() }
     }
 
     private class FakeHttps(url: URL, val respond: (JSONObject) -> Pair<Int, JSONObject>) : HttpsURLConnection(url) {

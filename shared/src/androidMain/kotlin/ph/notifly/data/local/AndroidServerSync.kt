@@ -248,12 +248,22 @@ class AndroidServerSync internal constructor(
         return retry
     }
 
-    /** Rows uploaded before the server accepted account names need one more upload to get theirs. */
+    /** Queues the rows of every account whose name the server has not been sent yet: all of them at first, later the renamed. */
     private suspend fun queueAccountNames(accepted: Boolean) {
+        if (!accepted) return forgetAccountNames()
+        val ledger = database.ledgerDao()
+        val sent = requireNotNull(credential).optJSONObject(ACCOUNT_NAMES)
+        val names = ledger.accounts()
+        val changed = names.filter { sent?.opt(it.id.toString()) != it.name }
+        if (changed.isEmpty()) return
+        changed.forEach { ledger.enqueueAccountName(it.id) }
+        saveCredential(JSONObject(requireNotNull(credential).toString())
+            .put(ACCOUNT_NAMES, JSONObject().also { json -> names.forEach { json.put(it.id.toString(), it.name) } }))
+    }
+
+    private fun forgetAccountNames() {
         val saved = requireNotNull(credential)
-        if (saved.optBoolean(ACCOUNT_NAMES) == accepted) return
-        if (accepted) database.ledgerDao().enqueueAccountNames(null)
-        saveCredential(JSONObject(saved.toString()).put(ACCOUNT_NAMES, accepted))
+        if (saved.has(ACCOUNT_NAMES)) saveCredential(JSONObject(saved.toString()).apply { remove(ACCOUNT_NAMES) })
     }
 
     /** Receives first, so an upload is always based on what the server holds now. */
@@ -264,6 +274,8 @@ class AndroidServerSync internal constructor(
         val token = saved.getString("token")
         val pin = saved.getString("pin")
         ledger.connected(saved.getString("serverId"))
+        // Comparing drops queued rows the server already has, so every name is sent again once it is over.
+        if (ledger.awaitsApproval()) forgetAccountNames()
         do {
             currentCoroutineContext().ensureActive()
             val after = ledger.cursor()
@@ -272,7 +284,6 @@ class AndroidServerSync internal constructor(
                 "The server sent changes this app cannot read. Nothing was changed." }
             ledger.receive(after, page.rows, page.headRevision, last = page.nextAfter == null)
         } while (page.nextAfter != null)
-        // Comparing drops queued rows the server already has, so names wait until it is over.
         if (!ledger.awaitsApproval()) queueAccountNames(accountNames)
         var delivered = 0
         val skipped = mutableSetOf<Long>()
@@ -321,9 +332,8 @@ class AndroidServerSync internal constructor(
         }
         if (!replaced && pause) saveCredential(requireNotNull(saved))
         // The new database is already safe. If saving fails, the pairing stays paused.
-        // The backup may hold older account names than the server, so they are sent again.
-        if (replaced && resume && saved != null) {
-            runCatching { saveCredential(JSONObject(saved.toString()).put("restorePaused", false).put(ACCOUNT_NAMES, false)) }
+        if (replaced && resume && saved != null && saved.optBoolean("restorePaused")) {
+            runCatching { saveCredential(JSONObject(saved.toString()).put("restorePaused", false)) }
         }
         replaced
     }
@@ -414,6 +424,7 @@ class AndroidServerSync internal constructor(
 
     companion object {
         private const val TWO_WAY = "twoWay"
+        /** The names last queued for this server, by account id. */
         private const val ACCOUNT_NAMES = "accountNames"
         private const val CREDENTIAL_FILE = "server-connection.v2"
         private const val LEGACY_CREDENTIAL_FILE = "server-connection.v1"

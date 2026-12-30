@@ -101,7 +101,7 @@ class SyncLedger(private val database: AppDatabase, private val transactions: Tr
         if (row.revision == record.remoteRevision) return
         if (row.revision == record.baseRevision) {
             // A restore queues rows again; one the server already has needs no upload. Outside a comparison the queued
-            // change is newer than this revision, and may be an account move or rename that the content does not show.
+            // change is newer than this revision, and may be an account move that the content does not show.
             if (comparing && record.state == SyncRecordEntity.SETTLED && row.problem == null) settle(record.waiting(row.revision, row.content))
             return
         }
@@ -118,7 +118,7 @@ class SyncLedger(private val database: AppDatabase, private val transactions: Tr
         if (row.problem != null) return sync.update(record.settled(record.baseRevision, SyncRecordEntity.INVALID)
             .copy(remoteRevision = row.revision, reason = row.problem))
         val waiting = record.waiting(row.revision, row.content)
-        if (agrees(waiting, mine)) settle(waiting)
+        if (agrees(waiting, mine)) settle(waiting, keepQueued = !comparing)
         else sync.update(if (pending == null && record.transactionId?.let { dao.byId(it) } == null) waiting.copy(transactionId = null) else waiting)
     }
 
@@ -127,21 +127,24 @@ class SyncLedger(private val database: AppDatabase, private val transactions: Tr
     private fun agrees(record: SyncRecordEntity, mine: SyncContent?): Boolean =
         if (record.remoteDeleted) mine == null else mine != null && record.content()?.sameAs(mine) == true
 
-    /** Accepts the waiting revision as the new base, and drops the queued upload if it would only echo it. */
-    private suspend fun settle(record: SyncRecordEntity) {
+    /**
+     * Accepts the waiting revision as the new base, and drops the queued upload if it would only echo it. [keepQueued] sends a
+     * queued row anyway, because it may carry an account move that the compared content does not show.
+     */
+    private suspend fun settle(record: SyncRecordEntity, keepQueued: Boolean = false) {
         val revision = requireNotNull(record.remoteRevision)
-        if (agrees(record, mine(record))) record.transactionId?.let { sync.pendingFor(it) }?.let { dao.acknowledge(it.id) }
+        if (agrees(record, mine(record)) && (record.remoteDeleted || !keepQueued)) record.transactionId?.let { sync.pendingFor(it) }?.let { dao.acknowledge(it.id) }
         sync.update(record.settled(revision))
     }
 
     /** Clears versions that local changes have since caught up with. */
-    private suspend fun settleAgreed() = sync.waiting().filter { it.state == SyncRecordEntity.WAITING && it.transactionId != null }
-        .forEach { if (agrees(it, mine(it))) settle(it) }
+    private suspend fun settleAgreed(keepQueued: Boolean = false) = sync.waiting().filter { it.state == SyncRecordEntity.WAITING && it.transactionId != null }
+        .forEach { if (agrees(it, mine(it))) settle(it, keepQueued) }
 
     /** The next changes to upload; empty while a merge awaits approval. Rows with an undecided server version wait. */
     suspend fun outgoing(limit: Int, accountNames: Boolean = false, skip: (PendingChangeEntity, TransactionEntity?) -> Boolean): List<OutgoingChange> = atomically {
         if (sync.state().comparing) return@atomically emptyList()
-        settleAgreed()
+        settleAgreed(keepQueued = true)
         val result = mutableListOf<OutgoingChange>()
         for (change in dao.pendingChanges()) {
             if (result.size == limit) break

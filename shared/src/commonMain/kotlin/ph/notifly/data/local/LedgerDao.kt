@@ -248,13 +248,13 @@ interface LedgerDao : TransactionDao {
     @Query("INSERT OR REPLACE INTO pending_changes(transactionId, operation) SELECT id, 'UPSERT' FROM transactions WHERE categoryId = :id AND status = 'CONFIRMED' AND currency = 'PHP'")
     suspend fun enqueueCategoryRename(id: Long)
     /**
-     * Queues confirmed peso rows of one account, or of all when null, so the server gets current account names. Rows with an
-     * undecided server version are left alone: queuing one would show it as also changed on this phone.
+     * Queues the confirmed peso rows of one account so the server gets its current name. Call after a download: queuing a row
+     * the server has a newer version of would show it as also changed on this phone, so undecided rows are left alone too.
      */
     @Query("""INSERT OR REPLACE INTO pending_changes(transactionId, operation) SELECT id, 'UPSERT' FROM transactions
-        WHERE status = 'CONFIRMED' AND currency = 'PHP' AND (:accountId IS NULL OR accountId = :accountId OR toAccountId = :accountId)
+        WHERE status = 'CONFIRMED' AND currency = 'PHP' AND (accountId = :accountId OR toAccountId = :accountId)
         AND id NOT IN (SELECT transactionId FROM sync_records WHERE transactionId IS NOT NULL AND state IN ('WAITING', 'INVALID'))""")
-    suspend fun enqueueAccountNames(accountId: Long?)
+    suspend fun enqueueAccountName(accountId: Long)
 
     /**
      * Saves account details and replaces app links in one transaction, returning the account ID.
@@ -291,7 +291,6 @@ interface LedgerDao : TransactionDao {
         clearLinks(id)
         insertLinks(account.linkedApps.map { AccountAppEntity(id, it, it in account.primaryApps) })
         account.primaryApps.forEach { clearPrimary(it, id) }
-        if (previous != null && previous.name != account.name.trim()) enqueueAccountNames(id)
         return id
     }
 
