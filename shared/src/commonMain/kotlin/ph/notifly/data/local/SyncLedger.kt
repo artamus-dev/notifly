@@ -129,22 +129,25 @@ class SyncLedger(private val database: AppDatabase, private val transactions: Tr
 
     /**
      * Accepts the waiting revision as the new base, and drops the queued upload if it would only echo it. [keepQueued] sends a
-     * queued row anyway, because it may carry an account move that the compared content does not show.
+     * queued row anyway, because it may carry an account move that the compared content does not show. It gets a new change ID,
+     * because the server answers one it already applied with the revision from back then.
      */
     private suspend fun settle(record: SyncRecordEntity, keepQueued: Boolean = false) {
         val revision = requireNotNull(record.remoteRevision)
-        if (agrees(record, mine(record)) && (record.remoteDeleted || !keepQueued)) record.transactionId?.let { sync.pendingFor(it) }?.let { dao.acknowledge(it.id) }
+        if (agrees(record, mine(record))) record.transactionId?.let { sync.pendingFor(it) }?.let {
+            if (keepQueued && !record.remoteDeleted) dao.enqueue(it.copy(id = 0)) else dao.acknowledge(it.id)
+        }
         sync.update(record.settled(revision))
     }
 
     /** Clears versions that local changes have since caught up with. */
-    private suspend fun settleAgreed(keepQueued: Boolean = false) = sync.waiting().filter { it.state == SyncRecordEntity.WAITING && it.transactionId != null }
-        .forEach { if (agrees(it, mine(it))) settle(it, keepQueued) }
+    private suspend fun settleAgreed(keepQueued: (transactionId: Long) -> Boolean = { false }) = sync.waiting().filter { it.state == SyncRecordEntity.WAITING && it.transactionId != null }
+        .forEach { if (agrees(it, mine(it))) settle(it, keepQueued(it.transactionId!!)) }
 
     /** The next changes to upload; empty while a merge awaits approval. Rows with an undecided server version wait. */
     suspend fun outgoing(limit: Int, accountNames: Boolean = false, skip: (PendingChangeEntity, TransactionEntity?) -> Boolean): List<OutgoingChange> = atomically {
         if (sync.state().comparing) return@atomically emptyList()
-        settleAgreed(keepQueued = true)
+        settleAgreed { true }
         val result = mutableListOf<OutgoingChange>()
         for (change in dao.pendingChanges()) {
             if (result.size == limit) break
@@ -315,12 +318,14 @@ class SyncLedger(private val database: AppDatabase, private val transactions: Tr
                         "This is one line of a split purchase, and the other lines did not get the same title and date. Make the change on this phone, or keep this phone's version."
                     }
                 }
+                // Saving queues every line it rewrites; only what was queued before may carry an account move.
+                val queued = dao.pendingChanges().map { it.transactionId }.toSet()
                 dao.saveLocally(row.copy(title = theirs.title, amountMinor = theirs.amountMinor, type = theirs.type.name,
                     category = theirs.category, occurredAtMillis = theirs.occurredAtMillis, feeMinor = theirs.feeMinor,
                     categoryId = row.categoryId.takeIf { row.type == theirs.type.name && row.category.trim() == theirs.category.trim() },
                     toAccountId = if (transfer) row.toAccountId ?: toAccountId else null), importing = true)
-                settle(record, keepQueued = item.kind == SyncReviewKind.BOTH_CHANGED)
-                settleAgreed()
+                settle(record, keepQueued = row.id in queued)
+                settleAgreed(queued::contains)
             }
             SyncReviewKind.DELETED, SyncReviewKind.CHANGED_HERE_DELETED_THERE -> {
                 val id = requireNotNull(item.mine).id

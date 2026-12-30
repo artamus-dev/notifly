@@ -314,6 +314,15 @@ class SyncLedgerTest {
         assertNull(server.rows.values.single().content)
     }
 
+    @Test fun lostReplyThenTheSameEditElsewhereDoesNotStopSync() = phones { a, b, server ->
+        val (mine, theirs) = shared(a, b)
+        a.edit(mine, 2_000); a.download(); a.upload(loseReply = true)
+        b.edit(theirs, 2_000); b.sync()
+        a.sync(); b.sync(); a.sync()
+        assertTrue(listOf(a, b).all { it.items().isEmpty() && it.dao.pendingChanges().isEmpty() })
+        assertEquals(2_000, server.rows.values.single().content!!.amountMinor)
+    }
+
     @Test fun unconfirmingWithdrawsAndAnUnsentDeletionIsDropped() = phones { a, _, server ->
         val id = a.add(); a.sync()
         a.dao.saveLocally(a.dao.byId(id)!!.copy(status = "NEEDS_REVIEW")); a.sync()
@@ -488,6 +497,22 @@ class SyncLedgerTest {
         a.add(); a.sync(); b.sync(); b.ledger.discard(b.items())
         b.ledger.endPairing(); b.pair(); b.sync()
         assertTrue(b.items().isEmpty())
+    }
+
+    @Test fun takingARenamedSplitKeepsTheAccountMoveOfEveryLine() = phones { a, b, _ ->
+        shared(a, b)
+        val id = b.dao.all().single().id
+        b.repository.allocate(listOf(b.repository.byId(id)!!), listOf(SplitLine(600, "Other", null, "", id), SplitLine(400, "Food", null, "")))
+        b.sync(); a.sync()
+        a.ledger.accept(a.items().filter { it.kind == SyncReviewKind.NEW }, 1)
+        a.ledger.useTheirs(a.items().single())
+        a.sync(); b.sync()
+        b.dao.saveLocally(b.dao.byId(id)!!.copy(accountId = 3))
+        a.dao.all().forEach { a.dao.saveLocally(a.dao.byId(it.id)!!.copy(title = "[TEST] Renamed")) }; a.sync(); b.download()
+        b.ledger.useTheirs(b.items().first())
+        assertEquals(listOf("GCash", "GCash"), b.ledger.outgoing(100, accountNames = true) { _, _ -> false }.map { it.accounts?.account })
+        b.sync(); a.sync()
+        assertTrue(listOf(a, b).all { it.items().isEmpty() && it.dao.pendingChanges().isEmpty() })
     }
 
     @Test fun oneSplitLineCannotRenameTheRest() = phones { a, b, _ ->
