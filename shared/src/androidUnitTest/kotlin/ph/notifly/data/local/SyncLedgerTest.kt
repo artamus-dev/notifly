@@ -225,16 +225,19 @@ class SyncLedgerTest {
 
     @Test fun editsOnBothPhonesConflictAndNeitherIsLost() = phones { a, b, server ->
         val (mine, theirs) = shared(a, b)
-        a.edit(mine, 2_000); b.edit(theirs, 5_000)
+        a.edit(mine, 2_000); b.dao.saveLocally(b.dao.byId(theirs)!!.copy(amountMinor = 5_000, accountId = 3))
         a.sync(); b.sync(); b.sync()
         val item = b.items().single()
         assertEquals(SyncReviewKind.BOTH_CHANGED, item.kind)
         assertEquals(2_000 to 5_000L, item.theirs!!.amountMinor.toInt() to item.mine!!.amountMinor)
         assertEquals(2_000, server.rows.values.single().content!!.amountMinor)
         assertEquals(-5_000, b.net())
-        b.ledger.useTheirs(item); b.sync()
+        b.ledger.useTheirs(item)
+        assertEquals("GCash", b.ledger.outgoing(100, accountNames = true) { _, _ -> false }.single().accounts?.account)
+        b.sync(); a.sync()
         assertEquals(2_000, b.dao.byId(theirs)!!.amountMinor)
-        assertEquals(2, server.head)
+        assertEquals(3, server.head)
+        assertTrue(listOf(a, b).all { it.items().isEmpty() && it.dao.pendingChanges().isEmpty() })
     }
 
     @Test fun uploadThatLosesTheRaceBecomesAConflict() = phones { a, b, server ->

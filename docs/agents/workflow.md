@@ -263,6 +263,7 @@ commit as any Open or Accepted entry.
 | 048 | Open | A deleted shared receipt stays blocked if its log entry is gone, it was merged into a transfer, or it was deleted before database version 52. |
 | 045 | Open | Most screens stay English in Filipino; widgets and most notifications are translated. |
 | 041 | Open | Only PHP transactions sync to the self-hosted server. |
+| 049 | Accepted | Entries accepted from the server stay "Unknown account" there until saved again; sending names can ask another phone to choose a version. |
 | 030 | Accepted | An allowed SMS or chat app lets anyone add a fake review item; capture trusts the sending package. |
 | 029 | Accepted | A multi-account app's alert naming no account still gets a guess (merchant history, else primary); only the capture reason says so. |
 | 018 | Accepted | Year review compares recorded history against today's budget limit. |

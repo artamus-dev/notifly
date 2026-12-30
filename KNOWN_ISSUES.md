@@ -736,6 +736,21 @@ the dialog and name the failing row and reason.
 
 ## Accepted
 
+### KI-049: Account names on the self-hosted server can be missing, and sending them can ask for a choice
+
+- **Status:** Accepted
+- **Severity:** Low
+- **Area:** sync
+- **Affects:** Self-hosted server sync (unreleased) with a server that accepts account names; the second symptom needs two or more phones
+- **Found:** 2026-12-30
+- **Tracking:** #313
+
+**Symptoms:** An entry made on the server dashboard or by a webhook stays "Unknown account" there after a phone accepts it. So does a transaction that was waiting under Synced changes during the first sync that sends names. On another phone, a transaction edited or deleted before that phone synced can ask which version to keep, although only an account name was sent. The same can happen after an interrupted sync of names.
+
+**Cause:** Accepting uploads nothing, and an undecided row is not queued for its names (`LedgerDao.enqueueAccountName`). Every upload gives a row a new revision, and the app keeps no copy of the last agreed content to tell that only a name changed (`SyncLedger.store`). See [ADR 0017](docs/adr/0017-bidirectional-self-hosted-sync-contract.md).
+
+**Workaround:** Save the transaction again on the phone to send its account names. Sync every phone before updating one of them. When asked to choose, compare the two versions; neither is lost before the choice.
+
 ### KI-030: An allowed SMS or chat app lets other people add fake review items
 
 - **Status:** Accepted

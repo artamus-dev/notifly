@@ -319,7 +319,7 @@ class SyncLedger(private val database: AppDatabase, private val transactions: Tr
                     category = theirs.category, occurredAtMillis = theirs.occurredAtMillis, feeMinor = theirs.feeMinor,
                     categoryId = row.categoryId.takeIf { row.type == theirs.type.name && row.category.trim() == theirs.category.trim() },
                     toAccountId = if (transfer) row.toAccountId ?: toAccountId else null), importing = true)
-                settle(record)
+                settle(record, keepQueued = item.kind == SyncReviewKind.BOTH_CHANGED)
                 settleAgreed()
             }
             SyncReviewKind.DELETED, SyncReviewKind.CHANGED_HERE_DELETED_THERE -> {
