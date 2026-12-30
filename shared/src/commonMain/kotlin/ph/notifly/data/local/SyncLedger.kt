@@ -141,7 +141,7 @@ class SyncLedger(private val database: AppDatabase, private val transactions: Tr
     }
 
     /** Clears versions that local changes have since caught up with. */
-    private suspend fun settleAgreed(keepQueued: (transactionId: Long) -> Boolean = { false }) = sync.waiting().filter { it.state == SyncRecordEntity.WAITING && it.transactionId != null }
+    private suspend fun settleAgreed(keepQueued: (transactionId: Long) -> Boolean) = sync.waiting().filter { it.state == SyncRecordEntity.WAITING && it.transactionId != null }
         .forEach { if (agrees(it, mine(it))) settle(it, keepQueued(it.transactionId!!)) }
 
     /** The next changes to upload; empty while a merge awaits approval. Rows with an undecided server version wait. */
@@ -334,7 +334,7 @@ class SyncLedger(private val database: AppDatabase, private val transactions: Tr
                     "This is one line of a split purchase, and the other device kept the rest. Change it with Edit split, or keep this phone's version."
                 }
                 transactions.delete(id)
-                settleAgreed()
+                settleAgreed { true }
             }
             SyncReviewKind.DELETED_HERE_CHANGED_THERE -> {
                 requireNoCopy(record, item.theirs?.title.orEmpty())

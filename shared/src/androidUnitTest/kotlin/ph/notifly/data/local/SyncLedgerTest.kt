@@ -515,6 +515,18 @@ class SyncLedgerTest {
         assertTrue(listOf(a, b).all { it.items().isEmpty() && it.dao.pendingChanges().isEmpty() })
     }
 
+    @Test fun acceptingADeletionKeepsTheAccountMoveOfAnotherRow() = phones { a, b, _ ->
+        val (kept, copy) = shared(a, b)
+        val gone = a.add(500, "[TEST] Snack"); a.sync(); b.sync()
+        b.ledger.accept(b.items(), 1); b.sync()
+        a.edit(kept, 700); a.repository.delete(gone); a.sync(); b.sync()
+        b.dao.saveLocally(b.dao.byId(copy)!!.copy(amountMinor = 700, accountId = 3))
+        b.ledger.useTheirs(b.items().single { it.kind == SyncReviewKind.DELETED })
+        assertEquals(listOf("GCash"), b.ledger.outgoing(100, accountNames = true) { _, _ -> false }.map { it.accounts?.account })
+        b.sync(); a.sync()
+        assertTrue(listOf(a, b).all { it.items().isEmpty() && it.dao.pendingChanges().isEmpty() })
+    }
+
     @Test fun oneSplitLineCannotRenameTheRest() = phones { a, b, _ ->
         shared(a, b)
         val id = b.dao.all().single().id
