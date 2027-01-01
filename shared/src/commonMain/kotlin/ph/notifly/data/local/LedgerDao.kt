@@ -247,6 +247,14 @@ interface LedgerDao : TransactionDao {
     suspend fun renameTransactions(id: Long, name: String)
     @Query("INSERT OR REPLACE INTO pending_changes(transactionId, operation) SELECT id, 'UPSERT' FROM transactions WHERE categoryId = :id AND status = 'CONFIRMED' AND currency = 'PHP'")
     suspend fun enqueueCategoryRename(id: Long)
+    /**
+     * Queues the confirmed peso rows of one account so the server gets its current name. Call after a download: queuing a row
+     * the server has a newer version of would show it as also changed on this phone, so undecided rows are left alone too.
+     */
+    @Query("""INSERT OR REPLACE INTO pending_changes(transactionId, operation) SELECT id, 'UPSERT' FROM transactions
+        WHERE status = 'CONFIRMED' AND currency = 'PHP' AND (accountId = :accountId OR toAccountId = :accountId)
+        AND id NOT IN (SELECT transactionId FROM sync_records WHERE transactionId IS NOT NULL AND state IN ('WAITING', 'INVALID'))""")
+    suspend fun enqueueAccountName(accountId: Long)
 
     /**
      * Saves account details and replaces app links in one transaction, returning the account ID.

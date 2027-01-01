@@ -2,7 +2,7 @@
 
 **Effective date:** [DATE OF PUBLICATION]
 
-**Last updated:** 23 December 2026
+**Last updated:** 30 December 2026
 
 **Personal information controller:** [DEVELOPER'S LEGAL NAME], an independent app
 developer in the Philippines
@@ -67,11 +67,13 @@ accounts are an exception.
 The app may keep a local queue of confirmed transaction changes, including
 deletion records. Only if you pair with a self-hosted server (Settings >
 Self-hosted server), Notifly sends confirmed peso (PHP) transaction titles, amounts,
-currency, type, category, date and transfer fee to the server you enter. That
-server is your own: its owner receives the data, not the app developer. Account
-ids, notes, tags, merchant rules, notification templates, notification text,
-capture ids, images, drafts, unconfirmed transactions and transactions in other
-currencies are not sent. When you first pair, all your confirmed peso
+currency, type, category, date and transfer fee to the server you enter. If the
+server accepts them, it also sends the names you gave the accounts each transaction
+uses, including for transactions you synced earlier and after you rename an account.
+That server is your own: its owner receives the data, not the app developer. Account
+ids, last four digits, account balances, notes, tags, merchant rules, notification
+templates, notification text, capture ids, images, drafts, unconfirmed transactions
+and transactions in other currencies are not sent. When you first pair, all your confirmed peso
 transactions are queued for upload.
 
 If the server supports two-way sync and its owner approves this device, Notifly

@@ -11,13 +11,21 @@ Notifly will make the self-hosted server two-way for confirmed transactions on t
 - **Self-hosted track (this ADR).** A server run by its owner. It stores allow-listed confirmed transaction fields in a form the server owner can read; TLS pinning protects transit only. Notifly must never describe it as end-to-end encrypted, and the server owner can see, edit and delete every stored row.
 - **Hosted track (ADRs 0001-0005).** End-to-end encrypted, operator-blind, unbuilt, with no cryptography chosen. This server is not that service and does not satisfy those ADRs. Later work on one must not weaken the claims of the other.
 
-The server owner sees: the allow-listed fields of every synced transaction (title, amount, currency, type, category, date, fee), device names, network addresses, request times and sizes. Notes, raw notification text, OCR images, capture ids and account ids never leave the phone. The server encrypts stored rows at rest, but its owner holds the key.
+The server owner sees: the allow-listed fields of every synced transaction (title, amount, currency, type, category, date, fee), the names of its accounts, device names, network addresses, request times and sizes. Notes, raw notification text, OCR images, capture ids, account ids, last four digits and account balances never leave the phone. The server encrypts stored rows at rest, but its owner holds the key.
 
 The server owner is trusted for availability and for the data they store, not for the person's judgment. Device approval is the server owner's act in the server dashboard. It is not the QR/recovery-code flow of ADR 0002, which belongs to the hosted track. Everything the server returns is untrusted input.
 
 ## Scope of the first two-way version
 
 Confirmed transactions only, the same fields as `SyncTransaction`. Accounts, categories as records, budgets, notes, bills, debts, goals, tags and account-to-app links (ADR 0004's wider scope) stay local until a later ADR. Consequence: a downloaded transaction carries no financial account, and the receiving device cannot place it on its own.
+
+Account names are the one addition to those fields, so the server can show which accounts money moved between. They are labels for the server owner, not synced content:
+
+- They are sent only to a server that reports `syncAccountNames`; an older one refuses the whole batch.
+- The first sync with such a server sends every confirmed transaction once more, after any merge preview is approved. Renaming an account sends its transactions again at the next sync, and a restored backup sends all of them. Both are queued after the download, so another phone's edit is not mistaken for a conflict.
+- Sending a name gives the row a new revision. Another phone that edited or deleted the same row and has not synced yet is asked to choose a version, as after any other upload.
+- This app does not read them back and does not compare them, so a different name is never a conflict and never picks an account here. With several phones, the server shows the names from the phone that uploaded the row last.
+- A row with an undecided server version is not sent again for its names. Accepting an incoming transaction still uploads nothing, so the server learns its account only when the row is next sent.
 
 ## Downloaded rows are incoming transactions
 

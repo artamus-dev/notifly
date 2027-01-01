@@ -13,6 +13,7 @@ import java.security.cert.Certificate
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLHandshakeException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -21,7 +22,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.json.JSONArray
 import org.json.JSONObject
+import ph.notifly.data.repository.TransactionRepositoryImpl
 import ph.notifly.domain.model.Account
 import ph.notifly.domain.model.AccountType
 import ph.notifly.domain.model.LedgerSummary
@@ -242,6 +245,116 @@ class BackupRestoreSyncCredentialTest {
             assertEquals(url, restarted.state.value.serverUrl)
             assertEquals(1, database.transactionDao().pendingChanges().size)
         } finally { database.close() }
+    }
+
+    /** Accepts every change and records what was sent. */
+    private class NameServer(var me: JSONObject) {
+        val sent = mutableListOf<JSONObject>()
+        /** Served to a device that has read nothing yet. */
+        val rows = JSONArray()
+        private var revision = 0L
+        val http = ServerHttp { url, _ ->
+            FakeHttps(url) { json ->
+                200 to when {
+                    url.path == "/api/v1/devices/me" -> me
+                    json.length() == 0 -> JSONObject()
+                        .put("rows", if (url.query.startsWith("after=0&")) rows else JSONArray()).put("headRevision", revision).put("nextAfter", JSONObject.NULL)
+                    else -> JSONObject().put("results", JSONArray().also { results ->
+                        val changes = json.getJSONArray("changes")
+                        for (index in 0 until changes.length()) changes.getJSONObject(index).let { change ->
+                            change.optJSONObject("transaction")?.let(sent::add)
+                            results.put(JSONObject(change.toString()).put("outcome", "APPLIED").put("revision", ++revision))
+                        }
+                    })
+                }
+            }
+        }
+        fun names() = sent.map { it.opt("accountName") }.also { sent.clear() }
+    }
+
+    @Test fun accountNamesGoOnlyToAServerThatAcceptsThemAndOlderRowsAreSentOnce(): Unit = runBlocking(Dispatchers.IO) {
+        pair()
+        val server = NameServer(JSONObject())
+        val live = EncryptedDatabase.open(context)
+        try {
+            live.ledgerDao().saveAccount(Account(1, "[TEST] Wallet", AccountType.WALLET))
+            live.insert()
+            AndroidServerSync(context, live, server.http).upload()
+            assertEquals(listOf(null), server.names())
+            server.me = JSONObject().put("syncAccountNames", true)
+            AndroidServerSync(context, live, server.http).upload()
+            assertEquals(listOf("[TEST] Wallet"), server.names())
+            val restarted = AndroidServerSync(context, live, server.http)
+            restarted.upload()
+            assertTrue(server.names().isEmpty())
+            live.ledgerDao().saveAccount(Account(1, "[TEST] Savings", AccountType.WALLET))
+            assertTrue(live.transactionDao().pendingChanges().isEmpty())
+            restarted.upload()
+            assertEquals(listOf("[TEST] Savings"), server.names())
+            // A downgraded server refuses names again; once it is updated, rows sent meanwhile get theirs.
+            server.me = JSONObject()
+            live.insert(); restarted.upload()
+            assertEquals(listOf(null), server.names())
+            server.me = JSONObject().put("syncAccountNames", true)
+            restarted.upload()
+            assertEquals(List(2) { "[TEST] Savings" }, server.names())
+            assertTrue(live.transactionDao().pendingChanges().isEmpty())
+        } finally { live.close() }
+    }
+
+    @Test fun twoWaySyncSendsAccountNamesAfterTheMergeIsApprovedAndAgainAfterARestore(): Unit = runBlocking(Dispatchers.IO) {
+        pair()
+        val server = NameServer(JSONObject().put("syncMode", "TWO_WAY"))
+        val live = EncryptedDatabase.open(context)
+        val dao = live.transactionDao()
+        live.ledgerDao().saveAccount(Account(1, "[TEST] Wallet", AccountType.WALLET))
+        live.insert()
+        val sync = AndroidServerSync(context, live, server.http)
+        suspend fun approve(database: AppDatabase) = SyncLedger(database, TransactionRepositoryImpl(database.transactionDao(),
+            bills = database.billDao(), database = database)).let { it.approveMerge(requireNotNull(it.observeMerge().first()), true) }
+        sync.upload()
+        assertTrue(server.names().isEmpty())
+        approve(live); sync.upload()
+        assertEquals(listOf(null), server.names())
+        server.me.put("syncAccountNames", true)
+        sync.upload()
+        assertEquals(listOf("[TEST] Wallet"), server.names())
+        AndroidServerSync(context, live, server.http).upload()
+        assertTrue(server.names().isEmpty() && dao.pendingChanges().isEmpty())
+
+        assertTrue(sync.restore(stage(backup())))
+        val restored = EncryptedDatabase.open(context)
+        try {
+            val restarted = AndroidServerSync(context, restored, server.http)
+            restarted.upload()
+            assertEquals(listOf("[TEST] Wallet"), server.names())
+            assertEquals(ph.notifly.domain.repository.SyncMode.TWO_WAY, restarted.state.value.mode)
+            restarted.upload()
+            assertTrue(server.names().isEmpty())
+        } finally { restored.close() }
+    }
+
+    @Test fun changeDroppedByTheFirstTwoWayComparisonStillSendsItsAccount(): Unit = runBlocking(Dispatchers.IO) {
+        pair()
+        val server = NameServer(JSONObject().put("syncAccountNames", true))
+        val live = EncryptedDatabase.open(context)
+        val dao = live.transactionDao()
+        try {
+            live.ledgerDao().saveAccount(Account(1, "[TEST] Wallet", AccountType.WALLET))
+            live.ledgerDao().saveAccount(Account(2, "[TEST] Bank", AccountType.BANK))
+            val id = live.insert()
+            val sync = AndroidServerSync(context, live, server.http)
+            sync.upload()
+            assertEquals(listOf("[TEST] Wallet"), server.names())
+            dao.saveLocally(requireNotNull(dao.byId(id)).copy(accountId = 2))
+            server.me.put("syncMode", "TWO_WAY")
+            server.rows.put(JSONObject().put("syncId", "00000000-0000-4000-8000-000000000001").put("revision", 1).put("deleted", false)
+                .put("ownTransactionId", id).put("transaction", JSONObject().put("title", "[TEST] Restore").put("amountMinor", 1234)
+                    .put("currency", "PHP").put("type", "EXPENSE").put("category", "Other").put("occurredAtMillis", 1_790_000_000_000L).put("feeMinor", 0)))
+            sync.upload()
+            assertEquals(listOf("[TEST] Bank"), server.names())
+            assertTrue(dao.pendingChanges().isEmpty())
+        } finally { live.close() }
     }
 
     private class FakeHttps(url: URL, val respond: (JSONObject) -> Pair<Int, JSONObject>) : HttpsURLConnection(url) {

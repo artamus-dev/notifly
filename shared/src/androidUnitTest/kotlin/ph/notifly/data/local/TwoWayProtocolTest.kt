@@ -4,8 +4,10 @@ import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import ph.notifly.domain.model.SyncAccountNames
 import ph.notifly.domain.model.SyncContent
 import ph.notifly.domain.model.TransactionType
+import ph.notifly.domain.model.syncAccountName
 import kotlin.test.*
 
 @RunWith(RobolectricTestRunner::class)
@@ -44,6 +46,24 @@ class TwoWayProtocolTest {
             json.getJSONObject(0).getJSONObject("transaction").keys().asSequence().toSet())
         assertEquals("DELETE", json.getJSONObject(1).getString("operation"))
         assertFalse(json.getJSONObject(1).has("transaction"))
+    }
+
+    @Test fun accountNamesAreSentOnlyWhenKnown() {
+        fun sent(names: SyncAccountNames?) = TwoWayProtocol.request(listOf(OutgoingChange(3, id, 0, content, names)))
+            .getJSONArray("changes").getJSONObject(0).getJSONObject("transaction")
+        val transfer = sent(SyncAccountNames("[TEST] BPI", "[TEST] GCash"))
+        assertEquals("[TEST] BPI" to "[TEST] GCash", transfer.getString("accountName") to transfer.getString("toAccountName"))
+        val expense = sent(SyncAccountNames("[TEST] BPI"))
+        assertEquals("[TEST] BPI", expense.getString("accountName"))
+        assertFalse(expense.has("toAccountName"))
+    }
+
+    @Test fun accountNamesFitTheServersLimit() {
+        assertEquals("[TEST] BPI", syncAccountName(" [TEST] BPI\u00A0"))
+        assertNull(syncAccountName("\uFEFF "))
+        assertEquals("x".repeat(200), syncAccountName("x".repeat(201)))
+        assertEquals("x".repeat(199), syncAccountName("x".repeat(199) + "\uD83D\uDCB0"))
+        assertEquals("x".repeat(199), syncAccountName("x".repeat(199) + " y"))
     }
 
     @Test fun acknowledgementsMustMatchTheBatch() {

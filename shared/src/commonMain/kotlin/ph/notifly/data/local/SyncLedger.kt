@@ -30,8 +30,9 @@ data class RemoteRow(
     val ownTransactionId: Long? = null,
 )
 
-/** [content] is null for a deletion. */
-data class OutgoingChange(val changeId: Long, val syncId: String, val baseRevision: Long, val content: SyncContent?)
+/** [content] is null for a deletion. [accounts] is null when the server does not accept account names. */
+data class OutgoingChange(val changeId: Long, val syncId: String, val baseRevision: Long, val content: SyncContent?,
+                          val accounts: SyncAccountNames? = null)
 
 sealed interface OutgoingResult {
     data class Applied(val revision: Long) : OutgoingResult
@@ -83,7 +84,7 @@ class SyncLedger(private val database: AppDatabase, private val transactions: Tr
         rows.forEach { row ->
             require(row.revision in cursor + 1..headRevision) { "The server sent changes out of order. Nothing was changed." }
             cursor = row.revision
-            store(row, state.ownChangeFloor)
+            store(row, state.ownChangeFloor, state.comparing)
         }
         require(last || cursor > after) { "The server sent an empty page. Nothing was changed." }
         sync.saveState(state.copy(cursor = cursor, compared = state.compared || last))
@@ -93,14 +94,15 @@ class SyncLedger(private val database: AppDatabase, private val transactions: Tr
         }
     }
 
-    private suspend fun store(row: RemoteRow, floor: Long) {
+    private suspend fun store(row: RemoteRow, floor: Long, comparing: Boolean = false) {
         val record = sync.bySyncId(row.syncId) ?: SyncRecordEntity(syncId = row.syncId,
             transactionId = row.ownTransactionId?.takeIf { sync.byTransaction(it) == null }).let { it.copy(id = sync.insert(it)) }
         if (row.revision < maxOf(record.baseRevision, record.remoteRevision ?: 0)) throw ServerHistoryChanged()
         if (row.revision == record.remoteRevision) return
         if (row.revision == record.baseRevision) {
-            // A restore queues rows again; one the server already has needs no upload.
-            if (record.state == SyncRecordEntity.SETTLED && row.problem == null) settle(record.waiting(row.revision, row.content))
+            // A restore queues rows again; one the server already has needs no upload. Outside a comparison the queued
+            // change is newer than this revision, and may be an account move that the content does not show.
+            if (comparing && record.state == SyncRecordEntity.SETTLED && row.problem == null) settle(record.waiting(row.revision, row.content))
             return
         }
         if (record.state == SyncRecordEntity.DECLINED) return sync.update(record.settled(row.revision, SyncRecordEntity.DECLINED))
@@ -116,7 +118,7 @@ class SyncLedger(private val database: AppDatabase, private val transactions: Tr
         if (row.problem != null) return sync.update(record.settled(record.baseRevision, SyncRecordEntity.INVALID)
             .copy(remoteRevision = row.revision, reason = row.problem))
         val waiting = record.waiting(row.revision, row.content)
-        if (agrees(waiting, mine)) settle(waiting)
+        if (agrees(waiting, mine)) settle(waiting, keepQueued = !comparing)
         else sync.update(if (pending == null && record.transactionId?.let { dao.byId(it) } == null) waiting.copy(transactionId = null) else waiting)
     }
 
@@ -125,21 +127,27 @@ class SyncLedger(private val database: AppDatabase, private val transactions: Tr
     private fun agrees(record: SyncRecordEntity, mine: SyncContent?): Boolean =
         if (record.remoteDeleted) mine == null else mine != null && record.content()?.sameAs(mine) == true
 
-    /** Accepts the waiting revision as the new base, and drops the queued upload if it would only echo it. */
-    private suspend fun settle(record: SyncRecordEntity) {
+    /**
+     * Accepts the waiting revision as the new base, and drops the queued upload if it would only echo it. [keepQueued] sends a
+     * queued row anyway, because it may carry an account move that the compared content does not show. It gets a new change ID,
+     * because the server answers one it already applied with the revision from back then.
+     */
+    private suspend fun settle(record: SyncRecordEntity, keepQueued: Boolean = false) {
         val revision = requireNotNull(record.remoteRevision)
-        if (agrees(record, mine(record))) record.transactionId?.let { sync.pendingFor(it) }?.let { dao.acknowledge(it.id) }
+        if (agrees(record, mine(record))) record.transactionId?.let { sync.pendingFor(it) }?.let {
+            if (keepQueued && !record.remoteDeleted) dao.enqueue(it.copy(id = 0)) else dao.acknowledge(it.id)
+        }
         sync.update(record.settled(revision))
     }
 
     /** Clears versions that local changes have since caught up with. */
-    private suspend fun settleAgreed() = sync.waiting().filter { it.state == SyncRecordEntity.WAITING && it.transactionId != null }
-        .forEach { if (agrees(it, mine(it))) settle(it) }
+    private suspend fun settleAgreed(keepQueued: (transactionId: Long) -> Boolean) = sync.waiting().filter { it.state == SyncRecordEntity.WAITING && it.transactionId != null }
+        .forEach { if (agrees(it, mine(it))) settle(it, keepQueued(it.transactionId!!)) }
 
     /** The next changes to upload; empty while a merge awaits approval. Rows with an undecided server version wait. */
-    suspend fun outgoing(limit: Int, skip: (PendingChangeEntity, TransactionEntity?) -> Boolean): List<OutgoingChange> = atomically {
+    suspend fun outgoing(limit: Int, accountNames: Boolean = false, skip: (PendingChangeEntity, TransactionEntity?) -> Boolean): List<OutgoingChange> = atomically {
         if (sync.state().comparing) return@atomically emptyList()
-        settleAgreed()
+        settleAgreed { true }
         val result = mutableListOf<OutgoingChange>()
         for (change in dao.pendingChanges()) {
             if (result.size == limit) break
@@ -152,7 +160,8 @@ class SyncLedger(private val database: AppDatabase, private val transactions: Tr
             if (skip(change, row)) continue
             val known = record ?: SyncRecordEntity(syncId = Uuid.random().toString(), transactionId = change.transactionId)
                 .let { it.copy(id = sync.insert(it)) }
-            result += OutgoingChange(change.id, known.syncId, known.baseRevision, content)
+            result += OutgoingChange(change.id, known.syncId, known.baseRevision, content,
+                row?.takeIf { accountNames && content != null }?.let { dao.syncAccountNames(it) })
         }
         result
     }
@@ -309,12 +318,14 @@ class SyncLedger(private val database: AppDatabase, private val transactions: Tr
                         "This is one line of a split purchase, and the other lines did not get the same title and date. Make the change on this phone, or keep this phone's version."
                     }
                 }
+                // Saving queues every line it rewrites; only what was queued before may carry an account move.
+                val queued = dao.pendingChanges().map { it.transactionId }.toSet()
                 dao.saveLocally(row.copy(title = theirs.title, amountMinor = theirs.amountMinor, type = theirs.type.name,
                     category = theirs.category, occurredAtMillis = theirs.occurredAtMillis, feeMinor = theirs.feeMinor,
                     categoryId = row.categoryId.takeIf { row.type == theirs.type.name && row.category.trim() == theirs.category.trim() },
                     toAccountId = if (transfer) row.toAccountId ?: toAccountId else null), importing = true)
-                settle(record)
-                settleAgreed()
+                settle(record, keepQueued = row.id in queued)
+                settleAgreed(queued::contains)
             }
             SyncReviewKind.DELETED, SyncReviewKind.CHANGED_HERE_DELETED_THERE -> {
                 val id = requireNotNull(item.mine).id
@@ -323,7 +334,7 @@ class SyncLedger(private val database: AppDatabase, private val transactions: Tr
                     "This is one line of a split purchase, and the other device kept the rest. Change it with Edit split, or keep this phone's version."
                 }
                 transactions.delete(id)
-                settleAgreed()
+                settleAgreed { true }
             }
             SyncReviewKind.DELETED_HERE_CHANGED_THERE -> {
                 requireNoCopy(record, item.theirs?.title.orEmpty())
@@ -343,6 +354,11 @@ class SyncLedger(private val database: AppDatabase, private val transactions: Tr
         dao.enqueue(PendingChangeEntity(transactionId = id, operation = if (item.mine != null) "UPSERT" else "DELETE"))
     }
 }
+
+/** The names of this row's accounts, for a server that accepts them. */
+internal suspend fun TransactionDao.syncAccountNames(row: TransactionEntity) = SyncAccountNames(
+    accountById(row.accountId)?.let { syncAccountName(it.name) },
+    row.toAccountId?.takeIf { row.type == TransactionType.TRANSFER.name }?.let { accountById(it) }?.let { syncAccountName(it.name) })
 
 /** What may leave this device for this row; null unless it is a confirmed peso transaction. */
 internal fun TransactionEntity.syncContent(): SyncContent? = if (status != "CONFIRMED" || currency != "PHP") null

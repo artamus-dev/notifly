@@ -116,6 +116,62 @@ class SyncLedgerTest {
         assertEquals(1, b.dao.all().size)
     }
 
+    @Test fun accountNamesTravelWithoutRaisingAReview() = phones { a, b, server ->
+        val (mine, theirs) = shared(a, b)
+        a.add(700, "[TEST] Move", "TRANSFER", to = 2)
+        assertNull(a.ledger.outgoing(100) { _, _ -> false }.single().accounts)
+        assertEquals(SyncAccountNames("Maya", "MariBank"), a.ledger.outgoing(100, accountNames = true) { _, _ -> false }.single().accounts)
+        a.sync()
+        a.db.ledgerDao().enqueueAccountName(1)
+        assertEquals(2, a.dao.pendingChanges().size)
+        val before = server.head
+        a.sync(); b.sync()
+        assertEquals(before + 2, server.head)
+        assertEquals(listOf(SyncReviewKind.NEW), b.items().map { it.kind }) // Only the transfer, which is new there.
+        assertEquals(1_000 to 1_000L, a.dao.byId(mine)!!.amountMinor.toInt() to b.dao.byId(theirs)!!.amountMinor)
+        a.repository.delete(mine)
+        assertNull(a.ledger.outgoing(100, accountNames = true) { _, _ -> false }.single().accounts)
+    }
+
+    @Test fun accountMoveRightAfterAnUploadIsStillSent() = phones { a, _, server ->
+        val id = a.add(); a.sync()
+        a.dao.saveLocally(a.dao.byId(id)!!.copy(accountId = 2))
+        a.download()
+        assertEquals("MariBank", a.ledger.outgoing(100, accountNames = true) { _, _ -> false }.single().accounts?.account)
+        a.upload()
+        assertEquals(2, server.head)
+        assertTrue(a.items().isEmpty() && a.dao.pendingChanges().isEmpty())
+    }
+
+    @Test fun accountMoveSurvivesAnotherPhoneSendingTheSameRow() = phones { a, b, server ->
+        val (mine, theirs) = shared(a, b)
+        a.dao.saveLocally(a.dao.byId(mine)!!.copy(accountId = 3))
+        b.edit(theirs, 1_000); b.sync() // Same content, new revision.
+        a.download()
+        val sent = a.ledger.outgoing(100, accountNames = true) { _, _ -> false }.single()
+        assertEquals("GCash" to server.head, sent.accounts?.account to sent.baseRevision)
+        a.upload(); b.sync(); a.sync()
+        assertTrue(a.items().isEmpty() && b.items().isEmpty() && a.dao.pendingChanges().isEmpty() && b.dao.pendingChanges().isEmpty())
+    }
+
+    @Test fun accountNamesAreQueuedPerAccountAndOnlyForConfirmedRows() = phones { a, _, _ ->
+        a.add(); val moved = a.add(700, "[TEST] Move", "TRANSFER", to = 2); a.add(status = "NEEDS_REVIEW", title = "[TEST] Draft")
+        a.sync()
+        a.db.ledgerDao().enqueueAccountName(2)
+        assertEquals(moved, a.dao.pendingChanges().single().transactionId)
+        a.db.ledgerDao().enqueueAccountName(1)
+        assertEquals(2, a.dao.pendingChanges().size)
+    }
+
+    @Test fun renameDoesNotTurnAnotherPhonesEditIntoAConflict() = phones { a, b, _ ->
+        val (mine, _) = shared(a, b)
+        b.db.ledgerDao().saveAccount(Account(2, "[TEST] Savings", AccountType.BANK))
+        a.edit(mine, 2_000); a.sync(); b.sync()
+        b.db.ledgerDao().enqueueAccountName(2)
+        assertTrue(b.dao.pendingChanges().isEmpty())
+        assertEquals(SyncReviewKind.CHANGED, b.items().single().kind)
+    }
+
     @Test fun bulkAcceptIsAllOrNothing() = phones { a, b, server ->
         repeat(5) { a.add(title = "[TEST] $it") }; a.sync(); b.sync()
         val items = b.items()
@@ -169,16 +225,19 @@ class SyncLedgerTest {
 
     @Test fun editsOnBothPhonesConflictAndNeitherIsLost() = phones { a, b, server ->
         val (mine, theirs) = shared(a, b)
-        a.edit(mine, 2_000); b.edit(theirs, 5_000)
+        a.edit(mine, 2_000); b.dao.saveLocally(b.dao.byId(theirs)!!.copy(amountMinor = 5_000, accountId = 3))
         a.sync(); b.sync(); b.sync()
         val item = b.items().single()
         assertEquals(SyncReviewKind.BOTH_CHANGED, item.kind)
         assertEquals(2_000 to 5_000L, item.theirs!!.amountMinor.toInt() to item.mine!!.amountMinor)
         assertEquals(2_000, server.rows.values.single().content!!.amountMinor)
         assertEquals(-5_000, b.net())
-        b.ledger.useTheirs(item); b.sync()
+        b.ledger.useTheirs(item)
+        assertEquals("GCash", b.ledger.outgoing(100, accountNames = true) { _, _ -> false }.single().accounts?.account)
+        b.sync(); a.sync()
         assertEquals(2_000, b.dao.byId(theirs)!!.amountMinor)
-        assertEquals(2, server.head)
+        assertEquals(3, server.head)
+        assertTrue(listOf(a, b).all { it.items().isEmpty() && it.dao.pendingChanges().isEmpty() })
     }
 
     @Test fun uploadThatLosesTheRaceBecomesAConflict() = phones { a, b, server ->
@@ -195,9 +254,9 @@ class SyncLedgerTest {
     @Test fun sameEditOnBothPhonesNeedsNoDecision() = phones { a, b, server ->
         val (mine, theirs) = shared(a, b)
         a.edit(mine, 2_000); b.edit(theirs, 2_000)
-        a.sync(); b.sync()
-        assertTrue(b.items().isEmpty() && b.dao.pendingChanges().isEmpty())
-        assertEquals(2, server.head)
+        a.sync(); b.sync(); a.sync()
+        assertTrue(listOf(a, b).all { it.items().isEmpty() && it.dao.pendingChanges().isEmpty() })
+        assertEquals(3, server.head) // Sent once more, because it may carry an account the content does not show.
     }
 
     @Test fun remoteDeletionWaitsForApproval() = phones { a, b, server ->
@@ -253,6 +312,15 @@ class SyncLedgerTest {
         a.repository.delete(id); a.download(); a.upload(loseReply = true); a.sync()
         assertTrue(a.items().isEmpty() && a.dao.pendingChanges().isEmpty())
         assertNull(server.rows.values.single().content)
+    }
+
+    @Test fun lostReplyThenTheSameEditElsewhereDoesNotStopSync() = phones { a, b, server ->
+        val (mine, theirs) = shared(a, b)
+        a.edit(mine, 2_000); a.download(); a.upload(loseReply = true)
+        b.edit(theirs, 2_000); b.sync()
+        a.sync(); b.sync(); a.sync()
+        assertTrue(listOf(a, b).all { it.items().isEmpty() && it.dao.pendingChanges().isEmpty() })
+        assertEquals(2_000, server.rows.values.single().content!!.amountMinor)
     }
 
     @Test fun unconfirmingWithdrawsAndAnUnsentDeletionIsDropped() = phones { a, _, server ->
@@ -429,6 +497,34 @@ class SyncLedgerTest {
         a.add(); a.sync(); b.sync(); b.ledger.discard(b.items())
         b.ledger.endPairing(); b.pair(); b.sync()
         assertTrue(b.items().isEmpty())
+    }
+
+    @Test fun takingARenamedSplitKeepsTheAccountMoveOfEveryLine() = phones { a, b, _ ->
+        shared(a, b)
+        val id = b.dao.all().single().id
+        b.repository.allocate(listOf(b.repository.byId(id)!!), listOf(SplitLine(600, "Other", null, "", id), SplitLine(400, "Food", null, "")))
+        b.sync(); a.sync()
+        a.ledger.accept(a.items().filter { it.kind == SyncReviewKind.NEW }, 1)
+        a.ledger.useTheirs(a.items().single())
+        a.sync(); b.sync()
+        b.dao.saveLocally(b.dao.byId(id)!!.copy(accountId = 3))
+        a.dao.all().forEach { a.dao.saveLocally(a.dao.byId(it.id)!!.copy(title = "[TEST] Renamed")) }; a.sync(); b.download()
+        b.ledger.useTheirs(b.items().first())
+        assertEquals(listOf("GCash", "GCash"), b.ledger.outgoing(100, accountNames = true) { _, _ -> false }.map { it.accounts?.account })
+        b.sync(); a.sync()
+        assertTrue(listOf(a, b).all { it.items().isEmpty() && it.dao.pendingChanges().isEmpty() })
+    }
+
+    @Test fun acceptingADeletionKeepsTheAccountMoveOfAnotherRow() = phones { a, b, _ ->
+        val (kept, copy) = shared(a, b)
+        val gone = a.add(500, "[TEST] Snack"); a.sync(); b.sync()
+        b.ledger.accept(b.items(), 1); b.sync()
+        a.edit(kept, 700); a.repository.delete(gone); a.sync(); b.sync()
+        b.dao.saveLocally(b.dao.byId(copy)!!.copy(amountMinor = 700, accountId = 3))
+        b.ledger.useTheirs(b.items().single { it.kind == SyncReviewKind.DELETED })
+        assertEquals(listOf("GCash"), b.ledger.outgoing(100, accountNames = true) { _, _ -> false }.map { it.accounts?.account })
+        b.sync(); a.sync()
+        assertTrue(listOf(a, b).all { it.items().isEmpty() && it.dao.pendingChanges().isEmpty() })
     }
 
     @Test fun oneSplitLineCannotRenameTheRest() = phones { a, b, _ ->

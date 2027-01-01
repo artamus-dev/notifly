@@ -59,7 +59,7 @@ fun ServerSyncSettings(sync: ServerSync, onEdit: ((Long) -> Unit)? = null, onRev
                             SyncMode.UPLOAD_ONLY -> "Upload only. Two-way sync needs an up-to-date server with an administrator who approves devices."
                             SyncMode.UNKNOWN -> "Sync once to check whether this server supports two-way sync."
                         }, style = MaterialTheme.typography.bodySmall)
-                        Text("Only confirmed transactions sync. Traffic is encrypted with TLS and pinned to the fingerprint you confirmed. It is not end-to-end encrypted: whoever runs the server can read synced transactions.", style = MaterialTheme.typography.bodySmall)
+                        Text("Only confirmed transactions sync. Traffic is encrypted with TLS and pinned to the fingerprint you confirmed. It is not end-to-end encrypted: whoever runs the server can read synced transactions and the names of their accounts.", style = MaterialTheme.typography.bodySmall)
                         OutlinedButton(enabled = !state.busy, onClick = { url = state.serverUrl; identity = null; updatingConnection = true }) {
                             Text(if (state.certificateChanged) "Check new fingerprint" else "Update server connection")
                         }

@@ -1,6 +1,9 @@
 package ph.notifly.domain.model
 
-/** Explicit allow-list for cloud fields. Notification bodies, capture ids and notes are absent. */
+/**
+ * Explicit allow-list for cloud fields. Notification bodies, capture ids and notes are absent.
+ * [SyncAccountNames] is the only addition, for servers that accept it.
+ */
 data class SyncTransaction(
     val id: Long,
     val title: String,
@@ -11,6 +14,9 @@ data class SyncTransaction(
     val occurredAtMillis: Long,
     val feeMinor: Long = 0,
 )
+
+/** Names only: account ids, numbers and balances stay on the device. Kept out of [SyncContent], so a name never raises a conflict. */
+data class SyncAccountNames(val account: String?, val toAccount: String? = null)
 
 fun Transaction.toSyncTransaction(): SyncTransaction {
     require(status == TransactionStatus.CONFIRMED) { "Only confirmed transactions can sync" }

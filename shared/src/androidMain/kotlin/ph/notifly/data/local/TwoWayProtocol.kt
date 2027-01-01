@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import ph.notifly.domain.model.MAX_SYNC_INTEGER
+import ph.notifly.domain.model.SyncAccountNames
 import ph.notifly.domain.model.SyncContent
 import ph.notifly.domain.model.TransactionType
 import ph.notifly.domain.model.syncContentProblem
@@ -30,7 +31,8 @@ internal object TwoWayProtocol {
                 .put("operation", if (change.content == null) "DELETE" else "UPSERT").apply {
                     change.content?.let { put("transaction", JSONObject().put("title", it.title).put("amountMinor", it.amountMinor)
                         .put("currency", it.currency).put("type", it.type.name).put("category", it.category)
-                        .put("occurredAtMillis", it.occurredAtMillis).put("feeMinor", it.feeMinor)) }
+                        .put("occurredAtMillis", it.occurredAtMillis).put("feeMinor", it.feeMinor)
+                        .putAccountNames(change.accounts)) }
                 })
         }
     })
@@ -89,3 +91,7 @@ internal object TwoWayProtocol {
         catch (error: JSONException) { throw IllegalArgumentException(message, error) }
         catch (error: IllegalArgumentException) { throw IllegalArgumentException(message, error) }
 }
+
+/** A null name adds no key: the server refuses null, and keeps the name it has when the key is missing. */
+internal fun JSONObject.putAccountNames(names: SyncAccountNames?): JSONObject =
+    put("accountName", names?.account).put("toAccountName", names?.toAccount)
