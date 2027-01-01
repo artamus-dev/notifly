@@ -75,7 +75,8 @@ class SavedDraftRestoreTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val transactions = DemoTransactions()
         val handle = SavedStateHandle()
-        val editor = EditorModel(transactions, 0L, ledger = DemoLedger(transactions), apps = DemoAllowList(), savedState = handle)
+        val editor = EditorModel(transactions, 0L, ledger = DemoLedger(transactions), apps = DemoAllowList(), savedState = handle,
+            computeDispatcher = StandardTestDispatcher(testScheduler))
         try {
             runCurrent()
             val loadedDate = editor.state.value.date
@@ -91,7 +92,8 @@ class SavedDraftRestoreTest {
             assertTrue(editor.state.value.dirty)
 
             val restoredHandle = handle.afterProcessDeath()
-            val restored = EditorModel(transactions, 0L, ledger = DemoLedger(transactions), apps = DemoAllowList(), savedState = restoredHandle)
+            val restored = EditorModel(transactions, 0L, ledger = DemoLedger(transactions), apps = DemoAllowList(), savedState = restoredHandle,
+                computeDispatcher = StandardTestDispatcher(testScheduler))
             try {
                 runCurrent()
                 val s = restored.state.value
@@ -124,7 +126,7 @@ class SavedDraftRestoreTest {
         val ledger = DemoLedger(transactions)
         val prefs = preferences()
         fun editor(handle: SavedStateHandle) = EditorModel(transactions, 0L, ledger = ledger, apps = DemoAllowList(), savedState = handle,
-            categoryPreferences = prefs)
+            categoryPreferences = prefs, computeDispatcher = StandardTestDispatcher(testScheduler))
         val models = mutableListOf<EditorModel>()
         try {
             val handle = SavedStateHandle()
@@ -288,7 +290,7 @@ class SavedDraftRestoreTest {
             // A changed transaction form is already saved as a draft before the current category is picked again.
             val handle = SavedStateHandle()
             val editor = EditorModel(transactions, 0L, ledger = ledger, apps = DemoAllowList(), savedState = handle,
-                categoryPreferences = prefs).also { models += it }
+                categoryPreferences = prefs, computeDispatcher = StandardTestDispatcher(testScheduler)).also { models += it }
             runCurrent()
             editor.edit(title = "[TEST] reselected", amount = "10.00", accountId = 1)
             runCurrent()
@@ -297,7 +299,7 @@ class SavedDraftRestoreTest {
             editor.chooseCategory(current.category)
             runCurrent()
             val restored = EditorModel(transactions, 0L, ledger = ledger, apps = DemoAllowList(), savedState = handle.afterProcessDeath(),
-                categoryPreferences = prefs).also { models += it }
+                categoryPreferences = prefs, computeDispatcher = StandardTestDispatcher(testScheduler)).also { models += it }
             runCurrent()
             restored.save()
             runCurrent()
@@ -347,7 +349,8 @@ class SavedDraftRestoreTest {
         val transactions = DemoTransactions()
         val planner = DemoPlanner()
         val handle = SavedStateHandle()
-        val editor = EditorModel(transactions, 0L, ledger = DemoLedger(transactions), apps = DemoAllowList(), planner = planner, savedState = handle)
+        val editor = EditorModel(transactions, 0L, ledger = DemoLedger(transactions), apps = DemoAllowList(), planner = planner, savedState = handle,
+            computeDispatcher = StandardTestDispatcher(testScheduler))
         try {
             runCurrent()
             assertTrue(editor.state.value.todos.isNotEmpty())
@@ -357,7 +360,7 @@ class SavedDraftRestoreTest {
             editor.edit(type = TransactionType.EXPENSE, todoId = 5)
             runCurrent()
             val restored = EditorModel(transactions, 0L, ledger = DemoLedger(transactions), apps = DemoAllowList(), planner = planner,
-                savedState = handle.afterProcessDeath())
+                savedState = handle.afterProcessDeath(), computeDispatcher = StandardTestDispatcher(testScheduler))
             try {
                 runCurrent()
                 assertEquals(5L, restored.state.value.todoId)
@@ -418,7 +421,8 @@ class SavedDraftRestoreTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val transactions = DemoTransactions()
         val handle = SavedStateHandle()
-        val editor = EditorModel(transactions, 0L, ledger = DemoLedger(transactions), apps = DemoAllowList(), savedState = handle)
+        val editor = EditorModel(transactions, 0L, ledger = DemoLedger(transactions), apps = DemoAllowList(), savedState = handle,
+            computeDispatcher = StandardTestDispatcher(testScheduler))
         try {
             runCurrent()
             editor.save()
@@ -427,7 +431,8 @@ class SavedDraftRestoreTest {
             assertNotNull(editor.state.value.titleError)
             assertNotNull(editor.state.value.amountError)
 
-            val restored = EditorModel(transactions, 0L, ledger = DemoLedger(transactions), apps = DemoAllowList(), savedState = handle.afterProcessDeath())
+            val restored = EditorModel(transactions, 0L, ledger = DemoLedger(transactions), apps = DemoAllowList(), savedState = handle.afterProcessDeath(),
+                computeDispatcher = StandardTestDispatcher(testScheduler))
             try {
                 runCurrent()
                 assertEquals(editor.state.value.error, restored.state.value.error)

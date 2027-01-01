@@ -97,7 +97,8 @@ class RemainingReadErrorsTest {
                     }
                 }
                 val model: ScreenModel = when (editor) {
-                    "transaction" -> EditorModel(demo, 0, ledger = ledger, apps = DemoAllowList())
+                    "transaction" -> EditorModel(demo, 0, ledger = ledger, apps = DemoAllowList(),
+                        computeDispatcher = StandardTestDispatcher(testScheduler))
                     "bill" -> BillEditorModel(DemoBills(), ledger, 0)
                     else -> DebtEditorModel(DemoDebts(), transactions, 0)
                 }

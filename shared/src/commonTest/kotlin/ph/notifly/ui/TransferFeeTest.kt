@@ -51,7 +51,7 @@ class TransferFeeTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val repository = DemoTransactions()
         val ledger = DemoLedger(repository)
-        val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList())
+        val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList(), computeDispatcher = StandardTestDispatcher(testScheduler))
         try {
             runCurrent()
             editor.edit(title = "Transfer test", amount = "100", type = TransactionType.TRANSFER,
@@ -89,7 +89,7 @@ class TransferFeeTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val repository = DemoTransactions()
         val ledger = DemoLedger(repository)
-        val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList())
+        val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList(), computeDispatcher = StandardTestDispatcher(testScheduler))
         try {
             runCurrent()
             editor.edit(title = " ", amount = "100", type = TransactionType.INCOME, category = "Interest", accountId = 1)
@@ -107,7 +107,7 @@ class TransferFeeTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val repository = DemoTransactions()
         val ledger = DemoLedger(repository)
-        val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList())
+        val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList(), computeDispatcher = StandardTestDispatcher(testScheduler))
         try {
             runCurrent()
             val accounts = ledger.observeAccounts().first()
