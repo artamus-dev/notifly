@@ -210,7 +210,7 @@ class ScreenModelsTest {
             val wallet = ledger.observeAccounts().first().first { it.id == 1L }
             // A reconcile a moment ago; Windows' clock can hand two consecutive reads the same instant.
             ledger.saveAccount(wallet.copy(balanceMinor = 10_000, balanceAsOf = kotlin.time.Clock.System.now() - kotlin.time.Duration.parse("1ms")))
-            val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList())
+            val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList(), computeDispatcher = StandardTestDispatcher(testScheduler))
             runCurrent()
             val now = kotlin.time.Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
             assertEquals(now.hour.toString().padStart(2, '0') + ":" + now.minute.toString().padStart(2, '0'), editor.state.value.time)
@@ -235,7 +235,7 @@ class ScreenModelsTest {
             val ledger = DemoLedger(repository)
             val wallet = ledger.observeAccounts().first().first { it.id == 1L }
             ledger.saveAccount(wallet.copy(balanceMinor = 10_000, balanceAsOf = kotlin.time.Clock.System.now()))
-            val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList())
+            val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList(), computeDispatcher = StandardTestDispatcher(testScheduler))
             runCurrent()
             editor.edit(accountId = 1, date = "2020-01-01")
             assertTrue(editor.state.value.beforeBalanceDate)
@@ -459,7 +459,7 @@ class ScreenModelsTest {
         try {
             val repository = DemoTransactions(emptyList())
             val ledger = DemoLedger(repository)
-            val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList())
+            val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList(), computeDispatcher = StandardTestDispatcher(testScheduler))
             runCurrent()
             editor.edit(title = "[TEST] Coffee", amount = "5")
             editor.save()
@@ -477,7 +477,7 @@ class ScreenModelsTest {
         try {
             val repository = DemoTransactions(emptyList())
             val ledger = DemoLedger(repository)
-            val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList())
+            val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList(), computeDispatcher = StandardTestDispatcher(testScheduler))
             runCurrent()
             val opened = editor.state.value.opened!!
             // The account form stamps a new account's balance date when it saves, after the editor opened.
@@ -575,7 +575,8 @@ class ScreenModelsTest {
             val repository = DemoTransactions()
             val ledger = DemoLedger(repository)
             val planner = DemoPlanner()
-            val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList(), planner = planner)
+            val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList(), planner = planner,
+                computeDispatcher = StandardTestDispatcher(testScheduler))
             runCurrent()
             editor.edit(title = "[TEST] Card payment", amount = "100", type = TransactionType.TRANSFER,
                 accountId = 1, toAccountId = 2, todoId = 3)
@@ -614,7 +615,7 @@ class ScreenModelsTest {
             val ledger = DemoLedger(repository)
             val paid = ledger.saveAccount(Account(name = "Paid bank", type = AccountType.BANK))
             val free = ledger.saveAccount(Account(name = "Free bank", type = AccountType.BANK, freeTransfer = true))
-            val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList())
+            val editor = EditorModel(repository, 0, ledger = ledger, apps = DemoAllowList(), computeDispatcher = StandardTestDispatcher(testScheduler))
             runCurrent()
             editor.edit(type = TransactionType.TRANSFER, accountId = free, toAccountId = paid)
             assertFalse(editor.state.value.feeRequired)
